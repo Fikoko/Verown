@@ -1,8 +1,8 @@
 # Milestone 1 design
 
 **Status: draft.** The ghost state and violations of section 2 are defined in
-[`theories/`](../theories), where Theorem A is stated but not proved. Theorem B is
-not formalized. Facts about CompCert were read from the v3.18 sources; facts about Canon-C from commit
+[`theories/`](../theories), and Theorem A is proved there for a first checker that
+handles loop-free code. Theorem B is not formalized. Facts about CompCert were read from the v3.18 sources; facts about Canon-C from commit
 `6b1a8d4`.
 
 Milestone 1 takes one small API and answers three questions about it: how its
@@ -57,8 +57,25 @@ Two choices made in the Rocq definition:
 **Known gap.** The monitor tracks local variables and temporaries. A pointer stored
 through another pointer and loaded back is no longer tracked, so its misuse is not
 seen (`escape_through_memory` in `Examples.v`). The same holds for global variables
-and for calls to a primitive through a function pointer. Until this is closed, or the
-checker rejects such programs, Theorem A is about tracked pointers only.
+and for calls to a primitive through a function pointer. Theorem A is therefore about
+tracked pointers only. The checker rejects code that would create untracked copies,
+but no theorem says yet that its restrictions are sufficient.
+
+### The first checker
+
+`check` in [`Checker.v`](../theories/Checker.v) runs the monitor along every path of
+`main`. It can do so because the ghost state never depends on memory.
+
+- **Accepted:** assignments, `if`, `return`, and direct calls to functions that have
+  a signature.
+- **Rejected:** loops, `switch`, `goto`, and calls to functions without a signature.
+- **Rejected because the monitor cannot follow it:** storing a tracked pointer
+  anywhere but in a local variable, loading a pointer from anywhere else, making a
+  pointer from an integer, and keeping two resources in one structure.
+
+Only `main` is examined. Functions with a signature are trusted, whether or not
+their bodies respect it. The number of paths can grow exponentially with the number
+of branches.
 
 ### Theorem A: the discipline holds
 
@@ -183,9 +200,11 @@ structures, `realloc`, arenas and pools, and separate compilation.
 ## 7. Done means
 
 - [x] Ghost state and violations defined in Rocq over `Clight.semantics2`
-- [ ] Known gap closed: escaping pointers tracked or rejected
+- [ ] Known gap closed: escaping pointers rejected by the checker (done), with a proof
+      that nothing escapes
 - [ ] Specification format defined
-- [ ] Checker runs on every program in the table with the expected verdict
-- [ ] Theorem A proved for the supported subset, with no `Admitted`
+- [x] Checker gives the expected verdict on the table, for hand-written Clight
+- [ ] The same on Clight generated from Canon-C
+- [x] Theorem A proved for the supported subset, with no `Admitted`
 - [ ] Theorem B proved for the same subset
 - [ ] `Print Assumptions` output recorded in the repository

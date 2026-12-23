@@ -408,8 +408,8 @@ Definition obeys (sp: spec) (p: program) : Prop := forall v, ~ violates sp p v.
 
 (** ** The goal
 
-  Theorem A of the milestone 1 design, for a given checker. No useful checker is
-  defined yet, and this is not proved for any; it is only the statement. *)
+  Theorem A of the milestone 1 design, for a given checker. [Checker] defines a
+  first one and proves this for it. *)
 
 Definition sound (check: spec -> program -> bool) : Prop :=
   forall sp p, check sp p = true -> obeys sp p.

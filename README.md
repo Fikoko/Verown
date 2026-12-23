@@ -5,9 +5,10 @@ check that code respects ownership: who must release a resource, who is only
 borrowing it, and when it may no longer be used. The analyzer itself will be
 proved correct, in the [Rocq](https://rocq-prover.org/) proof assistant.
 
-> **Status: early research.** There is no analyzer to run yet, and its soundness
-> theorem is stated but not proved. What exists is the formal definition of the
-> ownership discipline on Clight programs, with proofs about that definition.
+> **Status: early research.** A first checker exists inside Rocq and is proved
+> sound, but it handles only a small part of C: a `main` without loops that calls
+> only functions with an ownership signature. There is no command-line tool, and it
+> has not been run on real C code yet.
 
 ## The problem
 
@@ -72,9 +73,10 @@ not carry over to compiled code.
 
 - [x] Draft design and dependency review
 - [x] Define ownership state and violations in Rocq
-- [ ] Track pointers stored in memory, or reject programs that do it
-- [ ] Checker for one small API
-- [ ] Soundness proof for that API
+- [x] First checker, for loop-free code, with its soundness proof
+- [ ] Run it on Clight generated from Canon-C's ownership wrappers
+- [ ] Loops, and functions checked one at a time against their signatures
+- [ ] Extraction to OCaml and a command-line tool
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs
@@ -87,7 +89,8 @@ This is expected to take years, not months.
 |---|---|
 | [`Ownership.v`](theories/Ownership.v) | The discipline as a monitor on ownership events, with proofs that an accepted sequence has no use after move, double drop or dead borrow |
 | [`ClightMonitor.v`](theories/ClightMonitor.v) | The monitor attached to Clight executions, proofs that it only observes them, and the statement of the soundness theorem |
-| [`Examples.v`](theories/Examples.v) | Small examples checked by computation, including one known gap |
+| [`Checker.v`](theories/Checker.v) | A checker for loop-free code, and the proof that it is sound |
+| [`Examples.v`](theories/Examples.v), [`CheckerExamples.v`](theories/CheckerExamples.v) | Small hand-written examples, for the monitor and for the checker |
 | [`Assumptions.v`](theories/Assumptions.v) | Prints the axioms the main theorems rely on |
 
 To check it, install Rocq (tested with 9.1.1 and `rocq-stdlib` 9.2.0) and run:
