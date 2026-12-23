@@ -4,6 +4,9 @@
 terms were read from CompCert v3.18's `LICENSE` file and file headers. This is an
 engineering record, not legal advice.
 
+Verown's own files are under the MIT License. That does not change the terms of
+anything listed here.
+
 CompCert as a whole is under the INRIA Non-Commercial License. Some files are
 dual-licensed under the LGPL, version 2.1 or later. Verown's core must import only
 those.
@@ -57,7 +60,6 @@ Depending on it does not by itself keep the core within the LGPL files.
 
 ## Open questions
 
-- [ ] Verown's own license
 - [ ] How to obtain only the LGPL files: vendored subset, or a check on imports
 - [ ] Confirmation from the CompCert developers of the LGPL reading above
 - [ ] Whether using `clightgen` here needs confirmation of its own

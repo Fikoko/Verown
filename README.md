@@ -39,7 +39,8 @@ integration. The analyzer itself should not depend on Canon-C.
 
 ## License
 
-Not chosen yet. Until a `LICENSE` file is added, no license is granted.
+Verown's own files are under the [MIT License](LICENSE). CompCert and Flocq keep
+their own licenses, listed in [dependencies](docs/dependencies.md).
 
 Verown is an independent project. It is not affiliated with or endorsed by
 Inria, AbsInt or the CompCert developers.
