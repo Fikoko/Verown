@@ -454,7 +454,7 @@ ok        ignores
 ok        good (entry point)
 
 Trusted, not checked: free, malloc.
-Not examined: 20 functions without a signature (--verbose lists them).
+Not examined: 21 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 exit 0
 
@@ -465,7 +465,7 @@ rejected  use_after_free (entry point)
           at: return p->value;
 
 Trusted, not checked: free, malloc.
-Not examined: 20 functions without a signature (--verbose lists them).
+Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
@@ -476,7 +476,7 @@ rejected  double_free (entry point)
           at: free(q);
 
 Trusted, not checked: free, malloc.
-Not examined: 20 functions without a signature (--verbose lists them).
+Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
@@ -487,7 +487,7 @@ rejected  free_in_loop (entry point)
           at: free(p);
 
 Trusted, not checked: free, malloc.
-Not examined: 20 functions without a signature (--verbose lists them).
+Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
@@ -498,7 +498,7 @@ rejected  stores_in_global (entry point)
           at: global = p;
 
 Trusted, not checked: free, malloc.
-Not examined: 20 functions without a signature (--verbose lists them).
+Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
@@ -509,7 +509,7 @@ rejected  stores_in_memory (entry point)
           at: p->next = q;
 
 Trusted, not checked: free, malloc.
-Not examined: 20 functions without a signature (--verbose lists them).
+Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
@@ -520,7 +520,18 @@ rejected  loads (entry point)
           at: q = p->next;
 
 Trusted, not checked: free, malloc.
-Not examined: 20 functions without a signature (--verbose lists them).
+Not examined: 21 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry loads_as_integer tests/cli/reasons.v signatures/libc.sig tests/cli/ignores.sig
+ok        ignores
+rejected  loads_as_integer (entry point)
+          a tracked pointer could be reached without being seen, for example because the address of its variable leaks
+          at: p = t'1;
+
+Trusted, not checked: free, malloc.
+Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
@@ -531,7 +542,7 @@ rejected  no_signature (entry point)
           at: t'1 = abs(-1);
 
 Trusted, not checked: free, malloc.
-Not examined: 20 functions without a signature (--verbose lists them).
+Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
@@ -542,7 +553,7 @@ rejected  uses_goto (entry point)
           at: goto end;
 
 Trusted, not checked: free, malloc.
-Not examined: 20 functions without a signature (--verbose lists them).
+Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
@@ -553,7 +564,7 @@ rejected  keeps_last (entry point)
           at: free(p);
 
 Trusted, not checked: free, malloc.
-Not examined: 20 functions without a signature (--verbose lists them).
+Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
@@ -564,7 +575,7 @@ rejected  two_in_one (entry point)
           at: s = p + q;
 
 Trusted, not checked: free, malloc.
-Not examined: 20 functions without a signature (--verbose lists them).
+Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
@@ -575,7 +586,7 @@ rejected  passes_as_untracked (entry point)
           at: ignores(p);
 
 Trusted, not checked: free, malloc.
-Not examined: 20 functions without a signature (--verbose lists them).
+Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
@@ -584,7 +595,7 @@ rejected  main (entry point)
           the entry point must be `int f(void)`: CompCert gives no meaning to others
 
 Trusted, not checked: free, malloc.
-Not examined: 21 functions without a signature (--verbose lists them).
+Not examined: 22 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
@@ -615,7 +626,7 @@ rejected  uses_switch
           at: switch (x) ...
 
 Trusted, not checked: free, malloc.
-Not examined: 14 functions without a signature (--verbose lists them).
+Not examined: 15 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
@@ -712,7 +723,7 @@ rejected  abs
 rejected  main (entry point)
           the entry point must be `int f(void)`: CompCert gives no meaning to others
 
-Not examined: 21 functions without a signature (--verbose lists them).
+Not examined: 22 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
@@ -741,18 +752,18 @@ verown: build/bad-input/bad.v:20: this is not from clightgen 3.17 or 3.18, the v
 exit 2
 
 $ verown build/bad-input/bad.v
-verown: build/bad-input/bad.v:128: expected `Definition`, found `Axiom`
+verown: build/bad-input/bad.v:129: expected `Definition`, found `Axiom`
 exit 2
 
 $ verown build/bad-input/bad.v
-verown: build/bad-input/bad.v:207: f_good is defined twice
+verown: build/bad-input/bad.v:208: f_good is defined twice
 exit 2
 
 $ verown build/bad-input/bad.v
-verown: build/bad-input/bad.v:181: unknown identifier _nothing
+verown: build/bad-input/bad.v:182: unknown identifier _nothing
 exit 2
 
 $ verown build/bad-input/bad.v
-verown: build/bad-input/bad.v:906: expected a term, found the end of the file
+verown: build/bad-input/bad.v:942: expected a term, found the end of the file
 exit 2
 

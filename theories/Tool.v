@@ -4,8 +4,8 @@
   [report_sound] says what it means when all of them are good. The tool is this
   function, extracted to OCaml, with a parser and a printer around it. *)
 
-From compcert Require Import Coqlib Maps Errors AST Ctypes Clight.
-From Verown Require Import Ownership ClightMonitor Contract Checker.
+From compcert Require Import Coqlib Maps Errors AST Values Globalenvs Ctypes Clight.
+From Verown Require Import Ownership ClightMonitor Contract Checker Frames Escape.
 
 Inductive verdict : Type :=
   | Good
@@ -87,11 +87,11 @@ Proof.
   simpl negb in G; cbv iota in G. apply of_answer_good in G. rewrite G. reflexivity.
 Qed.
 
-Theorem report_sound: forall sp cl p,
-  accepted (report sp cl p) = true -> obeys sp p.
+Lemma report_checks: forall sp cl p,
+  accepted (report sp cl p) = true -> check cl sp p = true.
 Proof.
   unfold accepted, report; simpl; intros sp cl p G. apply andb_true_iff in G. destruct G as [G1 G2].
-  apply (check_sound cl). unfold check. apply andb_true_iff; split.
+  unfold check. apply andb_true_iff; split.
 - unfold check_claims. apply forallb_forall; intros x IN. apply judge_claim_good.
   unfold all_good, judge_claims in G1. rewrite forallb_forall in G1.
   apply (G1 (fst x, judge_claim sp cl p x)). apply (in_map (fun x => (fst x, judge_claim sp cl p x))).
@@ -100,6 +100,21 @@ Proof.
   destruct ((prog_defmap p)!(prog_main p)) as [[[f | ] | ] | ]; try discriminate G2.
   destruct (type_eq _ _); [ | discriminate G2]. apply of_answer_good in G2. exact G2.
 Qed.
+
+Theorem report_sound: forall sp cl p,
+  accepted (report sp cl p) = true -> obeys sp p.
+Proof. intros. apply (check_sound cl). apply report_checks; auto. Qed.
+
+(** With [honest] primitives, an accepted program does not access the memory of a
+  released resource: see [Escape]. *)
+
+Theorem report_no_access: forall sp cl p f s k e le m E fl al rs L B b r,
+  accepted (report sp cl p) = true -> honest sp p ->
+  observed sp p (State f s k e le m, mk_ghost (Followed E) fl al rs, L) B ->
+  accesses (globalenv p) (State f s k e le m) b ->
+  B b = Some r ->
+  is_live (own L) r = true.
+Proof. intros. eapply no_access_after_release with (cl := cl); eauto using report_checks. Qed.
 
 (** ** Making a program from what the parser read *)
 

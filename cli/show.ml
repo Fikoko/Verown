@@ -119,6 +119,9 @@ let reason names err = match err.why with
        variables can be followed"
   | SeveralPointers -> "this could be one of several tracked pointers"
   | StoresPointer -> "a tracked pointer is stored outside a local variable"
+  | Leaks ->
+      "a tracked pointer could be reached without being seen, for example because the \
+       address of its variable leaks"
   | WrongArguments -> "the arguments do not fit the function's signature"
   | NoSignature ->
       (match err.at_stmt with

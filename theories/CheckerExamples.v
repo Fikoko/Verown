@@ -4,7 +4,7 @@
 
 From compcert Require Import Coqlib Maps Integers AST Errors Values.
 From compcert Require Import Ctypes Cop Clight.
-From Verown Require Import Ownership ClightMonitor Checker Examples.
+From Verown Require Import Ownership ClightMonitor Checker Examples Escape Primitives.
 
 Local Open Scope positive_scope.
 
@@ -19,6 +19,11 @@ Definition _other : ident := 24.
 Fixpoint seq (l: list statement) : statement :=
   match l with nil => Sskip | s :: l' => Ssequence s (seq l') end.
 
+(** As [clightgen] does, a structure is returned through an extra first argument. *)
+
+Definition specs : spec :=
+  PTree.set _wrap (mk_fsig_out (PIgnore :: PMove :: nil) (RMoveOf 1) (Some 0%nat)) Examples.specs.
+
 Definition main_fn (l: list statement) : function :=
   mkfunction int_t cc_default nil ((_o, owned_t) :: (_v, ptr_t) :: nil) nil (seq l).
 
@@ -26,8 +31,9 @@ Definition accepts (l: list statement) : bool := check_function specs no_claims 
 
 Definition s_alloc (id: ident) := Scall (Some id) (fn _mem_alloc) (num 4 :: nil).
 Definition s_free (id: ident) := Scall None (fn _mem_free) (temp id :: nil).
-Definition s_wrap := Ssequence (Scall (Some _t) (fn _wrap) (temp _p :: nil))
-                               (Sassign (Evar _o owned_t) (Etempvar _t owned_t)).
+Definition s_wrap :=                                               (* wrap(&o, p); *)
+  Scall None (Evar _wrap (Tfunction (Tpointer owned_t noattr :: ptr_t :: nil) Tvoid cc_default))
+        (addr_o :: temp _p :: nil).
 Definition s_borrow := Scall (Some _b) (fn _borrow) (addr_o :: nil).
 Definition s_unwrap := Scall (Some _q) (fn _unwrap) (addr_o :: nil).
 Definition s_drop := Scall None (fn _drop) (addr_o :: fn _mem_free :: nil).
@@ -221,6 +227,16 @@ Example reject_load_through_address:
            :: Sset _q (Ederef (Etempvar _pp (Tpointer ptr_t noattr)) ptr_t) :: nil) = false.
 Proof. vm_compute. reflexivity. Qed.
 
+(** [v = p; x = *(long * )&v; free(p); free(x);] The pointer is loaded as an integer. *)
+Example reject_load_as_integer:
+  accepts (s_alloc _p :: Sassign (Evar _v ptr_t) (temp _p)
+           :: Sset _x (Ederef (Ecast (Eaddrof (Evar _v ptr_t) (Tpointer ptr_t noattr))
+                                     (Tpointer (Tlong Signed noattr) noattr))
+                              (Tlong Signed noattr))
+           :: s_free _p :: Scall None (fn _mem_free) (Etempvar _x (Tlong Signed noattr) :: nil)
+           :: nil) = false.
+Proof. vm_compute. reflexivity. Qed.
+
 (** [o.ptr = p; o.other = q;] One variable cannot stand for two resources. *)
 Example reject_two_in_one_structure:
   let field f := Efield (Evar _o owned_t) f ptr_t in
@@ -272,6 +288,27 @@ Proof.
   assert (C: match whole good_body with OK p => check no_claims specs p | Error _ => false end = true)
     by (vm_compute; reflexivity).
   rewrite W in C. exact C.
+Qed.
+
+(** The primitives of this program are [honest], so the theorems of [Escape] apply to it
+  without any assumption. *)
+
+Example whole_program_safe:
+  exists p, whole good_body = OK p /\
+  forall f s k e le m E fl al rs L B b r,
+    observed specs p (State f s k e le m, mk_ghost (Followed E) fl al rs, L) B ->
+    accesses (globalenv p) (State f s k e le m) b ->
+    B b = Some r ->
+    is_live (own L) r = true.
+Proof.
+  destruct (whole good_body) as [p | msg] eqn:W; [ | discriminate W].
+  exists p; split; auto.
+  assert (C: match whole good_body with
+             | OK p => check no_claims specs p && only_malloc_free specs p
+             | Error _ => false end = true) by (vm_compute; reflexivity).
+  rewrite W in C. apply andb_true_iff in C. destruct C as [C1 C2].
+  intros. eapply no_access_after_release with (cl := no_claims); eauto.
+  apply only_malloc_free_honest; auto.
 Qed.
 
 Example whole_program_rejected:

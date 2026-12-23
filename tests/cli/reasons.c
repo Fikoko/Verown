@@ -27,6 +27,14 @@ int free_in_loop(void) { struct list *p = malloc(16); for (int i = 0; i < 2; i++
 int stores_in_global(void) { struct list *p = malloc(16); global = p; return 0; }
 int stores_in_memory(void) { struct list *p = malloc(16), *q = malloc(16); p->next = q; return 0; }
 int loads(void) { struct list *p = malloc(16); struct list *q = p->next; return q->value; }
+int loads_as_integer(void)
+{
+    struct list *p; long x, *q = (long *) &p;
+    p = malloc(16);
+    x = *q;
+    free(p); free(x);
+    return 0;
+}
 int from_integer(long x) { struct list *p = (struct list *) x; return p->value; }
 int no_signature(void) { return abs(-1); }
 int through_pointer(int (*f)(void)) { return f(); }

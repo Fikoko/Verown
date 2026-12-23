@@ -1,0 +1,545 @@
+(** * Where pointer values come from
+
+  Two sets of blocks matter here: [T], those of tracked resources, and [P], the local
+  variables that may hold pointers to them. A memory is _confined_ if pointers to [T] are
+  found only in [P], and pointers to [P] nowhere.
+
+  The main result, [eval_origin], is about evaluating an expression in a confined memory:
+  a pointer to [T] comes from one of the expression's [roots], and a pointer to [P] is the
+  address of one of its [addrs]. *)
+
+From Stdlib Require Import Program.Equality.
+From compcert Require Import Coqlib Maps AST Integers Values Memory Memdata Globalenvs Events.
+From compcert Require Import Ctypes Cop Clight.
+From Verown Require Import Ownership ClightMonitor Checker.
+
+(** ** Pointers in memory *)
+
+(** Block [b'] contains, at an address that can be read, a pointer to [b]. *)
+
+Definition ptr_in (m: mem) (b' b: block) : Prop :=
+  exists o ofs q n, Mem.perm m b' o Cur Readable
+    /\ ZMap.get o (Mem.mem_contents m)!!b' = Fragment (Vptr b ofs) q n.
+
+Definition confined (T P: block -> Prop) (m: mem) : Prop :=
+  forall b' b, ptr_in m b' b -> Mem.valid_block m b /\ ~ P b /\ (T b -> P b').
+
+Lemma proj_value_in: forall q vl v, proj_value q vl = v -> v <> Vundef ->
+  exists q' n l, vl = Fragment v q' n :: l.
+Proof.
+  unfold proj_value; intros q vl v H N. destruct vl as [ | [ | | w q' n] l]; try congruence.
+  destruct (check_value _ _ _ _); try congruence. subst w. eauto.
+Qed.
+
+Lemma decode_ptr: forall chunk vl b ofs, decode_val chunk vl = Vptr b ofs ->
+  exists q n l, vl = Fragment (Vptr b ofs) q n :: l.
+Proof.
+  unfold decode_val; intros chunk vl b ofs H.
+  destruct (proj_bytes vl); [destruct chunk; try discriminate; unfold Val.norm_bool in H;
+    match type of H with (if ?x then _ else _) = _ => destruct x | match ?x with _ => _ end = _ => destruct x end; discriminate | ].
+  assert (X: forall q, Val.load_result chunk (proj_value q vl) = Vptr b ofs ->
+             exists q n l, vl = Fragment (Vptr b ofs) q n :: l).
+  { intros q L. destruct (proj_value q vl) eqn:V;
+    try (destruct chunk; simpl in L; try discriminate; destruct Archi.ptr64; discriminate).
+    assert (Vptr b0 i = Vptr b ofs)
+      by (destruct chunk; simpl in L; try discriminate; destruct Archi.ptr64; congruence).
+    rewrite H0 in V. apply proj_value_in in V; [ | discriminate].
+    destruct V as (q' & n & l & ->). eauto. }
+  destruct chunk; try discriminate; eauto; destruct Archi.ptr64; try discriminate; eauto.
+Qed.
+
+Lemma storev_store: forall chunk m b o v m',
+  Mem.storev chunk m (Vptr b o) v = Some m' ->
+  Mem.store chunk m b (Ptrofs.unsigned o) v = Some m'.
+Proof. unfold Mem.storev; intros. destruct (zle _ _); congruence. Qed.
+
+Lemma loadv_load: forall chunk m b o v,
+  Mem.loadv chunk m (Vptr b o) = Some v -> Mem.load chunk m b (Ptrofs.unsigned o) = Some v.
+Proof. unfold Mem.loadv; intros. destruct (zle _ _); congruence. Qed.
+
+Lemma load_ptr: forall chunk m b' o b ofs,
+  Mem.load chunk m b' o = Some (Vptr b ofs) -> ptr_in m b' b.
+Proof.
+  intros * L. pose proof (Mem.load_valid_access _ _ _ _ _ L) as [RP _].
+  apply Mem.load_result in L. symmetry in L. apply decode_ptr in L.
+  destruct L as (q & n & l & L).
+  exists o, ofs, q, n; split.
+- apply RP. destruct chunk; simpl; lia.
+- destruct (size_chunk_nat chunk) eqn:SZ; simpl in L; congruence.
+Qed.
+
+Lemma encode_ptr: forall chunk v w q n, In (Fragment w q n) (encode_val chunk v) -> w = v.
+Proof.
+  assert (B: forall l w q n, ~ In (Fragment w q n) (inj_bytes l)).
+  { intros l w q n I. unfold inj_bytes in I. apply in_map_iff in I. destruct I as (x & X & _).
+    discriminate. }
+  assert (U: forall k w q n, ~ In (Fragment w q n) (repeat Undef k)).
+  { intros k w q n I. apply repeat_spec in I. discriminate. }
+  assert (V: forall q0 v w q n, In (Fragment w q n) (inj_value q0 v) -> w = v).
+  { intros q0 v w q n. unfold inj_value. generalize (size_quantity_nat q0).
+    induction n0; simpl; [tauto | intros [X | X]; auto; congruence]. }
+  intros chunk v w q n I. unfold encode_val in I.
+  destruct v, chunk; try destruct Archi.ptr64;
+  first [ eapply V; eauto; fail | exfalso; eapply B; eauto; fail | exfalso; eapply U; eauto ].
+Qed.
+
+Lemma setN_cases: forall vl p c q,
+  ZMap.get q (Mem.setN vl p c) = ZMap.get q c \/ In (ZMap.get q (Mem.setN vl p c)) vl.
+Proof.
+  induction vl; simpl; intros; auto.
+  destruct (IHvl (p + 1) (ZMap.set p a c) q) as [X | X]; auto.
+  rewrite X. rewrite ZMap.gsspec. destruct ZIndexed.eq; auto.
+Qed.
+
+Lemma getN_in: forall n p c x, In x (Mem.getN n p c) ->
+  exists q, p <= q < p + Z.of_nat n /\ x = ZMap.get q c.
+Proof.
+  induction n; simpl; intros p c x I; [tauto | ]. destruct I as [X | X].
+- exists p; split; auto; lia.
+- apply IHn in X. destruct X as (q & Q1 & Q2). exists q; split; auto; lia.
+Qed.
+
+(** Bytes [vl] written at [b1], from [o]. *)
+
+Lemma written: forall m1 m2 b1 o vl,
+  Mem.mem_contents m2 = PMap.set b1 (Mem.setN vl o (Mem.mem_contents m1)!!b1) (Mem.mem_contents m1) ->
+  (forall b o, Mem.perm m2 b o Cur Readable -> Mem.perm m1 b o Cur Readable) ->
+  forall b' b, ptr_in m2 b' b ->
+  ptr_in m1 b' b \/ (b' = b1 /\ exists ofs q n, In (Fragment (Vptr b ofs) q n) vl).
+Proof.
+  intros * C PE b' b (x & ofs & q & n & PR & G). rewrite C, PMap.gsspec in G.
+  destruct (peq b' b1).
+- subst. destruct (setN_cases vl o (Mem.mem_contents m1)!!b1 x) as [X | X]; rewrite G in X.
+  + left. exists x, ofs, q, n; auto.
+  + right; eauto.
+- left. exists x, ofs, q, n; auto.
+Qed.
+
+(** The same when everything in [b1] that can be read is overwritten. *)
+
+Lemma overwritten: forall m1 m2 b1 o vl,
+  Mem.mem_contents m2 = PMap.set b1 (Mem.setN vl o (Mem.mem_contents m1)!!b1) (Mem.mem_contents m1) ->
+  (forall x, Mem.perm m2 b1 x Cur Readable -> o <= x < o + Z.of_nat (length vl)) ->
+  forall b, ptr_in m2 b1 b -> exists ofs q n, In (Fragment (Vptr b ofs) q n) vl.
+Proof.
+  intros * C PE b (x & ofs & q & n & PR & G). rewrite C, PMap.gss in G.
+  exists ofs, q, n. rewrite <- G. apply Mem.setN_in. auto.
+Qed.
+
+Lemma alloc_ptr: forall m1 lo hi m2 b1 b' b,
+  Mem.alloc m1 lo hi = (m2, b1) -> ptr_in m2 b' b -> ptr_in m1 b' b.
+Proof.
+  intros * A (x & ofs & q & n & PR & G). pose proof A as A'.
+  Local Transparent Mem.alloc. unfold Mem.alloc in A'. inv A'. simpl in G.
+  rewrite PMap.gsspec in G. destruct (peq b' (Mem.nextblock m1)).
+- rewrite ZMap.gi in G. discriminate.
+- exists x, ofs, q, n; split; auto. eapply Mem.perm_alloc_4; eauto.
+Qed.
+
+Lemma free_ptr: forall m1 b1 lo hi m2 b' b,
+  Mem.free m1 b1 lo hi = Some m2 -> ptr_in m2 b' b -> ptr_in m1 b' b.
+Proof.
+  intros * F (x & ofs & q & n & PR & G). exists x, ofs, q, n; split.
+  eapply Mem.perm_free_3; eauto. apply Mem.free_result in F. subst m2. exact G.
+Qed.
+
+(** ** Assignments *)
+
+(** What a stored value brings into memory. *)
+
+Definition brings (m: mem) (ty: type) (v: val) (b: block) : Prop :=
+  if copied ty then exists b2 o2, v = Vptr b2 o2 /\ ptr_in m b2 b
+  else exists o, v = Vptr b o.
+
+Lemma by_value_size: forall ce ty chunk,
+  access_mode ty = By_value chunk -> size_chunk chunk = sizeof ce ty.
+Proof.
+  intros ce ty chunk H. destruct ty; simpl in H; try discriminate;
+  [ destruct i, s; inv H; reflexivity | inv H; reflexivity | destruct f; inv H; reflexivity
+  | inv H; reflexivity ].
+Qed.
+
+Lemma assign_perm: forall ce ty m b1 o bf v m', assign_loc ce ty m b1 o bf v m' ->
+  (forall b x k q, Mem.perm m' b x k q <-> Mem.perm m b x k q)
+  /\ Mem.nextblock m' = Mem.nextblock m.
+Proof.
+  intros * A. inv A.
+- apply storev_store in H0. split; [split; eauto using Mem.perm_store_1, Mem.perm_store_2
+                      | eapply Mem.nextblock_store; eauto].
+- split; [split; eauto using Mem.perm_storebytes_1, Mem.perm_storebytes_2
+         | eapply Mem.nextblock_storebytes; eauto].
+- match goal with X: store_bitfield _ _ _ _ _ _ _ _ _ _ |- _ => inv X end.
+  match goal with X: Mem.storev _ _ _ _ = _ |- _ => apply storev_store in X; rename X into ST end.
+  split; [split; eauto using Mem.perm_store_1, Mem.perm_store_2
+         | eapply Mem.nextblock_store; eauto].
+Qed.
+
+Lemma assign_ptr: forall ce ty m b1 o bf v m', assign_loc ce ty m b1 o bf v m' ->
+  forall b' b, ptr_in m' b' b -> ptr_in m b' b \/ (b' = b1 /\ brings m ty v b).
+Proof.
+  intros * A b' b I. pose proof (assign_perm _ _ _ _ _ _ _ _ A) as [PE _].
+  assert (PR: forall b o, Mem.perm m' b o Cur Readable -> Mem.perm m b o Cur Readable)
+    by (intros; apply PE; auto).
+  unfold brings, copied. inv A.
+- rewrite H. apply storev_store in H0.
+  destruct (written _ _ _ _ _ (Mem.store_mem_contents _ _ _ _ _ _ H0) PR _ _ I)
+    as [X | (-> & ofs & q & n & X)]; auto.
+  right; split; auto. apply encode_ptr in X. eauto.
+- rewrite H.
+  destruct (written _ _ _ _ _ (Mem.storebytes_mem_contents _ _ _ _ _ H4) PR _ _ I)
+    as [X | (-> & ofs & q & n & X)]; auto.
+  right; split; auto. exists b'0, ofs'; split; auto.
+  Local Transparent Mem.loadbytes. unfold Mem.loadbytes in H3.
+  destruct (Mem.range_perm_dec _ _ _ _ _ _) as [RP | ]; inv H3.
+  apply getN_in in X. destruct X as (x & X1 & X2).
+  exists x, ofs, q, n; split; auto. apply RP. pose proof (sizeof_pos ce ty). lia.
+- match goal with X: store_bitfield _ _ _ _ _ _ _ _ _ _ |- _ => inv X end.
+  match goal with X: Mem.storev _ _ _ _ = _ |- _ => apply storev_store in X; rename X into ST end.
+  destruct (written _ _ _ _ _ (Mem.store_mem_contents _ _ _ _ _ _ ST) PR _ _ I)
+    as [X | (-> & ofs & q & j & X)]; auto.
+  apply encode_ptr in X. discriminate.
+Qed.
+
+Lemma assign_whole: forall ce ty m b1 v m', assign_loc ce ty m b1 Ptrofs.zero Full v m' ->
+  (forall x, Mem.perm m b1 x Max Nonempty -> 0 <= x < sizeof ce ty) ->
+  forall b, ptr_in m' b1 b -> brings m ty v b.
+Proof.
+  intros * A BD b I. pose proof (assign_perm _ _ _ _ _ _ _ _ A) as [PE _].
+  assert (PR: forall x, Mem.perm m' b1 x Cur Readable -> 0 <= x < sizeof ce ty).
+  { intros x X. apply BD. apply PE. eapply Mem.perm_max, Mem.perm_implies; eauto. constructor. }
+  unfold brings, copied. inv A.
+- rewrite H. apply storev_store in H0.
+  destruct (overwritten _ _ _ _ _ (Mem.store_mem_contents _ _ _ _ _ _ H0)) with (b := b)
+    as (ofs & q & n & X); auto.
+  + intros x X. apply PR in X. rewrite encode_val_length, <- size_chunk_conv.
+    rewrite (by_value_size ce _ _ H). exact X.
+  + apply encode_ptr in X. eauto.
+- rewrite H.
+  assert (LEN: Z.of_nat (length bytes) = sizeof ce ty).
+  { apply Mem.loadbytes_length in H3. rewrite H3. apply Z2Nat.id.
+    pose proof (sizeof_pos ce ty); lia. }
+  destruct (overwritten _ _ _ _ _ (Mem.storebytes_mem_contents _ _ _ _ _ H4)) with (b := b)
+    as (ofs & q & n & X); auto.
+  + intros x X. apply PR in X. rewrite LEN. exact X.
+  + exists b', ofs'; split; auto. unfold Mem.loadbytes in H3.
+    destruct (Mem.range_perm_dec _ _ _ _ _ _) as [RP | ]; inv H3.
+    apply getN_in in X. destruct X as (x & X1 & X2).
+    exists x, ofs, q, n; split; auto. apply RP. pose proof (sizeof_pos ce ty). lia.
+Qed.
+
+(** ** Operators *)
+
+Lemma cast_ptr: forall v1 t1 t2 m b o,
+  sem_cast v1 t1 t2 m = Some (Vptr b o) -> v1 = Vptr b o.
+Proof.
+  unfold sem_cast; intros * H.
+  destruct (classify_cast t1 t2); destruct v1; try discriminate;
+  repeat match type of H with
+  | match ?x with _ => _ end = _ => destruct x; try discriminate
+  | option_map _ ?x = _ => destruct x; try discriminate
+  end; congruence.
+Qed.
+
+Lemma unary_ptr: forall op v1 t1 m b o, sem_unary_operation op v1 t1 m <> Some (Vptr b o).
+Proof.
+  intros op v1 t1 m b o H. destruct op; simpl in H;
+  unfold sem_notbool, sem_notint, sem_neg, sem_absfloat, option_map, Val.of_bool in H;
+  repeat match type of H with
+  | match ?x with _ => _ end = _ => destruct x; try discriminate
+  | (if ?x then _ else _) = _ => destruct x; try discriminate
+  | Some (if ?x then _ else _) = _ => destruct x; try discriminate
+  end.
+Qed.
+
+Lemma binarith_ptr: forall si sl sf ss v1 t1 v2 t2 m b o,
+  (forall s x y, si s x y <> Some (Vptr b o)) -> (forall s x y, sl s x y <> Some (Vptr b o)) ->
+  (forall x y, sf x y <> Some (Vptr b o)) -> (forall x y, ss x y <> Some (Vptr b o)) ->
+  sem_binarith si sl sf ss v1 t1 v2 t2 m <> Some (Vptr b o).
+Proof.
+  unfold sem_binarith; intros * A B C D H.
+  destruct (sem_cast v1 _ _ _); try discriminate. destruct (sem_cast v2 _ _ _); try discriminate.
+  destruct (classify_binarith t1 t2); try discriminate;
+  destruct v, v0; try discriminate; [eapply A | eapply B | eapply C | eapply D]; eauto.
+Qed.
+
+Lemma shift_ptr: forall si sl v1 t1 v2 t2 b o, sem_shift si sl v1 t1 v2 t2 <> Some (Vptr b o).
+Proof.
+  unfold sem_shift; intros * H.
+  destruct (classify_shift t1 t2); try discriminate; destruct v1, v2; try discriminate;
+  match type of H with (if ?x then _ else _) = _ => destruct x; discriminate end.
+Qed.
+
+Lemma of_bool_ptr: forall ob b o, option_map Val.of_bool ob <> Some (Vptr b o).
+Proof. intros [[] | ] b o H; discriminate. Qed.
+
+Lemma compare_ptr: forall c v1 t1 v2 t2 m b o, sem_cmp c v1 t1 v2 t2 m <> Some (Vptr b o).
+Proof.
+  assert (BP: forall m c v1 v2 b o, cmp_ptr m c v1 v2 <> Some (Vptr b o)).
+  { unfold cmp_ptr; intros * H. destruct Archi.ptr64; eapply of_bool_ptr; eauto. }
+  unfold sem_cmp; intros * H. destruct (classify_cmp t1 t2);
+  try (destruct v1, v2; try destruct Archi.ptr64; try discriminate; eapply BP; eauto; fail).
+  eapply binarith_ptr; [ .. | exact H]; intros; simpl; try discriminate;
+  match goal with |- Some (Val.of_bool ?x) <> _ => destruct x; discriminate end.
+Qed.
+
+Definition additive (op: binary_operation) : bool :=
+  match op with Oadd | Osub => true | _ => false end.
+
+Lemma binary_ptr: forall ce op v1 t1 v2 t2 m b o,
+  sem_binary_operation ce op v1 t1 v2 t2 m = Some (Vptr b o) ->
+  additive op = true /\ ((exists o1, v1 = Vptr b o1) \/ (exists o2, v2 = Vptr b o2)).
+Proof.
+  intros * H.
+  destruct op; simpl in H;
+  try (exfalso; eapply compare_ptr; eauto; fail);
+  try (exfalso; eapply shift_ptr; eauto; fail);
+  try (exfalso; unfold sem_mul, sem_div, sem_mod, sem_and, sem_or, sem_xor in H;
+       eapply binarith_ptr; [ .. | exact H]; intros; simpl;
+       repeat match goal with |- context [if ?x then _ else _] => destruct x end;
+       discriminate);
+  split; auto.
+- unfold sem_add, sem_add_ptr_int, sem_add_ptr_long in H.
+  destruct (classify_add t1 t2);
+  try (destruct v1, v2; try destruct Archi.ptr64; try discriminate; inv H; eauto; fail).
+  exfalso. eapply binarith_ptr; [ .. | exact H]; intros; simpl; discriminate.
+- unfold sem_sub in H.
+  destruct (classify_sub t1 t2);
+  try (destruct v1, v2; try destruct Archi.ptr64;
+       repeat match type of H with (if ?x then _ else _) = _ => destruct x end;
+       try discriminate; inv H; eauto; fail).
+  exfalso. eapply binarith_ptr; [ .. | exact H]; intros; simpl; discriminate.
+Qed.
+
+(** ** Expressions *)
+
+(** The l-values that are read when [a] is evaluated. *)
+
+Fixpoint loaded (lv: bool) (a: expr) : list expr :=
+  match a with
+  | Evar _ ty => if lv || negb (loads ty) then nil else a :: nil
+  | Ederef a1 ty => (if lv || negb (loads ty) then nil else a :: nil) ++ loaded false a1
+  | Efield a1 _ ty => (if lv || negb (loads ty) then nil else a :: nil) ++ loaded true a1
+  | Eaddrof a1 _ => loaded true a1
+  | Eunop _ a1 _ | Ecast a1 _ => loaded false a1
+  | Ebinop _ a1 a2 _ => loaded false a1 ++ loaded false a2
+  | _ => nil
+  end.
+
+Lemma roots_lv: forall a, loads (typeof a) = false -> roots false a = roots true a.
+Proof.
+  destruct a; simpl; intros H; auto; rewrite H; auto.
+Qed.
+
+Lemma addrs_lv: forall a, loads (typeof a) = false -> addrs false a = addrs true a.
+Proof.
+  destruct a; simpl; intros H; auto; rewrite H; auto.
+Qed.
+
+Section EXPR.
+
+Variables (ge: genv) (e: env) (le: temp_env) (m: mem).
+Variables (T P: block -> Prop).
+Variable hid: ident -> bool.
+
+Hypothesis MEM: confined T P m.
+Hypothesis TEMPS: forall id b o, le!id = Some (Vptr b o) -> ~ P b.
+Hypothesis VARS: forall id b ty, e!id = Some (b, ty) -> ~ T b /\ (P b <-> hid id = true).
+Hypothesis GLOBALS: forall id b, Genv.find_symbol ge id = Some b -> ~ T b /\ ~ P b.
+
+(** The variable or temporary [q] holds a pointer to [b]. *)
+
+Definition holds (q: place) (b: block) : Prop :=
+  match q with
+  | PTemp id => exists o, le!id = Some (Vptr b o)
+  | PVar id => exists b' ty, e!id = Some (b', ty) /\ ptr_in m b' b
+  end.
+
+Definition open (l: list ident) : Prop := forall id, In id l -> hid id = false.
+
+Definition from_roots (l: list place) (b: block) : Prop :=
+  T b -> exists q, In q l /\ holds q b.
+
+Definition from_addrs (l: list ident) (b: block) : Prop :=
+  P b -> exists id ty, In id l /\ e!id = Some (b, ty).
+
+Definition based (a: expr) (b: block) : Prop :=
+  forall q, var_base a = Some q -> exists id, q = PVar id
+    /\ ((exists ty, e!id = Some (b, ty)) \/ (e!id = None /\ ~ T b /\ ~ P b)).
+
+Lemma based_not_tracked: forall a b q, based a b -> var_base a = Some q -> ~ T b.
+Proof.
+  intros a b q B V. destruct (B _ V) as (id & _ & [(ty & X) | (_ & X & _)]); auto.
+  apply VARS in X. tauto.
+Qed.
+
+Lemma open_app: forall l1 l2, open (l1 ++ l2) -> open l1 /\ open l2.
+Proof. unfold open; intros; split; intros; apply H; apply in_app_iff; auto. Qed.
+
+Lemma open_not_hidden: forall l b, open l -> from_addrs l b -> ~ P b.
+Proof.
+  intros l b O F X. destruct (F X) as (id & ty & I & Y).
+  apply VARS in Y. destruct Y as [_ [Y _]]. rewrite (O _ I) in Y. intuition congruence.
+Qed.
+
+Theorem eval_origin:
+  (forall a v, eval_expr ge e le m a v -> open (derefs a) -> forall b o, v = Vptr b o ->
+     from_roots (roots false a) b /\ from_addrs (addrs false a) b
+     /\ (loads (typeof a) = false -> based a b))
+  /\ (forall a b o bf, eval_lvalue ge e le m a b o bf -> open (derefs a) ->
+     from_roots (roots true a) b /\ from_addrs (addrs true a) b /\ based a b).
+Proof.
+  assert (NB: forall a b, var_base a = None -> based a b)
+    by (intros a b H q V; congruence).
+  apply eval_expr_lvalue_ind; intros; try discriminate.
+- (* temporary *)
+  subst. split; [ | split]; auto.
+  + intros _. exists (PTemp id); simpl; eauto.
+  + intros X. exfalso. eapply TEMPS; eauto.
+- (* address of *)
+  inv H2. destruct (H0 H1) as (A & B & C). split; [ | split]; auto.
+- (* unary *)
+  subst. exfalso; eapply unary_ptr; eauto.
+- (* binary *)
+  subst. simpl in H4. apply open_app in H4. destruct H4 as [O1 O2].
+  apply binary_ptr in H3. destruct H3 as [AD H3].
+  assert (R: roots false (Ebinop op a1 a2 ty) = roots false a1 ++ roots false a2)
+    by (destruct op; try discriminate AD; auto).
+  assert (S: addrs false (Ebinop op a1 a2 ty) = addrs false a1 ++ addrs false a2)
+    by (destruct op; try discriminate AD; auto).
+  rewrite R, S. split; [ | split]; auto.
+  + intros X. destruct H3 as [(o1 & ->) | (o2 & ->)].
+    * destruct (H0 O1 _ _ eq_refl) as (A & _). destruct (A X) as (q & Q & Y).
+      exists q; split; auto. apply in_app_iff; auto.
+    * destruct (H2 O2 _ _ eq_refl) as (A & _). destruct (A X) as (q & Q & Y).
+      exists q; split; auto. apply in_app_iff; auto.
+  + intros X. destruct H3 as [(o1 & ->) | (o2 & ->)].
+    * destruct (H0 O1 _ _ eq_refl) as (_ & A & _). destruct (A X) as (id & t & Q & Y).
+      exists id, t; split; auto. apply in_app_iff; auto.
+    * destruct (H2 O2 _ _ eq_refl) as (_ & A & _). destruct (A X) as (id & t & Q & Y).
+      exists id, t; split; auto. apply in_app_iff; auto.
+- (* cast *)
+  subst. apply cast_ptr in H1. subst. destruct (H0 H2 _ _ eq_refl) as (A & B & C).
+  split; [ | split]; auto.
+- (* load *)
+  subst. destruct (H0 H2) as (A & B & C). inv H1.
+  + (* from memory *)
+    match goal with X: Mem.loadv _ _ _ = _ |- _ =>
+      apply loadv_load in X; apply load_ptr in X; rename X into L end.
+    assert (LD: loads (typeof a) = true) by (unfold loads; rewrite H3; auto).
+    destruct (MEM _ _ L) as (_ & NP & TP).
+    split; [ | split].
+    * intros X. specialize (TP X).
+      inv H; simpl in LD |- *; rewrite ?LD; simpl.
+      { exists (PVar id); simpl; split; auto. exists loc, ty; auto. }
+      { exfalso. apply GLOBALS in H4. tauto. }
+      { exfalso. simpl in H2. apply open_app in H2. destruct H2 as [O _].
+        simpl in B. eapply open_not_hidden; eauto. }
+      { simpl in C, H2. unfold based in C. simpl in C. destruct (var_base a0) as [q | ] eqn:VB.
+        - destruct (C _ eq_refl) as (x & -> & [(t & Y) | (_ & _ & Y)]); [ | contradiction].
+          exists (PVar x); simpl; split; auto. exists loc, t; auto.
+        - exfalso. apply open_app in H2. destruct H2 as [O _].
+          simpl in B. eapply open_not_hidden; eauto. }
+      { simpl in C, H2. unfold based in C. simpl in C. destruct (var_base a0) as [q | ] eqn:VB.
+        - destruct (C _ eq_refl) as (x & -> & [(t & Y) | (_ & _ & Y)]); [ | contradiction].
+          exists (PVar x); simpl; split; auto. exists loc, t; auto.
+        - exfalso. apply open_app in H2. destruct H2 as [O _].
+          simpl in B. eapply open_not_hidden; eauto. }
+    * intros X; contradiction.
+    * congruence.
+  + assert (LD: loads (typeof a) = false)
+      by (unfold loads; match goal with X: access_mode _ = _ |- _ => rewrite X; auto end).
+    rewrite roots_lv, addrs_lv; auto.
+  + assert (LD: loads (typeof a) = false)
+      by (unfold loads; match goal with X: access_mode _ = _ |- _ => rewrite X; auto end).
+    rewrite roots_lv, addrs_lv; auto.
+  + match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end.
+- (* local variable *)
+  split; [ | split].
+  + intros X. apply VARS in H. tauto.
+  + intros X. exists id, ty; simpl; auto.
+  + intros q V. simpl in V. inv V. exists id; split; eauto.
+- (* global variable *)
+  apply GLOBALS in H0. split; [ | split]; try (intro; tauto).
+  intros q V. simpl in V. inv V. exists id; split; auto.
+- (* pointer *)
+  simpl in H1. apply open_app in H1. destruct H1 as [O1 O2].
+  destruct (H0 O2 _ _ eq_refl) as (A & B & _). split; [ | split]; auto.
+- (* field of a structure *)
+  simpl in H4. apply open_app in H4. destruct H4 as [O1 O2].
+  assert (LD: loads (typeof a) = false) by (rewrite H1; auto).
+  destruct (H0 O2 _ _ eq_refl) as (A & B & C).
+  rewrite roots_lv in A by auto. rewrite addrs_lv in B by auto. specialize (C LD).
+  split; [ | split]; auto. simpl. destruct (var_base a) as [q | ] eqn:VB; auto.
+  intros X. exfalso. eapply based_not_tracked; eauto.
+- (* field of a union *)
+  simpl in H4. apply open_app in H4. destruct H4 as [O1 O2].
+  assert (LD: loads (typeof a) = false) by (rewrite H1; auto).
+  destruct (H0 O2 _ _ eq_refl) as (A & B & C).
+  rewrite roots_lv in A by auto. rewrite addrs_lv in B by auto. specialize (C LD).
+  split; [ | split]; auto. simpl. destruct (var_base a) as [q | ] eqn:VB; auto.
+  intros X. exfalso. eapply based_not_tracked; eauto.
+Qed.
+
+(** ** Every access is seen *)
+
+Lemma accessed_roots: forall a, regular a = true -> is_lvalue a = true -> var_base a = None ->
+  incl (roots true a) (accessed a).
+Proof.
+  induction a; simpl; intros R L V; try discriminate.
+- apply incl_refl.
+- apply andb_true_iff in R. destruct R as [R1 R2]. rewrite V. auto.
+Qed.
+
+(** An l-value of a tracked block is reached through a variable in [accessed]. *)
+
+Lemma access_seen: forall a b o bf, eval_lvalue ge e le m a b o bf ->
+  open (derefs a) -> regular a = true -> T b ->
+  exists q, In q (accessed a) /\ holds q b.
+Proof.
+  intros * EV O R X. destruct (proj2 eval_origin _ _ _ _ EV O) as (A & _ & C).
+  destruct (var_base a) eqn:V.
+- exfalso. eapply based_not_tracked; eauto.
+- destruct (A X) as (q & Q & H). exists q; split; auto.
+  apply accessed_roots; auto. inv EV; auto.
+Qed.
+
+Lemma loads_seen: forall a lv, open (derefs a) -> regular a = true ->
+  forall a' b o bf, In a' (loaded lv a) -> eval_lvalue ge e le m a' b o bf -> T b ->
+  exists q, In q (uses lv a) /\ holds q b.
+Proof.
+  induction a; simpl; intros lv O R a' l o bf I EV X; try contradiction.
+- (* variable *)
+  destruct (lv || negb (loads t)); simpl in I; [contradiction | ].
+  destruct I as [<- | []].
+  destruct (access_seen _ _ _ _ EV O R X) as (q & Q & H). contradiction.
+- (* dereference *)
+  apply in_app_iff in I. destruct I as [I | I].
+  + destruct (lv || negb (loads t)); simpl in I; [contradiction | ].
+    destruct I as [<- | []].
+    destruct (access_seen _ _ _ _ EV O R X) as (q & Q & H).
+    exists q; split; auto. apply in_app_iff; auto.
+  + apply open_app in O. destruct O as [_ O].
+    destruct (IHa _ O R _ _ _ _ I EV X) as (q & Q & H).
+    exists q; split; auto. apply in_app_iff; auto.
+- eauto.
+- destruct (IHa _ O R _ _ _ _ I EV X) as (q & Q & H).
+  exists q; split; auto. apply in_app_iff; auto.
+- apply open_app in O. destruct O as [O1 O2]. apply andb_true_iff in R. destruct R as [R1 R2].
+  apply in_app_iff in I. destruct I as [I | I];
+  [destruct (IHa1 _ O1 R1 _ _ _ _ I EV X) as (q & Q & H)
+  | destruct (IHa2 _ O2 R2 _ _ _ _ I EV X) as (q & Q & H)];
+  (exists q; split; auto; rewrite !in_app_iff; auto).
+- destruct (IHa _ O R _ _ _ _ I EV X) as (q & Q & H).
+  exists q; split; auto. apply in_app_iff; auto.
+- (* field *)
+  apply in_app_iff in I. destruct I as [I | I].
+  + destruct (lv || negb (loads t)); simpl in I; [contradiction | ].
+    destruct I as [<- | []].
+    destruct (access_seen _ _ _ _ EV O R X) as (q & Q & H).
+    exists q; split; auto. apply in_app_iff; auto.
+  + apply open_app in O. destruct O as [_ O]. apply andb_true_iff in R. destruct R as [_ R].
+    destruct (IHa _ O R _ _ _ _ I EV X) as (q & Q & H).
+    exists q; split; auto. apply in_app_iff; auto.
+Qed.
+
+End EXPR.

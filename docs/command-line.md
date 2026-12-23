@@ -115,8 +115,14 @@ right. [The design](milestone-1.md) explains what that covers. In particular:
   rejected.
 - Leaks, null pointers and array bounds are not checked.
 
+`report_no_access` adds that no statement accesses the memory of a released resource, even
+through a copy of the pointer that nobody tracked. It needs more from the functions marked
+`trust`: they must not keep copies of tracked pointers. That is proved for `malloc` and `free`,
+and [assumed for all others](milestone-1.md#nothing-escapes).
+
 **Rejected** does not mean that the program is wrong. The checker handles a small part of C:
-no `switch` or `goto`, and no tracked pointers in global variables or on the heap.
+no `switch` or `goto`, no tracked pointers in global variables or on the heap, and none in a
+local variable whose address is stored or passed to a function with a claim.
 
 The entry point must be `int f(void)`, because CompCert gives no meaning to a program that
 starts in any other way. The theorem would then hold for no reason, so the tool rejects it.
@@ -133,7 +139,7 @@ about whole programs, and says nothing about functions on their own.
 | The reader of `clightgen` files, [`clight_file.ml`](../cli/clight_file.ml) | Trusted, and tested: see below |
 | The reader of signature files, and the printer | Trusted |
 | `clightgen`, and the C preprocessor | Trusted |
-| Signatures marked `trust` | Trusted |
+| Signatures marked `trust`, and that these functions keep no copies of tracked pointers | Trusted, except the second for `malloc` and `free`, where it is proved |
 
 The reader accepts only what `clightgen` writes, and stops at anything else. The tests have
 Rocq prove, for several files, that the tool and Rocq read the same program.

@@ -18,8 +18,8 @@
 
   The checker also rejects code that the monitor cannot follow, such as pointers
   stored in memory. These restrictions are not needed by [check_sound], which is
-  relative to what the monitor sees. They are there so that what it does not see
-  is not silently accepted, and no theorem states that they are sufficient. *)
+  relative to what the monitor sees. [Escape] proves that they are sufficient: the
+  monitor sees every pointer to a tracked resource. *)
 
 From compcert Require Import Coqlib Maps AST Values Memory Globalenvs Smallstep.
 From compcert Require Import Ctypes Cop Clight.
@@ -74,6 +74,193 @@ Definition store_ok (E: penv) (e: env) (a1 a2: expr) : bool :=
       end
   end.
 
+(** ** Variables whose address leaks
+
+  A tracked pointer may be kept in a local variable, but then the variable's address
+  must not get out of sight: a pointer to it would be another way to reach what it
+  holds. [Escape] proves that the restrictions below are sufficient for that. *)
+
+(** [addrs lv a]: the variables that the value of [a] may point to. With [lv = true],
+  [a] is taken as an l-value, that is, its address. *)
+
+Fixpoint addrs (lv: bool) (a: expr) : list ident :=
+  match a with
+  | Evar id ty => if lv || negb (loads ty) then id :: nil else nil
+  | Ederef a ty => if lv || negb (loads ty) then addrs false a else nil
+  | Efield a _ ty => if lv || negb (loads ty) then addrs true a else nil
+  | Eaddrof a _ => addrs true a
+  | Ecast a _ => addrs false a
+  | Ebinop (Oadd | Osub) a b _ => addrs false a ++ addrs false b
+  | _ => nil
+  end.
+
+(** The variables that [a] may access through a pointer to them. *)
+
+Fixpoint derefs (a: expr) : list ident :=
+  match a with
+  | Ederef a _ => addrs false a ++ derefs a
+  | Efield a _ _ =>
+      match var_base a with Some _ => nil | None => addrs true a end ++ derefs a
+  | Eaddrof a _ | Eunop _ a _ | Ecast a _ => derefs a
+  | Ebinop _ a b _ => derefs a ++ derefs b
+  | _ => nil
+  end.
+
+(** Fields are selected from l-values only, as in the code that clightgen writes. *)
+
+Definition is_lvalue (a: expr) : bool :=
+  match a with Evar _ _ | Ederef _ _ | Efield _ _ _ => true | _ => false end.
+
+Fixpoint regular (a: expr) : bool :=
+  match a with
+  | Efield a _ _ => is_lvalue a && regular a
+  | Ederef a _ | Eaddrof a _ | Eunop _ a _ | Ecast a _ => regular a
+  | Ebinop _ a b _ => regular a && regular b
+  | _ => true
+  end.
+
+Definition exprs_of (s: statement) : list expr :=
+  match s with
+  | Sset _ a | Sreturn (Some a) | Sifthenelse a _ _ | Sswitch a _ => a :: nil
+  | Sassign a1 a2 => a1 :: a2 :: nil
+  | Scall _ a al => a :: al
+  | _ => nil
+  end.
+
+Definition copied (ty: type) : bool :=
+  match access_mode ty with By_copy => true | _ => false end.
+
+(** The argument whose resource the result has. *)
+
+Definition source (r: rmode) : option nat :=
+  match r with RMoveOf n | RBorrowOf n => Some n | _ => None end.
+
+(** The variables whose address [s] may leak. Passing it to a primitive is no leak,
+  unless the primitive stores that argument in the structure it returns. *)
+
+Definition shown (sp: spec) (e: env) (s: statement) : list ident :=
+  match s with
+  | Sset _ a | Sreturn (Some a) => derefs a ++ addrs false a
+  | Sassign a1 a2 =>
+      derefs a1 ++ derefs a2 ++ (if copied (typeof a1) then nil else addrs false a2)
+  | Scall _ a al =>
+      derefs a ++ flat_map derefs al ++
+      match callee sp e a with
+      | Some sg =>
+          match sig_out sg, source (sig_result sg) with
+          | Some _, Some j =>
+              match nth_error al j with Some a => addrs false a | None => nil end
+          | _, _ => nil
+          end
+      | None => flat_map (addrs false) al
+      end
+  | Sifthenelse a _ _ | Sswitch a _ => derefs a
+  | _ => nil
+  end.
+
+Fixpoint shown_in (sp: spec) (e: env) (s: statement) (t: PTree.t unit) : PTree.t unit :=
+  let t := fold_left (fun t id => PTree.set id tt t) (shown sp e s) t in
+  match s with
+  | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 =>
+      shown_in sp e s1 (shown_in sp e s2 t)
+  | _ => t
+  end.
+
+(** The variables that may hold tracked pointers. Nothing is proved about this set, as
+  the checker verifies at each statement that it is respected. *)
+
+Definition hidden_in (sp: spec) (e: env) (s: statement) : ident -> bool :=
+  let t := shown_in sp e s (PTree.empty _) in
+  fun id => match t!id with Some _ => false | None => true end.
+
+(** Two variables with the same abstract handle hold the same resource only if that
+  handle is still usable. So a value that may come from both needs that. *)
+
+Definition place_eq (p q: place) : {p = q} + {p <> q}.
+Proof. decide equality; apply peq. Defined.
+
+Definition is_tracked (E: penv) (p: place) : bool :=
+  match lookup E p with Some _ => true | None => false end.
+
+Definition sure (E: penv) (L: ledger) (a: expr) : bool :=
+  match filter (is_tracked E) (roots false a) with
+  | nil => true
+  | p :: l =>
+      forallb (fun q => proj_sumbool (place_eq p q)) l
+      || match lookup E p with Some h => usableb L h | None => false end
+  end.
+
+(** The result of a primitive has a handle if its signature says where it comes from. *)
+
+Definition fits_result (sg: fsig) : bool :=
+  match sig_result sg with
+  | RMoveOf n => match nth_error (sig_params sg) n with Some PMove => true | _ => false end
+  | RBorrowOf n =>
+      match nth_error (sig_params sg) n with Some (PBorrow | PMove) => true | _ => false end
+  | _ => true
+  end.
+
+(** Whether a tracked pointer stored by [a1 = a2] stays in sight. *)
+
+Definition store_hidden (hidden: ident -> bool) (E: penv) (L: ledger) (a1 a2: expr) : bool :=
+  match handle_of E a2 with
+  | None => true
+  | Some h =>
+      match var_base a1 with
+      | Some (PVar id) =>
+          hidden id &&
+          match a1 with
+          | Evar _ _ => true
+          | _ => negb (is_tracked E (PVar id)) || usableb L h
+          end
+      | _ => false
+      end
+  end.
+
+Definition names_function (a: expr) : bool :=
+  match typeof a with Tfunction _ _ _ => true | _ => false end.
+
+(** The variable passed as argument [n] has the type that the callee [a] writes. *)
+
+Definition out_fits (a: expr) (al: list expr) (n: nat) : bool :=
+  match typeof a, nth_error al n with
+  | Tfunction targs _ _, Some (Eaddrof (Evar _ ty) _) =>
+      match nth_error targs n with
+      | Some (Tpointer ty' _) => proj_sumbool (type_eq ty ty')
+      | _ => false
+      end
+  | _, _ => false
+  end.
+
+Definition none_hidden (hidden: ident -> bool) (l: list ident) : bool :=
+  forallb (fun id => negb (hidden id)) l.
+
+(** What [exec] requires of every statement so that no tracked pointer escapes. *)
+
+Definition contained (sp: spec) (e: env) (hidden: ident -> bool) (E: penv) (L: ledger)
+                     (s: statement) : bool :=
+  none_hidden hidden (shown sp e s) && forallb regular (exprs_of s) &&
+  match s with
+  | Sset _ a | Sreturn (Some a) => sure E L a
+  | Sassign a1 a2 =>
+      sure E L a2 && store_hidden hidden E L a1 a2 &&
+      (negb (copied (typeof a1)) || match var_base a2 with Some _ => true | None => false end)
+  | Scall _ a al =>
+      forallb (sure E L) al &&
+      match callee sp e a with
+      | Some sg =>
+          names_function a && fits_result sg &&
+          match sig_out sg with
+          | None => true
+          | Some n =>
+              match out_var e al n with Some id => hidden id | None => false end
+              && out_fits a al n
+          end
+      | None => true
+      end
+  | _ => true
+  end.
+
 (** ** The checker *)
 
 (** Why a check failed. The proofs do not look at this: it is only for messages. *)
@@ -83,6 +270,7 @@ Inductive reason : Type :=
   | LoadsPointer       (**r loads a pointer from memory, or makes one from an integer *)
   | SeveralPointers    (**r an expression that could be one of several tracked pointers *)
   | StoresPointer      (**r stores a tracked pointer outside a local variable *)
+  | Leaks              (**r a tracked pointer in a variable whose address leaks *)
   | WrongArguments     (**r a call that does not fit the signature *)
   | NoSignature        (**r a call to a function without one *)
   | Unsupported        (**r a kind of statement the checker does not handle *)
@@ -184,6 +372,8 @@ Definition max_iterations : nat := 50.
 (** Keep [simpl] from unrolling the search. *)
 
 Arguments iterate : simpl never.
+Arguments contained : simpl never.
+Arguments guard : simpl never.
 
 (** What stays the same while a function is checked. *)
 
@@ -192,6 +382,7 @@ Record job : Type := mk_job {
   trusted : spec;
   claims : spec;
   local_env : env;
+  hidden : ident -> bool;      (**r the variables that may hold tracked pointers *)
   pinned_res : option resource;
   on_return : option handle -> ledger -> answer
 }.
@@ -213,6 +404,17 @@ Definition why_not_call (e: env) (E: penv) (sg: fsig) (al: list expr) : reason :
        else LoadsPointer
   else WrongArguments.
 
+Definition why_not_contained (e: env) (E: penv) (L: ledger) (s: statement) : reason :=
+  let several al := if forallb (sure E L) al then Leaks else SeveralPointers in
+  match s with
+  | Sset _ a | Sreturn (Some a) => several (a :: nil)
+  | Sassign a1 a2 =>
+      if match handle_of E a2 with None => copied (typeof a1) | Some _ => local_base e a1 end
+      then several (a2 :: nil) else StoresPointer
+  | Scall _ _ al => several al
+  | _ => Leaks
+  end.
+
 (** [exec J d s K Kb Kc] checks statement [s], at loop depth [d], where [K], [Kb]
   and [Kc] check what follows its normal end, [break] and [continue]. *)
 
@@ -220,6 +422,7 @@ Fixpoint exec (J: job) (d: nat) (s: statement) (K Kb Kc: check_cont) : check_con
   fun E L =>
   let e := local_env J in
   let bad w := mk_error w (Some s) E L in
+  guard (contained (trusted J) e (hidden J) E L s) (bad (why_not_contained e E L s))
   match s with
   | Sskip => K E L
   | Sset id a =>
@@ -288,7 +491,8 @@ Fixpoint locals (vars: list (ident * type)) (e: env) : env :=
 
 Definition check_body (n: nat) (sp cl: spec) (f: function) (pin: option resource)
     (R: option handle -> ledger -> answer) (lp: list (option handle)) (A: ledger) : answer :=
-  exec (mk_job n sp cl (locals (fn_vars f) empty_env) pin R) O (fn_body f)
+  let e := locals (fn_vars f) empty_env in
+  exec (mk_job n sp cl e (hidden_in sp e (fn_body f)) pin R) O (fn_body f)
        (fun _ => R None) fail_cont fail_cont
        (bind_params (fn_params f) lp penv_empty) A.
 
@@ -409,8 +613,11 @@ Hypothesis CLAIMS: check_claims n sp cl p = true.
 
 Definition pin_of (C: context) : option resource := option_map fst (pin C).
 
-Definition job_of (e0: env) (C: context) (R: option handle -> ledger -> answer) : job :=
-  mk_job n sp cl e0 (pin_of C) R.
+Definition hidden_of (f: function) : ident -> bool :=
+  hidden_in sp (locals (fn_vars f) empty_env) (fn_body f).
+
+Definition job_of (f: function) (e0: env) (C: context) (R: option handle -> ledger -> answer) : job :=
+  mk_job n sp cl e0 (hidden_of f) (pin_of C) R.
 
 (** What the checker verified about a loop: from the invariant [I], the body is
   accepted, where [K] is what follows the loop. *)
@@ -456,7 +663,7 @@ Inductive stack (L: ledger) :
   | stack_call: forall C R fl optid f e0 e le k E Ea A2 rh rr K Kb Kc r la pn oc A3,
       agree e0 e ->
       stack L C R (call_cont k) fl ->
-      follows (job_of e0 C R) k K Kb Kc ->
+      follows (job_of f e0 C R) k K Kb Kc ->
       rel C rh rr A2 L -> erel rh A2 Ea E ->
       Forall (fun oh => match oh with Some h => known A2 h | None => True end) la ->
       pin_means rh rr A2 la r pn ->
@@ -472,7 +679,7 @@ Inductive nested (L: ledger) : cont -> list frame -> Prop :=
   | nested_first: forall optid f e0 e le k r E Ea A K Kb Kc C R fl,
       agree e0 e ->
       stack L C R (call_cont k) fl ->
-      follows (job_of e0 C R) k K Kb Kc ->
+      follows (job_of f e0 C R) k K Kb Kc ->
       stands_for C Ea A (set_opt optid r E) L ->
       K Ea A = Pass ->
       nested L (Kcall optid f e le k) (Primitive r :: Followed E :: fl)
@@ -487,16 +694,16 @@ Inductive good : mstate -> Prop :=
   | good_body: forall f s k e0 e le m E al L Ea A d K Kb Kc C R fl,
       agree e0 e ->
       stack L C R (call_cont k) fl ->
-      follows (job_of e0 C R) k K Kb Kc ->
+      follows (job_of f e0 C R) k K Kb Kc ->
       stands_for C Ea A E L ->
-      exec (job_of e0 C R) d s K Kb Kc Ea A = Pass ->
+      exec (job_of f e0 C R) d s K Kb Kc Ea A = Pass ->
       good (State f s k e le m, mk_ghost (Followed E) fl al None, L)
   | good_loop: forall f s1 s2 k e0 e le m E al L d K Kb Kc I C R fl,
       agree e0 e ->
       stack L C R (call_cont k) fl ->
-      follows (job_of e0 C R) k K Kb Kc ->
+      follows (job_of f e0 C R) k K Kb Kc ->
       stands_for C (fst I) (snd I) E L ->
-      loop_accepted (job_of e0 C R) d s1 s2 K I ->
+      loop_accepted (job_of f e0 C R) d s1 s2 K I ->
       good (State f (Sloop s1 s2) k e le m, mk_ghost (Followed E) fl al None, L)
   | good_call: forall f vargs k m al L A C R fl lp rh rr,
       is_call_cont k ->
@@ -688,7 +895,7 @@ Proof.
   match goal with X: agree _ _ |- _ => rename X into AG end.
   match goal with X: stands_for _ _ _ _ _ |- _ => rename X into SF end.
   match goal with X: exec _ _ _ _ _ _ _ _ = Pass |- _ => rename X into CK end.
-  destruct s0; simpl in CK; try discriminate.
+  destruct s0; simpl in CK; apply guard_pass in CK; destruct CK as [_ CK]; try discriminate.
 - split_checks. destruct (uses_ok _ _ _ _ _ _ _ _ SF ABS) as (L' & rh & rr & U & _).
   simpl. unfold bind, ret. rewrite U. discriminate.
 - split_checks. destruct (uses_ok _ _ _ _ _ _ _ _ SF ABS) as (L' & rh & rr & U & _).
@@ -734,7 +941,7 @@ Proof. induction k; simpl; auto. Qed.
 (** The call itself: the callee starts in a good state. *)
 
 Lemma good_claim_call: forall C R fl optid f0 e0 e le k E Ea A L K Kb Kc a al sg f res A' vargs m,
-  agree e0 e -> stack L C R (call_cont k) fl -> follows (job_of e0 C R) k K Kb Kc ->
+  agree e0 e -> stack L C R (call_cont k) fl -> follows (job_of f0 e0 C R) k K Kb Kc ->
   stands_for C Ea A E L ->
   length (sig_params sg) = length al -> forallb (single Ea) al = true ->
   check_claim n sp cl f sg = true ->
@@ -786,7 +993,7 @@ Proof.
   match goal with X: exec _ _ _ _ _ _ _ _ = Pass |- _ => rename X into CK end.
   match goal with X: stack _ _ _ _ _ |- _ => rename X into SK end.
   inv ST; try (match goal with X: _ \/ _ |- _ => destruct X; subst end);
-  simpl in CK; try discriminate CK.
+  simpl in CK; apply guard_pass in CK; destruct CK as [_ CK]; try discriminate CK.
   + (* assign *)
     split_checks. destruct (uses_ok _ _ _ _ _ _ _ _ SF ABS) as (L1 & rh & rr & U & R1 & X & RS).
     simpl in GS. unfold bind, ret in GS. rewrite U in GS. inv GS.

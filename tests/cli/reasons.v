@@ -94,6 +94,7 @@ Definition _ignores : ident := $"ignores".
 Definition _keeps_last : ident := $"keeps_last".
 Definition _list : ident := $"list".
 Definition _loads : ident := $"loads".
+Definition _loads_as_integer : ident := $"loads_as_integer".
 Definition _main : ident := $"main".
 Definition _malloc : ident := $"malloc".
 Definition _next : ident := $"next".
@@ -362,6 +363,39 @@ Definition f_loads := {|
     (Sreturn (Some (Efield
                      (Ederef (Etempvar _q (tptr (Tstruct _list noattr)))
                        (Tstruct _list noattr)) _value tint)))))
+|}.
+
+Definition f_loads_as_integer := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_p, (tptr (Tstruct _list noattr))) :: nil);
+  fn_temps := ((_x, tlong) :: (_q, (tptr tlong)) :: (_t'1, (tptr tvoid)) ::
+               nil);
+  fn_body :=
+(Ssequence
+  (Sset _q
+    (Ecast
+      (Eaddrof (Evar _p (tptr (Tstruct _list noattr)))
+        (tptr (tptr (Tstruct _list noattr)))) (tptr tlong)))
+  (Ssequence
+    (Ssequence
+      (Scall (Some _t'1)
+        (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+        ((Econst_int (Int.repr 16) tint) :: nil))
+      (Sassign (Evar _p (tptr (Tstruct _list noattr)))
+        (Etempvar _t'1 (tptr tvoid))))
+    (Ssequence
+      (Sset _x (Ederef (Etempvar _q (tptr tlong)) tlong))
+      (Ssequence
+        (Scall None
+          (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+          ((Evar _p (tptr (Tstruct _list noattr))) :: nil))
+        (Ssequence
+          (Scall None
+            (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+            ((Etempvar _x tlong) :: nil))
+          (Sreturn (Some (Econst_int (Int.repr 0) tint))))))))
 |}.
 
 Definition f_from_integer := {|
@@ -858,6 +892,7 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_stores_in_global, Gfun(Internal f_stores_in_global)) ::
  (_stores_in_memory, Gfun(Internal f_stores_in_memory)) ::
  (_loads, Gfun(Internal f_loads)) ::
+ (_loads_as_integer, Gfun(Internal f_loads_as_integer)) ::
  (_from_integer, Gfun(Internal f_from_integer)) ::
  (_no_signature, Gfun(Internal f_no_signature)) ::
  (_through_pointer, Gfun(Internal f_through_pointer)) ::
@@ -877,27 +912,28 @@ Definition public_idents : list ident :=
 (_main :: _passes_as_untracked :: _ignores :: _returns_other ::
  _returns_freed :: _returns_borrow :: _frees_borrow :: _two_in_one ::
  _keeps_last :: _uses_goto :: _uses_switch :: _through_pointer ::
- _no_signature :: _from_integer :: _loads :: _stores_in_memory ::
- _stores_in_global :: _free_in_loop :: _free_in_one_branch :: _double_free ::
- _use_after_free :: _good :: _global :: _abs :: _free :: _malloc ::
- ___builtin_debug :: ___builtin_write32_reversed ::
- ___builtin_write16_reversed :: ___builtin_read32_reversed ::
- ___builtin_read16_reversed :: ___builtin_fnmsub :: ___builtin_fnmadd ::
- ___builtin_fmsub :: ___builtin_fmadd :: ___builtin_fmin ::
- ___builtin_fmax :: ___builtin_expect :: ___builtin_unreachable ::
- ___builtin_va_end :: ___builtin_va_copy :: ___builtin_va_arg ::
- ___builtin_va_start :: ___builtin_membar :: ___builtin_annot_intval ::
- ___builtin_annot :: ___builtin_sel :: ___builtin_memcpy_aligned ::
- ___builtin_sqrt :: ___builtin_fsqrt :: ___builtin_fabsf ::
- ___builtin_fabs :: ___builtin_ctzll :: ___builtin_ctzl :: ___builtin_ctz ::
- ___builtin_clzll :: ___builtin_clzl :: ___builtin_clz ::
- ___builtin_bswap16 :: ___builtin_bswap32 :: ___builtin_bswap ::
- ___builtin_bswap64 :: ___builtin_ais_annot :: ___compcert_i64_umulh ::
- ___compcert_i64_smulh :: ___compcert_i64_sar :: ___compcert_i64_shr ::
- ___compcert_i64_shl :: ___compcert_i64_umod :: ___compcert_i64_smod ::
- ___compcert_i64_udiv :: ___compcert_i64_sdiv :: ___compcert_i64_utof ::
- ___compcert_i64_stof :: ___compcert_i64_utod :: ___compcert_i64_stod ::
- ___compcert_i64_dtou :: ___compcert_i64_dtos :: ___compcert_va_composite ::
+ _no_signature :: _from_integer :: _loads_as_integer :: _loads ::
+ _stores_in_memory :: _stores_in_global :: _free_in_loop ::
+ _free_in_one_branch :: _double_free :: _use_after_free :: _good ::
+ _global :: _abs :: _free :: _malloc :: ___builtin_debug ::
+ ___builtin_write32_reversed :: ___builtin_write16_reversed ::
+ ___builtin_read32_reversed :: ___builtin_read16_reversed ::
+ ___builtin_fnmsub :: ___builtin_fnmadd :: ___builtin_fmsub ::
+ ___builtin_fmadd :: ___builtin_fmin :: ___builtin_fmax ::
+ ___builtin_expect :: ___builtin_unreachable :: ___builtin_va_end ::
+ ___builtin_va_copy :: ___builtin_va_arg :: ___builtin_va_start ::
+ ___builtin_membar :: ___builtin_annot_intval :: ___builtin_annot ::
+ ___builtin_sel :: ___builtin_memcpy_aligned :: ___builtin_sqrt ::
+ ___builtin_fsqrt :: ___builtin_fabsf :: ___builtin_fabs ::
+ ___builtin_ctzll :: ___builtin_ctzl :: ___builtin_ctz :: ___builtin_clzll ::
+ ___builtin_clzl :: ___builtin_clz :: ___builtin_bswap16 ::
+ ___builtin_bswap32 :: ___builtin_bswap :: ___builtin_bswap64 ::
+ ___builtin_ais_annot :: ___compcert_i64_umulh :: ___compcert_i64_smulh ::
+ ___compcert_i64_sar :: ___compcert_i64_shr :: ___compcert_i64_shl ::
+ ___compcert_i64_umod :: ___compcert_i64_smod :: ___compcert_i64_udiv ::
+ ___compcert_i64_sdiv :: ___compcert_i64_utof :: ___compcert_i64_stof ::
+ ___compcert_i64_utod :: ___compcert_i64_stod :: ___compcert_i64_dtou ::
+ ___compcert_i64_dtos :: ___compcert_va_composite ::
  ___compcert_va_float64 :: ___compcert_va_int64 :: ___compcert_va_int32 ::
  nil).
 
