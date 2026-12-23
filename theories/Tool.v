@@ -5,7 +5,7 @@
   function, extracted to OCaml, with a parser and a printer around it. *)
 
 From compcert Require Import Coqlib Maps Errors AST Values Globalenvs Ctypes Clight.
-From Verown Require Import Ownership ClightMonitor Contract Checker Frames Escape.
+From Verown Require Import Ownership ClightMonitor Contract Checker Frames Escape Trust.
 
 Inductive verdict : Type :=
   | Good
@@ -115,6 +115,19 @@ Theorem report_no_access: forall sp cl p f s k e le m E fl al rs L B b r,
   B b = Some r ->
   is_live (own L) r = true.
 Proof. intros. eapply no_access_after_release with (cl := cl); eauto using report_checks. Qed.
+
+(** What the tool prints about trusted functions: it lists [assumptions], and nothing else is
+  assumed about copies of pointers. *)
+
+Theorem report_no_access_assuming: forall sp cl p f s k e le m E fl al rs L B b r,
+  accepted (report sp cl p) = true ->
+  (forall id fd sg, In (id, sg) (assumptions sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
+     honest_function (globalenv p) fd sg) ->
+  observed sp p (State f s k e le m, mk_ghost (Followed E) fl al rs, L) B ->
+  accesses (globalenv p) (State f s k e le m) b ->
+  B b = Some r ->
+  is_live (own L) r = true.
+Proof. intros. eapply report_no_access; eauto. eapply trust_sound; eauto. Qed.
 
 (** ** Making a program from what the parser read *)
 

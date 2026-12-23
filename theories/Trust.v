@@ -1,0 +1,170 @@
+(** * What is assumed of trusted functions
+
+  [Escape] assumes that trusted functions are [honest], and [Bodies] can prove it from
+  their bodies. This file finds out how much of it can be proved for a given program, and
+  lists what is left: [trust_sound] says that nothing else is assumed. The search itself is
+  not verified, and need not be: [ok_except] checks what it finds. *)
+
+From compcert Require Import Coqlib Maps AST Globalenvs Ctypes Cop Clight.
+From Verown Require Import ClightMonitor Frames Primitives Bodies.
+
+Definition ids : Type := PTree.t unit.
+Definition is_in (id: ident) (s: ids) : bool := match s!id with Some _ => true | None => false end.
+Definition ids_of (l: list ident) : ids := fold_left (fun s id => PTree.set id tt s) l (PTree.empty unit).
+
+(** ** Functions that a trusted function may call *)
+
+Fixpoint called (p: program) (s: statement) : list ident :=
+  match s with
+  | Scall _ a _ =>
+      match a with
+      | Evar id (Tfunction _ _ _) => id :: nil
+      | _ => match classify_fun (typeof a) with
+             | fun_case_f tys tres cc => functions_of p (Tfunction tys tres cc)
+             | _ => nil end
+      end
+  | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 => called p s1 ++ called p s2
+  | _ => nil
+  end.
+
+Fixpoint reach (n: nat) (p: program) (todo: list ident) (seen: ids) : ids :=
+  match n, todo with
+  | S n, _ :: _ =>
+      let new := ids_of (filter (fun id => negb (is_in id seen)) todo) in
+      let next := flat_map (fun x => match snd x with
+                                     | Gfun (Internal f) => if is_in (fst x) new then called p (fn_body f) else nil
+                                     | _ => nil end) (prog_defs p) in
+      reach n p next (fold_left (fun s x => PTree.set (fst x) tt s) (PTree.elements new) seen)
+  | _, _ => seen
+  end.
+
+(** ** Signatures for them
+
+  That of a claim, or one that says that pointers are not kept or returned. Whether a
+  result is new does not matter to those who call a helper. *)
+
+Definition helper_sig (cl: spec) (id: ident) (fd: fundef) : fsig :=
+  match fd with
+  | External EF_malloc _ _ _ => malloc_sig
+  | External EF_free _ _ _ => free_sig
+  | _ =>
+      match cl!id with
+      | Some sg => mk_fsig_out (sig_params sg)
+                     (match sig_result sg with ROwned => RNone | r => r end) (sig_out sg)
+      | None => mk_fsig (map (fun _ => PIgnore)
+                             (match type_of_fundef fd with Tfunction l _ _ => l | _ => nil end)) RNone
+      end
+  end.
+
+Definition helpers_in (sp cl: spec) (p: program) (s: ids) : spec :=
+  fold_left (fun t x => match snd x with
+      | Gfun fd => if is_in (fst x) s && negb (match sp!(fst x) with Some _ => true | None => false end)
+                   then PTree.set (fst x) (helper_sig cl (fst x) fd) t else t
+      | _ => t end) (prog_defs p) (PTree.empty fsig).
+
+(** ** Giving up on what fails
+
+  A trusted function that fails is assumed to be honest: its signature is trusted anyway.
+  A helper that fails is removed, and then its callers fail. *)
+
+Fixpoint prune (n: nat) (sp: spec) (p: program) (assumed: ids) (helpers: spec) : ids * spec :=
+  match n with
+  | O => (assumed, helpers)
+  | S n =>
+      let tab := with_helpers sp helpers in
+      match filter (fun x => negb (is_in (fst x) assumed || definition_ok tab p x)) (prog_defs p) with
+      | nil => (assumed, helpers)
+      | bad =>
+          let st := fold_left (fun st x =>
+              match sp!(fst x) with
+              | Some _ => (PTree.set (fst x) tt (fst st), snd st)
+              | None => (fst st, PTree.remove (fst x) (snd st)) end) bad (assumed, helpers) in
+          prune n sp p (fst st) (snd st)
+      end
+  end.
+
+Definition keys (sp: spec) : list ident := map fst (PTree.elements sp).
+
+Definition search (sp cl: spec) (p: program) : ids * spec :=
+  let n := S (length (prog_defs p)) in
+  let helpers := helpers_in sp cl p (reach n p (keys sp) (PTree.empty unit)) in
+  let st := prune n sp p (PTree.empty unit) helpers in
+  (* helpers of trusted functions that failed are not needed *)
+  let needed := reach n p (filter (fun id => negb (is_in id (fst st))) (keys sp)) (PTree.empty unit) in
+  (fst st, PTree_Properties.of_list
+             (filter (fun x => is_in (fst x) needed) (PTree.elements (snd st)))).
+
+(** ** The result *)
+
+(** The functions assumed to be honest, and the table used for the others. *)
+
+Definition trust (sp cl: spec) (p: program) : ids * spec :=
+  let st := search sp cl p in
+  if ok_except (fun id => is_in id (fst st)) (with_helpers sp (snd st)) p then st
+  else (ids_of (keys sp), PTree.empty fsig).
+
+Definition assumptions (sp cl: spec) (p: program) : list (ident * fsig) :=
+  let (assumed, helpers) := trust sp cl p in
+  flat_map (fun x => match snd x, with_helpers sp helpers (fst x) with
+                     | Gfun fd, Some (sg, _) =>
+                         if is_in (fst x) assumed || is_library fd then (fst x, sg) :: nil else nil
+                     | _, _ => nil end) (prog_defs p).
+
+(** To explain a failure: the first statement that fails, if it is one statement's fault. *)
+
+Fixpoint first_bad (ok: statement -> bool) (s: statement) : option statement :=
+  match s with
+  | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 =>
+      match first_bad ok s1 with Some r => Some r | None => first_bad ok s2 end
+  | _ => if ok s then None else Some s
+  end.
+
+Definition explain (sp cl: spec) (p: program) (id: ident) : option statement :=
+  match sp!id, (prog_defmap p)!id with
+  | Some sg, Some (Gfun (Internal f)) =>
+      let tab := with_helpers sp (snd (prune (S (length (prog_defs p))) sp p (PTree.empty unit)
+        (helpers_in sp cl p (reach (S (length (prog_defs p))) p (keys sp) (PTree.empty unit))))) in
+      let st := infer_function sg false (callees_in tab p) f in
+      first_bad (body_ok sg (get_vars st) (get_temp st) (callees_in tab p (get_vars st))) (fn_body f)
+  | _, _ => None
+  end.
+
+(** ** Soundness *)
+
+Lemma ids_of_in: forall l s id, In id l \/ is_in id s = true ->
+  is_in id (fold_left (fun s id => PTree.set id tt s) l s) = true.
+Proof.
+  induction l as [ | i l]; simpl; intros s id H.
+- destruct H; auto; contradiction.
+- apply IHl. unfold is_in in *. rewrite PTree.gsspec. destruct (peq id i); auto.
+  destruct H as [[H | H] | H]; auto; congruence.
+Qed.
+
+Lemma keys_in: forall sp id sg, sp!id = Some sg -> is_in id (ids_of (keys sp)) = true.
+Proof.
+  intros. apply ids_of_in. left. unfold keys. apply PTree.elements_correct in H.
+  apply (in_map fst) in H. exact H.
+Qed.
+
+Theorem trust_sound: forall sp cl p,
+  (forall id fd sg, In (id, sg) (assumptions sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
+     honest_function (globalenv p) fd sg) ->
+  honest sp p.
+Proof.
+  intros sp cl p A.
+  assert (B: honest_except (fun id => is_in id (fst (trust sp cl p)))
+               (with_helpers sp (snd (trust sp cl p))) p).
+  { intros id fd [sg h] IN TB AS. apply (A id); auto. unfold assumptions.
+    destruct (trust sp cl p) as [assumed helpers]. apply in_flat_map. exists (id, Gfun fd).
+    split; auto. simpl in *. rewrite TB, AS. left; auto. }
+  intros id sg b fd SP FS FP.
+  assert (TB: forall hs, with_helpers sp hs id = Some (sg, false))
+    by (intros; unfold with_helpers; rewrite SP; auto).
+  clear A. unfold trust in B. cbv zeta in B.
+  destruct (ok_except _ _ p) eqn:OK.
+- eapply table_honest; [exact OK | exact B | apply TB | exact FS | exact FP].
+- refine (B id fd _ _ (TB _) _).
+  + apply (in_prog_defmap (program_of_program p)). apply Genv.find_def_symbol.
+    exists b; split; auto. apply Genv.find_funct_ptr_iff; auto.
+  + cbn [fst]. rewrite (keys_in _ _ _ SP). reflexivity.
+Qed.

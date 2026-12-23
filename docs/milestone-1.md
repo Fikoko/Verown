@@ -107,10 +107,14 @@ are honest too, because the wrappers call them when a precondition fails. The pr
 the first checker accepts there, with those wrappers, never access released memory.
 
 This is only about copies of pointers. **That the signatures are right is still trusted**: if
-the signature says that a function borrows, nothing proves that it does not release. The check
-also has to be run in Rocq, for each program; the command-line tool does not do it yet. And it
-cannot prove a function that returns a new resource, such as a constructor: that has to be
+the signature says that a function borrows, nothing proves that it does not release. And the
+check cannot prove a function that returns a new resource, such as a constructor: that has to be
 a claim, checked by the first checker.
+
+[`Trust.v`](../theories/Trust.v) runs this check for any program, as the
+[command-line tool](command-line.md#what-a-verdict-means) does. It finds the functions that the
+primitives may call and gives them signatures, and gives up on what fails. `trust_sound` says that
+only the functions it lists are assumed to be honest.
 
 ### The first checker
 

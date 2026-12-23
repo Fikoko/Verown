@@ -928,7 +928,7 @@ Definition callees_in (tab: table) (p: program) (vars: ident -> option cls) (a: 
 
 Definition classes := PTree.t cls.
 
-Definition raise (id: ident) (c: cls) (t: classes) : classes :=
+Definition raise_class (id: ident) (c: cls) (t: classes) : classes :=
   PTree.set id (join c (match t!id with Some d => d | None => Clean end)) t.
 
 Section INFER.
@@ -945,18 +945,18 @@ Definition infer_call (optid: option ident) (al: list expr) (st: classes * class
   let sg' := fst x in
   let c := from_source sg (get_vars st) (get_temp st) sg' al in
   match sig_out sg' with
-  | None => match optid with Some id => (fst st, raise id c (snd st)) | None => st end
+  | None => match optid with Some id => (fst st, raise_class id c (snd st)) | None => st end
   | Some n => match nth_error al n with
-              | Some (Eaddrof (Evar x _) _) => (raise x c (fst st), snd st)
+              | Some (Eaddrof (Evar x _) _) => (raise_class x c (fst st), snd st)
               | _ => st end
   end.
 
 Fixpoint infer (s: statement) (st: classes * classes) : classes * classes :=
   match s with
-  | Sset id a => (fst st, raise id (class sg (get_vars st) (get_temp st) false a) (snd st))
+  | Sset id a => (fst st, raise_class id (class sg (get_vars st) (get_temp st) false a) (snd st))
   | Sassign a1 a2 =>
       match class sg (get_vars st) (get_temp st) true a1 with
-      | Local x => (raise x (flat (stored sg (get_vars st) (get_temp st) (typeof a1) a2)) (fst st), snd st)
+      | Local x => (raise_class x (flat (stored sg (get_vars st) (get_temp st) (typeof a1) a2)) (fst st), snd st)
       | _ => st
       end
   | Scall optid a al =>
@@ -1013,8 +1013,12 @@ Definition definition_ok (tab: table) (p: program) (x: ident * globdef fundef ty
   | _, _ => true
   end.
 
-Definition bodies_ok (tab: table) (p: program) : bool :=
-  forallb (definition_ok tab p) (prog_defs p).
+(** Functions in [assumed] are not checked. *)
+
+Definition ok_except (assumed: ident -> bool) (tab: table) (p: program) : bool :=
+  forallb (fun x => assumed (fst x) || definition_ok tab p x) (prog_defs p).
+
+Definition bodies_ok : table -> program -> bool := ok_except (fun _ => false).
 
 Definition is_library (fd: fundef) : bool :=
   match fd with
@@ -1029,9 +1033,11 @@ Definition unknown (tab: table) (p: program) : list ident :=
 
 (** What is still assumed. *)
 
-Definition library_honest (tab: table) (p: program) : Prop :=
-  forall id fd x, In (id, Gfun fd) (prog_defs p) -> tab id = Some x -> is_library fd = true ->
-    honest_function (globalenv p) fd (fst x).
+Definition honest_except (assumed: ident -> bool) (tab: table) (p: program) : Prop :=
+  forall id fd x, In (id, Gfun fd) (prog_defs p) -> tab id = Some x ->
+    assumed id || is_library fd = true -> honest_function (globalenv p) fd (fst x).
+
+Definition library_honest : table -> program -> Prop := honest_except (fun _ => false).
 
 (** *** Its proof *)
 
@@ -1198,20 +1204,23 @@ Proof.
   + left. intros b' b (n0 & o & X & _). congruence.
 Qed.
 
-Hypothesis OK: bodies_ok tab p = true.
-Hypothesis LIB: library_honest tab p.
+Variable assumed: ident -> bool.
+Hypothesis OK: ok_except assumed tab p = true.
+Hypothesis LIB: honest_except assumed tab p.
 
 Lemma all_honest: forall N id fd x,
   In (id, Gfun fd) (prog_defs p) -> tab id = Some x -> honest_for ge N fd x.
 Proof.
   induction N as [ | N IH]; intros id fd [sg h] IN TB.
 - intros T P k vargs m v m' j LJ KC R. replace j with O in R by lia. inv R.
-- pose proof OK as OK'. unfold bodies_ok in OK'. rewrite forallb_forall in OK'.
-  specialize (OK' _ IN). unfold definition_ok in OK'. simpl in OK'. rewrite TB in OK'.
+- pose proof OK as OK'. unfold ok_except in OK'. rewrite forallb_forall in OK'.
+  specialize (OK' _ IN). simpl in OK'.
   assert (H: honest_function ge fd sg -> honest_for ge (S N) fd (sg, h)).
   { intros HF T P k vargs m v m' j LJ KC R WC _. simpl in *. eapply HF; eauto. eapply runs_run_to; eauto. }
+  destruct (assumed id || is_library fd) eqn:AS; [apply H; apply (LIB _ _ _ IN TB AS) | ].
+  apply orb_false_iff in AS. destruct AS as [AS LB]. rewrite AS in OK'. simpl in OK'.
+  unfold definition_ok in OK'. simpl in OK'. rewrite TB in OK'.
   destruct fd as [f | ef targs tres cc]; [apply body_honest; auto | ].
-  destruct (is_library (External ef targs tres cc)) eqn:LB; [apply H; apply (LIB _ _ _ IN TB LB) | ].
   destruct ef; try discriminate LB; apply proj_sumbool_true in OK'; subst sg; apply H;
   [apply malloc_honest | apply free_honest].
 Qed.
@@ -1240,6 +1249,6 @@ Theorem bodies_honest: forall sp helpers p,
   bodies_ok (with_helpers sp helpers) p = true -> library_honest (with_helpers sp helpers) p ->
   honest sp p.
 Proof.
-  intros sp helpers p OK LIB id sg b fd SP FS FP. eapply table_honest; eauto.
+  intros sp helpers p OK LIB id sg b fd SP FS FP. eapply table_honest with (assumed := fun _ => false); eauto.
   unfold with_helpers. rewrite SP. reflexivity.
 Qed.

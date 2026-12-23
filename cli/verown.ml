@@ -147,10 +147,32 @@ let () =
       | Gfun (Internal _) -> Some i | _ -> None) file.defs in
   let skipped = List.filter (fun i ->
       not (has_signature i) && (o.functions_only || i <> entry)) defined in
+  let list l = String.concat ", " (List.sort compare l) in
+  (* Whether the trusted functions keep copies of the pointers they get. *)
+  let print_copies () =
+    let assumed = List.map fst (assumptions sp cl p) in
+    let is_trusted id = PTree.get id sp <> None in
+    let proved = List.filter_map (fun (_, id, _) ->
+        if List.mem id assumed then None else Some (name id)) trusted in
+    let has_body id = match definition id with Some (Gfun (Internal _)) -> true | _ -> false in
+    let (unproved, unknown) = List.partition (fun id -> is_trusted id && has_body id) assumed in
+    if proved <> [] then
+      Printf.printf "Proved to keep no copies of pointers%s: %s.\n"
+        (if assumed = [] then "" else ", if the next ones keep none") (list proved);
+    if unknown <> [] then
+      Printf.printf "Assumed to keep no copies of pointers: %s.\n" (list (List.map name unknown));
+    if unproved <> [] then begin
+      print_endline "Could not be proved to keep no copies of pointers, so this is assumed too:";
+      unproved |> List.map (fun id -> (name id, explain sp cl p id)) |> List.sort compare
+      |> List.iter (fun (x, why) ->
+          Printf.printf "          %s%s\n" x
+            (match why with Some s -> ", because of: " ^ Show.stmt file.names s | None -> ""))
+    end in
   let relied_on = List.map (fun (_, _, (e : Signature_file.entry)) -> e.name) trusted in
   print_newline ();
   if relied_on <> [] then
-    Printf.printf "Trusted, not checked: %s.\n" (String.concat ", " (List.sort compare relied_on));
+    Printf.printf "Trusted signatures, not checked: %s.\n" (list relied_on);
+  if relied_on <> [] then print_copies ();
   if skipped <> [] then
     Printf.printf "Not examined: %d functions without a signature%s\n" (List.length skipped)
       (if o.verbose then ": " ^ String.concat ", " (List.sort compare (List.map name skipped)) ^ "."

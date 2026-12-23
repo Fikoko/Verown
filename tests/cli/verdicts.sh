@@ -17,6 +17,9 @@ for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void)$/\1/p' $c/wrappers.c
   esac
 done
 
+# Trusted functions that keep copies, which is reported.
+run $c/leaks.v signatures/libc.sig $c/leaks.sig
+
 # One function for each reason to reject.
 r="tests/cli/reasons.v signatures/libc.sig"
 for f in $(sed -n 's/^int \([a-z_]*\)(void).*/\1/p' tests/cli/reasons.c); do

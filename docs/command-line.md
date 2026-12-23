@@ -117,9 +117,24 @@ right. [The design](milestone-1.md) explains what that covers. In particular:
 
 `report_no_access` adds that no statement accesses the memory of a released resource, even
 through a copy of the pointer that nobody tracked. It needs more from the functions marked
-`trust`: they must not keep copies of tracked pointers. That is proved for `malloc` and `free`.
-For functions with a body it [can be checked in Rocq](milestone-1.md#trusted-bodies), but the
-tool does not do that yet, so there it is an assumption.
+`trust`: they must not keep copies of tracked pointers, or hand back one that the signature does
+not mention. The tool tries to [prove that from their bodies](milestone-1.md#trusted-bodies),
+and says for which functions it could not:
+
+```
+Trusted signatures, not checked: borrowed_Widget_from, ..., owned_Widget_wrap.
+Proved to keep no copies of pointers, if the next ones keep none: borrowed_Widget_from, ...
+Assumed to keep no copies of pointers: abort, fflush, fprintf.
+```
+
+- The **assumed** functions have no body in the file: they are trusted, or called by trusted ones.
+- Functions that **could not be proved** are listed with a statement, if one is to blame. That
+  does not change the verdict, because `report_sound` does not need it. Look at them: either
+  they keep a copy, or their code is too complicated for this check.
+
+`report_no_access_assuming` says that nothing else is assumed about copies. None of this shows
+that a trusted signature is right in other ways, for example that a function that borrows does
+not release.
 
 **Rejected** does not mean that the program is wrong. The checker handles a small part of C:
 no `switch` or `goto`, no tracked pointers in global variables or on the heap, and none in a
@@ -140,7 +155,8 @@ about whole programs, and says nothing about functions on their own.
 | The reader of `clightgen` files, [`clight_file.ml`](../cli/clight_file.ml) | Trusted, and tested: see below |
 | The reader of signature files, and the printer | Trusted |
 | `clightgen`, and the C preprocessor | Trusted |
-| Signatures marked `trust`, and that these functions keep no copies of tracked pointers | Trusted, except the second for `malloc` and `free`, where it is proved |
+| Signatures marked `trust` | Trusted |
+| That these functions keep no copies of tracked pointers | Proved for those that the tool says are proved, trusted for the others |
 
 The reader accepts only what `clightgen` writes, and stops at anything else. The tests have
 Rocq prove, for several files, that the tool and Rocq read the same program.
