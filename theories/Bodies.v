@@ -1,7 +1,7 @@
 (** * Trusted functions with a body
 
   [Escape] assumes that primitives are [honest]: they keep no copy of a tracked pointer,
-  and hand one back only where their signature says. This file has a second checker, much
+  hand one back only where their signature says, and release only what it says. This file has a second checker, much
   simpler than the first, that proves this for primitives whose body is known.
 
   Every temporary has a class, for the whole body: which pointers it may hold. So has the
@@ -22,6 +22,7 @@ From Verown Require Import Ownership ClightMonitor Simulation Invariant Contract
 Inductive cls : Type :=
   | Clean               (**r not to a tracked block *)
   | Source              (**r to a tracked block only if the result may come from it *)
+  | Drop                (**r to a tracked block only if the signature lets it be released *)
   | Any                 (**r perhaps to a tracked block *)
   | At (j: nat)         (**r equal to argument [j], which may point to a caller's variable *)
   | Within (j: nat)         (**r into the block of argument [j] *)
@@ -31,7 +32,8 @@ Inductive cls : Type :=
 Definition cle (a b: cls) : bool :=
   match a, b with
   | _, Top => true
-  | (Clean | Source | Any), Any => true
+  | (Clean | Source | Drop | Any), Any => true
+  | (Clean | Drop), Drop => true
   | (Clean | Source), Source => true
   | Clean, Clean => true
   | (At i | Within i), Within j => Nat.eqb i j
@@ -45,12 +47,12 @@ Definition cle (a b: cls) : bool :=
 Definition blur (c: cls) : cls := match c with At j => Within j | _ => c end.
 
 Definition join (a b: cls) : cls :=
-  match filter (fun c => cle a c && cle b c) (a :: b :: blur a :: nil) with
+  match filter (fun c => cle a c && cle b c) (a :: b :: blur a :: Any :: nil) with
   | c :: _ => c
   | nil => Top
   end.
 
-Definition flat (c: cls) : cls := match c with Clean | Source | Any => c | _ => Any end.
+Definition flat (c: cls) : cls := match c with Clean | Source | Drop | Any => c | _ => Any end.
 
 (** ** The check *)
 
@@ -75,12 +77,23 @@ Definition is_out (j: nat) : bool :=
 Definition is_source (j: nat) : bool :=
   match source (sig_result sg) with Some n => Nat.eqb n j | None => false end.
 
+Definition is_drop (j: nat) : bool :=
+  match nth_error (sig_params sg) j, sig_out sg with Some PDrop, None => true | _, _ => false end.
+
+(** If the result has a variable of its own, a released argument could point to it too, so
+  nothing is a [Drop] then.
+
+  The class of the tracked pointers that argument [j] gives access to. *)
+
+Definition given (j: nat) : cls :=
+  if is_source j then Source else if is_drop j then Drop else Any.
+
 (** The class of what is read through a pointer. *)
 
 Definition contents (c: cls) : cls :=
   match c with
   | Local x => match vars x with Some c => flat c | None => Any end
-  | At j | Within j => if is_source j then Source else Any
+  | At j | Within j => given j
   | Top => Any
   | _ => Clean
   end.
@@ -119,7 +132,9 @@ Definition through (c: cls) : cls :=
   match c with
   | Clean => Clean
   | Source => Source
-  | At j | Within j => if is_source j then Source else Any
+  | Drop => Drop
+  | Local x => match vars x with Some c => flat c | None => Any end
+  | At j | Within j => given j
   | _ => Any
   end.
 
@@ -151,6 +166,13 @@ Definition call_ok (optid: option ident) (a: expr) (al: list expr) (sg': fsig) :
       && match optid with Some id => cle Clean (temps id) | None => true end
   end.
 
+(** What the callee may release, this function may release. *)
+
+Definition releases_ok (al: list expr) (sg': fsig) : bool :=
+  forallb (fun x => match fst x with
+                    | PDrop => cle (through (class false (snd x))) Drop
+                    | _ => true end) (combine (sig_params sg') al).
+
 Definition args_ok (al: list expr) (x: entry) : bool :=
   negb (snd x) || forallb (fun a => cle (class false a) Any) al.
 
@@ -160,7 +182,8 @@ Fixpoint body_ok (s: statement) : bool :=
   | Sassign a1 a2 => store_ok (class true a1) (stored (typeof a1) a2)
   | Sset id a => cle (class false a) (temps id)
   | Scall optid a al =>
-      match callees a with Some l => forallb (fun x => call_ok optid a al (fst x) && args_ok al x) l | None => false end
+      match callees a with Some l => forallb (fun x => call_ok optid a al (fst x) && args_ok al x
+                                         && releases_ok al (fst x)) l | None => false end
   | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 => body_ok s1 && body_ok s2
   | Sreturn (Some a) =>
       cle (class false a) (match sig_out sg with None => Source | Some _ => Clean end)
@@ -204,6 +227,7 @@ Definition param_ok (j: nat) (id: ident) : bool :=
   cle (At j) (temps id)
   || (is_source j && (helper || match sig_out sg with Some _ => true | None => false end)
       && cle Source (temps id))
+  || (is_drop j && helper && cle Drop (temps id))
   || (helper && cle Any (temps id)).
 
 Fixpoint params_checked (j: nat) (l: list (ident * type)) : bool :=
@@ -226,13 +250,15 @@ Variable e: env.
 
 Definition own_var (b: block) : Prop := exists x ty, e!x = Some (b, ty).
 Definition may_return (b: block) : Prop := in_source P sg vargs m0 b.
+Definition may_drop (b: block) : Prop := droppable P sg vargs m0 b.
 
 Definition allows (c: cls) (b: block) : Prop :=
-  match c with Clean => ~ T b | Source => T b -> may_return b | _ => True end.
+  match c with Clean => ~ T b | Source => T b -> may_return b
+  | Drop => T b -> may_drop b | _ => True end.
 
 Definition fits (c: cls) (b: block) (o: ptrofs) : Prop :=
   match c with
-  | Clean | Source | Any => ~ P b /\ ~ own_var b /\ allows c b
+  | Clean | Source | Drop | Any => ~ P b /\ ~ own_var b /\ allows c b
   | At j => nth_error vargs j = Some (Vptr b o)
   | Within j => exists o', nth_error vargs j = Some (Vptr b o')
   | Local x => exists ty, e!x = Some (b, ty)
@@ -274,7 +300,8 @@ Record memory_ok (m: mem) : Prop := {
     ptr_in m0 b' b \/ (target sg vargs b' /\ may_return b);
   mo_vars: forall x b ty c, e!x = Some (b, ty) -> vars x = Some c ->
     Mem.valid_block m b /\ (forall o, Mem.perm m b o Max Nonempty -> 0 <= o < sizeof ge ty)
-    /\ forall b1, ptr_in m b b1 -> allows (flat c) b1
+    /\ forall b1, ptr_in m b b1 -> allows (flat c) b1;
+  mo_frees: forall b x k q, T b -> ~ may_drop b -> Mem.perm m0 b x k q -> Mem.perm m b x k q
 }.
 
 Definition temps_ok (m: mem) (le: temp_env) : Prop := forall id b o,
@@ -298,6 +325,13 @@ Qed.
 Lemma arg_outside: forall j b o, nth_error vargs j = Some (Vptr b o) -> ~ own_var b.
 Proof. intros j b o N V. eapply FRESH; eauto. eapply co_args; eauto. Qed.
 
+Lemma is_drop_true: forall j, is_drop sg j = true ->
+  nth_error (sig_params sg) j = Some PDrop /\ sig_out sg = None.
+Proof using.
+  unfold is_drop; intros j D. destruct (nth_error _ j) as [[] | ]; try discriminate.
+  destruct (sig_out sg); [discriminate | auto].
+Qed.
+
 (** What is read through a pointer. *)
 
 Lemma contents_ok: forall m c b o b1, memory_ok m -> fits c b o -> ptr_in m b b1 ->
@@ -310,23 +344,24 @@ Proof.
   { intros N1 N2 TB. destruct (mo_outside _ MO _ _ I TB N2) as [O | [TG _]].
     - destruct (co_memory _ _ _ _ _ _ _ WC _ _ O) as (_ & _ & Z). auto.
     - apply target_private in TG. auto. }
-  assert (ARG: forall j o', nth_error vargs j = Some (Vptr b o') -> is_source sg j = true ->
-               T b1 -> may_return b1).
-  { intros j o' N S TB. destruct (mo_outside _ MO _ _ I TB (arg_outside _ _ _ N)) as [O | [_ R]]; auto.
-    unfold is_source in S. destruct (source (sig_result sg)) as [n | ] eqn:SR; [ | discriminate].
-    apply Nat.eqb_eq in S; subst n. exists j, b, o'. split; auto. split; auto. right; split; auto.
-    eapply co_memory; eauto. }
-  destruct c; simpl in F |- *.
-- intros. split; auto. split; auto. apply OUT; tauto.
-- intros. split; auto. split; auto. apply OUT; tauto.
-- intros. split; auto. split; auto. apply OUT; tauto.
-- destruct (is_source sg j) eqn:S; simpl; intros; split; auto; split; auto. eapply ARG; eauto.
-- destruct F as (o' & N). destruct (is_source sg j) eqn:S; simpl; intros; split; auto; split; auto.
-  eapply ARG; eauto.
+  assert (ARG: forall j o', nth_error vargs j = Some (Vptr b o') -> forall o1, fits (given sg j) b1 o1).
+  { intros j o' N o1.
+    assert (Z: T b1 -> (ptr_in m0 b b1 /\ P b) \/ (target sg vargs b /\ may_return b1)).
+    { intros TB. destruct (mo_outside _ MO _ _ I TB (arg_outside _ _ _ N)) as [O | [TG R]]; auto.
+      left. split; auto. eapply co_memory; eauto. }
+    unfold given. destruct (is_source sg j) eqn:SR; [ | destruct (is_drop sg j) eqn:DR];
+    simpl; split; auto; split; auto; intros TB; destruct (Z TB) as [[O PB] | [TG R]]; auto.
+    - unfold is_source in SR. destruct (source (sig_result sg)) as [n | ] eqn:E; [ | discriminate].
+      apply Nat.eqb_eq in SR; subst n. exists j, b, o'; auto.
+    - apply is_drop_true in DR. destruct DR. exists j, b, o'; auto.
+    - apply is_drop_true in DR. destruct DR as [_ DR]. destruct TG as (n & o2 & X & _). congruence. }
+  destruct c; simpl in F |- *;
+    try (intros; split; auto; split; auto; apply OUT; tauto).
+- eapply ARG; eauto.
+- destruct F as (o' & N). eapply ARG; eauto.
 - destruct F as (ty & EX). destruct (vars x) as [d | ] eqn:VX.
   + apply Y. eapply mo_vars; eauto.
   + apply VARS in VX. congruence.
-- auto.
 Qed.
 
 (** *** Expressions *)
@@ -489,6 +524,7 @@ Proof.
     * assert (x = x') by (eapply APART; eauto). subst x'. congruence.
     * exfalso. eapply FRESH. exists x, ty; eauto. apply target_private in Q.
       eapply co_private; eauto.
+  + intros. apply PE. eapply mo_frees; eauto.
 - intros id b o X. rewrite VA. apply TO; auto.
 - intros WO b' b TG I TB. destruct (ST _ _ I) as [O | (-> & _ & _ & _ & Z)]; [eapply WO; eauto | ].
   destruct (Z TB) as [(x' & ty' & d & Q1 & _) | [_ Q]]; auto.
@@ -556,26 +592,62 @@ Proof.
   apply cast_ptr in CV. destruct (proj1 (class_ok m le MO TO) _ _ EX _ _ CV). eauto.
 Qed.
 
+(** The pointers that an argument gives access to. *)
+
+Lemma through_ok: forall j aj b1 o b, nth_error args j = Some (Vptr b1 o) -> nth_error al j = Some aj ->
+  b1 = b \/ (private_here b1 /\ ptr_in m b1 b) -> T b ->
+  allows (through sg vars (class sg vars temps false aj)) b.
+Proof.
+  intros j aj b1 o b N NA R TB. destruct (arg_class _ _ _ N) as (aj' & NA' & V & F).
+  assert (aj' = aj) by congruence. subst aj'. clear NA NA'.
+  set (c := class sg vars temps false aj) in *.
+  assert (NO: ~ own_var b).
+  { intros L. eapply FRESH; eauto. eapply co_tracked; eauto. }
+  assert (GV: forall i o', nth_error vargs i = Some (Vptr b o') -> allows (given sg i) b).
+  { intros i o' N1. unfold given. destruct (is_source sg i) eqn:SR; [ | destruct (is_drop sg i) eqn:DR];
+      simpl; auto; intros _.
+    - exists i, b, o'. split. apply is_source_true; auto. auto.
+    - apply is_drop_true in DR. exists i, b, o'. tauto. }
+  assert (FA: forall d, fits d b Ptrofs.zero -> flat d = d -> allows d b).
+  { intros d X Y. destruct d; try discriminate Y; simpl in *; tauto. }
+  assert (CT: ptr_in m b1 b -> flat (contents sg vars c) = contents sg vars c ->
+              allows (contents sg vars c) b).
+  { intros PI Y. destruct (contents_ok _ _ _ _ _ MO F PI) as (_ & Z). auto. }
+  assert (FG: forall i, flat (given sg i) = given sg i)
+    by (intros; unfold given; destruct (is_source sg i), (is_drop sg i); auto).
+  destruct R as [-> | [PB PI]].
+- destruct c; simpl in F |- *; try tauto; eauto.
+  + destruct F as (o' & F); eauto.
+  + destruct F as (ty & X). exfalso. apply NO. exists x, ty; auto.
+- specialize (CT PI). unfold private_here in PB.
+  destruct c; simpl in F, CT |- *; try tauto; try (apply CT; apply FG).
+  apply CT. destruct (vars x) as [[] | ]; auto.
+Qed.
+
+(** What the callee may release. *)
+
+Hypothesis RO: releases_ok sg vars temps al sg' = true.
+
+Lemma releases: forall b, droppable private_here sg' args m b -> T b ->
+  may_drop b.
+Proof.
+  intros b (j & b1 & o & MD & N & R) TB.
+  destruct (arg_class _ _ _ N) as (aj & NA & _).
+  pose proof (through_ok _ _ _ _ _ N NA R TB) as A.
+  unfold releases_ok in RO. rewrite forallb_forall in RO.
+  assert (I: In (PDrop, aj) (combine (sig_params sg') al)).
+  { clear - MD NA. revert j al MD NA. induction (sig_params sg') as [ | x l IH]; intros j al MD NA;
+      [destruct j; discriminate | ].
+    destruct al; [destruct j; discriminate | ]. destruct j; simpl in *; [left; congruence | right; eauto]. }
+  specialize (RO _ I). simpl in RO.
+  destruct (through sg vars (class sg vars temps false aj)); simpl in RO, A; try discriminate; tauto.
+Qed.
+
 Lemma from_source_ok: forall b, in_source private_here sg' args m b -> T b ->
   allows (from_source sg vars temps sg' al) b.
 Proof.
   intros b (j & b1 & o & S & N & R) TB. unfold from_source. rewrite S.
-  destruct (arg_class _ _ _ N) as (aj & -> & V & F).
-  destruct (class sg vars temps false aj) eqn:CL; simpl in F |- *; auto.
-- destruct R as [-> | [PB _]]; [tauto | ]. unfold private_here in PB; tauto.
-- destruct R as [-> | [PB _]]; [tauto | ]. unfold private_here in PB; tauto.
-- destruct (is_source sg j0) eqn:SR; [ | exact I]. intros _.
-  destruct R as [-> | [_ PI]].
-  + exists j0, b, o. split. apply is_source_true; auto. auto.
-  + assert (F': fits (At j0) b1 o) by exact F.
-    destruct (contents_ok _ _ _ _ _ MO F' PI) as (_ & Z). specialize (Z Ptrofs.zero).
-    simpl in Z. rewrite SR in Z. simpl in Z. tauto.
-- destruct (is_source sg j0) eqn:SR; [ | exact I]. intros _.
-  destruct R as [-> | [_ PI]].
-  + destruct F as (o' & F). exists j0, b, o'. split. apply is_source_true; auto. auto.
-  + assert (F': fits (Within j0) b1 o) by exact F.
-    destruct (contents_ok _ _ _ _ _ MO F' PI) as (_ & Z). specialize (Z Ptrofs.zero).
-    simpl in Z. rewrite SR in Z. simpl in Z. tauto.
+  destruct (arg_class _ _ _ N) as (aj & NA & _). rewrite NA. eapply through_ok; eauto.
 Qed.
 
 (** The variable that the result is written to is one of this function. *)
@@ -661,6 +733,9 @@ Proof.
     destruct (TG' _ TG) as (x' & ty' & d & X' & VX' & LE).
     assert (x = x') by (eapply APART; eauto). subst x'. assert (c = d) by congruence. subst d.
     eapply cle_allows; eauto. apply from_source_ok; auto.
+  + intros b x kd q TB ND PE. eapply rp_frees; eauto.
+    { intros DR. apply ND. apply releases; auto. }
+    eapply mo_frees; eauto.
 - intros id b o X. rewrite set_opttemp_get in X.
   assert (OLD: le!id = Some (Vptr b o) -> Mem.valid_block m1 b /\ fits (temps id) b o).
   { intros Y. destruct (TO _ _ _ Y). split; auto. eapply rp_valid; eauto. }
@@ -678,7 +753,9 @@ Proof.
       apply from_source_ok; auto. apply Z; auto. }
     assert (C: flat (from_source sg vars temps sg' al) = from_source sg vars temps sg' al).
     { unfold from_source. destruct (source _); auto. destruct (nth_error al n); auto.
-      destruct (class _ _ _ _ _); simpl; auto; destruct (is_source sg j); auto. }
+      destruct (class _ _ _ _ _); simpl; auto; unfold given;
+      try (destruct (is_source sg j), (is_drop sg j); auto).
+      destruct (vars x) as [[] | ]; auto. }
     destruct (from_source sg vars temps sg' al); try discriminate C; simpl in *; tauto.
 - intros WO b' b TG I TB. destruct (rp_memory _ _ _ _ _ _ _ RP _ _ I) as (_ & _ & Z).
   destruct (Z TB) as [[_ O] | [TG1 _]]; [eapply WO; eauto | ].
@@ -717,6 +794,8 @@ Proof.
 - intros b o ->. destruct (RV _ _ eq_refl) as (V & F). split; auto.
   destruct (sig_out sg); simpl in F; split; try tauto; intros TB; tauto.
 - intros. contradiction.
+- intros b x k q TB ND PE. eapply leave_keeps; eauto; [ | eapply mo_frees; eauto].
+  intros id ty EX. eapply FRESH. exists id, ty; eauto. eapply co_tracked; eauto.
 Qed.
 
 End CLASSES.
@@ -835,7 +914,7 @@ Proof.
   destruct (callees a) as [l | ] eqn:CE; [ | discriminate].
   edestruct CALLEES as ([sg' h] & IN & HF); eauto.
   rewrite forallb_forall in OK. specialize (OK _ IN). simpl in OK.
-  apply andb_true_iff in OK. destruct OK as [OK AO].
+  rewrite !andb_true_iff in OK. destruct OK as [[OK AO] RO].
   destruct (runs_split ge K _ _ _ _ R optid f e le k) as (n1 & n2 & v1 & m1 & R1 & R2 & LEN).
   { apply cont_over; auto. } { constructor. }
   assert (RP: respects_pointers T (private_here P e) sg' vargs0 m v1 m1).
@@ -971,7 +1050,7 @@ Fixpoint infer_params (j: nat) (l: list (ident * type)) (t: classes) : classes :
   | nil => t
   | (id, _) :: l =>
       let c := if is_source sg j && (helper || match sig_out sg with Some _ => true | None => false end)
-               then Source else if helper then Any else At j in
+               then Source else if helper then (if is_drop sg j then Drop else Any) else At j in
       infer_params (S j) l (PTree.set id c t)
   end.
 
@@ -1152,13 +1231,16 @@ Proof.
   { rewrite <- (Nat.add_0_r j). rewrite <- N. reflexivity. }
   split. { apply VA. eapply co_args; eauto. }
   assert (NL: ~ own_var e b) by (intros L; eapply FR; eauto; eapply co_args; eauto).
-  unfold param_ok in P1. rewrite !orb_true_iff in P1. destruct P1 as [[P1 | P1] | P1].
+  unfold param_ok in P1. rewrite !orb_true_iff in P1. destruct P1 as [[[P1 | P1] | P1] | P1].
   + eapply cle_fits; eauto.
   + rewrite !andb_true_iff in P1. destruct P1 as [[S1 S2] S3]. apply is_source_true in S1.
     eapply cle_fits; eauto. simpl. split.
     { apply orb_true_iff in S2. destruct S2 as [S2 | S2]; [eapply PA; eauto | ].
       destruct (sig_out sg) as [n | ] eqn:SO; [ | discriminate]. eapply co_source; eauto. }
     split; auto. intros _. exists j, b, o. auto.
+  + rewrite !andb_true_iff in P1. destruct P1 as [[S1 S2] S3]. apply is_drop_true in S1.
+    eapply cle_fits; eauto. simpl. split; [eapply PA; eauto | ].
+    split; auto. intros _. exists j, b, o. tauto.
   + apply andb_true_iff in P1. destruct P1 as [S1 S2].
     eapply cle_fits; eauto. simpl. split; auto. eapply PA; eauto.
 Qed.
@@ -1198,6 +1280,7 @@ Proof.
     split; auto. split; auto. intros L. eapply FR; eauto.
   + intros x b ty c EX VX. destruct (VS _ _ _ EX) as (Y1 & Y2 & Y3). split; auto. split; auto.
     intros b1 I. exfalso. eapply Y3; eauto.
+  + intros. eapply alloc_keeps; eauto.
 - eapply params_fit; eauto. intros id b o X. apply undef_temps in X. discriminate.
 - destruct (sig_out sg) as [n0 | ] eqn:SO.
   + right. unfold owes. rewrite O3. reflexivity.

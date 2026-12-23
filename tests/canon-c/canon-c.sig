@@ -1,5 +1,5 @@
 # Canon-C's ownership wrappers for Widget. CheckBodies.v proves that they keep no
-# copies of the pointers they get. That the signatures are right is still trusted.
+# copies of pointers, and release only what is a `drop` here.
 # CompCert gives a function that returns a structure an extra first parameter: `out`.
 
 trust owned_Widget_wrap(out, move w) -> move w

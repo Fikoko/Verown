@@ -9,6 +9,9 @@
   statement of a followed function accesses the memory of a resource that has been
   released, however it obtained the pointer.
 
+  [live_not_released] is about the other direction: what the monitor believes to be live has
+  not been released by any function, primitives included.
+
   Primitives are not followed, so their signatures are not enough here: they could keep a
   copy of a pointer. [honest], in [Frames], says what is assumed of them. *)
 
@@ -315,6 +318,27 @@ Proof.
     inv I. apply X in P. eapply Mem.perm_free_2; eauto.
 Qed.
 
+Lemma free_list_keeps: forall l m m' b x k q, Mem.free_list m l = Some m' ->
+  (forall lo hi, ~ In (b, lo, hi) l) -> Mem.perm m b x k q -> Mem.perm m' b x k q.
+Proof.
+  induction l as [ | [[b0 lo0] hi0] l]; simpl; intros m m' b x k q FL NI P; [congruence | ].
+  destruct (Mem.free m b0 lo0 hi0) as [m1 | ] eqn:FR; try discriminate.
+  eapply IHl; eauto. intros lo hi I. eapply NI; eauto.
+  eapply Mem.perm_free_1; eauto. left. intros ->. eapply NI; eauto.
+Qed.
+
+Lemma leave_keeps: forall e m m' b x k q, Mem.free_list m (blocks_of_env ge e) = Some m' ->
+  (forall id ty, e!id <> Some (b, ty)) -> Mem.perm m b x k q -> Mem.perm m' b x k q.
+Proof.
+  intros * FL NE P. eapply free_list_keeps; eauto. intros lo hi I.
+  unfold blocks_of_env in I. apply in_map_iff in I. destruct I as ([id [b1 ty]] & X & I).
+  simpl in X. inv X. apply PTree.elements_complete in I. eapply NE; eauto.
+Qed.
+
+Lemma alloc_keeps: forall e m vars e' m', alloc_variables ge e m vars e' m' ->
+  forall b x k q, Mem.perm m b x k q -> Mem.perm m' b x k q.
+Proof. induction 1; intros; eauto. apply IHalloc_variables. eapply Mem.perm_alloc_1; eauto. Qed.
+
 Lemma leave_world: forall L B H m d f e le E optid k m',
   world B H m (Kcall optid f e le k) -> frame_ok L B H m d f e le E ->
   Mem.free_list m (blocks_of_env ge e) = Some m' ->
@@ -394,7 +418,9 @@ Lemma primitive_returns:
   let B' := learned L r v B in
   world B' H m' (Kcall None f e (set_opttemp optid v le) k)
   /\ frame_ok L B' H m' (length fl) f e (set_opttemp optid v le) (set_opt optid r E1)
-  /\ frames L B' H m' (call_cont k) fl.
+  /\ frames L B' H m' (call_cont k) fl
+  /\ (forall b, Mem.valid_block m b -> B' b = B b)
+  /\ (forall b r0, B' b = Some r0 -> B b = Some r0 \/ res L r0 r0).
 Proof.
   intros * W F FS PD WC RP B'.
   assert (BN: forall b r0, B' b = Some r0 -> B b = Some r0
@@ -443,7 +469,8 @@ Proof.
     destruct Y as [[_ Y] | [Y1 Y2]]; auto. unfold tracked; congruence.
     right. destruct Y1 as (n & o & SO & N). exists n; split; auto. split. exists n, o; auto.
     eapply p_source; eauto. }
-  split; [ | split].
+  split; [ | split; [ | split; [ | split; [exact BV | ]]]];
+    [ | | | intros b r0 X; destruct (BN _ _ X) as [ | (o & _ & _ & Y & _)]; auto].
 - constructor.
   + intros b' b P. destruct (rp_memory _ _ _ _ _ _ _ RP _ _ P) as (X & Y & Z).
     split; auto. split; auto. intros T. unfold tracked in T.
@@ -589,11 +616,11 @@ Variable fd: fundef.
 Hypothesis FT: classify_fun (typeof a) = fun_case_f tys tres cc.
 Hypothesis TF: type_of_fundef fd = Tfunction tys tres cc.
 
-Lemma source_handle: forall b r, in_source (private H) sg vargs m b -> B b = Some r ->
-  exists j h, source (sig_result sg) = Some j
-    /\ nth_error (map (handle_of E) al) j = Some (Some h) /\ res L h r.
+Lemma arg_handle: forall j b1 o b r, nth_error vargs j = Some (Vptr b1 o) ->
+  b1 = b \/ (private H b1 /\ ptr_in m b1 b) -> B b = Some r ->
+  exists h, nth_error (map (handle_of E) al) j = Some (Some h) /\ res L h r.
 Proof.
-  intros b r (j & b1 & o & SR & N & C) X.
+  intros j b1 o b r N C X.
   destruct (eval_arg _ _ _ _ _ _ EV _ _ N) as (aj & ty & v1 & N1 & _ & EX & CV).
   apply cast_ptr in CV. subst v1.
   pose proof (nth_error_In _ _ N1) as I.
@@ -607,8 +634,24 @@ Proof.
       destruct (f_vars _ _ _ _ _ _ _ _ _ _ _ F _ _ _ Y2) as (_ & _ & Y3).
       destruct (Y3 _ _ P2 X) as (h & Z1 & Z2). exists h; split; auto.
       apply (U (PVar id)); [ | exact Z1]. apply addrs_roots; auto. }
-  destruct Q as (h & HO & RS). exists j, h. split; auto. split; auto.
+  destruct Q as (h & HO & RS). exists h. split; auto.
   rewrite nth_error_map, N1. simpl. congruence.
+Qed.
+
+Lemma source_handle: forall b r, in_source (private H) sg vargs m b -> B b = Some r ->
+  exists j h, source (sig_result sg) = Some j
+    /\ nth_error (map (handle_of E) al) j = Some (Some h) /\ res L h r.
+Proof.
+  intros b r (j & b1 & o & SR & N & C) X.
+  destruct (arg_handle _ _ _ _ _ N C X) as (h & Y & Z). eauto.
+Qed.
+
+Lemma dropped_handle: forall b r, droppable (private H) sg vargs m b -> B b = Some r ->
+  exists j h, nth_error (sig_params sg) j = Some PDrop
+    /\ nth_error (map (handle_of E) al) j = Some (Some h) /\ res L h r.
+Proof.
+  intros b r (j & b1 & o & MD & N & C) X.
+  destruct (arg_handle _ _ _ _ _ N C X) as (h & Y & Z). eauto.
 Qed.
 
 Hypothesis OS: forall n j aj, sig_out sg = Some n -> source (sig_result sg) = Some j ->
@@ -706,17 +749,44 @@ Lemma inside_size: forall k r fl k1 r1 fl1, inside k r fl k1 r1 fl1 ->
   (csize k <= csize k1)%nat.
 Proof. induction 1; auto. simpl. pose proof (csize_call_cont k1). lia. Qed.
 
+(** The permissions [Keep], of blocks of known resources, are there while these are live. *)
+
+Section KEEP.
+
+Variable Keep: block -> resource -> Z -> perm_kind -> permission -> Prop.
+
+Record held (B: block -> option resource) (L: ledger) (m: mem) : Prop := {
+  hd_known: forall b r, B b = Some r -> (live (own L))!r <> None;
+  hd_keep: forall b r x k q, Keep b r x k q ->
+    Mem.valid_block m b /\ B b = Some r /\ (is_live (own L) r = true -> Mem.perm m b x k q)
+}.
+
+Lemma held_moves: forall B L m L' m', held B L m -> fades L L' ->
+  (forall b, Mem.valid_block m b -> Mem.valid_block m' b) ->
+  (forall b x k q, tracked B b -> Mem.perm m b x k q -> Mem.perm m' b x k q) ->
+  held B L' m'.
+Proof.
+  intros * [K1 K2] FD VA PE. constructor.
+- intros b r X. apply FD. eauto.
+- intros b r x k q X. destruct (K2 _ _ _ _ _ X) as (V & Y & Z). split; auto. split; auto.
+  intros LV. apply PE. unfold tracked; congruence. apply Z.
+  destruct (FD r) as (_ & Q); eauto.
+Qed.
+
 Inductive safe (B: block -> option resource) : mstate -> Prop :=
   | safe_body: forall H f s k e le m E fl al rs L,
       inv L -> world B H m (Kcall None f e le k) ->
       frame_ok L B H m (length fl) f e le E -> frames L B H m (call_cont k) fl ->
+      held B L m ->
       safe B (State f s k e le m, mk_ghost (Followed E) fl al rs, L)
   | safe_call: forall H f vargs k m fl al rs L,
       inv L -> world B H m k -> is_call_cont k ->
       Forall2 (value_ok L B H m) vargs al -> frames L B H m k fl ->
+      held B L m ->
       safe B (Callstate (Internal f) vargs k m, mk_ghost (Followed penv_empty) fl al rs, L)
   | safe_return: forall H v k m E fl al rs L,
       inv L -> world B H m k -> value_ok L B H m v rs -> frames L B H m k fl ->
+      held B L m ->
       safe B (Returnstate v k m, mk_ghost (Followed E) fl al rs, L)
   | safe_primitive: forall H m optid f e le k E fl fd sg vargs res0 r E1 s r' fl' al rs L,
       inv L -> world B H m (Kcall optid f e le k) ->
@@ -726,7 +796,12 @@ Inductive safe (B: block -> option resource) : mstate -> Prop :=
       honest_function ge fd sg ->
       run_to ge (Kcall optid f e le k) (Callstate fd vargs (Kcall optid f e le k) m) s ->
       inside (Kcall optid f e le k) r (Followed E1 :: fl) (call_cont (cont_of s)) r' fl' ->
+      held B L m ->
+      (forall b r0, B b = Some r0 -> is_live (own L) r0 = true ->
+         ~ droppable (private H) sg vargs m b) ->
       safe B (s, mk_ghost (Primitive r') fl' al rs, L).
+
+End KEEP.
 
 Definition learn (ms: mstate) (B: block -> option resource) : block -> option resource :=
   match ms with
@@ -763,6 +838,23 @@ Proof.
     | match goal with |- steady (match ?x with _ => _ end) => destruct x end ].
 Qed.
 
+Lemma fading_ghost_step: forall g s, fading (ghost_step sp g s).
+Proof.
+  intros. unfold ghost_step. destruct (current g); [ | apply fading_ret ].
+  unfold followed_step, use_places.
+  repeat first
+    [ apply fading_ret | apply fading_use_all | apply fading_pass | apply fading_produce
+    | apply fading_bind | progress intros
+    | match goal with |- fading (match ?x with _ => _ end) => destruct x end ].
+Qed.
+
+Lemma res_known: forall L h r, inv L -> res L h r -> (live (own L))!r <> None.
+Proof.
+  intros L h r (R & _) (s & X & <-). apply run_wf in R.
+  - eapply R; eauto.
+  - split; simpl; intros; rewrite PTree.gempty in *; discriminate.
+Qed.
+
 (** Setting a temporary. *)
 
 Lemma frame_set: forall L B H m d f e le E optid v oh,
@@ -797,10 +889,12 @@ Qed.
 Section EXECUTIONS.
 
 Variables (n: nat) (sp cl: spec) (p: program).
+Variable Keep: block -> resource -> Z -> perm_kind -> permission -> Prop.
 Hypothesis HN: honest sp p.
 
 Notation ge := (globalenv p).
-Notation safe := (safe sp ge).
+Notation safe := (safe sp ge Keep).
+Notation held := (held Keep).
 Notation world := (Frames.world ge).
 Notation frame_ok := (Frames.frame_ok sp ge).
 Notation frames := (Frames.frames sp ge).
@@ -813,6 +907,7 @@ Proof.
   match goal with X: step2 _ _ _ _ |- _ => rename X into ST end.
   match goal with X: ghost_step _ _ _ _ = _ |- _ => rename X into GS end.
   pose proof (steady_ghost_step sp g s _ _ _ GS) as KP.
+  pose proof (fading_ghost_step sp g s _ _ _ GS) as FD.
   assert (IL: inv L -> inv L').
   { intros I. pose proof (safe_ghost_step sp g s L I) as X. rewrite GS in X. exact X. }
   inv SF.
@@ -821,6 +916,8 @@ Proof.
   match goal with X: Frames.world _ _ _ _ _ |- _ => rename X into W end.
   match goal with X: Frames.frame_ok _ _ _ _ _ _ _ _ _ _ _ |- _ => rename X into F end.
   match goal with X: Frames.frames _ _ _ _ _ _ _ _ |- _ => rename X into FS end.
+  match goal with X: Escape.held _ _ _ _ |- _ => rename X into HD end.
+  assert (HD': held B L' m) by (eapply held_moves; eauto).
   pose proof (good_tight _ _ _ _ _ _ _ _ _ _ _ _ _ _ G) as TI.
   assert (F': Frames.frame_ok sp ge L' B H m (length fl) f e le E) by (eapply frame_keeps with (L := L); eauto).
   assert (FS': Frames.frames sp ge L' B H m (call_cont k) fl) by (eapply frames_keep with (L := L); eauto).
@@ -830,7 +927,11 @@ Proof.
   { intros v oh al1 m1 FL V. destruct (leave_world sp ge _ _ _ _ _ _ _ _ _ _ _ _ W F' FL) as (W' & U & PT).
     eapply safe_return with (H := H); eauto.
     - eapply value_moves; eauto using keeps_refl.
-    - eapply frames_move; eauto using keeps_refl. }
+    - eapply frames_move; eauto using keeps_refl.
+    - eapply held_moves; eauto using fades_refl. apply U.
+      intros b x k0 q T P. eapply leave_keeps; eauto. intros id ty EB.
+      apply (w_tracked _ _ _ _ _ W) in T. apply (f_vars _ _ _ _ _ _ _ _ _ _ _ F) in EB.
+      destruct T, EB. congruence. }
   assert (MOVE: forall s' k', call_cont k' = call_cont k ->
             safe B (State f s' k' e le m, mk_ghost (Followed E) fl al rs, L')).
   { intros s2 k' CC. eapply safe_body with (H := H); eauto; [ | rewrite CC; auto].
@@ -850,6 +951,10 @@ Proof.
     * eapply assign_world with (L := L'); eauto.
     * eapply assign_frame with (K := Kcall None f e le k); eauto.
     * eapply assign_frames with (L := L') (E := E) (K := Kcall None f e le k); eauto.
+    * match goal with X: assign_loc _ _ _ _ _ _ _ _ |- _ => apply assign_perm in X; destruct X as [PE NX] end.
+      eapply held_moves; eauto using fades_refl.
+      { unfold Mem.valid_block. rewrite NX. auto. }
+      { intros. apply PE; auto. }
   + (* set *)
     destruct TI as (O & _ & U). simpl in O. apply open_app in O. destruct O as [O1 O2].
     eapply safe_body with (H := H); eauto.
@@ -876,6 +981,15 @@ Proof.
       { intros n0 j aj SO SR N. rewrite SO, SR in OA. rewrite N in OA. exact OA. }
       assert (PD: pending L3 B H m e E sg vargs res0 (snd (deliver sg E e al0 res0))
                           (fst (deliver sg E e al0 res0))) by (eapply primitive_pending with (L := L1) (L1 := L2); eauto).
+      assert (SP: forall b r0, B b = Some r0 -> is_live (own L3) r0 = true ->
+                ~ droppable (private H) sg vargs m b).
+      { intros b r0 X LV DR.
+        edestruct dropped_handle as (j & h & MD & N & RS);
+          [exact W | exact F1 | exact EL | exact OD | exact UN | exact DR | exact X | ].
+        assert (KN: (live (own L1))!r0 <> None) by (eapply res_known; eauto).
+        pose proof (pass_drops _ _ _ _ _ _ _ _ PS MD N RS KN) as NL.
+        destruct (fading_pass _ _ _ _ _ PS _ KN) as (KN2 & _).
+        destruct (fading_produce _ _ _ _ _ PR _ KN2) as (_ & Z). rewrite Z in NL; auto. discriminate. }
       destruct (deliver sg E e al0 res0) as [E1 r]. inv GS. unfold enter; simpl. simpl in PD.
       eapply safe_primitive with (H := H) (optid := optid) (fd := fd) (vargs := vargs) (m := m) (sg := sg); eauto.
       { eapply world_cont; eauto. intros; eapply running_cont; eauto. }
@@ -897,14 +1011,12 @@ Proof.
     apply RET; auto. eapply cast_value; eauto. eapply eval_value; eauto.
   + (* end of the function *)
     match goal with X: is_call_cont _ |- _ => rewrite <- (call_cont_id _ X) end.
-    match goal with X: Mem.free_list _ _ = _ |- _ =>
-      destruct (leave_world sp ge _ _ _ _ _ _ _ _ _ _ _ _ W F' X) as (W' & U & PT) end.
-    eapply safe_return with (H := H); eauto. apply undef_ok.
-    eapply frames_move; eauto using keeps_refl.
+    apply RET; auto. apply undef_ok.
   + (* goto *)
     match goal with X: find_label _ _ _ = _ |- _ => apply find_label_call_cont in X;
       apply MOVE; rewrite X; apply call_cont_idem end.
 - (* entering a function *)
+  match goal with X: Escape.held _ _ _ _ |- _ => rename X into HD end.
   match goal with X: inv L |- _ => pose proof (IL X) as IL'; clear X end.
   match goal with X: Frames.world _ _ _ _ _ |- _ => rename X into W end.
   match goal with X: Frames.frames _ _ _ _ _ _ _ _ |- _ => rename X into FS end.
@@ -941,6 +1053,7 @@ Proof.
       split; auto. split; auto. intros b' r P. exfalso; eapply Y3; eauto.
   + rewrite call_cont_id by auto. eapply frames_move; eauto using keeps_refl.
     intros. eapply en_contents; eauto.
+  + eapply held_moves; eauto using fades_refl. apply U. intros; eapply alloc_keeps; eauto.
 - (* returning from a function *)
   match goal with X: inv L |- _ => pose proof (IL X) as IL'; clear X end.
   match goal with X: Frames.world _ _ _ _ _ |- _ => rename X into W end.
@@ -953,6 +1066,8 @@ Proof.
   match goal with X: inv L |- _ => pose proof (IL X) as IL'; rename X into IL0 end.
   match goal with X: inside _ _ _ _ _ _ |- _ => rename X into IN end.
   match goal with X: run_to _ _ _ _ |- _ => rename X into RUN end.
+  match goal with X: Escape.held _ _ _ _ |- _ => rename X into HD end.
+  match goal with X: forall b r0, _ -> _ -> ~ droppable _ _ _ _ _ |- _ => rename X into SP end.
   assert (GO: ~ returned (Kcall optid f e le k) s -> learn (s, mk_ghost (Primitive r') fl' al rs, L) B = B ->
      L' = L -> forall r2 fl2 al2 rs2, g' = mk_ghost (Primitive r2) fl2 al2 rs2 ->
      inside (Kcall optid f e le k) r (Followed E1 :: fl) (call_cont (cont_of s')) r2 fl2 ->
@@ -961,7 +1076,7 @@ Proof.
   assert (LL: L' = L) by (unfold ghost_step in GS; simpl in GS; inv GS; auto).
   assert (GG: g' = primitive_step (mk_ghost (Primitive r') fl' al rs) s)
     by (unfold ghost_step in GS; simpl in GS; inv GS; auto).
-  clear GS KP IL IL'.
+  clear GS KP FD IL IL'.
   assert (NRS: forall f0 s0 k0 e0 le0 m0, ~ returned (Kcall optid f e le k) (State f0 s0 k0 e0 le0 m0))
     by (intros * (? & ? & X); discriminate).
   assert (NRC: forall f0 s0 k0 e0, ~ returned (Kcall optid f e le k) (Callstate f0 s0 k0 e0))
@@ -984,9 +1099,16 @@ Proof.
       assert (Y: let B' := learned L r' v B in
         world B' H m0 (Kcall None f0 e0 (set_opttemp optid0 v le0) k0)
         /\ frame_ok L B' H m0 (length fl) f0 e0 (set_opttemp optid0 v le0) (set_opt optid0 r' E1)
-        /\ frames L B' H m0 (call_cont k0) fl) by (eapply primitive_returns; eauto).
-      destruct Y as (Y1 & Y2 & Y3).
-      eapply safe_body with (H := H); eauto.
+        /\ frames L B' H m0 (call_cont k0) fl
+        /\ (forall b, Mem.valid_block m b -> B' b = B b)
+        /\ (forall b r0, B' b = Some r0 -> B b = Some r0 \/ res L r0 r0))
+        by (eapply primitive_returns; eauto).
+      destruct Y as (Y1 & Y2 & Y3 & Y4 & Y5).
+      eapply safe_body with (H := H); eauto. constructor.
+      { intros b r0 X. destruct (Y5 _ _ X); [eapply hd_known; eauto | eapply res_known; eauto]. }
+      { intros b r0 x k1 q X. destruct (hd_keep _ _ _ _ HD _ _ _ _ _ X) as (V & X1 & X2).
+        split; [eapply rp_valid; eauto | ]. split; [rewrite <- X1; apply Y4; auto | ].
+        intros LV. eapply rp_frees; eauto. unfold tracked; congruence. }
     * match goal with X: inside _ _ _ _ _ _ |- _ => rename X into IN end.
       eapply GO; [ | simpl; unfold learned; destruct v; auto | auto | reflexivity | exact IN].
       intros (v1 & m1 & X). inv X. pose proof (inside_size _ _ _ _ _ _ IN) as Z.
@@ -1065,6 +1187,18 @@ Proof.
     unfold Mem.flat_inj in Y; destruct (plt b (Mem.nextblock m)); [auto | discriminate] end.
 Qed.
 
+(** [later sp p ms B ms' B']: execution goes on from [ms] to [ms']. *)
+
+Inductive later (sp: spec) (p: program) (ms: mstate) (B: block -> option resource) :
+    mstate -> (block -> option resource) -> Prop :=
+  | later_refl: later sp p ms B ms B
+  | later_step: forall ms1 B1 t ms2,
+      later sp p ms B ms1 B1 -> mstep sp (globalenv p) ms1 t ms2 ->
+      later sp p ms B ms2 (learn ms1 B1).
+
+Definition nothing_kept: block -> resource -> Z -> perm_kind -> permission -> Prop :=
+  fun _ _ _ _ _ => False.
+
 Section ACCEPTED.
 
 Variables (cl sp: spec) (p: program).
@@ -1072,7 +1206,7 @@ Hypothesis CK: check cl sp p = true.
 Hypothesis HN: honest sp p.
 
 Lemma observed_safe: forall ms B, observed sp p ms B ->
-  good max_iterations sp cl ms /\ safe sp (globalenv p) B ms.
+  good max_iterations sp cl ms /\ safe sp (globalenv p) nothing_kept B ms.
 Proof.
   unfold check in CK. apply andb_true_iff in CK. destruct CK as [CL CM].
   induction 1.
@@ -1094,6 +1228,7 @@ Proof.
     * exact I.
     * constructor.
     * constructor.
+    * constructor; [intros; discriminate | intros * []].
 - destruct IHobserved as [G SF].
   assert (G': good max_iterations sp cl ms') by (eapply good_step; eauto).
   split; auto. eapply safe_step; eauto.
@@ -1139,6 +1274,34 @@ Proof.
     eapply Mem.perm_max, Mem.perm_implies; eauto. constructor.
 - intros id o Y. inv F. match goal with Z: Frames.frame_ok _ _ _ _ _ _ _ _ _ _ _ |- _ =>
     destruct (f_temps _ _ _ _ _ _ _ _ _ _ _ Z _ _ Y _ _ eq_refl) as (_ & _ & Q) end. auto.
+Qed.
+
+(** Nothing is released behind the monitor's back: while a resource is live in the ledger,
+  its block keeps every permission that it had when the program's own code first saw it, or
+  at any time since. So a primitive cannot release a resource unless its signature says so. *)
+
+Theorem live_not_released: forall f s k e le m E fl al rs L B f' s' k' e' le' m' E' fl' al' rs' L' B' b r,
+  let ms := (State f s k e le m, mk_ghost (Followed E) fl al rs, L) in
+  let ms' := (State f' s' k' e' le' m', mk_ghost (Followed E') fl' al' rs', L') in
+  observed sp p ms B -> later sp p ms B ms' B' ->
+  B b = Some r -> is_live (own L') r = true ->
+  forall x kd q, Mem.perm m b x kd q -> Mem.perm m' b x kd q.
+Proof.
+  intros * O LT X LV x kd q PE.
+  set (Keep := fun b0 r0 x0 k0 q0 => B b0 = Some r0 /\ Mem.perm m b0 x0 k0 q0).
+  assert (Y: good max_iterations sp cl ms' /\ safe sp (globalenv p) Keep B' ms').
+  { clear LV. induction LT.
+    - destruct (observed_safe _ _ O) as [G SF]. split; auto. unfold ms in *. inv SF.
+      match goal with Z: held _ _ _ _ |- _ => destruct Z as [K1 _] end.
+      eapply safe_body with (H := H); eauto. constructor; auto.
+      intros b0 r0 x0 k0 q0 [Z1 Z2]. split; auto. eapply Mem.perm_valid_block; eauto.
+    - destruct IHLT as [G SF].
+      assert (G': good max_iterations sp cl ms2).
+      { eapply good_step; eauto. unfold check in CK. apply andb_true_iff in CK. apply CK. }
+      split; auto. eapply safe_step; eauto. }
+  destruct Y as [_ SF]. unfold ms' in SF. inv SF.
+  match goal with Z: held _ _ _ _ |- _ => destruct Z as [_ K2] end.
+  destruct (K2 b r x kd q) as (_ & _ & Z); [split; auto | auto].
 Qed.
 
 (** The resources used by a statement are live. *)

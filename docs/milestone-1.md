@@ -73,9 +73,12 @@ accepts, at each statement of a function that is followed:
 - **`no_access_after_release`:** the statement does not read or write the block of a resource
   that has been released, however it got the pointer. This statement mentions neither
   variables nor handles.
+- **`live_not_released`:** while a resource is live according to the signatures, its block keeps
+  all its permissions. So no function has released it, trusted or not.
 
-Both assume that primitives are **honest** ([`Frames.v`](../theories/Frames.v)): a primitive keeps
-no copy of a tracked pointer, and hands one back only where its signature says. This is proved
+They assume that primitives are **honest** ([`Frames.v`](../theories/Frames.v)): a primitive keeps
+no copy of a tracked pointer, hands one back only where its signature says, and releases only
+what it takes as `drop`. This is proved
 for CompCert's `malloc` and `free` ([`Primitives.v`](../theories/Primitives.v)), so nothing is
 assumed about a program that has no other primitives. For primitives with a body, the check
 described next can prove it.
@@ -83,11 +86,11 @@ described next can prove it.
 Limits:
 
 - **A new resource is related to a block only if it is the primitive's return value.** If it is
-  delivered in a structure, as `trust f(out) -> owned` says, the two theorems do not cover its
+  delivered in a structure, as `trust f(out) -> owned` says, the theorems do not cover its
   memory. Theorem A still does cover its handles.
 - **An allocator that hands out the same memory again is not honest,** because blocks of
   memory have to be new. This concerns pools and arenas.
-- They are about accesses after a release. Accesses after a move are covered by Theorem A, not
+- The first two are about accesses after a release. Accesses after a move are covered by Theorem A, not
   by these theorems. The memory is still valid then.
 
 Working on this proof showed that the restrictions were not sufficient until then: a pointer
@@ -97,18 +100,28 @@ rejects that (`reject_load_as_integer` in `CheckerExamples.v`).
 ### Trusted bodies
 
 [`Bodies.v`](../theories/Bodies.v) has a second checker, `bodies_ok`. It reads the bodies of
-primitives, and gives every variable a class: which pointers it may hold. `bodies_honest`
+primitives, and gives every variable a class: which pointers it may hold, and whether it may
+release them. `bodies_honest`
 says that the primitives are honest if it accepts them. A call through a function pointer must
 be fine for every function of the program that has the pointer's type.
 
 [`CheckBodies.v`](../tests/canon-c/CheckBodies.v) applies it to Canon-C's six wrappers for one
 type, unmodified. All are honest. One assumption is left: that `fprintf`, `fflush` and `abort`
-are honest too, because the wrappers call them when a precondition fails. The programs that
-the first checker accepts there, with those wrappers, never access released memory.
+are honest too, because the wrappers call them when a precondition fails. In the programs that the first checker accepts there, code outside the wrappers never accesses
+released memory, and nothing releases a live resource.
 
-This is only about copies of pointers. **That the signatures are right is still trusted**: if
-the signature says that a function borrows, nothing proves that it does not release. And the
-check cannot prove a function that returns a new resource, such as a constructor: that has to be
+So a signature that says `borrow` or `move` for a function that releases is found out. What is
+**not** proved about a trusted function:
+
+- **That it does release what it takes as `drop`.** If it does not, that is a leak, and Verown
+  does not look for leaks.
+- **That it gives back the pointer it announces,** and not a null pointer or one that is not
+  tracked. The resource then leaks, too. It cannot give back another tracked pointer.
+- **What it does inside.** It could release something and then read it, or release it twice, or
+  read through a pointer that its signature calls `untracked`. The class of a variable is the
+  same for the whole body, so this check knows nothing of the order of statements.
+
+The check cannot prove a function that returns a new resource, such as a constructor: that has to be
 a claim, checked by the first checker.
 
 [`Trust.v`](../theories/Trust.v) runs this check for any program, as the
@@ -161,7 +174,7 @@ Consequences of these rules:
   the very pointer it was lent, whose use after a move is a violation.
 - **Structures cannot be returned by a function with a claim**, and pointers loaded from
   memory are still rejected. So the bodies of Canon-C's wrappers cannot be checked against claims
-  yet, only for [copies of pointers](#trusted-bodies).
+  yet, only for [some properties](#trusted-bodies).
 
 The tool runs `report`, in [`Tool.v`](../theories/Tool.v): the same checks, with a verdict and a
 reason for each function. It also requires the entry point to be `int f(void)`. For any other,
@@ -323,7 +336,8 @@ structures, `realloc`, arenas and pools, and separate compilation.
 
 - [x] Ghost state and violations defined in Rocq over `Clight.semantics2`
 - [x] Escaping pointers rejected by the checker, with a proof that nothing escapes
-- [x] Canon-C's wrappers proved to keep no copies of pointers, from their bodies
+- [x] Canon-C's wrappers proved to keep no copies of pointers, and to release only what their signatures
+      say, from their bodies
 - [x] [Specification format](command-line.md#signature-files) defined
 - [x] Checker gives the expected verdict on the table, for hand-written Clight
 - [x] The same on Clight generated by `clightgen` from Canon-C's wrappers

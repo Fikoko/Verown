@@ -78,9 +78,14 @@ Definition ___compcert_va_int32 : ident := $"__compcert_va_int32".
 Definition ___compcert_va_int64 : ident := $"__compcert_va_int64".
 Definition __res : ident := $"_res".
 Definition _b : ident := $"b".
+Definition _fine_drop : ident := $"fine_drop".
 Definition _fine_unwrap : ident := $"fine_unwrap".
 Definition _fine_wrap : ident := $"fine_wrap".
 Definition _free : ident := $"free".
+Definition _frees_borrowed : ident := $"frees_borrowed".
+Definition _frees_moved : ident := $"frees_moved".
+Definition _frees_other : ident := $"frees_other".
+Definition _frees_wrapped : ident := $"frees_wrapped".
 Definition _keep : ident := $"keep".
 Definition _kept : ident := $"kept".
 Definition _leaks_borrow : ident := $"leaks_borrow".
@@ -91,6 +96,7 @@ Definition _leaks_unwrap : ident := $"leaks_unwrap".
 Definition _leaks_wrap : ident := $"leaks_wrap".
 Definition _main : ident := $"main".
 Definition _malloc : ident := $"malloc".
+Definition _n : ident := $"n".
 Definition _number : ident := $"number".
 Definition _o : ident := $"o".
 Definition _other : ident := $"other".
@@ -144,6 +150,32 @@ Definition f_fine_unwrap := {|
           (Tstruct __214 noattr)) _ptr (tptr tint))
       (Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid)))
     (Sreturn (Some (Etempvar _p (tptr tint))))))
+|}.
+
+Definition f_fine_drop := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_o, (tptr (Tstruct __214 noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := nil;
+  fn_body :=
+(Sifthenelse (Ebinop One
+               (Efield
+                 (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+                   (Tstruct __214 noattr)) _ptr (tptr tint))
+               (Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid)) tint)
+  (Ssequence
+    (Scall None
+      (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+      ((Efield
+         (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+           (Tstruct __214 noattr)) _ptr (tptr tint)) :: nil))
+    (Sassign
+      (Efield
+        (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+          (Tstruct __214 noattr)) _ptr (tptr tint))
+      (Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid))))
+  Sskip)
 |}.
 
 Definition f_leaks_wrap := {|
@@ -271,6 +303,100 @@ Definition f_keep := {|
   fn_temps := nil;
   fn_body :=
 (Sassign (Evar _kept (tptr tint)) (Etempvar _p (tptr tint)))
+|}.
+
+Definition f_frees_borrowed := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := ((_o, (tptr (Tstruct __214 noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_n, tint) :: nil);
+  fn_body :=
+(Ssequence
+  (Sset _n
+    (Ederef
+      (Efield
+        (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+          (Tstruct __214 noattr)) _ptr (tptr tint)) tint))
+  (Ssequence
+    (Scall None
+      (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+      ((Efield
+         (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+           (Tstruct __214 noattr)) _ptr (tptr tint)) :: nil))
+    (Sreturn (Some (Etempvar _n tint)))))
+|}.
+
+Definition f_frees_moved := {|
+  fn_return := (tptr tint);
+  fn_callconv := cc_default;
+  fn_params := ((_o, (tptr (Tstruct __214 noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tint)) :: nil);
+  fn_body :=
+(Ssequence
+  (Sset _p
+    (Efield
+      (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+        (Tstruct __214 noattr)) _ptr (tptr tint)))
+  (Ssequence
+    (Sassign
+      (Efield
+        (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+          (Tstruct __214 noattr)) _ptr (tptr tint))
+      (Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid)))
+    (Ssequence
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tint)) :: nil))
+      (Sreturn (Some (Etempvar _p (tptr tint)))))))
+|}.
+
+Definition f_frees_other := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_o, (tptr (Tstruct __214 noattr))) ::
+                (_other, (tptr (Tstruct __214 noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Scall None (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+    ((Efield
+       (Ederef (Etempvar _other (tptr (Tstruct __214 noattr)))
+         (Tstruct __214 noattr)) _ptr (tptr tint)) :: nil))
+  (Sassign
+    (Efield
+      (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+        (Tstruct __214 noattr)) _ptr (tptr tint))
+    (Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid))))
+|}.
+
+Definition f_frees_wrapped := {|
+  fn_return := tvoid;
+  fn_callconv := {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|};
+  fn_params := ((__res, (tptr (Tstruct __214 noattr))) ::
+                (_p, (tptr tint)) :: nil);
+  fn_vars := ((_b, (Tstruct __214 noattr)) :: nil);
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Sassign (Efield (Evar _b (Tstruct __214 noattr)) _ptr (tptr tint))
+    (Etempvar _p (tptr tint)))
+  (Ssequence
+    (Scall None
+      (Evar _fine_drop (Tfunction ((tptr (Tstruct __214 noattr)) :: nil)
+                         tvoid cc_default))
+      ((Eaddrof (Evar _b (Tstruct __214 noattr))
+         (tptr (Tstruct __214 noattr))) :: nil))
+    (Ssequence
+      (Sassign (Efield (Evar _b (Tstruct __214 noattr)) _ptr (tptr tint))
+        (Etempvar _p (tptr tint)))
+      (Ssequence
+        (Sassign
+          (Ederef (Etempvar __res (tptr (Tstruct __214 noattr)))
+            (Tstruct __214 noattr)) (Evar _b (Tstruct __214 noattr)))
+        (Sreturn None)))))
 |}.
 
 Definition f_main := {|
@@ -576,35 +702,43 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_free, Gfun(External EF_free ((tptr tvoid) :: nil) tvoid cc_default)) ::
  (_kept, Gvar v_kept) :: (_fine_wrap, Gfun(Internal f_fine_wrap)) ::
  (_fine_unwrap, Gfun(Internal f_fine_unwrap)) ::
+ (_fine_drop, Gfun(Internal f_fine_drop)) ::
  (_leaks_wrap, Gfun(Internal f_leaks_wrap)) ::
  (_leaks_borrow, Gfun(Internal f_leaks_borrow)) ::
  (_leaks_unwrap, Gfun(Internal f_leaks_unwrap)) ::
  (_leaks_fill, Gfun(Internal f_leaks_fill)) :: (_number, Gvar v_number) ::
  (_leaks_number, Gfun(Internal f_leaks_number)) ::
  (_leaks_drop, Gfun(Internal f_leaks_drop)) ::
- (_keep, Gfun(Internal f_keep)) :: (_main, Gfun(Internal f_main)) :: nil).
+ (_keep, Gfun(Internal f_keep)) ::
+ (_frees_borrowed, Gfun(Internal f_frees_borrowed)) ::
+ (_frees_moved, Gfun(Internal f_frees_moved)) ::
+ (_frees_other, Gfun(Internal f_frees_other)) ::
+ (_frees_wrapped, Gfun(Internal f_frees_wrapped)) ::
+ (_main, Gfun(Internal f_main)) :: nil).
 
 Definition public_idents : list ident :=
-(_main :: _leaks_drop :: _leaks_number :: _leaks_fill :: _leaks_unwrap ::
- _leaks_borrow :: _leaks_wrap :: _fine_unwrap :: _fine_wrap :: _free ::
- _malloc :: ___builtin_debug :: ___builtin_write32_reversed ::
- ___builtin_write16_reversed :: ___builtin_read32_reversed ::
- ___builtin_read16_reversed :: ___builtin_fnmsub :: ___builtin_fnmadd ::
- ___builtin_fmsub :: ___builtin_fmadd :: ___builtin_fmin ::
- ___builtin_fmax :: ___builtin_expect :: ___builtin_unreachable ::
- ___builtin_va_end :: ___builtin_va_copy :: ___builtin_va_arg ::
- ___builtin_va_start :: ___builtin_membar :: ___builtin_annot_intval ::
- ___builtin_annot :: ___builtin_sel :: ___builtin_memcpy_aligned ::
- ___builtin_sqrt :: ___builtin_fsqrt :: ___builtin_fabsf ::
- ___builtin_fabs :: ___builtin_ctzll :: ___builtin_ctzl :: ___builtin_ctz ::
- ___builtin_clzll :: ___builtin_clzl :: ___builtin_clz ::
- ___builtin_bswap16 :: ___builtin_bswap32 :: ___builtin_bswap ::
- ___builtin_bswap64 :: ___builtin_ais_annot :: ___compcert_i64_umulh ::
- ___compcert_i64_smulh :: ___compcert_i64_sar :: ___compcert_i64_shr ::
- ___compcert_i64_shl :: ___compcert_i64_umod :: ___compcert_i64_smod ::
- ___compcert_i64_udiv :: ___compcert_i64_sdiv :: ___compcert_i64_utof ::
- ___compcert_i64_stof :: ___compcert_i64_utod :: ___compcert_i64_stod ::
- ___compcert_i64_dtou :: ___compcert_i64_dtos :: ___compcert_va_composite ::
+(_main :: _frees_wrapped :: _frees_other :: _frees_moved ::
+ _frees_borrowed :: _leaks_drop :: _leaks_number :: _leaks_fill ::
+ _leaks_unwrap :: _leaks_borrow :: _leaks_wrap :: _fine_drop ::
+ _fine_unwrap :: _fine_wrap :: _free :: _malloc :: ___builtin_debug ::
+ ___builtin_write32_reversed :: ___builtin_write16_reversed ::
+ ___builtin_read32_reversed :: ___builtin_read16_reversed ::
+ ___builtin_fnmsub :: ___builtin_fnmadd :: ___builtin_fmsub ::
+ ___builtin_fmadd :: ___builtin_fmin :: ___builtin_fmax ::
+ ___builtin_expect :: ___builtin_unreachable :: ___builtin_va_end ::
+ ___builtin_va_copy :: ___builtin_va_arg :: ___builtin_va_start ::
+ ___builtin_membar :: ___builtin_annot_intval :: ___builtin_annot ::
+ ___builtin_sel :: ___builtin_memcpy_aligned :: ___builtin_sqrt ::
+ ___builtin_fsqrt :: ___builtin_fabsf :: ___builtin_fabs ::
+ ___builtin_ctzll :: ___builtin_ctzl :: ___builtin_ctz :: ___builtin_clzll ::
+ ___builtin_clzl :: ___builtin_clz :: ___builtin_bswap16 ::
+ ___builtin_bswap32 :: ___builtin_bswap :: ___builtin_bswap64 ::
+ ___builtin_ais_annot :: ___compcert_i64_umulh :: ___compcert_i64_smulh ::
+ ___compcert_i64_sar :: ___compcert_i64_shr :: ___compcert_i64_shl ::
+ ___compcert_i64_umod :: ___compcert_i64_smod :: ___compcert_i64_udiv ::
+ ___compcert_i64_sdiv :: ___compcert_i64_utof :: ___compcert_i64_stof ::
+ ___compcert_i64_utod :: ___compcert_i64_stod :: ___compcert_i64_dtou ::
+ ___compcert_i64_dtos :: ___compcert_va_composite ::
  ___compcert_va_float64 :: ___compcert_va_int64 :: ___compcert_va_int32 ::
  nil).
 

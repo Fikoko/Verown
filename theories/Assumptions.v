@@ -18,3 +18,5 @@ Print Assumptions only_malloc_free_honest.
 Print Assumptions bodies_honest.
 Print Assumptions trust_sound.
 Print Assumptions report_no_access_assuming.
+Print Assumptions live_not_released.
+Print Assumptions report_live_not_released.

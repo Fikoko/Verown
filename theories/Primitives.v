@@ -55,6 +55,7 @@ Proof.
   + intros Y. exfalso. apply NV. eapply co_tracked; eauto.
 - intros b0 o E _ _. inv E. split; auto. intros b' Y. apply PT in Y.
   destruct (co_memory _ _ _ _ _ _ _ C _ _ Y); auto.
+- intros. eapply Mem.perm_store_1; eauto. eapply Mem.perm_alloc_1; eauto.
 Qed.
 
 Theorem free_honest: forall ge targs tres cc,
@@ -62,6 +63,10 @@ Theorem free_honest: forall ge targs tres cc,
 Proof.
   intros ge targs tres cc T P k vargs m v m' _ R C.
   apply external_run in R. destruct R as (t & X). simpl in X.
+  assert (FR: forall b x k q, T b -> ~ droppable P free_sig vargs m b ->
+                Mem.perm m b x k q -> Mem.perm m' b x k q).
+  { intros b x kd q _ ND PE. inv X; auto. eapply Mem.perm_free_1; eauto. left.
+    intros ->. apply ND. exists O, b0; eexists; simpl; split; [reflexivity | split; [reflexivity | auto]]. }
   assert (E: v = Vundef
     /\ (forall b, Mem.valid_block m b -> Mem.valid_block m' b)
     /\ (forall b x k q, Mem.perm m' b x k q -> Mem.perm m b x k q)

@@ -148,8 +148,9 @@ let () =
   let skipped = List.filter (fun i ->
       not (has_signature i) && (o.functions_only || i <> entry)) defined in
   let list l = String.concat ", " (List.sort compare l) in
-  (* Whether the trusted functions keep copies of the pointers they get. *)
-  let print_copies () =
+  (* Whether the trusted functions do what their signatures say. *)
+  let print_bodies () =
+    let what = "keep no copies of pointers and release only what their signatures say" in
     let assumed = List.map fst (assumptions sp cl p) in
     let is_trusted id = PTree.get id sp <> None in
     let proved = List.filter_map (fun (_, id, _) ->
@@ -157,12 +158,12 @@ let () =
     let has_body id = match definition id with Some (Gfun (Internal _)) -> true | _ -> false in
     let (unproved, unknown) = List.partition (fun id -> is_trusted id && has_body id) assumed in
     if proved <> [] then
-      Printf.printf "Proved to keep no copies of pointers%s: %s.\n"
-        (if assumed = [] then "" else ", if the next ones keep none") (list proved);
+      Printf.printf "Proved to %s%s: %s.\n" what
+        (if assumed = [] then "" else ", if the next ones do") (list proved);
     if unknown <> [] then
-      Printf.printf "Assumed to keep no copies of pointers: %s.\n" (list (List.map name unknown));
+      Printf.printf "Assumed to %s: %s.\n" what (list (List.map name unknown));
     if unproved <> [] then begin
-      print_endline "Could not be proved to keep no copies of pointers, so this is assumed too:";
+      Printf.printf "Could not be proved to %s, so this is assumed too:\n" what;
       unproved |> List.map (fun id -> (name id, explain sp cl p id)) |> List.sort compare
       |> List.iter (fun (x, why) ->
           Printf.printf "          %s%s\n" x
@@ -171,8 +172,8 @@ let () =
   let relied_on = List.map (fun (_, _, (e : Signature_file.entry)) -> e.name) trusted in
   print_newline ();
   if relied_on <> [] then
-    Printf.printf "Trusted signatures, not checked: %s.\n" (list relied_on);
-  if relied_on <> [] then print_copies ();
+    Printf.printf "Trusted signatures: %s.\n" (list relied_on);
+  if relied_on <> [] then print_bodies ();
   if skipped <> [] then
     Printf.printf "Not examined: %d functions without a signature%s\n" (List.length skipped)
       (if o.verbose then ": " ^ String.concat ", " (List.sort compare (List.map name skipped)) ^ "."

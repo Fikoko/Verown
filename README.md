@@ -66,8 +66,9 @@ machine-checked theorem about the analyzer:
 
 The theorem is about the Clight program and is only as good as the part of the
 ownership specification that it trusts. Signatures of primitives such as `free` are
-trusted, and so is that such functions keep no copies of the pointers they get, which is
-proved for `malloc`, `free` and Canon-C's ownership wrappers. Signatures of other functions are checked against their bodies. The translation from C to Clight stays
+trusted. For Canon-C's ownership wrappers, it is proved from their code that they keep no copies
+of the pointers they get, and release only what their signatures say. Neither says that a wrapper
+does release what it should, or that it uses memory correctly itself. Signatures of other functions are checked against their bodies. The translation from C to Clight stays
 trusted, and so do the parts of the command-line tool [around the checker](docs/command-line.md#what-is-trusted).
 [The design](docs/milestone-1.md) explains these limits, and what does and does
 not carry over to compiled code.
@@ -83,6 +84,7 @@ not carry over to compiled code.
 - [x] Extraction to OCaml and a command-line tool
 - [x] Proof that tracked pointers cannot escape the checker's view
 - [x] Proof, from their code, that Canon-C's ownership wrappers keep no copies of pointers
+- [x] Proof that they release only what their signatures say
 - [x] The same check in the command-line tool, for any trusted function with a body
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
@@ -103,7 +105,7 @@ This is expected to take years, not months.
 | [`Provenance.v`](theories/Provenance.v), [`Frames.v`](theories/Frames.v) | Where pointer values come from, and what is known about them in memory and in the running functions |
 | [`Escape.v`](theories/Escape.v) | Proof that no pointer to a tracked resource escapes, so that no accepted program accesses the memory of a released one |
 | [`Primitives.v`](theories/Primitives.v) | Proof that `malloc` and `free` meet the assumption that `Escape.v` makes |
-| [`Runs.v`](theories/Runs.v), [`Bodies.v`](theories/Bodies.v) | A check of the bodies of trusted functions, and the proof that those it accepts keep no copies of tracked pointers |
+| [`Runs.v`](theories/Runs.v), [`Bodies.v`](theories/Bodies.v) | A check of the bodies of trusted functions, and the proof that those it accepts keep no copies of tracked pointers and release only what their signatures say |
 | [`Trust.v`](theories/Trust.v) | Runs that check for a whole program, and lists what is still assumed |
 | [`Tool.v`](theories/Tool.v) | What the command-line tool computes, and the proof that its verdict is sound |
 | [`cli/`](cli) | The extraction to OCaml, and the file readers and printer around the checker |

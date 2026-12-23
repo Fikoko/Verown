@@ -1,4 +1,5 @@
-# Signatures for leaks.c. They say nothing of the copies that the leaks_ functions keep.
+# Signatures for leaks.c. They say nothing of the copies that the leaks_ functions
+# keep, and of what the frees_ functions release.
 
 trust fine_wrap(out, move p) -> move p
 trust fine_unwrap(move o) -> move o
@@ -8,3 +9,8 @@ trust leaks_unwrap(move o, borrow other) -> move o
 trust leaks_fill(untracked out, drop p)
 trust leaks_number(drop p)
 trust leaks_drop(drop o, untracked release)
+trust fine_drop(drop o)
+trust frees_borrowed(borrow o)
+trust frees_moved(move o) -> move o
+trust frees_other(drop o, borrow other)
+trust frees_wrapped(out, move p) -> move p

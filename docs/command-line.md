@@ -116,25 +116,26 @@ right. [The design](milestone-1.md) explains what that covers. In particular:
 - Leaks, null pointers and array bounds are not checked.
 
 `report_no_access` adds that no statement accesses the memory of a released resource, even
-through a copy of the pointer that nobody tracked. It needs more from the functions marked
+through a copy of the pointer that nobody tracked, and `report_live_not_released` that no function
+releases a resource while the signatures say that it is live. This needs more from the functions marked
 `trust`: they must not keep copies of tracked pointers, or hand back one that the signature does
-not mention. The tool tries to [prove that from their bodies](milestone-1.md#trusted-bodies),
-and says for which functions it could not:
+not mention, or release anything but their `drop` parameters. The tool tries to [prove that from their bodies](milestone-1.md#trusted-bodies),
+and says for which functions it could:
 
 ```
-Trusted signatures, not checked: borrowed_Widget_from, ..., owned_Widget_wrap.
-Proved to keep no copies of pointers, if the next ones keep none: borrowed_Widget_from, ...
-Assumed to keep no copies of pointers: abort, fflush, fprintf.
+Trusted signatures: borrowed_Widget_from, ..., owned_Widget_wrap.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: ...
+Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 ```
 
 - The **assumed** functions have no body in the file: they are trusted, or called by trusted ones.
 - Functions that **could not be proved** are listed with a statement, if one is to blame. That
   does not change the verdict, because `report_sound` does not need it. Look at them: either
-  they keep a copy, or their code is too complicated for this check.
+  they break one of these rules, or their code is too complicated for this check.
 
-`report_no_access_assuming` says that nothing else is assumed about copies. None of this shows
-that a trusted signature is right in other ways, for example that a function that borrows does
-not release.
+Nothing else is assumed, says `report_no_access_assuming`. But a proved function can still be
+wrong in [other ways](milestone-1.md#trusted-bodies): it could forget to release its `drop`
+parameter, or read it after releasing it.
 
 **Rejected** does not mean that the program is wrong. The checker handles a small part of C:
 no `switch` or `goto`, no tracked pointers in global variables or on the heap, and none in a
@@ -156,7 +157,7 @@ about whole programs, and says nothing about functions on their own.
 | The reader of signature files, and the printer | Trusted |
 | `clightgen`, and the C preprocessor | Trusted |
 | Signatures marked `trust` | Trusted |
-| That these functions keep no copies of tracked pointers | Proved for those that the tool says are proved, trusted for the others |
+| That these functions keep no copies of tracked pointers, and release only what their signatures say | Proved for those that the tool says are proved, trusted for the others |
 
 The reader accepts only what `clightgen` writes, and stops at anything else. The tests have
 Rocq prove, for several files, that the tool and Rocq read the same program.

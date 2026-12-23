@@ -117,7 +117,7 @@ Theorem report_no_access: forall sp cl p f s k e le m E fl al rs L B b r,
 Proof. intros. eapply no_access_after_release with (cl := cl); eauto using report_checks. Qed.
 
 (** What the tool prints about trusted functions: it lists [assumptions], and nothing else is
-  assumed about copies of pointers. *)
+  assumed about what these functions do with pointers. *)
 
 Theorem report_no_access_assuming: forall sp cl p f s k e le m E fl al rs L B b r,
   accepted (report sp cl p) = true ->
@@ -128,6 +128,23 @@ Theorem report_no_access_assuming: forall sp cl p f s k e le m E fl al rs L B b 
   B b = Some r ->
   is_live (own L) r = true.
 Proof. intros. eapply report_no_access; eauto. eapply trust_sound; eauto. Qed.
+
+(** In between, a resource that is live in the ledger is not released, by any function. *)
+
+Theorem report_live_not_released: forall sp cl p,
+  accepted (report sp cl p) = true ->
+  (forall id fd sg, In (id, sg) (assumptions sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
+     honest_function (globalenv p) fd sg) ->
+  forall f s k e le m E fl al rs L B f' s' k' e' le' m' E' fl' al' rs' L' B' b r,
+  let ms := (State f s k e le m, mk_ghost (Followed E) fl al rs, L) in
+  let ms' := (State f' s' k' e' le' m', mk_ghost (Followed E') fl' al' rs', L') in
+  observed sp p ms B -> later sp p ms B ms' B' ->
+  B b = Some r -> is_live (own L') r = true ->
+  forall x kd q, Memory.Mem.perm m b x kd q -> Memory.Mem.perm m' b x kd q.
+Proof.
+  intros sp cl p A H. intros. eapply live_not_released with (cl := cl); eauto using report_checks.
+  eapply trust_sound; eauto.
+Qed.
 
 (** ** Making a program from what the parser read *)
 

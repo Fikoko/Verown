@@ -6,7 +6,7 @@
   not verified, and need not be: [ok_except] checks what it finds. *)
 
 From compcert Require Import Coqlib Maps AST Globalenvs Ctypes Cop Clight.
-From Verown Require Import ClightMonitor Frames Primitives Bodies.
+From Verown Require Import ClightMonitor Checker Frames Primitives Bodies.
 
 Definition ids : Type := PTree.t unit.
 Definition is_in (id: ident) (s: ids) : bool := match s!id with Some _ => true | None => false end.
@@ -40,8 +40,20 @@ Fixpoint reach (n: nat) (p: program) (todo: list ident) (seen: ids) : ids :=
 
 (** ** Signatures for them
 
+  A claim's [PMove] lets the function release its argument, if it does not give it back.
+
   That of a claim, or one that says that pointers are not kept or returned. Whether a
   result is new does not matter to those who call a helper. *)
+
+Fixpoint may_release (j: nat) (r: rmode) (l: list pmode) : list pmode :=
+  match l with
+  | nil => nil
+  | m :: l =>
+      (match m, source r with
+       | PMove, Some n => if Nat.eqb n j then PMove else PDrop
+       | PMove, None => PDrop
+       | _, _ => m end) :: may_release (S j) r l
+  end.
 
 Definition helper_sig (cl: spec) (id: ident) (fd: fundef) : fsig :=
   match fd with
@@ -49,7 +61,7 @@ Definition helper_sig (cl: spec) (id: ident) (fd: fundef) : fsig :=
   | External EF_free _ _ _ => free_sig
   | _ =>
       match cl!id with
-      | Some sg => mk_fsig_out (sig_params sg)
+      | Some sg => mk_fsig_out (may_release O (sig_result sg) (sig_params sg))
                      (match sig_result sg with ROwned => RNone | r => r end) (sig_out sg)
       | None => mk_fsig (map (fun _ => PIgnore)
                              (match type_of_fundef fd with Tfunction l _ _ => l | _ => nil end)) RNone

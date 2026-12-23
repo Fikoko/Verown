@@ -107,6 +107,125 @@ Proof.
   destruct r; simpl; intros; auto using steady_ret, steady_acquire; apply steady_derive.
 Qed.
 
+(** *** Resources do not come back
+
+  A resource of [L] is still known in [L'], and live there only if it was live before. *)
+
+Definition fades (L L': ledger) : Prop := forall r, (live (own L))!r <> None ->
+  (live (own L'))!r <> None /\ (is_live (own L') r = true -> is_live (own L) r = true).
+
+Definition fading {A} (m: M A) : Prop := forall L a L', m L = Ok (a, L') -> fades L L'.
+
+Lemma fades_refl: forall L, fades L L.
+Proof. unfold fades; auto. Qed.
+
+Lemma fades_trans: forall L1 L2 L3, fades L1 L2 -> fades L2 L3 -> fades L1 L3.
+Proof.
+  intros L1 L2 L3 A B r K. destruct (A _ K) as (K2 & A2). destruct (B _ K2) as (K3 & A3). auto.
+Qed.
+
+Lemma fading_ret: forall A (a: A), fading (ret a).
+Proof. intros A a L x L' H; inv H; apply fades_refl. Qed.
+
+Lemma fading_bind: forall A B (m: M A) (f: A -> M B),
+  fading m -> (forall a, fading (f a)) -> fading (bind m f).
+Proof.
+  intros A B m f S1 S2 L x L' H. unfold bind in H.
+  destruct (m L) as [[a L1] | v] eqn:E; try discriminate.
+  eapply fades_trans; [eapply S1 | eapply S2]; eauto.
+Qed.
+
+Lemma emit_fades: forall ev nx L L', emit ev nx L = Ok L' -> fades L L'.
+Proof.
+  unfold emit; intros * H r K. destruct (ostep (own L) ev) eqn:S; try discriminate. inv H.
+  simpl. destruct ev; step_inv S; unfold is_live, set_handle, set_live in *; simpl; auto;
+  rewrite !PTree.gsspec; destruct (peq r _); subst; auto; try congruence.
+  split; discriminate.
+Qed.
+
+Lemma fading_use: forall oh, fading (use oh).
+Proof.
+  intros [h | ] L a L' H; simpl in H; [ | inv H; apply fades_refl].
+  destruct ((handles (own L))!h); [ | inv H; apply fades_refl].
+  destruct (emit _ _ _) eqn:E; inv H. eapply emit_fades; eauto.
+Qed.
+
+Lemma fading_drop: forall oh, fading (drop oh).
+Proof.
+  intros [h | ] L a L' H; simpl in H; [ | inv H; apply fades_refl].
+  destruct ((handles (own L))!h); [ | inv H; apply fades_refl].
+  destruct (emit _ _ _) eqn:E; inv H. eapply emit_fades; eauto.
+Qed.
+
+Lemma fading_derive: forall mk oh, fading (derive mk oh).
+Proof.
+  intros mk [h | ] L a L' H; simpl in H; [ | inv H; apply fades_refl].
+  destruct ((handles (own L))!h); [ | inv H; apply fades_refl].
+  destruct (emit _ _ _) eqn:E; inv H. eapply emit_fades; eauto.
+Qed.
+
+Lemma fading_acquire: fading acquire.
+Proof.
+  intros L a L' H. unfold acquire in H. destruct (emit _ _ _) eqn:E; inv H.
+  eapply emit_fades; eauto.
+Qed.
+
+Lemma fading_use_all: forall l, fading (use_all l).
+Proof. induction l; simpl; auto using fading_ret, fading_bind, fading_use. Qed.
+
+Lemma fading_mode: forall m oh, fading (match m with
+  | PIgnore => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
+  | PDrop => bind (drop oh) (fun _ => ret None) end).
+Proof.
+  intros m oh. destruct m; try apply fading_ret; try apply fading_derive;
+  apply fading_bind; auto using fading_use, fading_drop, fading_ret.
+Qed.
+
+Lemma fading_pass: forall ml hl, fading (pass ml hl).
+Proof.
+  induction ml; destruct hl; simpl; auto using fading_ret.
+  apply fading_bind; [apply fading_mode | auto using fading_bind, fading_ret].
+Qed.
+
+Lemma fading_produce: forall r hl, fading (produce r hl).
+Proof.
+  destruct r; simpl; intros; auto using fading_ret, fading_acquire; apply fading_derive.
+Qed.
+
+(** An argument passed as [PDrop] is released. *)
+
+Lemma drop_drops: forall h r L u L', drop (Some h) L = Ok (u, L') -> res L h r ->
+  is_live (own L') r = false.
+Proof.
+  intros * D (s & A & B). simpl in D. rewrite A in D. unfold emit in D.
+  destruct (ostep _ _) eqn:S; inv D. step_inv S. simpl in *. unfold is_live, set_live; simpl.
+  apply negb_false_iff in E1. apply proj_sumbool_true in E1. subst. rewrite PTree.gss. auto.
+Qed.
+
+Lemma pass_drops: forall ml hl L hl' L' j h r,
+  pass ml hl L = Ok (hl', L') -> nth_error ml j = Some PDrop ->
+  nth_error hl j = Some (Some h) -> res L h r -> (live (own L))!r <> None ->
+  is_live (own L') r = false.
+Proof.
+  induction ml as [ | m ml]; intros * P MD N R K; [destruct j; discriminate | ].
+  destruct hl as [ | oh hl]; [destruct j; discriminate | ].
+  simpl in P. unfold bind at 1 in P.
+  match type of P with match ?x with _ => _ end = _ =>
+    destruct x as [[oh' L1] | ] eqn:X; try discriminate end.
+  unfold bind at 1 in P. destruct (pass ml hl L1) as [[rest L2] | ] eqn:Y; try discriminate.
+  inv P. pose proof (fading_pass _ _ _ _ _ Y) as F2.
+  pose proof (fading_mode _ _ _ _ _ X) as F1. destruct (F1 _ K) as (K1 & _).
+  destruct j; simpl in *.
+- inv N. inv MD. unfold bind in X. destruct (drop (Some h) L) as [[u L3] | ] eqn:D; try discriminate.
+  inv X. pose proof (drop_drops _ _ _ _ _ D R) as DR. destruct (F2 _ K1) as (_ & Z).
+  destruct (is_live (own L') r); auto. rewrite Z in DR; auto.
+- eapply IHml; eauto.
+  match type of X with ?f L = _ =>
+    assert (ST: steady f) by (destruct m; try apply steady_ret; try apply steady_derive;
+      apply steady_bind; auto using steady_use, steady_drop, steady_ret) end.
+  eapply ST; eauto.
+Qed.
+
 (** *** Uses *)
 
 Lemma use_live: forall h L u L', use (Some h) L = Ok (u, L') ->
@@ -278,6 +397,13 @@ Definition in_source (sg: fsig) (vargs: list val) (m: mem) (b: block) : Prop :=
   exists j b1 o, source (sig_result sg) = Some j /\ nth_error vargs j = Some (Vptr b1 o)
     /\ (b1 = b \/ (P b1 /\ ptr_in m b1 b)).
 
+(** The pointers that the signature lets the function release: arguments passed as [PDrop],
+  or the contents of the variables they point to. *)
+
+Definition droppable (sg: fsig) (vargs: list val) (m: mem) (b: block) : Prop :=
+  exists j b1 o, nth_error (sig_params sg) j = Some PDrop /\ nth_error vargs j = Some (Vptr b1 o)
+    /\ (b1 = b \/ (P b1 /\ ptr_in m b1 b)).
+
 (** What callers guarantee. *)
 
 Record well_called (fd: fundef) (sg: fsig) (vargs: list val) (m: mem) : Prop := {
@@ -297,7 +423,7 @@ Record well_called (fd: fundef) (sg: fsig) (vargs: list val) (m: mem) : Prop := 
 }.
 
 (** What the primitive must respect. In short: it keeps no copy of a tracked pointer,
-  and hands one back only where its signature says. *)
+  hands one back only where its signature says, and releases only what its signature says. *)
 
 Record respects_pointers (sg: fsig) (vargs: list val) (m: mem) (v: val) (m': mem) : Prop := {
   rp_valid: forall b, Mem.valid_block m b -> Mem.valid_block m' b;
@@ -308,7 +434,9 @@ Record respects_pointers (sg: fsig) (vargs: list val) (m: mem) (v: val) (m': mem
   rp_result: forall b o, v = Vptr b o -> Mem.valid_block m' b /\ ~ P b
     /\ (T b -> sig_out sg = None /\ in_source sg vargs m b);
   rp_new: forall b o, v = Vptr b o -> sig_result sg = ROwned -> sig_out sg = None ->
-    ~ Mem.valid_block m b /\ forall b', ~ ptr_in m' b' b
+    ~ Mem.valid_block m b /\ forall b', ~ ptr_in m' b' b;
+  rp_frees: forall b x k q, T b -> ~ droppable sg vargs m b ->
+    Mem.perm m b x k q -> Mem.perm m' b x k q
 }.
 
 End CONTRACT.
