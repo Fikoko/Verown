@@ -10,6 +10,7 @@ clightgen. Each SIGNATURES file says what functions do with ownership.
 Options:
   --entry NAME       the function the program starts at (default: main)
   --functions-only   check the claims, for a file without an entry point
+  --no-leaks         also reject programs that may leak
   --verbose          also list the functions that were not examined
   --help             show this text
 
@@ -24,17 +25,20 @@ let read_file name =
 type options = {
   mutable entry : string option;
   mutable functions_only : bool;
+  mutable no_leaks : bool;
   mutable verbose : bool;
   mutable dump : bool;
   mutable files : string list;
 }
 
 let parse_options () =
-  let o = { entry = None; functions_only = false; verbose = false; dump = false; files = [] } in
+  let o = { entry = None; functions_only = false; no_leaks = false; verbose = false;
+            dump = false; files = [] } in
   let rec go = function
     | [] -> ()
     | "--entry" :: x :: r -> o.entry <- Some x; go r
     | "--functions-only" :: r -> o.functions_only <- true; go r
+    | "--no-leaks" :: r -> o.no_leaks <- true; go r
     | "--verbose" :: r -> o.verbose <- true; go r
     | "--dump-rocq" :: r -> o.dump <- true; go r     (* for tests/cli/run.sh *)
     | ("--help" | "-h") :: _ -> print_endline usage; exit 0
@@ -139,9 +143,22 @@ let () =
       let l = judge_claims sp cl p in (l, None, all_good l)
     else
       let r = report sp cl p in (r.on_claims, Some r.on_entry, accepted r) in
-  claims |> List.map (fun (i, v) -> (name i, v)) |> List.sort (fun (x, _) (y, _) -> compare x y)
-  |> List.iter (fun (x, v) -> print_verdict x v);
-  Option.iter (print_verdict (name entry ^ " (entry point)")) main;
+  (* Leaks are only looked for in functions that are accepted. *)
+  let found = find_leaks sp cl p in
+  let leaking = ref 0 in
+  let print_leak what v finding = match v, finding with
+    | Good, Leaky l ->
+        incr leaking;
+        Printf.printf "leak      %s\n          %s\n          at: %s\n" what (Show.leak file.names l)
+          (match l.lost_at with
+           | Some s -> Show.stmt file.names s
+           | None -> if l.kind = StillOwned then "the end of the function" else "a loop")
+    | _ -> () in
+  claims |> List.map (fun (i, v) -> (name i, v, List.assoc i found.in_claims))
+  |> List.sort (fun (x, _, _) (y, _, _) -> compare x y)
+  |> List.iter (fun (x, v, l) -> print_verdict x v; print_leak x v l);
+  main |> Option.iter (fun v ->
+      let x = name entry ^ " (entry point)" in print_verdict x v; print_leak x v found.in_entry);
   let has_signature id = PTree.get id sp <> None || PTree.get id cl <> None in
   let defined = List.filter_map (fun (i, d) -> match d with
       | Gfun (Internal _) -> Some i | _ -> None) file.defs in
@@ -200,4 +217,22 @@ let () =
    | true, None ->
        print_endline "The functions fit their claims. This says nothing about a program that uses them."
    | false, _ -> print_endline "Rejected.");
-  exit (if all then 0 else 1)
+  if all then begin
+    let promising = List.map name (promising sp p) and keepers = List.map name (keepers sp) in
+    let given = if keepers = [] then "" else
+        ", except what is given to " ^ list keepers ^ " for good" in
+    (match main with
+     | _ when !leaking > 0 ->
+         Printf.printf "Leaks: %d of the functions above may leak.\n" !leaking
+     | Some _ ->
+         Printf.printf "No leaks: when %s returns, everything that a trusted function returned as \
+                        new has been released%s.\n" (name entry) given
+     | None ->
+         Printf.printf "No leaks: the functions release, give away or return what they own%s.\n"
+           (if keepers = [] then "" else "; " ^ list keepers ^ " may keep it"));
+    if promising <> [] && !leaking = 0 then
+      Printf.printf "For this, these are assumed to return the pointer that they promise: %s.\n"
+        (list promising)
+  end;
+  if all && o.no_leaks && !leaking > 0 then print_endline "Rejected, because of --no-leaks.";
+  exit (if all && not (o.no_leaks && !leaking > 0) then 0 else 1)

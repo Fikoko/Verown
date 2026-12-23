@@ -4,8 +4,8 @@
   [report_sound] says what it means when all of them are good. The tool is this
   function, extracted to OCaml, with a parser and a printer around it. *)
 
-From compcert Require Import Coqlib Maps Errors AST Values Globalenvs Ctypes Clight.
-From Verown Require Import Ownership ClightMonitor Contract Checker Frames Escape Bodies Inside Trust.
+From compcert Require Import Coqlib Maps Errors AST Values Globalenvs Smallstep Ctypes Clight.
+From Verown Require Import Ownership ClightMonitor Contract Checker Frames Escape Bodies Inside Trust Leaks.
 
 Inductive verdict : Type :=
   | Good
@@ -168,6 +168,74 @@ Proof.
   intros sp cl p A H C. intros. eapply touches_only_live with (cl := cl); eauto using report_checks.
   - eapply trust_sound; eauto.
   - eapply trust_careful; eauto.
+Qed.
+
+(** ** Leaks
+
+  These do not count for [accepted]: a program that leaks respects the discipline. *)
+
+Definition leaks_of_claim (sp cl: spec) (p: program) (x: ident * fsig) : finding :=
+  match (prog_defmap p)!(fst x) with
+  | Some (Gfun (Internal f)) => walk_claim sp cl f (snd x)
+  | _ => Leaky (mk_leak NotFollowed None None)
+  end.
+
+Definition leaks_of_entry (sp cl: spec) (p: program) : finding :=
+  match (prog_defmap p)!(prog_main p) with
+  | Some (Gfun (Internal f)) => walk_main sp cl f
+  | _ => Leaky (mk_leak NotFollowed None None)
+  end.
+
+Record leak_report : Type := mk_leak_report {
+  in_claims : list (ident * finding);
+  in_entry : finding
+}.
+
+Definition find_leaks (sp cl: spec) (p: program) : leak_report :=
+  mk_leak_report (map (fun x => (fst x, leaks_of_claim sp cl p x)) (PTree.elements cl))
+                 (leaks_of_entry sp cl p).
+
+Definition leak_free (r: leak_report) : bool :=
+  forallb (fun x => is_fine (snd x)) (in_claims r) && is_fine (in_entry r).
+
+(** The trusted functions of the program that promise to return a pointer they were given to
+  own. That they do is assumed: see [gives_back]. *)
+
+Definition promising (sp: spec) (p: program) : list ident :=
+  map fst (filter (fun x => match sig_result (snd x), sig_out (snd x), (prog_defmap p)!(fst x) with
+                            | RMoveOf _, None, Some (Gfun _) => true
+                            | _, _, _ => false
+                            end) (PTree.elements sp)).
+
+Lemma report_leak_free: forall sp cl p,
+  accepted (report sp cl p) = true -> leak_free (find_leaks sp cl p) = true ->
+  no_leaks sp cl p = true.
+Proof.
+  intros sp cl p A F. apply report_checks in A. unfold check, check_claims in A.
+  apply andb_true_iff in A. destruct A as [A _]. rewrite forallb_forall in A.
+  unfold leak_free, find_leaks in F; simpl in F. apply andb_true_iff in F. destruct F as [F1 F2].
+  rewrite forallb_forall in F1. unfold no_leaks. apply andb_true_iff; split.
+- apply forallb_forall. intros x IN. specialize (A x IN).
+  specialize (F1 _ (in_map (fun x => (fst x, leaks_of_claim sp cl p x)) _ _ IN)). simpl in F1.
+  unfold leaks_of_claim in F1. destruct x as [id sg]; simpl in *. revert A F1.
+  destruct ((prog_defmap p)!id) as [[[f | ] | ] | ]; try discriminate. intros A F1.
+  rewrite F1. unfold check_claim in A. rewrite !andb_true_iff in A. simpl. tauto.
+- unfold leaks_of_entry in F2. revert F2. destruct ((prog_defmap p)!(prog_main p)) as [[[f | ] | ] | ];
+  auto; discriminate.
+Qed.
+
+(** An accepted program in which the tool finds no leak: whenever [main] returns, the
+  resource of every block that a trusted function returned as a new resource has been
+  released, or given to a trusted function whose signature does not say that it comes back. *)
+
+Theorem report_no_leaks: forall sp cl p,
+  accepted (report sp cl p) = true -> leak_free (find_leaks sp cl p) = true -> gives_back sp p ->
+  forall s0 t v m, initial_state p s0 -> star step2 (globalenv p) s0 t (Returnstate v Kstop m) ->
+  exists g L B G, observed_giving sp p (Returnstate v Kstop m, g, L) B G
+    /\ (forall b r, B b = Some r -> released L r \/ G r)
+    /\ (keepers sp = nil -> forall b r, B b = Some r -> released L r).
+Proof.
+  intros. eapply runs_without_leaks; eauto using report_checks, report_leak_free.
 Qed.
 
 (** ** Making a program from what the parser read *)

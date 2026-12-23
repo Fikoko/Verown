@@ -28,6 +28,15 @@ done
 run $r
 run --functions-only $r tests/cli/reasons.sig
 
+# Resources that are never released, which is reported but not rejected.
+u="tests/cli/unfreed.v signatures/libc.sig tests/cli/unfreed.sig"
+for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/unfreed.c); do
+  run --entry $f $u
+done
+run --functions-only $u tests/cli/unfreed-claims.sig
+run --no-leaks --entry ok_loop $u
+run --no-leaks --entry bad_ignored $u
+
 # Input that cannot be checked.
 t=build/bad-input; rm -rf $t; mkdir -p $t
 good=tests/cli/reasons.v

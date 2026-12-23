@@ -6,8 +6,8 @@
   included, are claims, checked against the bodies in [wrappers.v]. *)
 
 From Stdlib Require Import String List.
-From compcert Require Import Coqlib Maps AST Ctypes Clight Clightdefs.
-From Verown Require Import Ownership ClightMonitor Checker.
+From compcert Require Import Coqlib Maps AST Globalenvs Smallstep Ctypes Clight Clightdefs.
+From Verown Require Import Ownership ClightMonitor Checker Escape Leaks.
 From VerownTests Require Import wrappers CheckWrappers.
 Import ListNotations.
 Import Clightdefs.ClightNotations.
@@ -62,6 +62,47 @@ Theorem ok_wrappers_obey:
 Proof.
   repeat constructor; apply accepts_obeys with claim_list; vm_compute; reflexivity.
 Qed.
+
+(** ** No leaks
+
+  These release every widget before they return, if [owned_Widget_unwrap] returns the pointer
+  that was wrapped: see [gives_back]. *)
+
+Definition releases_everything (p: program) : Prop :=
+  forall s0 t v m, initial_state p s0 -> star step2 (globalenv p) s0 t (Returnstate v Kstop m) ->
+  exists g L B, observed trusted p (Returnstate v Kstop m, g, L) B
+    /\ forall b r, B b = Some r -> released L r.
+
+Definition no_leaks_with (cl: list (ident * fsig)) (main: ident) : bool :=
+  no_leaks trusted (PTree_Properties.of_list cl) (starting_at main prog).
+
+Lemma none_kept: keepers trusted = nil.
+Proof. vm_compute. reflexivity. Qed.
+
+Lemma no_leaks_releases: forall cl main,
+  accepts_with cl main && no_leaks_with cl main = true ->
+  gives_back trusted (starting_at main prog) -> releases_everything (starting_at main prog).
+Proof.
+  intros cl main C GB s0 t v m I ST. apply andb_true_iff in C. destruct C as [C N].
+  destruct (runs_without_leaks _ _ _ C N GB _ _ _ _ I ST) as (g & L & B & G & O & _ & R).
+  exists g, L, B. split; [eapply giving_observed; eauto | exact (R none_kept)].
+Qed.
+
+Theorem ok_functions_release_everything:
+  Forall (fun main => gives_back trusted (starting_at main prog) ->
+                      releases_everything (starting_at main prog))
+    [ _ok_functions; _ok_wrap_borrow_drop; _ok_wrap_unwrap_free; _ok_borrowed_wrapper;
+      _ok_write_in_loop; _ok_wrap_and_drop_in_loop ].
+Proof.
+  repeat constructor; apply no_leaks_releases with claim_list; vm_compute; reflexivity.
+Qed.
+
+(** This one does not: if only one of its two widgets could be allocated, it returns without
+  releasing it. *)
+
+Example ok_replace_leaks:
+  no_leaks_with claim_list _ok_replace = false.
+Proof. vm_compute. reflexivity. Qed.
 
 (** ** Rejected, because of the caller *)
 

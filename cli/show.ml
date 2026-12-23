@@ -136,3 +136,18 @@ let reason names err = match err.why with
   | NoInvariant -> "no invariant was found for a loop"
   | StrayJump -> "`break` or `continue` where it is not supported"
   | WrongResult -> "what is returned does not fit the claim"
+
+(* ---- Leaks ---- *)
+
+let leak names l =
+  let what = match l.source_of with
+    | Some (From (Scall (_, f, al))) ->
+        "the resource from `" ^ expr names f ^ "(" ^ String.concat ", " (List.map (expr names) al) ^ ")`"
+    | Some (From s) -> "the resource from `" ^ stmt names s ^ "`"
+    | Some (Param i) -> "`" ^ ident names i ^ "`, which the function owns,"
+    | None -> "a resource" in
+  match l.kind with
+  | StillOwned -> what ^ " may never be released"
+  | Overwritten -> what ^ " may be lost: the last variable that holds it gets another value"
+  | Ignored -> "the result of this call owns a resource, and is not used"
+  | NotFollowed -> "leaks could not be checked beyond this point"

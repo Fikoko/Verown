@@ -5,7 +5,7 @@
 
 From Stdlib Require Extraction ExtrOcamlBasic ExtrOcamlString.
 From compcert Require Import Coqlib Maps Integers Floats AST Ctypes Cop Clight Ctypesdefs.
-From Verown Require Import Ownership ClightMonitor Checker Trust Tool.
+From Verown Require Import Ownership ClightMonitor Checker Trust Leaks Tool.
 
 (* For reading numbers. *)
 Definition add_digit (z d: Z) : Z := z * 10 + d.
@@ -13,13 +13,14 @@ Definition z_opp := Z.opp.
 Definition z_to_n := Z.to_N.
 
 (* So that nothing is checked after a failure. *)
-Extraction Inline guard both check_after.
+Extraction Inline guard both check_after also held_after.
 
 Set Extraction Output Directory "build".
 
 Extraction "core.ml"
   (* the tool *)
   report judge_claims all_good accepted program_of assumptions explain careless_in explain_inside
+  find_leaks leak_free promising keepers
   (* constants *)
   Int.repr Int.signed Int64.repr Int64.signed Ptrofs.repr Ptrofs.signed
   Float.of_bits Float.to_bits Float32.of_bits Float32.to_bits

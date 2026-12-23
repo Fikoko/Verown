@@ -51,12 +51,13 @@ Clight has no line numbers, so the statement is all there is to find the place. 
 |---|---|
 | `--entry NAME` | The function the program starts at. The default is `main` |
 | `--functions-only` | Check the claims, for a file without an entry point |
+| `--no-leaks` | Also reject programs that may leak |
 | `--verbose` | Also list the functions that were not examined |
 
 | Exit status | |
 |---|---|
 | 0 | Accepted |
-| 1 | Rejected |
+| 1 | Rejected, or a leak was found and `--no-leaks` was given |
 | 2 | The check could not be done, because of the options or the files |
 
 ## Signature files
@@ -113,7 +114,8 @@ right. [The design](milestone-1.md) explains what that covers. In particular:
   so, or from a claimed parameter that is not `untracked`. Freeing an `untracked` parameter
   twice is not noticed in the function. A caller that passes a tracked pointer there is
   rejected.
-- Leaks, null pointers and array bounds are not checked.
+- Null pointers and array bounds are not checked. [Leaks](#leaks) are reported, but do not change
+  the verdict.
 
 `report_no_access` adds that no statement accesses the memory of a released resource, even
 through a copy of the pointer that nobody tracked, and `report_live_not_released` that no function
@@ -147,6 +149,41 @@ listed with a statement, and the verdict stays the same. The list can contain fu
 trusted function calls. A proved function can still be wrong in
 [other ways](milestone-1.md#trusted-bodies): it could forget to release its `drop` parameter.
 
+### Leaks
+
+A resource that is never released does not break the discipline, so a program that leaks is still
+accepted. The tool says so next to the verdict:
+
+```
+ok        bad_early_return (entry point)
+leak      bad_early_return (entry point)
+          the resource from `box_new(1)` may never be released
+          at: return 1;
+```
+
+Only the first leak found in each function is shown. With `--no-leaks`, a leak also makes the tool
+exit with status 1.
+
+If it finds none, the tool says so, and `report_no_leaks` applies: when the entry point returns, the
+resource of every pointer that a trusted function returned as new has been released, or given to a
+trusted function that keeps it. The last line names those. A function that returned `NULL` made
+nothing, so `if (p == NULL) return 1;` is not a leak. In detail:
+
+- _Released_ means given to a trusted function as `drop`. That this function does release it is
+  trusted, even if the tool could check its body in other ways.
+- Trusted functions that promise `-> move p` are assumed to return that pointer, not `NULL`. The
+  tool lists them.
+- A program that stops in another way, such as by calling `exit`, has promised nothing. Nor has one
+  that runs forever.
+- A resource that a trusted function writes through `out` and calls `owned` is followed too, but
+  `report_no_leaks` does not mention it.
+- With `--functions-only`, there is no theorem, as for the verdicts.
+
+Some reports are wrong. The tool knows that a pointer is null only where a condition tests its local
+variable directly: `p`, `!p`, `p == NULL` or `p != NULL`, alone or first in a chain of `&&` or `||`.
+It reports a leak that is not there for `if (n > 0 && p == NULL) return 1;`, for a test whose result is
+kept in a variable, and for a pointer whose address is taken.
+
 **Rejected** does not mean that the program is wrong. The checker handles a small part of C:
 no `switch` or `goto`, no tracked pointers in global variables or on the heap, and none in a
 local variable whose address is stored or passed to a function with a claim.
@@ -169,6 +206,7 @@ about whole programs, and says nothing about functions on their own.
 | Signatures marked `trust` | Trusted |
 | That these functions keep no copies of tracked pointers, and release only what their signatures say | Proved for those that the tool says are proved, trusted for the others |
 | That these functions do not access a resource after releasing it, or one not given to them to use | The same |
+| That these functions release their `drop` parameters, and return the pointer that they promise | Trusted. This matters only for leaks |
 
 The reader accepts only what `clightgen` writes, and stops at anything else. The tests have
 Rocq prove, for several files, that the tool and Rocq read the same program.

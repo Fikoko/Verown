@@ -37,8 +37,9 @@ code that states its ownership rules.
 | Use after move | Using a resource through a pointer that has given it away |
 | Double drop | Releasing the same resource twice |
 | Dead borrow | Using a borrowed pointer after its owner is gone |
+| Leak | Never releasing a resource. This is reported, but not a reason to reject |
 
-It will not check array bounds, null pointers, arithmetic, leaks or data races.
+It will not check array bounds, null pointers, arithmetic or data races.
 It is meant to be used alongside tools that do. It will also reject some correct
 programs, when it cannot follow what they do.
 
@@ -87,6 +88,8 @@ not carry over to compiled code.
 - [x] Proof that they release only what their signatures say
 - [x] Proof that they do not access a resource after releasing it
 - [x] The same checks in the command-line tool, for any trusted function with a body
+- [x] Leaks in checked functions, with a proof that none are missed if the trusted signatures are right
+- [ ] Proof that Canon-C's wrappers do release what they should
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs
@@ -109,6 +112,7 @@ This is expected to take years, not months.
 | [`Runs.v`](theories/Runs.v), [`Bodies.v`](theories/Bodies.v) | A check of the bodies of trusted functions, and the proof that those it accepts keep no copies of tracked pointers and release only what their signatures say |
 | [`Inside.v`](theories/Inside.v) | A second check of these bodies, that follows the order of statements, and the proof that those it accepts access a resource only if it is given to them to use, and not after releasing it |
 | [`Trust.v`](theories/Trust.v) | Runs both checks for a whole program, and lists what is still assumed |
+| [`Leaks.v`](theories/Leaks.v) | A separate check for resources that are never released, and the proof that an accepted program without a report has released everything when `main` returns |
 | [`Tool.v`](theories/Tool.v) | What the command-line tool computes, and the proof that its verdict is sound |
 | [`cli/`](cli) | The extraction to OCaml, and the file readers and printer around the checker |
 | [`Examples.v`](theories/Examples.v), [`CheckerExamples.v`](theories/CheckerExamples.v) | Small hand-written examples, for the monitor and for the checker |

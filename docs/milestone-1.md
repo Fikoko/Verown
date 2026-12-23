@@ -113,8 +113,8 @@ released memory, and nothing releases a live resource.
 So a signature that says `borrow` or `move` for a function that releases is found out. What is
 **not** proved about a trusted function:
 
-- **That it does release what it takes as `drop`.** If it does not, that is a leak, and Verown
-  does not look for leaks.
+- **That it does release what it takes as `drop`.** If it does not, that is a leak, and the
+  [check for leaks](#leaks) believes the signature.
 - **That it gives back the pointer it announces,** and not a null pointer or one that is not
   tracked. The resource then leaks, too. It cannot give back another tracked pointer.
 - **What it does with memory that its caller does not track.** It could release a block that it
@@ -166,6 +166,29 @@ The number of paths can grow exponentially with the number
 of branches, and with the number of consecutive loops whose first invariant has to be
 weakened.
 
+### Leaks
+
+[`Leaks.v`](../theories/Leaks.v) looks for resources that are never released. It is separate from
+the first checker, and changes nothing in what that accepts or in what is proved about it.
+
+It follows every path of a function with a list of _debts_: one for each resource that the function
+owns, with the variables that hold its pointer. A release or a move settles a debt. Nothing may be
+left on return, except what the claim lets the function return, and no debt may lose its last
+variable. Loops need an invariant here, too, which is easier to find: having more debts is always
+safe to assume.
+
+The monitor's ledger cannot say what a leak is, because there `malloc` always makes a
+resource, also when it returns `NULL`. So a debt is about a real block of memory. On the
+branch where a variable turns out to be null, the debt that it holds is gone, since the variable would point to the block.
+
+`nothing_leaks` says that in an accepted program where this check finds nothing, when `main`
+returns, the resource of every block that a primitive returned as new has been released, or given to
+a primitive whose signature does not say that it comes back. It assumes `gives_back`: a primitive
+that promises to return a resource returns its pointer. `runs_without_leaks` says the same of
+the program's own executions, without the monitor.
+
+"Released" is what the ledger says. It relies on `drop` parameters of trusted functions being released.
+
 ### Functions
 
 The checker is given two sets of signatures. **Trusted** ones describe primitives, such as
@@ -186,7 +209,8 @@ call into the function's body. A wrong claim can only cause a rejection.
 Consequences of these rules:
 
 - **`NULL` is allowed** wherever a resource is expected, as it is not tracked.
-- **Leaks are not reported.** A function may own a parameter and never release it.
+- **A leak is not a violation.** A function may own a parameter and never release it. A separate
+  check [reports that](#leaks).
 - **A resource cannot be both given and lent in one call**, as in `replace(p, p)`. Lending it
   twice is fine.
 - **Moving a resource ends its borrows**, as in Rust, also for trusted functions. The
