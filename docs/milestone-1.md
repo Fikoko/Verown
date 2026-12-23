@@ -1,7 +1,8 @@
 # Milestone 1 design
 
-**Status: draft. No statement here has been formalized in Rocq.** Facts about
-CompCert were read from the v3.18 sources; facts about Canon-C from commit
+**Status: draft.** The ghost state and violations of section 2 are defined in
+[`theories/`](../theories), where Theorem A is stated but not proved. Theorem B is
+not formalized. Facts about CompCert were read from the v3.18 sources; facts about Canon-C from commit
 `6b1a8d4`.
 
 Milestone 1 takes one small API and answers three questions about it: how its
@@ -41,6 +42,23 @@ execution **violates** the discipline when it
 
 "Uses" means reads or writes through it, compares it, or passes it to a function
 that expects a live pointer. Merely holding a stale pointer is not a violation.
+
+Passing a borrow, or a pointer already moved from, to a function that takes
+ownership is a violation as well.
+
+Two choices made in the Rocq definition:
+
+- **Ownership belongs to handles, not pointer values.** After a move, the old and
+  new pointers are equal, so the ghost state records which handle each variable
+  stands for. Copying a pointer gives a second name for the same handle.
+- **Functions with a signature are trusted.** The monitor applies the signature and
+  does not look at the body. Functions without one are followed step by step.
+
+**Known gap.** The monitor tracks local variables and temporaries. A pointer stored
+through another pointer and loaded back is no longer tracked, so its misuse is not
+seen (`escape_through_memory` in `Examples.v`). The same holds for global variables
+and for calls to a primitive through a function pointer. Until this is closed, or the
+checker rejects such programs, Theorem A is about tracked pointers only.
 
 ### Theorem A: the discipline holds
 
@@ -155,8 +173,8 @@ structures, `realloc`, arenas and pools, and separate compilation.
 
 1. Is Clight the right level, or CompCert C? Clight has pure expressions, which
    makes analysis simpler, but adds distance from the source.
-2. Should ghost state be a separate monitor, as above, or an instrumented copy of
-   the semantics with an erasure proof?
+2. Is a separate monitor, as now defined, the right form for the ghost state, or
+   would an instrumented copy of the semantics serve the soundness proof better?
 3. Is dropping twice through a nulling API an error? The table says yes, but
    Canon-C documents some free functions as safe to call on an empty value.
 4. Is a borrow invalidated by *moving* its owner, or only by dropping it? The
@@ -164,7 +182,8 @@ structures, `realloc`, arenas and pools, and separate compilation.
 
 ## 7. Done means
 
-- [ ] Ghost state and violations defined in Rocq over `Clight.semantics2`
+- [x] Ghost state and violations defined in Rocq over `Clight.semantics2`
+- [ ] Known gap closed: escaping pointers tracked or rejected
 - [ ] Specification format defined
 - [ ] Checker runs on every program in the table with the expected verdict
 - [ ] Theorem A proved for the supported subset, with no `Admitted`

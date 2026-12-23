@@ -1,7 +1,9 @@
 # Dependencies and licenses
 
-**Status: planned dependencies. Nothing is imported or vendored yet.** License
-terms were read from CompCert v3.18's `LICENSE` file and file headers. This is an
+**Status:** the core uses the 50 CompCert and Flocq files listed in
+[`scripts/compcert-files.txt`](../scripts/compcert-files.txt), and builds from those
+alone. They are downloaded at build time, not copied into this repository. The
+optional part and `clightgen` are not used yet. License terms were read from CompCert v3.18's `LICENSE` file and file headers. This is an
 engineering record, not legal advice.
 
 Verown's own files are under the MIT License. That does not change the terms of
@@ -18,12 +20,12 @@ those.
 | `cfrontend/Clight.v`, `Cop.v`, `Ctypes.v` | LGPL 2.1+ or INRIA Non-Commercial |
 | `common/`, `lib/` | LGPL 2.1+ or INRIA Non-Commercial |
 | `Archi.v`, `Builtins1.v` for the target | LGPL 2.1+ or INRIA Non-Commercial |
-| `export/Clightdefs.v`, `Ctypesdefs.v`, to load `clightgen` output | LGPL 2.1+ or INRIA Non-Commercial |
+| `export/Clightdefs.v`, `Ctypesdefs.v`, to load `clightgen` output (not used yet) | LGPL 2.1+ or INRIA Non-Commercial |
 | Flocq (bundled in `flocq/`), needed by `lib/Floats.v` | **LGPL 3+** |
 | Rocq 9.0 to 9.2, the range CompCert 3.18 accepts, and its standard library | To be recorded |
 
-Following the `Require` lines from `Clight.v` and `Clightdefs.v` (x86_64) reached
-only files whose headers name the LGPL. Flocq is version **3** or later, so the
+`scripts/fetch-compcert.sh` extracts only the listed files and stops if one has no
+LGPL notice in its header. The target is x86_64. Flocq is version **3** or later, so the
 core's dependencies are not all "2.1 or later".
 
 ## Optional: results about compiled code
@@ -60,7 +62,6 @@ Depending on it does not by itself keep the core within the LGPL files.
 
 ## Open questions
 
-- [ ] How to obtain only the LGPL files: vendored subset, or a check on imports
 - [ ] Confirmation from the CompCert developers of the LGPL reading above
 - [ ] Whether using `clightgen` here needs confirmation of its own
 - [ ] What an extracted OCaml binary contains, and what the LGPL then requires
