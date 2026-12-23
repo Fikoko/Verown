@@ -1,14 +1,14 @@
 # Verown
 
-**Verown** (*ver*ified *own*ership) is a planned static analyzer for C. It will
+**Verown** (*ver*ified *own*ership) is a static analyzer for C, in development. It will
 check that code respects ownership: who must release a resource, who is only
 borrowing it, and when it may no longer be used. The analyzer itself will be
 proved correct, in the [Rocq](https://rocq-prover.org/) proof assistant.
 
-> **Status: early research.** A first checker exists inside Rocq and is proved
-> sound, but it handles only a small part of C: functions,
+> **Status: early research.** There is a first checker, proved sound in Rocq, and a
+> [command-line tool](docs/command-line.md) made from it. But it handles only a small part of C: functions,
 > loops included, that keep tracked pointers in local variables. It has been run on
-> small programs that use Canon-C's real ownership wrappers. There is no command-line tool yet.
+> small programs that use Canon-C's real ownership wrappers.
 
 ## The problem
 
@@ -66,7 +66,8 @@ machine-checked theorem about the analyzer:
 
 The theorem is about the Clight program and is only as good as the part of the
 ownership specification that it trusts. Signatures of primitives such as `free` are
-trusted. Those of other functions are checked against their bodies. The translation from C to Clight stays trusted.
+trusted. Those of other functions are checked against their bodies. The translation from C to Clight stays
+trusted, and so do the parts of the command-line tool [around the checker](docs/command-line.md#what-is-trusted).
 [The design](docs/milestone-1.md) explains these limits, and what does and does
 not carry over to compiled code.
 
@@ -78,7 +79,7 @@ not carry over to compiled code.
 - [x] Run it on Clight generated from uses of Canon-C's ownership wrappers
 - [x] Loops, with inferred invariants
 - [x] Functions checked one at a time against their signatures
-- [ ] Extraction to OCaml and a command-line tool
+- [x] Extraction to OCaml and a command-line tool
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs
@@ -95,6 +96,8 @@ This is expected to take years, not months.
 | [`Invariant.v`](theories/Invariant.v) | Loop invariants: a check that is proved sound, and an unverified search |
 | [`Contract.v`](theories/Contract.v) | What a function's signature means for the function and for its callers, and the proof that the two fit |
 | [`Checker.v`](theories/Checker.v) | The checker, and the proof that it is sound |
+| [`Tool.v`](theories/Tool.v) | What the command-line tool computes, and the proof that its verdict is sound |
+| [`cli/`](cli) | The extraction to OCaml, and the file readers and printer around the checker |
 | [`Examples.v`](theories/Examples.v), [`CheckerExamples.v`](theories/CheckerExamples.v) | Small hand-written examples, for the monitor and for the checker |
 | [`tests/canon-c/`](tests/canon-c) | C functions that use Canon-C's wrappers, the Clight generated from them, and the checker's verdict on each |
 | [`Assumptions.v`](theories/Assumptions.v) | Prints the axioms the main theorems rely on |
@@ -108,8 +111,20 @@ make -j4
 The first run downloads the CompCert 3.18 files that define Clight. Only files with
 an LGPL notice are used.
 
+To build and test the command-line tool as well:
+
+```bash
+make -j4 cli
+```
+
+```bash
+make test
+```
+
 ## Documents
 
+- [The command-line tool](docs/command-line.md): how to use it, the signature files, and
+  what a verdict means
 - [Milestone 1 design](docs/milestone-1.md): the theorems, the first API and the
   open questions
 - [Dependencies and licenses](docs/dependencies.md): every planned CompCert file

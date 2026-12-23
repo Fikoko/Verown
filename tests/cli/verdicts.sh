@@ -1,0 +1,64 @@
+#!/bin/sh
+# Runs the tool on every test, and prints the verdicts to compare with verdicts.txt.
+cd "$(dirname "$0")/../.."
+verown=build/verown
+
+run() { echo "\$ verown $*"; $verown "$@" 2>&1; echo "exit $?"; echo; }
+
+# Canon-C's wrappers. The same tests as in CheckWrappers.v and CheckFunctions.v.
+c=tests/canon-c
+all="$c/wrappers.v signatures/libc.sig $c/canon-c.sig $c/wrappers.sig"
+run $all
+run --functions-only --verbose $all
+for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void)$/\1/p' $c/wrappers.c); do
+  case $f in
+    bad_claim_*) run --entry $f $all tests/cli/peek.sig ;;
+    *) run --entry $f $all ;;
+  esac
+done
+
+# One function for each reason to reject.
+r="tests/cli/reasons.v signatures/libc.sig"
+for f in $(sed -n 's/^int \([a-z_]*\)(void).*/\1/p' tests/cli/reasons.c); do
+  run --entry $f $r tests/cli/ignores.sig
+done
+run $r
+run --functions-only $r tests/cli/reasons.sig
+
+# Input that cannot be checked.
+t=build/bad-input; rm -rf $t; mkdir -p $t
+good=tests/cli/reasons.v
+bad() { printf '%s\n' "$1" > $t/bad.sig; run $good $t/bad.sig; }
+run
+run --unknown
+run missing.v
+run $good missing.sig
+run --functions-only $good
+run --entry nothing $good
+run --entry abs $good
+run --entry main --functions-only $good
+run README.md
+run $good signatures/libc.sig signatures/libc.sig
+bad 'trust free(release)'
+bad 'trust free(drop) -> moved'
+bad 'trust free(drop, drop)'
+bad 'trust free(drop p, drop p)'
+bad 'trust f(borrow p) -> move p'
+bad 'trust f(borrow p) -> borrow q'
+bad 'trust f(out)'
+bad 'claim f(out) -> owned'
+bad 'claim missing(untracked)'
+bad 'claim abs(untracked)'
+bad 'free(drop)'
+bad 'trust free drop'
+bad 'trust free(drop) # fine
+trust free;'
+change() { sed "$1" $good > $t/bad.v; run $t/bad.v; }
+change 's/arch := "x86"/arch := "arm"/'
+change 's/model := "64"/model := "32sse2"/'
+change 's/version := "3.17"/version := "2.0"/'
+change 's/^Definition f_good/Axiom a : False.\nDefinition f_good/'
+change 's/f_double_free := /f_good := /'
+change 's/(Sreturn (Some (Etempvar _sum tint)))/(Sreturn (Some (Etempvar _nothing tint)))/'
+change '$d;/mkprogram/d'
+rm -rf $t

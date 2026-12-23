@@ -29,6 +29,14 @@ those.
 LGPL notice in its header. The target is x86_64. Flocq is version **3** or later, so the
 core's dependencies are not all "2.1 or later".
 
+## The command-line tool
+
+`build/core.ml` is OCaml code that Rocq generates from Verown's checker **and** from the
+CompCert and Flocq definitions it uses, all from the files above. `build/verown` therefore
+contains code derived from LGPL files (Flocq's under version 3 or later), and none from
+non-commercial ones. Both are built locally. Neither is in this repository, and no binary
+should be published before the open question below is settled.
+
 ## Optional: results about compiled code
 
 | Files | License |
@@ -76,4 +84,4 @@ Depending on it does not by itself keep the core within the LGPL files.
 ## Open questions
 
 - [ ] Confirmation from the CompCert developers of the LGPL reading above
-- [ ] What an extracted OCaml binary contains, and what the LGPL then requires
+- [ ] What the LGPL requires of someone who distributes `build/verown`

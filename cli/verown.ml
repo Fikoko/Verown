@@ -1,0 +1,164 @@
+(* The command-line tool. The verdicts come from [report] in theories/Tool.v. *)
+
+open Core
+
+let usage = {|Usage: verown [options] PROGRAM.v SIGNATURES...
+
+Checks that a C program respects ownership. PROGRAM.v is written by CompCert's
+clightgen. Each SIGNATURES file says what functions do with ownership.
+
+Options:
+  --entry NAME       the function the program starts at (default: main)
+  --functions-only   check the claims, for a file without an entry point
+  --verbose          also list the functions that were not examined
+  --help             show this text
+
+Exit status: 0 accepted, 1 rejected, 2 the check could not be done.|}
+
+let stop fmt = Printf.ksprintf (fun s -> prerr_endline ("verown: " ^ s); exit 2) fmt
+
+let read_file name =
+  try In_channel.with_open_bin name In_channel.input_all
+  with Sys_error e -> stop "%s" e
+
+type options = {
+  mutable entry : string option;
+  mutable functions_only : bool;
+  mutable verbose : bool;
+  mutable dump : bool;
+  mutable files : string list;
+}
+
+let parse_options () =
+  let o = { entry = None; functions_only = false; verbose = false; dump = false; files = [] } in
+  let rec go = function
+    | [] -> ()
+    | "--entry" :: x :: r -> o.entry <- Some x; go r
+    | "--functions-only" :: r -> o.functions_only <- true; go r
+    | "--verbose" :: r -> o.verbose <- true; go r
+    | "--dump-rocq" :: r -> o.dump <- true; go r     (* for tests/cli/run.sh *)
+    | ("--help" | "-h") :: _ -> print_endline usage; exit 0
+    | x :: _ when String.length x > 0 && x.[0] = '-' -> stop "unknown option %s, see --help" x
+    | x :: r -> o.files <- o.files @ [x]; go r in
+  go (List.tl (Array.to_list Sys.argv));
+  if o.functions_only && o.entry <> None then stop "--entry and --functions-only exclude each other";
+  o
+
+let read_program name =
+  try Clight_file.read (read_file name)
+  with Clight_file.Error (l, m) -> stop "%s:%d: %s" name l m
+
+let read_signatures files =
+  let where = Hashtbl.create 17 in
+  let read name =
+    let entries =
+      try Signature_file.read (read_file name)
+      with Signature_file.Error (l, m) -> stop "%s:%d: %s" name l m in
+    List.map (fun (e : Signature_file.entry) ->
+      let here = Printf.sprintf "%s:%d" name e.line in
+      (match Hashtbl.find_opt where e.name with
+       | Some there -> stop "%s: %s already has a signature, at %s" here e.name there
+       | None -> Hashtbl.add where e.name here);
+      (here, e)) entries in
+  List.concat_map read files
+
+(* The number of parameters of a function of the program, unless it is variable. *)
+let arity (d : (function0 fundef, type0) globdef) = match d with
+  | Gfun (Internal f) when f.fn_callconv.cc_vararg = None -> Some (List.length f.fn_params)
+  | Gfun (External (_, l, _, c)) when c.cc_vararg = None && not c.cc_unproto -> Some (List.length l)
+  | _ -> None
+
+let () =
+  let o = parse_options () in
+  let (program, signatures) = match o.files with
+    | p :: s -> (p, s)
+    | [] -> prerr_endline usage; exit 2 in
+  let file = read_program program in
+  if o.dump then (Dump.print file; exit 0);
+  let signatures = read_signatures signatures in
+  let not_defined x = stop "%s does not define %s" program x in
+  let name = Show.ident file.names in
+  let definition id =
+    List.fold_left (fun r (i, d) -> if i = id then Some d else r) None file.defs in
+  let entry = match o.entry with
+    | None -> file.main
+    | Some x -> (match file.lookup x with Some id -> id | None -> not_defined x) in
+  (* Only functions of the program reach the checker. A name that the file does not have
+     must not: the number that stands for it may be used for something else. *)
+  let signatures = List.filter_map (fun (here, (e : Signature_file.entry)) ->
+      match file.lookup e.name with
+      | Some id when definition id <> None -> Some (here, id, e)
+      | _ ->
+          if e.kind = Claim then stop "%s: %s does not define %s" here program e.name;
+          None) signatures in
+  let select kind =
+    List.filter (fun (_, _, (e : Signature_file.entry)) -> e.kind = kind) signatures in
+  let spec l = List.fold_left (fun t (_, id, (e : Signature_file.entry)) ->
+      PTree.set id e.signature t) PTree.empty l in
+  let trusted = select Trust and claimed = select Claim in
+  List.iter (fun (here, id, (e : Signature_file.entry)) ->
+      match Option.bind (definition id) arity with
+      | Some n when n <> List.length e.signature.sig_params ->
+          stop "%s: %s takes %d argument(s) in %s. A function that returns a structure has one \
+                more than in C, for the result: `out`, before the others" here e.name n program
+      | _ -> ()) signatures;
+  let sp = spec trusted and cl = spec claimed in
+  let p = match program_of file.types file.defs file.public entry with
+    | Some p -> p
+    | None -> stop "%s: the structure definitions are not well formed" program in
+  if o.functions_only then begin
+    if claimed = [] then stop "--functions-only needs at least one claim"
+  end else begin
+    match definition entry with
+    | Some (Gfun (Internal _)) -> ()
+    | _ when o.entry = None ->
+        stop "%s does not define main. Use --entry for another entry point, or \
+              --functions-only" program
+    | _ -> not_defined (name entry)
+  end;
+  let print_verdict what v =
+    let reject m = Printf.printf "rejected  %s\n          %s\n" what m in
+    match v with
+    | Good -> Printf.printf "ok        %s\n" what
+    | NotDefined -> reject "this file does not define it, so the claim cannot be checked"
+    | ReturnsStructure -> reject "claims about functions that return a structure are not supported"
+    | WrongCount -> reject "the claim has another number of parameters"
+    | IllFormed -> reject "the claimed result does not fit the claimed parameters"
+    | WrongType -> reject "the entry point must be `int f(void)`: CompCert gives no meaning to others"
+    | Rejected err ->
+        reject (Show.reason file.names err);
+        Printf.printf "          at: %s\n"
+          (match err.at_stmt with
+           | Some s -> Show.stmt file.names s
+           | None -> (match err.why with
+               | WrongResult -> "the end of the function"
+               | _ -> "a loop")) in
+  (* One call for everything the verdict depends on. *)
+  let (claims, main, all) =
+    if o.functions_only then
+      let l = judge_claims sp cl p in (l, None, all_good l)
+    else
+      let r = report sp cl p in (r.on_claims, Some r.on_entry, accepted r) in
+  claims |> List.map (fun (i, v) -> (name i, v)) |> List.sort (fun (x, _) (y, _) -> compare x y)
+  |> List.iter (fun (x, v) -> print_verdict x v);
+  Option.iter (print_verdict (name entry ^ " (entry point)")) main;
+  let has_signature id = PTree.get id sp <> None || PTree.get id cl <> None in
+  let defined = List.filter_map (fun (i, d) -> match d with
+      | Gfun (Internal _) -> Some i | _ -> None) file.defs in
+  let skipped = List.filter (fun i ->
+      not (has_signature i) && (o.functions_only || i <> entry)) defined in
+  let relied_on = List.map (fun (_, _, (e : Signature_file.entry)) -> e.name) trusted in
+  print_newline ();
+  if relied_on <> [] then
+    Printf.printf "Trusted, not checked: %s.\n" (String.concat ", " (List.sort compare relied_on));
+  if skipped <> [] then
+    Printf.printf "Not examined: %d functions without a signature%s\n" (List.length skipped)
+      (if o.verbose then ": " ^ String.concat ", " (List.sort compare (List.map name skipped)) ^ "."
+       else " (--verbose lists them).");
+  (match all, main with
+   | true, Some _ ->
+       print_endline "Accepted: the program respects ownership, if the trusted signatures are right."
+   | true, None ->
+       print_endline "The functions fit their claims. This says nothing about a program that uses them."
+   | false, _ -> print_endline "Rejected.");
+  exit (if all then 0 else 1)

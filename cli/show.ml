@@ -1,0 +1,135 @@
+(* Prints numbers, Clight statements as C, and the checker's reasons. *)
+
+open Core
+
+(* ---- Numbers, in decimal, whatever their size ---- *)
+
+let positive (p : positive) : string =
+  (* digits, least significant first *)
+  let rec double carry = function
+    | [] -> if carry = 0 then [] else [carry]
+    | d :: r -> let x = 2 * d + carry in (x mod 10) :: double (x / 10) r in
+  let rec go = function XH -> [1] | XO p -> double 0 (go p) | XI p -> double 1 (go p) in
+  String.concat "" (List.rev_map string_of_int (go p))
+
+let z = function Z0 -> "0" | Zpos p -> positive p | Zneg p -> "-" ^ positive p
+
+(* ---- Clight, as C. Casts are left out. ---- *)
+
+let ident names id = match PTree.get id names with
+  | Some s -> s | None -> "x" ^ positive id
+
+let binary = function
+  | Oadd -> "+" | Osub -> "-" | Omul -> "*" | Odiv -> "/" | Omod -> "%" | Oand -> "&"
+  | Oor -> "|" | Oxor -> "^" | Oshl -> "<<" | Oshr -> ">>" | Oeq -> "==" | One -> "!="
+  | Olt -> "<" | Ogt -> ">" | Ole -> "<=" | Oge -> ">="
+
+let rec expr names a =
+  let e = expr names and x = ident names in
+  match a with
+  | Evar (i, _) | Etempvar (i, _) -> x i
+  | Econst_int (k, _) -> z (Int.signed k)
+  | Econst_long (k, _) -> z (Int64.signed k)
+  | Econst_float _ | Econst_single _ -> "<float>"
+  | Efield (Ederef (a, _), f, _) -> inner names a ^ "->" ^ x f
+  | Efield (a, f, _) -> inner names a ^ "." ^ x f
+  | Ederef (Ebinop (Oadd, a, b, _), _) -> inner names a ^ "[" ^ e b ^ "]"
+  | Ederef (a, _) -> "*" ^ inner names a
+  | Eaddrof (a, _) -> "&" ^ inner names a
+  | Eunop (Onotbool, a, _) -> "!" ^ inner names a
+  | Eunop (Onotint, a, _) -> "~" ^ inner names a
+  | Eunop (Oneg, a, _) -> "-" ^ inner names a
+  | Eunop (Oabsfloat, a, _) -> "fabs(" ^ e a ^ ")"
+  | Ebinop (op, a, b, _) -> inner names a ^ " " ^ binary op ^ " " ^ inner names b
+  | Ecast (a, _) -> e a
+  | Esizeof _ -> "sizeof(...)"
+  | Ealignof _ -> "_Alignof(...)"
+
+and inner names a = match a with
+  | Ebinop _ -> "(" ^ expr names a ^ ")"
+  | Ecast (a, _) -> inner names a
+  | _ -> expr names a
+
+let stmt names s =
+  let e = expr names and x = ident names in
+  match s with
+  | Sskip -> ";"
+  | Sassign (a, b) -> e a ^ " = " ^ e b ^ ";"
+  | Sset (i, a) -> x i ^ " = " ^ e a ^ ";"
+  | Scall (o, f, al) ->
+      (match o with Some i -> x i ^ " = " | None -> "")
+      ^ inner names f ^ "(" ^ String.concat ", " (List.map e al) ^ ");"
+  | Sbuiltin (_, _, _, al) -> "<builtin>(" ^ String.concat ", " (List.map e al) ^ ");"
+  | Ssequence _ -> "{ ... }"
+  | Sifthenelse (a, _, _) -> "if (" ^ e a ^ ") ..."
+  | Sloop _ -> "<loop>"
+  | Sbreak -> "break;"
+  | Scontinue -> "continue;"
+  | Sreturn None -> "return;"
+  | Sreturn (Some a) -> "return " ^ e a ^ ";"
+  | Sswitch (a, _) -> "switch (" ^ e a ^ ") ..."
+  | Slabel (l, _) -> x l ^ ": ..."
+  | Sgoto l -> "goto " ^ x l ^ ";"
+
+(* ---- Reasons ---- *)
+
+(* The variables that hold a handle; those that clightgen made only if there are no others. *)
+let holders names err h =
+  let ids t = List.filter_map (fun (i, h') -> if h = h' then Some (ident names i) else None)
+      (PTree.elements t) in
+  let l = List.sort_uniq compare (ids err.at_env.pvars @ ids err.at_env.ptemps) in
+  let own = List.filter (fun s -> s <> "_res" && not (String.contains s '\'')) l in
+  match (if own = [] then l else own) with
+  | [] -> "a pointer"
+  | l -> "`" ^ String.concat "` or `" l ^ "`"
+
+let violation names err v =
+  let who = holders names err in
+  let status h = PTree.get h err.at_ledger.own.handles in
+  let gone h = match status h with
+    | Some s -> not (is_live err.at_ledger.own (status_resource s))
+    | None -> false in
+  let borrowed h = match status h with Some (Borrower _) -> true | _ -> false in
+  (* The checker gives this status only to variables that a loop invariant has to forget. *)
+  let forgotten h = match status h with Some (Moved _) -> true | _ -> false in
+  let describe h ~borrow ~gone:text ~call =
+    if forgotten h then who h ^ " may be in different states from one loop iteration to the next"
+    else if not (gone h) && status h <> None then
+      Printf.sprintf "%s is given to this call, which also %s it" (who h) call
+    else if borrowed h then borrow (who h)
+    else who h ^ text in
+  match v with
+  | UseAfterMove h | UseAfterDrop h ->
+      describe h ~call:"uses" ~gone:" is used after it was released or given away"
+        ~borrow:(fun w ->
+          w ^ " is used, but what it was borrowed from has been released or given away")
+  | MoveAfterMove h | MoveAfterDrop h | DropAfterMove h | DoubleDrop h ->
+      describe h ~call:"releases or takes" ~gone:" is released or given away a second time"
+        ~borrow:(fun w -> w ^ " is only borrowed, and cannot be released or given away")
+  | MoveOfBorrow h | DropOfBorrow h ->
+      who h ^ " is only borrowed, and cannot be released or given away"
+  | Malformed ->
+      "a tracked pointer is passed as an `untracked` argument, or a signature asks for \
+       something impossible"
+
+let reason names err = match err.why with
+  | Violation v -> violation names err v
+  | LoadsPointer ->
+      "a pointer is read from memory, or made from an integer; only pointers in local \
+       variables can be followed"
+  | SeveralPointers -> "this could be one of several tracked pointers"
+  | StoresPointer -> "a tracked pointer is stored outside a local variable"
+  | WrongArguments -> "the arguments do not fit the function's signature"
+  | NoSignature ->
+      (match err.at_stmt with
+       | Some (Scall (_, Evar (f, Tfunction _), _)) ->
+           Printf.sprintf "`%s` has no signature" (ident names f)
+       | _ -> "a call through a pointer has no signature")
+  | Unsupported ->
+      (match err.at_stmt with
+       | Some (Sswitch _) -> "`switch` is not supported"
+       | Some (Sgoto _ | Slabel _) -> "`goto` and labels are not supported"
+       | _ -> "this statement is not supported")
+  | NoInvariant -> "no invariant was found for a loop"
+  | StrayJump -> "`break` or `continue` where it is not supported"
+  | WrongResult -> "what is returned does not fit the claim"

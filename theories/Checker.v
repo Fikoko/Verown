@@ -76,24 +76,57 @@ Definition store_ok (E: penv) (e: env) (a1 a2: expr) : bool :=
 
 (** ** The checker *)
 
+(** Why a check failed. The proofs do not look at this: it is only for messages. *)
+
+Inductive reason : Type :=
+  | Violation (v: violation)
+  | LoadsPointer       (**r loads a pointer from memory, or makes one from an integer *)
+  | SeveralPointers    (**r an expression that could be one of several tracked pointers *)
+  | StoresPointer      (**r stores a tracked pointer outside a local variable *)
+  | WrongArguments     (**r a call that does not fit the signature *)
+  | NoSignature        (**r a call to a function without one *)
+  | Unsupported        (**r a kind of statement the checker does not handle *)
+  | NoInvariant        (**r no invariant found for a loop *)
+  | StrayJump          (**r a [break] or [continue] in the wrong place *)
+  | WrongResult.       (**r a return that does not fit the claim *)
+
+Record error : Type := mk_error {
+  why : reason;
+  at_stmt : option statement;
+  at_env : penv;
+  at_ledger : ledger
+}.
+
 (** The outcome of checking the rest of the function from some point. [Weaken d ps]
   says that the invariant proposed for the loop at depth [d] does not hold, and
   would have to forget the variables [ps]. *)
 
 Inductive answer : Type :=
   | Pass
-  | Fail
+  | Fail (e: error)
   | Weaken (d: nat) (ps: list place).
 
 Definition both (a b: answer) : answer := match a with Pass => b | _ => a end.
-Definition guard (b: bool) (a: answer) : answer := if b then a else Fail.
+Definition guard (b: bool) (e: error) (a: answer) : answer := if b then a else Fail e.
+
+(** Say where a failure is, if it does not say so itself. *)
+
+Definition located (s: statement) (a: answer) : answer :=
+  match a with
+  | Fail (mk_error w None E L) => Fail (mk_error w (Some s) E L)
+  | _ => a
+  end.
 
 Definition check_cont : Type := penv -> ledger -> answer.
 
-Definition fail_cont : check_cont := fun _ _ => Fail.
+Definition fail_cont : check_cont := fun E L => Fail (mk_error StrayJump None E L).
 
-Definition check_after {A} (r: outcome (A * ledger)) (K: A -> ledger -> answer) : answer :=
-  match r with Ok (a, L) => K a L | Bad _ => Fail end.
+Definition check_after {A} (r: outcome (A * ledger)) (s: statement) (E: penv) (L: ledger)
+    (K: A -> ledger -> answer) : answer :=
+  match r with
+  | Ok (a, L') => K a L'
+  | Bad v => Fail (mk_error (Violation v) (Some s) E L)
+  end.
 
 (** What a call to a primitive does to the ledger, and the handle it returns: in the
   monitor, and then in the checker. *)
@@ -125,7 +158,8 @@ Definition is_function (a: expr) : bool :=
 Definition back (pin: option resource) (d: nat) (I: penv * ledger) : check_cont := fun E L =>
   let m := match_states E L (fst I) (snd I) in
   match bad m with
-  | nil => guard (instance pin (to_h m) (to_r m) E L (fst I) (snd I)) Pass
+  | nil => guard (instance pin (to_h m) (to_r m) E L (fst I) (snd I))
+                 (mk_error NoInvariant None E L) Pass
   | ps => Weaken d ps
   end.
 
@@ -135,7 +169,7 @@ Fixpoint iterate (pin: option resource) (fuel: nat) (d: nat)
                  (body: penv * ledger -> answer)
                  (E: penv) (L: ledger) (I: penv * ledger) {struct fuel} : answer :=
   match fuel with
-  | O => Fail
+  | O => Fail (mk_error NoInvariant None E L)
   | S fuel' =>
       match both (back pin d I E L) (body I) with
       | Weaken d' ps =>
@@ -162,22 +196,40 @@ Record job : Type := mk_job {
   on_return : option handle -> ledger -> answer
 }.
 
+(** The reason why the conditions on an assignment or a call do not hold. *)
+
+Definition why_not_expr (e: env) (E: penv) (a: expr) : reason :=
+  if plain e false a then SeveralPointers else LoadsPointer.
+
+Definition why_not_assign (e: env) (E: penv) (a1 a2: expr) : reason :=
+  if plain e true a1 && plain e false a2 && converts (typeof a1) a2
+  then if single E a2 then StoresPointer else SeveralPointers
+  else LoadsPointer.
+
+Definition why_not_call (e: env) (E: penv) (sg: fsig) (al: list expr) : reason :=
+  if Nat.eqb (length (sig_params sg)) (length al)
+  then if forallb (plain e false) al
+       then if forallb (single E) al then WrongArguments else SeveralPointers
+       else LoadsPointer
+  else WrongArguments.
+
 (** [exec J d s K Kb Kc] checks statement [s], at loop depth [d], where [K], [Kb]
   and [Kc] check what follows its normal end, [break] and [continue]. *)
 
 Fixpoint exec (J: job) (d: nat) (s: statement) (K Kb Kc: check_cont) : check_cont :=
   fun E L =>
   let e := local_env J in
+  let bad w := mk_error w (Some s) E L in
   match s with
   | Sskip => K E L
   | Sset id a =>
-      guard (plain e false a && single E a)
-      (check_after (use_places E (uses false a) L)
+      guard (plain e false a && single E a) (bad (why_not_expr e E a))
+      (check_after (use_places E (uses false a) L) s E L
                    (fun _ => K (set_temp id (handle_of E a) E)))
   | Sassign a1 a2 =>
       guard (plain e true a1 && plain e false a2 && converts (typeof a1) a2
-             && single E a2 && store_ok E e a1 a2)
-      (check_after (use_places E (accessed a1 ++ uses true a1 ++ uses false a2) L)
+             && single E a2 && store_ok E e a1 a2) (bad (why_not_assign e E a1 a2))
+      (check_after (use_places E (accessed a1 ++ uses true a1 ++ uses false a2) L) s E L
                    (fun _ => K (assign_place E e a1 a2)))
   | Scall optid a al =>
       match callee (trusted J) e a with
@@ -187,8 +239,8 @@ Fixpoint exec (J: job) (d: nat) (s: statement) (K Kb Kc: check_cont) : check_con
                  && match sig_out sg with
                     | None => true
                     | Some i => match out_var e al i with Some _ => true | None => false end
-                    end)
-          (check_after (strict_effect E sg a al L)
+                    end) (bad (why_not_call e E sg al))
+          (check_after (strict_effect E sg a al L) s E L
                        (fun res => K (set_opt optid (snd (deliver sg E e al res))
                                               (fst (deliver sg E e al res)))))
       | None =>
@@ -197,14 +249,15 @@ Fixpoint exec (J: job) (d: nat) (s: statement) (K Kb Kc: check_cont) : check_con
           guard (is_function a
                  && Nat.eqb (length (sig_params sg)) (length al)
                  && forallb (plain e false) al && forallb (single E) al)
-          (check_after (claim_effect E sg a al L) (fun res => K (set_opt optid res E)))
-      | None => Fail
+                (bad (why_not_call e E sg al))
+          (check_after (claim_effect E sg a al L) s E L (fun res => K (set_opt optid res E)))
+      | None => Fail (bad NoSignature)
       end
       end
   | Ssequence s1 s2 => exec J d s1 (exec J d s2 K Kb Kc) Kb Kc E L
   | Sifthenelse a s1 s2 =>
-      guard (plain e false a)
-      (check_after (use_places E (tested a ++ uses false a) L)
+      guard (plain e false a) (bad LoadsPointer)
+      (check_after (use_places E (tested a ++ uses false a) L) s E L
                    (fun _ L' => both (exec J d s1 K Kb Kc E L')
                                      (exec J d s2 K Kb Kc E L')))
   | Sloop s1 s2 =>
@@ -214,11 +267,12 @@ Fixpoint exec (J: job) (d: nat) (s: statement) (K Kb Kc: check_cont) : check_con
       E L (E, trim E L)
   | Sbreak => Kb E L
   | Scontinue => Kc E L
-  | Sreturn None => on_return J None L
+  | Sreturn None => located s (on_return J None L)
   | Sreturn (Some a) =>
-      guard (plain e false a && single E a)
-      (check_after (use_places E (uses false a) L) (fun _ => on_return J (handle_of E a)))
-  | _ => Fail
+      guard (plain e false a && single E a) (bad (why_not_expr e E a))
+      (check_after (use_places E (uses false a) L) s E L
+                   (fun _ L' => located s (on_return J (handle_of E a) L')))
+  | _ => Fail (bad Unsupported)
   end.
 
 (** The checker only needs to know which variables are local. *)
@@ -246,7 +300,7 @@ Definition check_function (sp cl: spec) (f: function) : bool :=
 (** Check a function against its claim. *)
 
 Definition returns (r: rmode) (pin: option resource) (oh: option handle) (A: ledger) : answer :=
-  guard (owes r pin oh A) Pass.
+  guard (owes r pin oh A) (mk_error WrongResult None penv_empty A) Pass.
 
 Definition check_claim (n: nat) (sp cl: spec) (f: function) (sg: fsig) : bool :=
   let ml := sig_params sg in
@@ -470,16 +524,19 @@ Qed.
 
 (** ** Reading the checker's answers *)
 
-Lemma guard_pass: forall b a, guard b a = Pass -> b = true /\ a = Pass.
+Lemma guard_pass: forall b e a, guard b e a = Pass -> b = true /\ a = Pass.
 Proof. destruct b; simpl; intros; auto; discriminate. Qed.
+
+Lemma located_pass: forall s a, located s a = Pass -> a = Pass.
+Proof. destruct a as [ | [w [s' | ] E L] | ]; simpl; intros; auto; discriminate. Qed.
 
 Lemma both_pass: forall a b, both a b = Pass -> a = Pass /\ b = Pass.
 Proof. destruct a; simpl; intros; auto; discriminate. Qed.
 
-Lemma check_after_pass: forall A (r: outcome (A * ledger)) K,
-  check_after r K = Pass -> exists a L, r = Ok (a, L) /\ K a L = Pass.
+Lemma check_after_pass: forall A (r: outcome (A * ledger)) s E L0 K,
+  check_after r s E L0 K = Pass -> exists a L, r = Ok (a, L) /\ K a L = Pass.
 Proof.
-  intros A [[a L] | v] K H; simpl in H; [eauto | discriminate].
+  intros A [[a L] | v] s E L0 K H; simpl in H; [eauto | discriminate].
 Qed.
 
 Lemma passes_pass: forall a, passes a = true -> a = Pass.
@@ -508,9 +565,10 @@ Qed.
 Ltac split_checks :=
   repeat match goal with
   | H: _ && _ = true |- _ => apply andb_true_iff in H; destruct H
-  | H: guard _ _ = Pass |- _ => apply guard_pass in H; destruct H
+  | H: guard _ _ _ = Pass |- _ => apply guard_pass in H; destruct H
+  | H: located _ _ = Pass |- _ => apply located_pass in H
   | H: both _ _ = Pass |- _ => apply both_pass in H; destruct H
-  | H: check_after _ _ = Pass |- _ =>
+  | H: check_after _ _ _ _ _ = Pass |- _ =>
       apply check_after_pass in H; destruct H as (?x & ?A' & ?ABS & H)
   end.
 
@@ -796,7 +854,7 @@ Proof.
   + (* break out of the increment *)
     inv GS. inv F. contradiction. eapply good_body with (d := d); eauto.
   + (* return without a value *)
-    inv GS. destruct SF as (rh & rr & R1 & X).
+    split_checks. inv GS. destruct SF as (rh & rr & R1 & X).
     eapply good_return with (oa := None); eauto. reflexivity.
   + (* return with a value *)
     split_checks. destruct (uses_ok _ _ _ _ _ _ _ _ SF ABS) as (L1 & rh & rr & U & R1 & X & RS).

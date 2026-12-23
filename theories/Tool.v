@@ -1,0 +1,109 @@
+(** * What the command-line tool computes
+
+  [report] gives a verdict on each claim and on the program's entry point.
+  [report_sound] says what it means when all of them are good. The tool is this
+  function, extracted to OCaml, with a parser and a printer around it. *)
+
+From compcert Require Import Coqlib Maps Errors AST Ctypes Clight.
+From Verown Require Import Ownership ClightMonitor Contract Checker.
+
+Inductive verdict : Type :=
+  | Good
+  | NotDefined            (**r no function of that name has a body *)
+  | ReturnsStructure      (**r not supported in a claim *)
+  | WrongCount            (**r the claim has too few or too many parameters *)
+  | IllFormed             (**r the claimed result refers to no fitting parameter *)
+  | WrongType             (**r the entry point is not [int f(void)] *)
+  | Rejected (e: error).
+
+Definition of_answer (a: answer) : verdict :=
+  match a with
+  | Pass => Good
+  | Fail e => Rejected e
+  | Weaken _ _ => Rejected (mk_error NoInvariant None penv_empty ledger_init)
+  end.
+
+Definition judge_claim (sp cl: spec) (p: program) (x: ident * fsig) : verdict :=
+  match (prog_defmap p)!(fst x) with
+  | Some (Gfun (Internal f)) =>
+      let ml := sig_params (snd x) in
+      let r := sig_result (snd x) in
+      let lp := fst (enter_params ml ledger_init) in
+      match sig_out (snd x) with
+      | Some _ => ReturnsStructure
+      | None =>
+          if negb (Nat.eqb (length ml) (length (fn_params f))) then WrongCount
+          else if negb (borrows_well ml r) then IllFormed
+          else of_answer (check_body max_iterations sp cl f (pinned r lp)
+                            (returns r (pinned r lp)) lp (snd (enter_params ml ledger_init)))
+      end
+  | _ => NotDefined
+  end.
+
+(** CompCert's semantics gives a behavior only to a program whose entry point has type
+  [int f(void)]. For any other, "no execution goes wrong" would be true and useless. *)
+
+Definition judge_entry (sp cl: spec) (p: program) : verdict :=
+  match (prog_defmap p)!(prog_main p) with
+  | Some (Gfun (Internal f)) =>
+      if type_eq (type_of_function f) (Tfunction nil type_int32s cc_default)
+      then of_answer (check_body max_iterations sp cl f None (fun _ _ => Pass) nil ledger_init)
+      else WrongType
+  | _ => NotDefined
+  end.
+
+Definition judge_claims (sp cl: spec) (p: program) : list (ident * verdict) :=
+  map (fun x => (fst x, judge_claim sp cl p x)) (PTree.elements cl).
+
+Definition is_good (v: verdict) : bool := match v with Good => true | _ => false end.
+
+Definition all_good (l: list (ident * verdict)) : bool := forallb (fun x => is_good (snd x)) l.
+
+Record result : Type := mk_result {
+  on_claims : list (ident * verdict);
+  on_entry : verdict
+}.
+
+Definition report (sp cl: spec) (p: program) : result :=
+  mk_result (judge_claims sp cl p) (judge_entry sp cl p).
+
+Definition accepted (r: result) : bool := all_good (on_claims r) && is_good (on_entry r).
+
+(** ** Soundness *)
+
+Lemma of_answer_good: forall a, is_good (of_answer a) = true -> passes a = true.
+Proof. destruct a; simpl; auto. Qed.
+
+Lemma judge_claim_good: forall sp cl p x, is_good (judge_claim sp cl p x) = true ->
+  match (prog_defmap p)!(fst x) with
+  | Some (Gfun (Internal f)) => check_claim max_iterations sp cl f (snd x)
+  | _ => false
+  end = true.
+Proof.
+  unfold judge_claim; intros sp cl p x G.
+  destruct ((prog_defmap p)!(fst x)) as [[[f | ] | ] | ]; try discriminate G.
+  unfold check_claim. destruct (sig_out (snd x)); [discriminate G | ].
+  destruct (Nat.eqb _ _); [ | discriminate G]. destruct (borrows_well _ _); [ | discriminate G].
+  simpl negb in G; cbv iota in G. apply of_answer_good in G. rewrite G. reflexivity.
+Qed.
+
+Theorem report_sound: forall sp cl p,
+  accepted (report sp cl p) = true -> obeys sp p.
+Proof.
+  unfold accepted, report; simpl; intros sp cl p G. apply andb_true_iff in G. destruct G as [G1 G2].
+  apply (check_sound cl). unfold check. apply andb_true_iff; split.
+- unfold check_claims. apply forallb_forall; intros x IN. apply judge_claim_good.
+  unfold all_good, judge_claims in G1. rewrite forallb_forall in G1.
+  apply (G1 (fst x, judge_claim sp cl p x)). apply (in_map (fun x => (fst x, judge_claim sp cl p x))).
+  exact IN.
+- unfold judge_entry in G2.
+  destruct ((prog_defmap p)!(prog_main p)) as [[[f | ] | ] | ]; try discriminate G2.
+  destruct (type_eq _ _); [ | discriminate G2]. apply of_answer_good in G2. exact G2.
+Qed.
+
+(** ** Making a program from what the parser read *)
+
+Definition program_of (types: list composite_definition)
+    (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident)
+    : option program :=
+  match make_program types defs public main with OK p => Some p | Error _ => None end.

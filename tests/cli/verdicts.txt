@@ -1,0 +1,758 @@
+$ verown tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+ok        widget_replace
+ok        widget_same
+ok        widget_sum
+ok        main (entry point)
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 24 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+exit 0
+
+$ verown --functions-only --verbose tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+ok        widget_replace
+ok        widget_same
+ok        widget_sum
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 25 functions without a signature: bad_claim_peek, bad_claim_stale, bad_dead_borrow_from_function, bad_dead_borrowed_wrapper, bad_drop_in_loop, bad_drop_twice, bad_free_after_wrap_and_drop, bad_free_through_borrow, bad_give_and_lend, bad_read_dead_borrow, bad_unwrap_twice, bad_use_after_consume, bad_write_after_wrap, contract_default_handler, contract_fail_, main, ok_borrowed_wrapper, ok_functions, ok_replace, ok_wrap_and_drop_in_loop, ok_wrap_borrow_drop, ok_wrap_unwrap_free, ok_write_in_loop, widget_peek, widget_stale.
+The functions fit their claims. This says nothing about a program that uses them.
+exit 0
+
+$ verown --entry ok_wrap_borrow_drop tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+ok        widget_replace
+ok        widget_same
+ok        widget_sum
+ok        ok_wrap_borrow_drop (entry point)
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 24 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+exit 0
+
+$ verown --entry ok_wrap_unwrap_free tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+ok        widget_replace
+ok        widget_same
+ok        widget_sum
+ok        ok_wrap_unwrap_free (entry point)
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 24 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+exit 0
+
+$ verown --entry ok_borrowed_wrapper tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+ok        widget_replace
+ok        widget_same
+ok        widget_sum
+ok        ok_borrowed_wrapper (entry point)
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 24 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+exit 0
+
+$ verown --entry ok_write_in_loop tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+ok        widget_replace
+ok        widget_same
+ok        widget_sum
+ok        ok_write_in_loop (entry point)
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 24 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+exit 0
+
+$ verown --entry ok_wrap_and_drop_in_loop tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+ok        widget_replace
+ok        widget_same
+ok        widget_sum
+ok        ok_wrap_and_drop_in_loop (entry point)
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 24 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+exit 0
+
+$ verown --entry bad_write_after_wrap tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+ok        widget_replace
+ok        widget_same
+ok        widget_sum
+rejected  bad_write_after_wrap (entry point)
+          `p` is used after it was released or given away
+          at: p->value = 1;
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_unwrap_twice tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+ok        widget_replace
+ok        widget_same
+ok        widget_sum
+rejected  bad_unwrap_twice (entry point)
+          `o` is released or given away a second time
+          at: t'3 = owned_Widget_unwrap(&o);
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_drop_twice tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+ok        widget_replace
+ok        widget_same
+ok        widget_sum
+rejected  bad_drop_twice (entry point)
+          `o` is released or given away a second time
+          at: owned_Widget_drop(&o, widget_free);
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_read_dead_borrow tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+ok        widget_replace
+ok        widget_same
+ok        widget_sum
+rejected  bad_read_dead_borrow (entry point)
+          `b` is used, but what it was borrowed from has been released or given away
+          at: return b->value;
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_dead_borrowed_wrapper tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+ok        widget_replace
+ok        widget_same
+ok        widget_sum
+rejected  bad_dead_borrowed_wrapper (entry point)
+          `b` is used, but what it was borrowed from has been released or given away
+          at: t'2 = borrowed_Widget_get(&b);
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_free_after_wrap_and_drop tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+ok        widget_replace
+ok        widget_same
+ok        widget_sum
+rejected  bad_free_after_wrap_and_drop (entry point)
+          `p` is released or given away a second time
+          at: widget_free(p);
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_free_through_borrow tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+ok        widget_replace
+ok        widget_same
+ok        widget_sum
+rejected  bad_free_through_borrow (entry point)
+          `t'2` is only borrowed, and cannot be released or given away
+          at: widget_free(t'2);
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_drop_in_loop tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+ok        widget_replace
+ok        widget_same
+ok        widget_sum
+rejected  bad_drop_in_loop (entry point)
+          `b` or `o` may be in different states from one loop iteration to the next
+          at: sum = sum + b->value;
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry ok_functions tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+ok        widget_replace
+ok        widget_same
+ok        widget_sum
+ok        ok_functions (entry point)
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 24 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+exit 0
+
+$ verown --entry ok_replace tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+ok        widget_replace
+ok        widget_same
+ok        widget_sum
+ok        ok_replace (entry point)
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 24 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+exit 0
+
+$ verown --entry bad_use_after_consume tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+ok        widget_replace
+ok        widget_same
+ok        widget_sum
+rejected  bad_use_after_consume (entry point)
+          `p` is used after it was released or given away
+          at: return p->value;
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_dead_borrow_from_function tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+ok        widget_replace
+ok        widget_same
+ok        widget_sum
+rejected  bad_dead_borrow_from_function (entry point)
+          `r` is used, but what it was borrowed from has been released or given away
+          at: return r->value;
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_give_and_lend tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+ok        widget_replace
+ok        widget_same
+ok        widget_sum
+rejected  bad_give_and_lend (entry point)
+          `p` is given to this call, which also uses it
+          at: t'2 = widget_replace(p, p);
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_claim_peek tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig tests/cli/peek.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+rejected  widget_peek
+          `w` is only borrowed, and cannot be released or given away
+          at: widget_free(w);
+ok        widget_replace
+ok        widget_same
+rejected  widget_stale
+          what is returned does not fit the claim
+          at: return w;
+ok        widget_sum
+ok        bad_claim_peek (entry point)
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 22 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_claim_stale tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig tests/cli/peek.sig
+ok        mem_alloc
+ok        mem_free
+ok        widget_bump
+ok        widget_consume
+ok        widget_countdown
+ok        widget_free
+ok        widget_make
+ok        widget_new
+rejected  widget_peek
+          `w` is only borrowed, and cannot be released or given away
+          at: widget_free(w);
+ok        widget_replace
+ok        widget_same
+rejected  widget_stale
+          what is returned does not fit the claim
+          at: return w;
+ok        widget_sum
+ok        bad_claim_stale (entry point)
+
+Trusted, not checked: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Not examined: 22 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry good tests/cli/reasons.v signatures/libc.sig tests/cli/ignores.sig
+ok        ignores
+ok        good (entry point)
+
+Trusted, not checked: free, malloc.
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+exit 0
+
+$ verown --entry use_after_free tests/cli/reasons.v signatures/libc.sig tests/cli/ignores.sig
+ok        ignores
+rejected  use_after_free (entry point)
+          `p` is used after it was released or given away
+          at: return p->value;
+
+Trusted, not checked: free, malloc.
+Not examined: 20 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry double_free tests/cli/reasons.v signatures/libc.sig tests/cli/ignores.sig
+ok        ignores
+rejected  double_free (entry point)
+          `p` or `q` is released or given away a second time
+          at: free(q);
+
+Trusted, not checked: free, malloc.
+Not examined: 20 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry free_in_loop tests/cli/reasons.v signatures/libc.sig tests/cli/ignores.sig
+ok        ignores
+rejected  free_in_loop (entry point)
+          `p` may be in different states from one loop iteration to the next
+          at: free(p);
+
+Trusted, not checked: free, malloc.
+Not examined: 20 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry stores_in_global tests/cli/reasons.v signatures/libc.sig tests/cli/ignores.sig
+ok        ignores
+rejected  stores_in_global (entry point)
+          a tracked pointer is stored outside a local variable
+          at: global = p;
+
+Trusted, not checked: free, malloc.
+Not examined: 20 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry stores_in_memory tests/cli/reasons.v signatures/libc.sig tests/cli/ignores.sig
+ok        ignores
+rejected  stores_in_memory (entry point)
+          a tracked pointer is stored outside a local variable
+          at: p->next = q;
+
+Trusted, not checked: free, malloc.
+Not examined: 20 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry loads tests/cli/reasons.v signatures/libc.sig tests/cli/ignores.sig
+ok        ignores
+rejected  loads (entry point)
+          a pointer is read from memory, or made from an integer; only pointers in local variables can be followed
+          at: q = p->next;
+
+Trusted, not checked: free, malloc.
+Not examined: 20 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry no_signature tests/cli/reasons.v signatures/libc.sig tests/cli/ignores.sig
+ok        ignores
+rejected  no_signature (entry point)
+          `abs` has no signature
+          at: t'1 = abs(-1);
+
+Trusted, not checked: free, malloc.
+Not examined: 20 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry uses_goto tests/cli/reasons.v signatures/libc.sig tests/cli/ignores.sig
+ok        ignores
+rejected  uses_goto (entry point)
+          `goto` and labels are not supported
+          at: goto end;
+
+Trusted, not checked: free, malloc.
+Not examined: 20 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry keeps_last tests/cli/reasons.v signatures/libc.sig tests/cli/ignores.sig
+ok        ignores
+rejected  keeps_last (entry point)
+          `p` may be in different states from one loop iteration to the next
+          at: free(p);
+
+Trusted, not checked: free, malloc.
+Not examined: 20 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry two_in_one tests/cli/reasons.v signatures/libc.sig tests/cli/ignores.sig
+ok        ignores
+rejected  two_in_one (entry point)
+          this could be one of several tracked pointers
+          at: s = p + q;
+
+Trusted, not checked: free, malloc.
+Not examined: 20 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry passes_as_untracked tests/cli/reasons.v signatures/libc.sig tests/cli/ignores.sig
+ok        ignores
+rejected  passes_as_untracked (entry point)
+          a tracked pointer is passed as an `untracked` argument, or a signature asks for something impossible
+          at: ignores(p);
+
+Trusted, not checked: free, malloc.
+Not examined: 20 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown tests/cli/reasons.v signatures/libc.sig
+rejected  main (entry point)
+          the entry point must be `int f(void)`: CompCert gives no meaning to others
+
+Trusted, not checked: free, malloc.
+Not examined: 21 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --functions-only tests/cli/reasons.v signatures/libc.sig tests/cli/reasons.sig
+rejected  free_in_one_branch
+          `p` is used after it was released or given away
+          at: return p->value;
+rejected  frees_borrow
+          `p` is only borrowed, and cannot be released or given away
+          at: free(p);
+rejected  from_integer
+          a pointer is read from memory, or made from an integer; only pointers in local variables can be followed
+          at: p = x;
+rejected  returns_borrow
+          what is returned does not fit the claim
+          at: return p;
+rejected  returns_freed
+          what is returned does not fit the claim
+          at: return p;
+rejected  returns_other
+          what is returned does not fit the claim
+          at: return q;
+rejected  through_pointer
+          a call through a pointer has no signature
+          at: t'1 = f();
+rejected  uses_switch
+          `switch` is not supported
+          at: switch (x) ...
+
+Trusted, not checked: free, malloc.
+Not examined: 14 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown 
+Usage: verown [options] PROGRAM.v SIGNATURES...
+
+Checks that a C program respects ownership. PROGRAM.v is written by CompCert's
+clightgen. Each SIGNATURES file says what functions do with ownership.
+
+Options:
+  --entry NAME       the function the program starts at (default: main)
+  --functions-only   check the claims, for a file without an entry point
+  --verbose          also list the functions that were not examined
+  --help             show this text
+
+Exit status: 0 accepted, 1 rejected, 2 the check could not be done.
+exit 2
+
+$ verown --unknown
+verown: unknown option --unknown, see --help
+exit 2
+
+$ verown missing.v
+verown: missing.v: No such file or directory
+exit 2
+
+$ verown tests/cli/reasons.v missing.sig
+verown: missing.sig: No such file or directory
+exit 2
+
+$ verown --functions-only tests/cli/reasons.v
+verown: --functions-only needs at least one claim
+exit 2
+
+$ verown --entry nothing tests/cli/reasons.v
+verown: tests/cli/reasons.v does not define nothing
+exit 2
+
+$ verown --entry abs tests/cli/reasons.v
+verown: tests/cli/reasons.v does not define abs
+exit 2
+
+$ verown --entry main --functions-only tests/cli/reasons.v
+verown: --entry and --functions-only exclude each other
+exit 2
+
+$ verown README.md
+verown: README.md:1: unexpected character '#'
+exit 2
+
+$ verown tests/cli/reasons.v signatures/libc.sig signatures/libc.sig
+verown: signatures/libc.sig:4: malloc already has a signature, at signatures/libc.sig:4
+exit 2
+
+$ verown tests/cli/reasons.v build/bad-input/bad.sig
+verown: build/bad-input/bad.sig:1: unknown mode release: use untracked, borrow, move, drop or out
+exit 2
+
+$ verown tests/cli/reasons.v build/bad-input/bad.sig
+verown: build/bad-input/bad.sig:1: expected nothing, `-> owned`, `-> move x` or `-> borrow x` after the parameters
+exit 2
+
+$ verown tests/cli/reasons.v build/bad-input/bad.sig
+verown: build/bad-input/bad.sig:1: free takes 1 argument(s) in tests/cli/reasons.v. A function that returns a structure has one more than in C, for the result: `out`, before the others
+exit 2
+
+$ verown tests/cli/reasons.v build/bad-input/bad.sig
+verown: build/bad-input/bad.sig:1: two parameters of free have the same name
+exit 2
+
+$ verown tests/cli/reasons.v build/bad-input/bad.sig
+verown: build/bad-input/bad.sig:1: the result is `move p`, so the parameter must be `move p` too
+exit 2
+
+$ verown tests/cli/reasons.v build/bad-input/bad.sig
+verown: build/bad-input/bad.sig:1: f has no parameter named q
+exit 2
+
+$ verown tests/cli/reasons.v build/bad-input/bad.sig
+verown: build/bad-input/bad.sig:1: `out` says where the result goes, but there is no result
+exit 2
+
+$ verown tests/cli/reasons.v build/bad-input/bad.sig
+verown: build/bad-input/bad.sig:1: claims about functions that return a structure (`out`) are not supported
+exit 2
+
+$ verown tests/cli/reasons.v build/bad-input/bad.sig
+verown: build/bad-input/bad.sig:1: tests/cli/reasons.v does not define missing
+exit 2
+
+$ verown tests/cli/reasons.v build/bad-input/bad.sig
+rejected  abs
+          this file does not define it, so the claim cannot be checked
+rejected  main (entry point)
+          the entry point must be `int f(void)`: CompCert gives no meaning to others
+
+Not examined: 21 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown tests/cli/reasons.v build/bad-input/bad.sig
+verown: build/bad-input/bad.sig:1: expected `trust name(...)` or `claim name(...)`
+exit 2
+
+$ verown tests/cli/reasons.v build/bad-input/bad.sig
+verown: build/bad-input/bad.sig:1: expected `trust name(...)` or `claim name(...)`
+exit 2
+
+$ verown tests/cli/reasons.v build/bad-input/bad.sig
+verown: build/bad-input/bad.sig:2: unexpected character ';'
+exit 2
+
+$ verown build/bad-input/bad.v
+verown: build/bad-input/bad.v:20: this was generated for another target: only x86, 64 bits, is supported
+exit 2
+
+$ verown build/bad-input/bad.v
+verown: build/bad-input/bad.v:20: this was generated for another target: only x86, 64 bits, is supported
+exit 2
+
+$ verown build/bad-input/bad.v
+verown: build/bad-input/bad.v:20: this is not from clightgen 3.17 or 3.18, the versions this tool knows
+exit 2
+
+$ verown build/bad-input/bad.v
+verown: build/bad-input/bad.v:128: expected `Definition`, found `Axiom`
+exit 2
+
+$ verown build/bad-input/bad.v
+verown: build/bad-input/bad.v:207: f_good is defined twice
+exit 2
+
+$ verown build/bad-input/bad.v
+verown: build/bad-input/bad.v:181: unknown identifier _nothing
+exit 2
+
+$ verown build/bad-input/bad.v
+verown: build/bad-input/bad.v:906: expected a term, found the end of the file
+exit 2
+

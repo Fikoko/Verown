@@ -1,0 +1,107 @@
+(* Reads signature files. One signature per line:
+
+     trust malloc(untracked) -> owned
+     claim widget_name(borrow w) -> borrow w
+     # a comment
+
+   The grammar is described in docs/command-line.md. *)
+
+open Core
+
+exception Error of int * string
+
+let fail line fmt = Printf.ksprintf (fun s -> raise (Error (line, s))) fmt
+
+type kind = Trust | Claim
+
+type entry = { line : int; kind : kind; name : string; signature : fsig }
+
+type token = Word of string | Sym of string
+
+let is_word c =
+  (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c = '_' || c = '$'
+
+let tokens line s =
+  let n = String.length s in
+  let rec go i acc =
+    if i >= n || s.[i] = '#' then List.rev acc
+    else if s.[i] = ' ' || s.[i] = '\t' || s.[i] = '\r' then go (i + 1) acc
+    else if is_word s.[i] then begin
+      let j = ref i in
+      while !j < n && is_word s.[!j] do incr j done;
+      go !j (Word (String.sub s i (!j - i)) :: acc)
+    end
+    else if i + 1 < n && s.[i] = '-' && s.[i + 1] = '>' then go (i + 2) (Sym "->" :: acc)
+    else if String.contains "()," s.[i] then go (i + 1) (Sym (String.make 1 s.[i]) :: acc)
+    else fail line "unexpected character %C" s.[i] in
+  go 0 []
+
+let rec nat k = if k = 0 then O else S (nat (k - 1))
+
+let modes = ["untracked", PIgnore; "borrow", PBorrow; "move", PMove; "drop", PDrop; "out", PIgnore]
+
+(* Parameters: the word for the mode, the mode, and the parameter's name if it has one. *)
+let rec params line acc = function
+  | Word m :: rest when List.mem_assoc m modes ->
+      let mode = List.assoc m modes in
+      let (name, rest) = match rest with
+        | Word x :: rest -> (Some x, rest)
+        | _ -> (None, rest) in
+      let acc = (m, mode, name) :: acc in
+      (match rest with
+       | Sym "," :: rest -> params line acc rest
+       | Sym ")" :: rest -> (List.rev acc, rest)
+       | _ -> fail line "expected `,` or `)` after a parameter")
+  | Word m :: _ ->
+      fail line "unknown mode %s: use untracked, borrow, move, drop or out" m
+  | _ -> fail line "expected a parameter"
+
+let index p l =
+  let rec go i = function [] -> None | x :: r -> if p x then Some i else go (i + 1) r in
+  go 0 l
+
+let parse_line line toks =
+  match toks with
+  | Word k :: Word name :: Sym "(" :: rest ->
+      let kind = match k with
+        | "trust" -> Trust | "claim" -> Claim
+        | _ -> fail line "expected trust or claim, found %s" k in
+      let (pl, rest) = match rest with
+        | Sym ")" :: rest -> ([], rest)
+        | _ -> params line [] rest in
+      let labels = List.filter_map (fun (_, _, x) -> x) pl in
+      if List.length (List.sort_uniq compare labels) <> List.length labels then
+        fail line "two parameters of %s have the same name" name;
+      let param x mode word =
+        match index (fun (_, _, y) -> y = Some x) pl with
+        | None -> fail line "%s has no parameter named %s" name x
+        | Some i ->
+            let (_, m, _) = List.nth pl i in
+            if m <> mode then
+              fail line "the result is `%s %s`, so the parameter must be `%s %s` too" word x word x;
+            nat i in
+      let result = match rest with
+        | [] -> RNone
+        | [Sym "->"; Word "owned"] -> ROwned
+        | [Sym "->"; Word "move"; Word x] -> RMoveOf (param x PMove "move")
+        | [Sym "->"; Word "borrow"; Word x] -> RBorrowOf (param x PBorrow "borrow")
+        | _ -> fail line "expected nothing, `-> owned`, `-> move x` or `-> borrow x` after the parameters" in
+      let is_out (m, _, _) = m = "out" in
+      let out = match List.length (List.filter is_out pl) with
+        | 0 -> None
+        | 1 ->
+            if kind = Claim then
+              fail line "claims about functions that return a structure (`out`) are not supported";
+            if result = RNone then fail line "`out` says where the result goes, but there is no result";
+            Option.map nat (index is_out pl)
+        | _ -> fail line "only one parameter can be `out`" in
+      Some { line; kind; name;
+             signature = { sig_params = List.map (fun (_, m, _) -> m) pl;
+                           sig_result = result; sig_out = out } }
+  | [] -> None
+  | _ -> fail line "expected `trust name(...)` or `claim name(...)`"
+
+let read (s : string) : entry list =
+  String.split_on_char '\n' s
+  |> List.mapi (fun i l -> parse_line (i + 1) (tokens (i + 1) l))
+  |> List.filter_map Fun.id

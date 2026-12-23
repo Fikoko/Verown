@@ -1,7 +1,10 @@
 # Usage: make          build CompCert's Clight files (first time) and Verown
+#        make cli      build the command-line tool, build/verown
+#        make test     check the tool against Rocq and the expected verdicts
 #        make clean    remove build products, keep the fetched CompCert files
 
 ROCQ ?= rocq
+OCAMLOPT ?= ocamlopt
 FLAGS := $(shell cat _CoqProject)
 QUIET := -w -deprecated -w -deprecated-native-compiler-option -native-compiler no
 
@@ -29,12 +32,30 @@ theories/%.vo: theories/%.v
 tests/%.vo: tests/%.v
 	$(ROCQ) c -q $(QUIET) $(FLAGS) $<
 
+# The extracted checker is compiled with warnings off: it is generated.
+CLI := clight_file signature_file show dump verown
+
+build/core.ml: cli/Extract.v all
+	mkdir -p build
+	$(ROCQ) c -q $(QUIET) $(FLAGS) $<
+
+build/verown: build/core.ml $(CLI:%=cli/%.ml)
+	cp $(CLI:%=cli/%.ml) build/
+	cd build && $(OCAMLOPT) -w -a -c core.mli core.ml
+	cd build && $(OCAMLOPT) -w +a-4-9-40-41-42-44-45-70 -o verown core.cmx $(CLI:%=%.ml)
+
+cli: build/verown
+
+test: build/verown
+	ROCQ="$(ROCQ)" sh tests/cli/run.sh
+
 clean:
-	find theories tests _compcert -name '*.vo*' -o -name '*.glob' -o -name '.*.aux' | xargs rm -f
+	rm -rf build
+	find theories tests cli _compcert -name '*.vo*' -o -name '*.glob' -o -name '.*.aux' | xargs rm -f
 	rm -f .depend
 
 ifdef BUILD
 include .depend
 endif
 
-.PHONY: all clean
+.PHONY: all cli test clean

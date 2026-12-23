@@ -1,0 +1,47 @@
+#!/bin/sh
+# Tests build/verown. Run it with `make test`.
+#
+# 1. The reader: Rocq proves that what the tool reads from a file is what Rocq reads.
+# 2. The verdicts: compared with verdicts.txt.
+set -u
+cd "$(dirname "$0")/../.."
+rocq=${ROCQ:-rocq}
+tmp=build/reader
+rm -rf $tmp; mkdir -p $tmp
+
+compare() { # name, file
+  d=$tmp/$1; mkdir -p $d
+  cp "$2" $d/original.v
+  build/verown --dump-rocq "$2" > $d/read.v || return 1
+  cat > $d/compare.v <<'V'
+From compcert Require Import AST Ctypes Clight.
+From Reader Require original read.
+Goal prog_types original.prog = read.types. Proof. reflexivity. Qed.
+Goal prog_defs original.prog = read.defs. Proof. reflexivity. Qed.
+Goal prog_public original.prog = read.public. Proof. reflexivity. Qed.
+Goal prog_main original.prog = read.main. Proof. reflexivity. Qed.
+V
+  r="$rocq c -q -w none $(cat _CoqProject) -R $d Reader"
+  $r $d/original.v && $r $d/read.v || return 1
+  if [ "$1" = canary ]; then
+    # The comparison must notice one changed number.
+    sed 's/Int.repr (7)%Z/Int.repr (8)%Z/' $d/read.v > $d/x && ! cmp -s $d/x $d/read.v || return 1
+    mv $d/x $d/read.v; $r $d/read.v || return 1
+    ! $r $d/compare.v 2> /dev/null
+  else
+    $r $d/compare.v
+  fi
+}
+
+pids=
+for x in canon-c:tests/canon-c/wrappers.v syntax:tests/cli/syntax.v reasons:tests/cli/reasons.v \
+         canary:tests/cli/syntax.v; do
+  n=${x%%:*}
+  (if compare $n ${x#*:}; then echo "ok      reader: $n"; else echo "FAILED  reader: $n"; exit 1; fi) &
+  pids="$pids $!"
+done
+status=0
+if sh tests/cli/verdicts.sh > build/verdicts.txt; diff -u tests/cli/verdicts.txt build/verdicts.txt
+then echo "ok      verdicts"; else echo "FAILED  verdicts"; status=1; fi
+for p in $pids; do wait $p || status=1; done
+exit $status
