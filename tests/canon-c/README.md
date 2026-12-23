@@ -7,6 +7,7 @@
 | `CheckWrappers.v` | The checker's verdicts, with signatures trusted for every function that is called |
 | `CheckFunctions.v` | The same with only `malloc`, `free` and the wrappers trusted, and the other functions checked. Also proves that the accepted ones leak nothing, except one that does |
 | `CheckBodies.v` | Proof that the wrappers keep no copies of pointers, release only what their signatures say, and access a resource only while they may |
+| `CheckPromises.v` | Proof that the wrappers release, return or store the pointer as they promise |
 | `leaks.c`, `leaks.v` | Bad wrappers, that let pointers escape or misuse memory, which that check must reject, and the Clight generated from them. They use no code of Canon-C |
 | `leaks.sig` | Signatures for them, to test the command-line tool |
 

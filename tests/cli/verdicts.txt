@@ -16,10 +16,12 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when main returns, everything that a trusted function returned as new has been released.
-For this, these are assumed to return the pointer that they promise: owned_Widget_unwrap.
+For this, structures given to these are assumed to still hold the pointer that was stored there: owned_Widget_drop, owned_Widget_unwrap.
 exit 0
 
 $ verown --functions-only --verbose tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
@@ -39,10 +41,12 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 25 functions without a signature: bad_claim_peek, bad_claim_stale, bad_dead_borrow_from_function, bad_dead_borrowed_wrapper, bad_drop_in_loop, bad_drop_twice, bad_free_after_wrap_and_drop, bad_free_through_borrow, bad_give_and_lend, bad_read_dead_borrow, bad_unwrap_twice, bad_use_after_consume, bad_write_after_wrap, contract_default_handler, contract_fail_, main, ok_borrowed_wrapper, ok_functions, ok_replace, ok_wrap_and_drop_in_loop, ok_wrap_borrow_drop, ok_wrap_unwrap_free, ok_write_in_loop, widget_peek, widget_stale.
 The functions fit their claims. This says nothing about a program that uses them.
 No leaks: the functions release, give away or return what they own.
-For this, these are assumed to return the pointer that they promise: owned_Widget_unwrap.
+For this, structures given to these are assumed to still hold the pointer that was stored there: owned_Widget_drop, owned_Widget_unwrap.
 exit 0
 
 $ verown --entry ok_wrap_borrow_drop tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
@@ -63,10 +67,12 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_wrap_borrow_drop returns, everything that a trusted function returned as new has been released.
-For this, these are assumed to return the pointer that they promise: owned_Widget_unwrap.
+For this, structures given to these are assumed to still hold the pointer that was stored there: owned_Widget_drop, owned_Widget_unwrap.
 exit 0
 
 $ verown --entry ok_wrap_unwrap_free tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
@@ -87,10 +93,12 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_wrap_unwrap_free returns, everything that a trusted function returned as new has been released.
-For this, these are assumed to return the pointer that they promise: owned_Widget_unwrap.
+For this, structures given to these are assumed to still hold the pointer that was stored there: owned_Widget_drop, owned_Widget_unwrap.
 exit 0
 
 $ verown --entry ok_borrowed_wrapper tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
@@ -111,10 +119,12 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_borrowed_wrapper returns, everything that a trusted function returned as new has been released.
-For this, these are assumed to return the pointer that they promise: owned_Widget_unwrap.
+For this, structures given to these are assumed to still hold the pointer that was stored there: owned_Widget_drop, owned_Widget_unwrap.
 exit 0
 
 $ verown --entry ok_write_in_loop tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
@@ -135,10 +145,12 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_write_in_loop returns, everything that a trusted function returned as new has been released.
-For this, these are assumed to return the pointer that they promise: owned_Widget_unwrap.
+For this, structures given to these are assumed to still hold the pointer that was stored there: owned_Widget_drop, owned_Widget_unwrap.
 exit 0
 
 $ verown --entry ok_wrap_and_drop_in_loop tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
@@ -159,10 +171,12 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_wrap_and_drop_in_loop returns, everything that a trusted function returned as new has been released.
-For this, these are assumed to return the pointer that they promise: owned_Widget_unwrap.
+For this, structures given to these are assumed to still hold the pointer that was stored there: owned_Widget_drop, owned_Widget_unwrap.
 exit 0
 
 $ verown --entry bad_write_after_wrap tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
@@ -185,6 +199,8 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -209,6 +225,8 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -233,6 +251,8 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -257,6 +277,8 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -281,6 +303,8 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -305,6 +329,8 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -329,6 +355,8 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -353,6 +381,8 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -375,10 +405,12 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_functions returns, everything that a trusted function returned as new has been released.
-For this, these are assumed to return the pointer that they promise: owned_Widget_unwrap.
+For this, structures given to these are assumed to still hold the pointer that was stored there: owned_Widget_drop, owned_Widget_unwrap.
 exit 0
 
 $ verown --entry ok_replace tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
@@ -402,6 +434,8 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -427,6 +461,8 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -451,6 +487,8 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -475,6 +513,8 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -503,6 +543,8 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 22 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -531,6 +573,8 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 22 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -538,8 +582,8 @@ exit 1
 $ verown tests/canon-c/leaks.v signatures/libc.sig tests/canon-c/leaks.sig
 ok        main (entry point)
 
-Trusted signatures: fine_drop, fine_last, fine_sum, fine_unwrap, fine_wrap, free, frees_borrowed, frees_moved, frees_other, frees_wrapped, leaks_borrow, leaks_drop, leaks_fill, leaks_number, leaks_unwrap, leaks_wrap, malloc, misuses_call, misuses_loop, misuses_read, misuses_twice, misuses_untracked, misuses_write.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: fine_drop, fine_last, fine_sum, fine_unwrap, fine_wrap, free, malloc, misuses_call, misuses_loop, misuses_read, misuses_twice, misuses_untracked, misuses_write.
+Trusted signatures: fine_drop, fine_last, fine_sum, fine_unwrap, fine_wrap, forgets_drop, forgets_sometimes, forgets_unwrap, forgets_wrap, free, frees_borrowed, frees_moved, frees_other, frees_wrapped, leaks_borrow, leaks_drop, leaks_fill, leaks_number, leaks_unwrap, leaks_wrap, malloc, misuses_call, misuses_loop, misuses_read, misuses_twice, misuses_untracked, misuses_write.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: fine_drop, fine_last, fine_sum, fine_unwrap, fine_wrap, forgets_drop, forgets_sometimes, forgets_unwrap, forgets_wrap, free, malloc, misuses_call, misuses_loop, misuses_read, misuses_twice, misuses_untracked, misuses_write.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           frees_borrowed, because of: free(o->ptr);
           frees_moved, because of: free(p);
@@ -551,7 +595,7 @@ Could not be proved to keep no copies of pointers and release only what their si
           leaks_number, because of: number = p;
           leaks_unwrap, because of: return other->ptr;
           leaks_wrap, because of: kept = p;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: fine_drop, fine_last, fine_sum, fine_unwrap, fine_wrap, misuses_call.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: fine_drop, fine_last, fine_sum, fine_unwrap, fine_wrap, forgets_drop, forgets_sometimes, forgets_unwrap, forgets_wrap, misuses_call.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           frees_borrowed, not checked because of the failure above
           frees_moved, not checked because of the failure above
@@ -569,10 +613,23 @@ Could not be proved to access a resource only if it is given to them to use, and
           misuses_untracked, because of: return *o->ptr;
           misuses_write, because of: *p = 0;
           peek, because of: return *p;
+Proved to release, return or store the resource as their signatures say: fine_drop, fine_last, fine_unwrap, fine_wrap, free, frees_moved, frees_wrapped, leaks_number, misuses_call, misuses_read, misuses_twice, misuses_write.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          forgets_drop, to release argument 1
+          forgets_sometimes, to release argument 1
+          forgets_unwrap, to return argument 1
+          forgets_wrap, to store argument 2 in its result
+          frees_other, to release argument 1
+          leaks_drop, to release argument 1, because it is given keep
+          leaks_fill, to release argument 2
+          leaks_unwrap, to return argument 1
+          leaks_wrap, to store argument 2 in its result
+          misuses_loop, to release argument 1
 Not examined: 2 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when main returns, everything that a trusted function returned as new has been released.
-For this, these are assumed to return the pointer that they promise: fine_unwrap, frees_moved, leaks_unwrap.
+For this, these are assumed to return the pointer that they promise: forgets_unwrap, leaks_unwrap.
+For this, structures given to these are assumed to still hold the pointer that was stored there: fine_drop, fine_last, fine_unwrap, frees_moved, leaks_drop, misuses_call, misuses_read, misuses_twice, misuses_write.
 exit 0
 
 $ verown --entry good tests/cli/reasons.v signatures/libc.sig tests/cli/ignores.sig
@@ -581,6 +638,7 @@ ok        good (entry point)
 
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
 Not examined: 21 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when good returns, everything that a trusted function returned as new has been released.
@@ -594,6 +652,7 @@ rejected  use_after_free (entry point)
 
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
 Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -606,6 +665,7 @@ rejected  double_free (entry point)
 
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
 Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -618,6 +678,7 @@ rejected  free_in_loop (entry point)
 
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
 Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -630,6 +691,7 @@ rejected  stores_in_global (entry point)
 
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
 Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -642,6 +704,7 @@ rejected  stores_in_memory (entry point)
 
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
 Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -654,6 +717,7 @@ rejected  loads (entry point)
 
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
 Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -666,6 +730,7 @@ rejected  loads_as_integer (entry point)
 
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
 Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -678,6 +743,7 @@ rejected  no_signature (entry point)
 
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
 Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -690,6 +756,7 @@ rejected  uses_goto (entry point)
 
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
 Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -702,6 +769,7 @@ rejected  keeps_last (entry point)
 
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
 Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -714,6 +782,7 @@ rejected  two_in_one (entry point)
 
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
 Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -726,6 +795,7 @@ rejected  passes_as_untracked (entry point)
 
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
 Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -736,6 +806,7 @@ rejected  main (entry point)
 
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
 Not examined: 22 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -768,6 +839,7 @@ rejected  uses_switch
 
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
 Not examined: 15 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -781,6 +853,11 @@ ok        ok_null_test (entry point)
 Trusted signatures: discard, free, keep, malloc, unwrap, wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: discard, keep, unwrap, wrap.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          discard, to release argument 1
+          unwrap, to return argument 1
+          wrap, to store argument 2 in its result
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_null_test returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
@@ -796,6 +873,11 @@ ok        ok_other_tests (entry point)
 Trusted signatures: discard, free, keep, malloc, unwrap, wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: discard, keep, unwrap, wrap.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          discard, to release argument 1
+          unwrap, to return argument 1
+          wrap, to store argument 2 in its result
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_other_tests returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
@@ -811,6 +893,11 @@ ok        ok_two (entry point)
 Trusted signatures: discard, free, keep, malloc, unwrap, wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: discard, keep, unwrap, wrap.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          discard, to release argument 1
+          unwrap, to return argument 1
+          wrap, to store argument 2 in its result
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_two returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
@@ -826,6 +913,11 @@ ok        ok_loop (entry point)
 Trusted signatures: discard, free, keep, malloc, unwrap, wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: discard, keep, unwrap, wrap.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          discard, to release argument 1
+          unwrap, to return argument 1
+          wrap, to store argument 2 in its result
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_loop returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
@@ -841,6 +933,11 @@ ok        ok_held_across_loop (entry point)
 Trusted signatures: discard, free, keep, malloc, unwrap, wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: discard, keep, unwrap, wrap.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          discard, to release argument 1
+          unwrap, to return argument 1
+          wrap, to store argument 2 in its result
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_held_across_loop returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
@@ -856,6 +953,11 @@ ok        ok_structure (entry point)
 Trusted signatures: discard, free, keep, malloc, unwrap, wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: discard, keep, unwrap, wrap.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          discard, to release argument 1
+          unwrap, to return argument 1
+          wrap, to store argument 2 in its result
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_structure returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
@@ -871,6 +973,11 @@ ok        ok_kept (entry point)
 Trusted signatures: discard, free, keep, malloc, unwrap, wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: discard, keep, unwrap, wrap.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          discard, to release argument 1
+          unwrap, to return argument 1
+          wrap, to store argument 2 in its result
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_kept returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
@@ -889,6 +996,11 @@ leak      bad_forgotten (entry point)
 Trusted signatures: discard, free, keep, malloc, unwrap, wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: discard, keep, unwrap, wrap.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          discard, to release argument 1
+          unwrap, to return argument 1
+          wrap, to store argument 2 in its result
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -906,6 +1018,11 @@ leak      bad_ignored (entry point)
 Trusted signatures: discard, free, keep, malloc, unwrap, wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: discard, keep, unwrap, wrap.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          discard, to release argument 1
+          unwrap, to return argument 1
+          wrap, to store argument 2 in its result
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -923,6 +1040,11 @@ leak      bad_early_return (entry point)
 Trusted signatures: discard, free, keep, malloc, unwrap, wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: discard, keep, unwrap, wrap.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          discard, to release argument 1
+          unwrap, to return argument 1
+          wrap, to store argument 2 in its result
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -940,6 +1062,11 @@ leak      bad_either (entry point)
 Trusted signatures: discard, free, keep, malloc, unwrap, wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: discard, keep, unwrap, wrap.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          discard, to release argument 1
+          unwrap, to return argument 1
+          wrap, to store argument 2 in its result
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -957,6 +1084,11 @@ leak      bad_overwritten (entry point)
 Trusted signatures: discard, free, keep, malloc, unwrap, wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: discard, keep, unwrap, wrap.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          discard, to release argument 1
+          unwrap, to return argument 1
+          wrap, to store argument 2 in its result
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -974,6 +1106,11 @@ leak      bad_in_loop (entry point)
 Trusted signatures: discard, free, keep, malloc, unwrap, wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: discard, keep, unwrap, wrap.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          discard, to release argument 1
+          unwrap, to return argument 1
+          wrap, to store argument 2 in its result
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -991,6 +1128,11 @@ leak      bad_one_branch (entry point)
 Trusted signatures: discard, free, keep, malloc, unwrap, wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: discard, keep, unwrap, wrap.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          discard, to release argument 1
+          unwrap, to return argument 1
+          wrap, to store argument 2 in its result
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -1008,6 +1150,11 @@ leak      bad_break (entry point)
 Trusted signatures: discard, free, keep, malloc, unwrap, wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: discard, keep, unwrap, wrap.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          discard, to release argument 1
+          unwrap, to return argument 1
+          wrap, to store argument 2 in its result
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -1025,6 +1172,11 @@ leak      bad_unwrapped (entry point)
 Trusted signatures: discard, free, keep, malloc, unwrap, wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: discard, keep, unwrap, wrap.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          discard, to release argument 1
+          unwrap, to return argument 1
+          wrap, to store argument 2 in its result
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -1046,6 +1198,11 @@ leak      box_take
 Trusted signatures: discard, free, keep, malloc, unwrap, wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: discard, keep, unwrap, wrap.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          discard, to release argument 1
+          unwrap, to return argument 1
+          wrap, to store argument 2 in its result
 Not examined: 17 functions without a signature (--verbose lists them).
 The functions fit their claims. This says nothing about a program that uses them.
 Leaks: 2 of the functions above may leak.
@@ -1060,6 +1217,11 @@ ok        ok_loop (entry point)
 Trusted signatures: discard, free, keep, malloc, unwrap, wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: discard, keep, unwrap, wrap.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          discard, to release argument 1
+          unwrap, to return argument 1
+          wrap, to store argument 2 in its result
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_loop returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
@@ -1078,6 +1240,11 @@ leak      bad_ignored (entry point)
 Trusted signatures: discard, free, keep, malloc, unwrap, wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: discard, keep, unwrap, wrap.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          discard, to release argument 1
+          unwrap, to return argument 1
+          wrap, to store argument 2 in its result
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.

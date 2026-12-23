@@ -25,3 +25,10 @@ trust misuses_twice(drop o)
 trust misuses_loop(drop o, untracked n)
 trust misuses_untracked(untracked o)
 trust misuses_call(drop o)
+
+# The forgets_ functions do not do what these say.
+
+trust forgets_drop(drop o)
+trust forgets_sometimes(drop o, untracked n)
+trust forgets_unwrap(move o) -> move o
+trust forgets_wrap(out, move p) -> move p

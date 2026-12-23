@@ -146,8 +146,21 @@ Proved to access a resource only if it is given to them to use, and not after re
 
 `report_touches_only_live` says what this means. Here, too, functions that could not be proved are
 listed with a statement, and the verdict stays the same. The list can contain functions that a
-trusted function calls. A proved function can still be wrong in
-[other ways](milestone-1.md#trusted-bodies): it could forget to release its `drop` parameter.
+trusted function calls.
+
+Last, it looks at whether they do what they promise:
+
+```
+Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, ...
+          owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+```
+
+So a `drop` that forgets to release is found out, and so is a `move` that returns `NULL`. This is
+`delivery_sound`, in [`Promises.v`](../theories/Promises.v), and it relies on no
+other signature. It does rely on CompCert's
+[axioms about functions without a body](milestone-1.md#promises). It holds for calls that return. For a function that calls another one that it gets as an
+argument, the tool also looks at what the calls in the file pass to it. A signature that says
+`move` without giving anything back promises nothing, so it is not in the list.
 
 ### Leaks
 
@@ -169,10 +182,12 @@ resource of every pointer that a trusted function returned as new has been relea
 trusted function that keeps it. The last line names those. A function that returned `NULL` made
 nothing, so `if (p == NULL) return 1;` is not a leak. In detail:
 
-- _Released_ means given to a trusted function as `drop`. That this function does release it is
-  trusted, even if the tool could check its body in other ways.
-- Trusted functions that promise `-> move p` are assumed to return that pointer, not `NULL`. The
-  tool lists them.
+- _Released_ means given to a trusted function as `drop`. The tool says for which of these it could
+  prove that they do release what they get.
+- Trusted functions that promise `-> move p` are assumed to return that pointer, not `NULL`, if the
+  tool could not prove it. It lists them.
+- Some get a structure with the pointer inside, like Canon-C's wrappers. That the structure still
+  holds the pointer that was stored in it is assumed. The tool lists these, too.
 - A program that stops in another way, such as by calling `exit`, has promised nothing. Nor has one
   that runs forever.
 - A resource that a trusted function writes through `out` and calls `owned` is followed too, but
@@ -206,7 +221,7 @@ about whole programs, and says nothing about functions on their own.
 | Signatures marked `trust` | Trusted |
 | That these functions keep no copies of tracked pointers, and release only what their signatures say | Proved for those that the tool says are proved, trusted for the others |
 | That these functions do not access a resource after releasing it, or one not given to them to use | The same |
-| That these functions release their `drop` parameters, and return the pointer that they promise | Trusted. This matters only for leaks |
+| That these functions release their `drop` parameters, and return the pointer that they promise | The same. This matters only for leaks |
 
 The reader accepts only what `clightgen` writes, and stops at anything else. The tests have
 Rocq prove, for several files, that the tool and Rocq read the same program.

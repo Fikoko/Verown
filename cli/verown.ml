@@ -72,6 +72,8 @@ let arity (d : (function0 fundef, type0) globdef) = match d with
   | Gfun (External (_, l, _, c)) when c.cc_vararg = None && not c.cc_unproto -> Some (List.length l)
   | _ -> None
 
+let rec int_of_nat = function O -> 0 | S n -> 1 + int_of_nat n
+
 let () =
   let o = parse_options () in
   let (program, signatures) = match o.files with
@@ -202,11 +204,47 @@ let () =
             (match why with Some s -> ", because of: " ^ Show.stmt file.names s
                           | None -> ", not checked because of the failure above"))
     end in
+  (* Whether they do what they promise. Some only do if a function that they are given
+     releases its argument: [good] and [bad] are those that they are given in this file. *)
+  let promised = delivery sp p |> List.map (fun (id, l) ->
+      let needs = List.sort_uniq compare (List.concat_map (function
+          | (_, Some pr) -> pr.needs | (_, None) -> []) l) in
+      let (good, bad) = List.partition snd (passed_in p id needs) in
+      let names l = list (List.sort_uniq compare (List.map (function
+          | (Some f, _) -> name f | (None, _) -> "one that the call does not name") l)) in
+      (id, l, needs <> [], names good, names bad))
+    |> List.sort (fun (i, _, _, _, _) (j, _, _, _, _) -> compare (name i) (name j)) in
+  let is_kept (_, l, _, _, bad) = bad = "" && List.for_all (fun (_, pr) -> pr <> None) l in
+  let print_promises () =
+    let what = "release, return or store the resource as their signatures say" in
+    let (kept, broken) = List.partition is_kept promised in
+    if kept <> [] then
+      Printf.printf "Proved to %s: %s.\n" what (list (List.map (fun (id, _, _, _, _) -> name id) kept));
+    kept |> List.iter (fun (id, _, conditional, good, _) ->
+        if conditional then
+          Printf.printf "          %s, if the function that it is given releases its argument%s\n"
+            (name id) (if good = "" then "" else ". Proved for " ^ good));
+    if broken <> [] then begin
+      Printf.printf "Could not be proved to %s, so this is assumed:\n" what;
+      broken |> List.iter (fun (id, l, _, _, bad) ->
+          let duty = function
+            | ((_, _), Some pr) when pr.needs = [] || bad = "" -> []
+            | ((a, j), pr) ->
+                let which = Printf.sprintf "argument %d" (int_of_nat j + 1) in
+                [(match a with
+                  | Releases -> "release " ^ which
+                  | Returns -> "return " ^ which
+                  | Stores _ -> "store " ^ which ^ " in its result"
+                  | Keeps -> "keep " ^ which)
+                 ^ (if pr = None then "" else ", because it is given " ^ bad)] in
+          Printf.printf "          %s, to %s\n" (name id)
+            (String.concat ", and to " (List.concat_map duty l)))
+    end in
   let relied_on = List.map (fun (_, _, (e : Signature_file.entry)) -> e.name) trusted in
   print_newline ();
   if relied_on <> [] then
     Printf.printf "Trusted signatures: %s.\n" (list relied_on);
-  if relied_on <> [] then print_bodies ();
+  if relied_on <> [] then (print_bodies (); print_promises ());
   if skipped <> [] then
     Printf.printf "Not examined: %d functions without a signature%s\n" (List.length skipped)
       (if o.verbose then ": " ^ String.concat ", " (List.sort compare (List.map name skipped)) ^ "."
@@ -218,7 +256,12 @@ let () =
        print_endline "The functions fit their claims. This says nothing about a program that uses them."
    | false, _ -> print_endline "Rejected.");
   if all then begin
-    let promising = List.map name (promising sp p) and keepers = List.map name (keepers sp) in
+    let kept id = List.exists (fun ((i, _, _, _, _) as x) -> i = id && is_kept x) promised in
+    let promising = List.map name (List.filter (fun id -> not (kept id)) (promising sp p)) in
+    let boxed = List.filter_map (fun (id, l, _, _, _) ->
+        if List.exists (function (_, Some pr) -> pr.how = Boxed | _ -> false) l
+        then Some (name id) else None) promised in
+    let keepers = List.map name (keepers sp) in
     let given = if keepers = [] then "" else
         ", except what is given to " ^ list keepers ^ " for good" in
     (match main with
@@ -232,7 +275,10 @@ let () =
            (if keepers = [] then "" else "; " ^ list keepers ^ " may keep it"));
     if promising <> [] && !leaking = 0 then
       Printf.printf "For this, these are assumed to return the pointer that they promise: %s.\n"
-        (list promising)
+        (list promising);
+    if boxed <> [] && !leaking = 0 then
+      Printf.printf "For this, structures given to these are assumed to still hold the pointer \
+                     that was stored there: %s.\n" (list boxed)
   end;
   if all && o.no_leaks && !leaking > 0 then print_endline "Rejected, because of --no-leaks.";
   exit (if all && not (o.no_leaks && !leaking > 0) then 0 else 1)

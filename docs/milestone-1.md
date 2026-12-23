@@ -110,13 +110,11 @@ type, unmodified. All are honest. One assumption is left: that `fprintf`, `fflus
 are honest too, because the wrappers call them when a precondition fails. In the programs that the first checker accepts there, code outside the wrappers never accesses
 released memory, and nothing releases a live resource.
 
-So a signature that says `borrow` or `move` for a function that releases is found out. What is
-**not** proved about a trusted function:
+So a signature that says `borrow` or `move` for a function that releases is found out. What this
+check does **not** prove about a trusted function:
 
-- **That it does release what it takes as `drop`.** If it does not, that is a leak, and the
-  [check for leaks](#leaks) believes the signature.
-- **That it gives back the pointer it announces,** and not a null pointer or one that is not
-  tracked. The resource then leaks, too. It cannot give back another tracked pointer.
+- **That it does what it should,** such as releasing what it takes as `drop`. A
+  [third pass](#promises) does.
 - **What it does with memory that its caller does not track.** It could release a block that it
   allocated itself, and then read it.
 - **What functions of the C library do with pointers that their signatures call `untracked`.**
@@ -143,7 +141,39 @@ ones, and the variable that held what was released, as in `free(o->ptr); o->ptr 
 The check cannot prove a function that returns a new resource, such as a constructor: that has to be
 a claim, checked by the first checker.
 
-[`Trust.v`](../theories/Trust.v) runs this check for any program, as the
+#### Promises
+
+[`Promises.v`](../theories/Promises.v) proves what a trusted function must do. If a call returns, then
+
+- it has released the resource that it took as `drop`;
+- it has returned the pointer that it announced as `move`, or stored it in its result.
+
+This check follows one pointer through the body: the argument itself, or the one at the start of the
+structure that the argument points to. At each statement it knows which variables and structures
+hold the pointer, and whether it has been released. It knows that the pointer is not null, so
+it does not look at the branch where a precondition fails. That is why no signature needs to be
+trusted, not even for `abort`. The proof does use two axioms of CompCert that the other theorems do not
+need, `external_functions_properties` and `inline_assembly_properties`. They say that functions without a body
+respect CompCert's memory model, so that memory that was freed does not come back.
+
+`owned_Widget_drop` calls a function that it is given. So its promise has a condition: that
+function must release its argument. `drop_releases` in
+[`CheckPromises.v`](../tests/canon-c/CheckPromises.v) states it for Canon-C's code, and
+`drop_with_widget_free_releases` removes the condition for the function that the tests use.
+
+_Released_ is about memory here, not about signatures: the header that C's `malloc` puts before the
+resource does not exist any more. That is what `free` does in CompCert's semantics. Memory never comes
+back there, so the resource cannot be released again.
+
+What is still missing is the link to whole programs. These theorems speak of the pointer that is in the
+structure when the wrapper is called. That it is the one that was wrapped is not proved: the first
+checker follows resources, not the contents of memory.
+
+The check knows little about memory. After an assignment, it only remembers what was written there, so
+a wrapper that first stores the pointer in its result and then changes something else
+cannot be proved. Nor can one with `switch` or `goto`.
+
+[`Trust.v`](../theories/Trust.v) runs the first check for any program, as the
 [command-line tool](command-line.md#what-a-verdict-means) does, and then the second pass. It finds the functions that the
 primitives may call and gives them signatures, and gives up on what fails. `trust_sound` says that
 only the functions it lists are assumed to be honest, and `trust_careful` says the same of the
@@ -187,7 +217,8 @@ a primitive whose signature does not say that it comes back. It assumes `gives_b
 that promises to return a resource returns its pointer. `runs_without_leaks` says the same of
 the program's own executions, without the monitor.
 
-"Released" is what the ledger says. It relies on `drop` parameters of trusted functions being released.
+"Released" is what the ledger says: the resource was passed as a `drop` parameter. For Canon-C's
+wrappers, [Promises](#promises) proves that they do release what they find in the structure.
 
 ### Functions
 

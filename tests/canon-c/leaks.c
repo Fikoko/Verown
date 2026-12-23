@@ -2,7 +2,7 @@
  * reject each leaks_ function: it keeps a pointer that its signature does not mention, or
  * returns the wrong one. It must also reject each frees_ function: it releases a resource
  * that its signature does not let it release. The misuses_ functions pass that check, but
- * not the one of what they do inside. See CheckBodies.v. */
+ * not the one of what they do inside. The forgets_ functions pass both. See CheckBodies.v. */
 
 #include <stdlib.h>
 
@@ -67,5 +67,11 @@ int misuses_untracked(box *o) { return *o->ptr; }
 /* The function that it calls, which has no signature, reads what is released. */
 static int peek(int *p) { return *p; }
 int misuses_call(box *o) { int *p = o->ptr; free(p); return peek(p); }
+
+/* These do nothing that they should not, but not what they should: see CheckPromises.v. */
+void forgets_drop(box *o) { o->ptr = NULL; }
+void forgets_sometimes(box *o, int n) { if (n > 0) free(o->ptr); o->ptr = NULL; }
+int *forgets_unwrap(box *o) { o->ptr = NULL; return o->ptr; }
+box forgets_wrap(int *p) { box b; b.ptr = NULL; return b; }
 
 int main(void) { box b = fine_wrap(malloc(sizeof(int))); leaks_drop(&b, keep); return 0; }

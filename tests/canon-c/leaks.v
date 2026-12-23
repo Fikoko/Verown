@@ -83,6 +83,10 @@ Definition _fine_last : ident := $"fine_last".
 Definition _fine_sum : ident := $"fine_sum".
 Definition _fine_unwrap : ident := $"fine_unwrap".
 Definition _fine_wrap : ident := $"fine_wrap".
+Definition _forgets_drop : ident := $"forgets_drop".
+Definition _forgets_sometimes : ident := $"forgets_sometimes".
+Definition _forgets_unwrap : ident := $"forgets_unwrap".
+Definition _forgets_wrap : ident := $"forgets_wrap".
 Definition _free : ident := $"free".
 Definition _frees_borrowed : ident := $"frees_borrowed".
 Definition _frees_moved : ident := $"frees_moved".
@@ -605,6 +609,79 @@ Definition f_misuses_call := {|
       (Sreturn (Some (Etempvar _t'1 tint))))))
 |}.
 
+Definition f_forgets_drop := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_o, (tptr (Tstruct __214 noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := nil;
+  fn_body :=
+(Sassign
+  (Efield
+    (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+      (Tstruct __214 noattr)) _ptr (tptr tint))
+  (Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid)))
+|}.
+
+Definition f_forgets_sometimes := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_o, (tptr (Tstruct __214 noattr))) :: (_n, tint) :: nil);
+  fn_vars := nil;
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Sifthenelse (Ebinop Ogt (Etempvar _n tint) (Econst_int (Int.repr 0) tint)
+                 tint)
+    (Scall None
+      (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+      ((Efield
+         (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+           (Tstruct __214 noattr)) _ptr (tptr tint)) :: nil))
+    Sskip)
+  (Sassign
+    (Efield
+      (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+        (Tstruct __214 noattr)) _ptr (tptr tint))
+    (Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid))))
+|}.
+
+Definition f_forgets_unwrap := {|
+  fn_return := (tptr tint);
+  fn_callconv := cc_default;
+  fn_params := ((_o, (tptr (Tstruct __214 noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Sassign
+    (Efield
+      (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+        (Tstruct __214 noattr)) _ptr (tptr tint))
+    (Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid)))
+  (Sreturn (Some (Efield
+                   (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+                     (Tstruct __214 noattr)) _ptr (tptr tint)))))
+|}.
+
+Definition f_forgets_wrap := {|
+  fn_return := tvoid;
+  fn_callconv := {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|};
+  fn_params := ((__res, (tptr (Tstruct __214 noattr))) ::
+                (_p, (tptr tint)) :: nil);
+  fn_vars := ((_b, (Tstruct __214 noattr)) :: nil);
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Sassign (Efield (Evar _b (Tstruct __214 noattr)) _ptr (tptr tint))
+    (Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid)))
+  (Ssequence
+    (Sassign
+      (Ederef (Etempvar __res (tptr (Tstruct __214 noattr)))
+        (Tstruct __214 noattr)) (Evar _b (Tstruct __214 noattr)))
+    (Sreturn None)))
+|}.
+
 Definition f_main := {|
   fn_return := tint;
   fn_callconv := cc_default;
@@ -929,10 +1006,15 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_misuses_untracked, Gfun(Internal f_misuses_untracked)) ::
  (_peek, Gfun(Internal f_peek)) ::
  (_misuses_call, Gfun(Internal f_misuses_call)) ::
+ (_forgets_drop, Gfun(Internal f_forgets_drop)) ::
+ (_forgets_sometimes, Gfun(Internal f_forgets_sometimes)) ::
+ (_forgets_unwrap, Gfun(Internal f_forgets_unwrap)) ::
+ (_forgets_wrap, Gfun(Internal f_forgets_wrap)) ::
  (_main, Gfun(Internal f_main)) :: nil).
 
 Definition public_idents : list ident :=
-(_main :: _misuses_call :: _misuses_untracked :: _misuses_loop ::
+(_main :: _forgets_wrap :: _forgets_unwrap :: _forgets_sometimes ::
+ _forgets_drop :: _misuses_call :: _misuses_untracked :: _misuses_loop ::
  _misuses_twice :: _misuses_write :: _misuses_read :: _fine_sum ::
  _fine_last :: _frees_wrapped :: _frees_other :: _frees_moved ::
  _frees_borrowed :: _leaks_drop :: _leaks_number :: _leaks_fill ::
