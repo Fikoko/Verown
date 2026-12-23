@@ -6,9 +6,9 @@ borrowing it, and when it may no longer be used. The analyzer itself will be
 proved correct, in the [Rocq](https://rocq-prover.org/) proof assistant.
 
 > **Status: early research.** A first checker exists inside Rocq and is proved
-> sound, but it handles only a small part of C: a `main` without loops that calls
-> only functions with an ownership signature. It has been run on small programs that
-> use Canon-C's real ownership wrappers. There is no command-line tool yet.
+> sound, but it handles only a small part of C: a `main`, loops
+> included, that calls only functions with an ownership signature. It has been run on
+> small programs that use Canon-C's real ownership wrappers. There is no command-line tool yet.
 
 ## The problem
 
@@ -75,7 +75,8 @@ not carry over to compiled code.
 - [x] Define ownership state and violations in Rocq
 - [x] First checker, for loop-free code, with its soundness proof
 - [x] Run it on Clight generated from uses of Canon-C's ownership wrappers
-- [ ] Loops, and functions checked one at a time against their signatures
+- [x] Loops, with inferred invariants
+- [ ] Functions checked one at a time against their signatures
 - [ ] Extraction to OCaml and a command-line tool
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
@@ -89,7 +90,9 @@ This is expected to take years, not months.
 |---|---|
 | [`Ownership.v`](theories/Ownership.v) | The discipline as a monitor on ownership events, with proofs that an accepted sequence has no use after move, double drop or dead borrow |
 | [`ClightMonitor.v`](theories/ClightMonitor.v) | The monitor attached to Clight executions, proofs that it only observes them, and the statement of the soundness theorem |
-| [`Checker.v`](theories/Checker.v) | A checker for loop-free code, and the proof that it is sound |
+| [`Simulation.v`](theories/Simulation.v) | Abstract ghost states, and the proof that what succeeds on them succeeds on the real ones |
+| [`Invariant.v`](theories/Invariant.v) | Loop invariants: a check that is proved sound, and an unverified guess |
+| [`Checker.v`](theories/Checker.v) | The checker, and the proof that it is sound |
 | [`Examples.v`](theories/Examples.v), [`CheckerExamples.v`](theories/CheckerExamples.v) | Small hand-written examples, for the monitor and for the checker |
 | [`tests/canon-c/`](tests/canon-c) | C functions that use Canon-C's wrappers, the Clight generated from them, and the checker's verdict on each |
 | [`Assumptions.v`](theories/Assumptions.v) | Prints the axioms the main theorems rely on |

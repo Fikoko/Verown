@@ -2,7 +2,7 @@
 
 **Status: draft.** The ghost state and violations of section 2 are defined in
 [`theories/`](../theories), and Theorem A is proved there for a first checker that
-handles loop-free code. Theorem B is not formalized. Facts about CompCert were read from the v3.18 sources; facts about Canon-C from commit
+handles a small subset of Clight. Theorem B is not formalized. Facts about CompCert were read from the v3.18 sources; facts about Canon-C from commit
 `6b1a8d4`.
 
 Milestone 1 takes one small API and answers three questions about it: how its
@@ -64,18 +64,39 @@ but no theorem says yet that its restrictions are sufficient.
 ### The first checker
 
 `check` in [`Checker.v`](../theories/Checker.v) runs the monitor along every path of
-`main`. It can do so because the ghost state never depends on memory.
+`main`, and finds an invariant for each loop. It can do so because the ghost state never
+depends on memory.
 
-- **Accepted:** assignments, `if`, `return`, and direct calls to functions that have
-  a signature.
-- **Rejected:** loops, `switch`, `goto`, and calls to functions without a signature.
+- **Accepted:** assignments, `if`, loops with `break` and `continue`, `return`, and
+  direct calls to functions that have a signature.
+- **Rejected:** `switch`, `goto`, and calls to functions without a signature.
 - **Rejected because the monitor cannot follow it:** storing a tracked pointer
   anywhere but in a local variable, loading a pointer from anywhere else, making a
   pointer from an integer, and keeping two resources in one structure.
 
 Only `main` is examined. Functions with a signature are trusted, whether or not
 their bodies respect it. The number of paths can grow exponentially with the number
-of branches.
+of branches, and with the number of consecutive loops whose first invariant has to be
+weakened.
+
+### Loops
+
+A loop can acquire new resources on every iteration, so its ghost states never repeat
+exactly. The checker therefore works on abstract states, each standing for all the ghost
+states that are equal to it up to a renaming of handles and resources.
+
+At a loop, it proposes the state on entry as the invariant. If some path returns to the
+loop head in a state that does not fit, it forgets what the invariant said about the
+variables concerned, and tries again. A forgotten variable may be assigned, but not used.
+The search gives up, and the program is rejected, after 50 rounds.
+
+The search itself is not verified, and does not need to be. What is proved is that the
+final invariant covers the entry and every return to the loop head
+(`instance_sound` in [`Invariant.v`](../theories/Invariant.v)).
+
+**Correct loops that are rejected:** any whose correctness depends on the value of a
+condition. Examples are a loop that frees a pointer on its only iteration, and one that
+frees it under a flag that is tested again later.
 
 ### Theorem A: the discipline holds
 
@@ -183,7 +204,7 @@ Expected verdicts:
 
 Rows 3 and 5 are why Theorem A is needed: neither is a stuck state.
 
-Deliberately left out: loops that move resources, resources stored in other
+Deliberately left out: resources stored in other
 structures, `realloc`, arenas and pools, and separate compilation.
 
 ## 5. Limits of the model

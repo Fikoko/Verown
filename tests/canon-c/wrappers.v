@@ -138,13 +138,13 @@ Definition __wide_data : ident := $"_wide_data".
 Definition _abort : ident := $"abort".
 Definition _b : ident := $"b".
 Definition _bad_dead_borrowed_wrapper : ident := $"bad_dead_borrowed_wrapper".
+Definition _bad_drop_in_loop : ident := $"bad_drop_in_loop".
 Definition _bad_drop_twice : ident := $"bad_drop_twice".
 Definition _bad_free_after_wrap_and_drop : ident := $"bad_free_after_wrap_and_drop".
 Definition _bad_free_through_borrow : ident := $"bad_free_through_borrow".
 Definition _bad_read_dead_borrow : ident := $"bad_read_dead_borrow".
 Definition _bad_unwrap_twice : ident := $"bad_unwrap_twice".
 Definition _bad_write_after_wrap : ident := $"bad_write_after_wrap".
-Definition _beyond_loop : ident := $"beyond_loop".
 Definition _borrowed_Widget_from : ident := $"borrowed_Widget_from".
 Definition _borrowed_Widget_get : ident := $"borrowed_Widget_get".
 Definition _canon_contract_handler : ident := $"canon_contract_handler".
@@ -166,8 +166,10 @@ Definition _mem_free : ident := $"mem_free".
 Definition _msg : ident := $"msg".
 Definition _o : ident := $"o".
 Definition _ok_borrowed_wrapper : ident := $"ok_borrowed_wrapper".
+Definition _ok_wrap_and_drop_in_loop : ident := $"ok_wrap_and_drop_in_loop".
 Definition _ok_wrap_borrow_drop : ident := $"ok_wrap_borrow_drop".
 Definition _ok_wrap_unwrap_free : ident := $"ok_wrap_unwrap_free".
+Definition _ok_write_in_loop : ident := $"ok_write_in_loop".
 Definition _owned_Widget_borrow : ident := $"owned_Widget_borrow".
 Definition _owned_Widget_drop : ident := $"owned_Widget_drop".
 Definition _owned_Widget_unwrap : ident := $"owned_Widget_unwrap".
@@ -179,6 +181,7 @@ Definition _r : ident := $"r".
 Definition _raw : ident := $"raw".
 Definition _size : ident := $"size".
 Definition _stderr : ident := $"stderr".
+Definition _sum : ident := $"sum".
 Definition _v : ident := $"v".
 Definition _value : ident := $"value".
 Definition _w : ident := $"w".
@@ -1272,6 +1275,146 @@ Definition f_ok_borrowed_wrapper := {|
             (Sreturn (Some (Etempvar _v tint)))))))))
 |}.
 
+Definition f_ok_write_in_loop := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr (Tstruct __1069 noattr))) :: (_i, tint) ::
+               (_t'1, (tptr (Tstruct __1069 noattr))) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _widget_new (Tfunction nil (tptr (Tstruct __1069 noattr))
+                          cc_default)) nil)
+    (Sset _p (Etempvar _t'1 (tptr (Tstruct __1069 noattr)))))
+  (Ssequence
+    (Sifthenelse (Ebinop Oeq (Etempvar _p (tptr (Tstruct __1069 noattr)))
+                   (Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid)) tint)
+      (Sreturn (Some (Econst_int (Int.repr 1) tint)))
+      Sskip)
+    (Ssequence
+      (Ssequence
+        (Sset _i (Econst_int (Int.repr 0) tint))
+        (Sloop
+          (Ssequence
+            (Sifthenelse (Ebinop Olt (Etempvar _i tint)
+                           (Econst_int (Int.repr 3) tint) tint)
+              Sskip
+              Sbreak)
+            (Sassign
+              (Efield
+                (Ederef (Etempvar _p (tptr (Tstruct __1069 noattr)))
+                  (Tstruct __1069 noattr)) _value tint) (Etempvar _i tint)))
+          (Sset _i
+            (Ebinop Oadd (Etempvar _i tint) (Econst_int (Int.repr 1) tint)
+              tint))))
+      (Ssequence
+        (Scall None
+          (Evar _widget_free (Tfunction
+                               ((tptr (Tstruct __1069 noattr)) :: nil) tvoid
+                               cc_default))
+          ((Etempvar _p (tptr (Tstruct __1069 noattr))) :: nil))
+        (Sreturn (Some (Econst_int (Int.repr 0) tint)))))))
+|}.
+
+Definition f_ok_wrap_and_drop_in_loop := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_o, (Tstruct __1071 noattr)) ::
+              (__res, (Tstruct __1071 noattr)) :: nil);
+  fn_temps := ((_sum, tint) :: (_i, tint) ::
+               (_p, (tptr (Tstruct __1069 noattr))) ::
+               (_t'2, (tptr (Tstruct __1069 noattr))) ::
+               (_t'1, (tptr (Tstruct __1069 noattr))) :: nil);
+  fn_body :=
+(Ssequence
+  (Sset _sum (Econst_int (Int.repr 0) tint))
+  (Ssequence
+    (Ssequence
+      (Sset _i (Econst_int (Int.repr 0) tint))
+      (Sloop
+        (Ssequence
+          (Sifthenelse (Ebinop Olt (Etempvar _i tint)
+                         (Econst_int (Int.repr 3) tint) tint)
+            Sskip
+            Sbreak)
+          (Ssequence
+            (Ssequence
+              (Scall (Some _t'1)
+                (Evar _widget_new (Tfunction nil
+                                    (tptr (Tstruct __1069 noattr))
+                                    cc_default)) nil)
+              (Sset _p (Etempvar _t'1 (tptr (Tstruct __1069 noattr)))))
+            (Ssequence
+              (Sifthenelse (Ebinop Oeq
+                             (Etempvar _p (tptr (Tstruct __1069 noattr)))
+                             (Ecast (Econst_int (Int.repr 0) tint)
+                               (tptr tvoid)) tint)
+                Scontinue
+                Sskip)
+              (Ssequence
+                (Sassign
+                  (Efield
+                    (Ederef (Etempvar _p (tptr (Tstruct __1069 noattr)))
+                      (Tstruct __1069 noattr)) _value tint)
+                  (Etempvar _i tint))
+                (Ssequence
+                  (Ssequence
+                    (Scall None
+                      (Evar _owned_Widget_wrap (Tfunction
+                                                 ((tptr (Tstruct __1071 noattr)) ::
+                                                  (tptr (Tstruct __1069 noattr)) ::
+                                                  nil) tvoid
+                                                 {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+                      ((Eaddrof (Evar __res (Tstruct __1071 noattr))
+                         (tptr (Tstruct __1071 noattr))) ::
+                       (Etempvar _p (tptr (Tstruct __1069 noattr))) :: nil))
+                    (Sassign (Evar _o (Tstruct __1071 noattr))
+                      (Evar __res (Tstruct __1071 noattr))))
+                  (Ssequence
+                    (Ssequence
+                      (Scall (Some _t'2)
+                        (Evar _owned_Widget_borrow (Tfunction
+                                                     ((tptr (Tstruct __1071 noattr)) ::
+                                                      nil)
+                                                     (tptr (Tstruct __1069 noattr))
+                                                     cc_default))
+                        ((Eaddrof (Evar _o (Tstruct __1071 noattr))
+                           (tptr (Tstruct __1071 noattr))) :: nil))
+                      (Sset _sum
+                        (Ebinop Oadd (Etempvar _sum tint)
+                          (Efield
+                            (Ederef
+                              (Etempvar _t'2 (tptr (Tstruct __1069 noattr)))
+                              (Tstruct __1069 noattr)) _value tint) tint)))
+                    (Ssequence
+                      (Scall None
+                        (Evar _owned_Widget_drop (Tfunction
+                                                   ((tptr (Tstruct __1071 noattr)) ::
+                                                    (tptr (Tfunction
+                                                            ((tptr (Tstruct __1069 noattr)) ::
+                                                             nil) tvoid
+                                                            cc_default)) ::
+                                                    nil) tvoid cc_default))
+                        ((Eaddrof (Evar _o (Tstruct __1071 noattr))
+                           (tptr (Tstruct __1071 noattr))) ::
+                         (Evar _widget_free (Tfunction
+                                              ((tptr (Tstruct __1069 noattr)) ::
+                                               nil) tvoid cc_default)) ::
+                         nil))
+                      (Sifthenelse (Ebinop Ogt (Etempvar _sum tint)
+                                     (Econst_int (Int.repr 100) tint) tint)
+                        Sbreak
+                        Sskip))))))))
+        (Sset _i
+          (Ebinop Oadd (Etempvar _i tint) (Econst_int (Int.repr 1) tint)
+            tint))))
+    (Sreturn (Some (Etempvar _sum tint)))))
+|}.
+
 Definition f_bad_write_after_wrap := {|
   fn_return := tint;
   fn_callconv := cc_default;
@@ -1634,48 +1777,76 @@ Definition f_bad_free_through_borrow := {|
     (Sreturn (Some (Econst_int (Int.repr 0) tint)))))
 |}.
 
-Definition f_beyond_loop := {|
+Definition f_bad_drop_in_loop := {|
   fn_return := tint;
   fn_callconv := cc_default;
   fn_params := nil;
-  fn_vars := nil;
-  fn_temps := ((_p, (tptr (Tstruct __1069 noattr))) :: (_i, tint) ::
+  fn_vars := ((_o, (Tstruct __1071 noattr)) ::
+              (__res, (Tstruct __1071 noattr)) :: nil);
+  fn_temps := ((_b, (tptr (Tstruct __1069 noattr))) :: (_sum, tint) ::
+               (_i, tint) :: (_t'2, (tptr (Tstruct __1069 noattr))) ::
                (_t'1, (tptr (Tstruct __1069 noattr))) :: nil);
   fn_body :=
 (Ssequence
   (Ssequence
-    (Scall (Some _t'1)
-      (Evar _widget_new (Tfunction nil (tptr (Tstruct __1069 noattr))
-                          cc_default)) nil)
-    (Sset _p (Etempvar _t'1 (tptr (Tstruct __1069 noattr)))))
-  (Ssequence
-    (Sifthenelse (Ebinop Oeq (Etempvar _p (tptr (Tstruct __1069 noattr)))
-                   (Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid)) tint)
-      (Sreturn (Some (Econst_int (Int.repr 1) tint)))
-      Sskip)
     (Ssequence
+      (Scall (Some _t'1)
+        (Evar _widget_new (Tfunction nil (tptr (Tstruct __1069 noattr))
+                            cc_default)) nil)
+      (Scall None
+        (Evar _owned_Widget_wrap (Tfunction
+                                   ((tptr (Tstruct __1071 noattr)) ::
+                                    (tptr (Tstruct __1069 noattr)) :: nil)
+                                   tvoid
+                                   {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+        ((Eaddrof (Evar __res (Tstruct __1071 noattr))
+           (tptr (Tstruct __1071 noattr))) ::
+         (Etempvar _t'1 (tptr (Tstruct __1069 noattr))) :: nil)))
+    (Sassign (Evar _o (Tstruct __1071 noattr))
+      (Evar __res (Tstruct __1071 noattr))))
+  (Ssequence
+    (Ssequence
+      (Scall (Some _t'2)
+        (Evar _owned_Widget_borrow (Tfunction
+                                     ((tptr (Tstruct __1071 noattr)) :: nil)
+                                     (tptr (Tstruct __1069 noattr))
+                                     cc_default))
+        ((Eaddrof (Evar _o (Tstruct __1071 noattr))
+           (tptr (Tstruct __1071 noattr))) :: nil))
+      (Sset _b (Etempvar _t'2 (tptr (Tstruct __1069 noattr)))))
+    (Ssequence
+      (Sset _sum (Econst_int (Int.repr 0) tint))
       (Ssequence
-        (Sset _i (Econst_int (Int.repr 0) tint))
-        (Sloop
-          (Ssequence
-            (Sifthenelse (Ebinop Olt (Etempvar _i tint)
-                           (Econst_int (Int.repr 3) tint) tint)
-              Sskip
-              Sbreak)
-            (Sassign
-              (Efield
-                (Ederef (Etempvar _p (tptr (Tstruct __1069 noattr)))
-                  (Tstruct __1069 noattr)) _value tint) (Etempvar _i tint)))
-          (Sset _i
-            (Ebinop Oadd (Etempvar _i tint) (Econst_int (Int.repr 1) tint)
-              tint))))
-      (Ssequence
-        (Scall None
-          (Evar _widget_free (Tfunction
-                               ((tptr (Tstruct __1069 noattr)) :: nil) tvoid
-                               cc_default))
-          ((Etempvar _p (tptr (Tstruct __1069 noattr))) :: nil))
-        (Sreturn (Some (Econst_int (Int.repr 0) tint)))))))
+        (Ssequence
+          (Sset _i (Econst_int (Int.repr 0) tint))
+          (Sloop
+            (Ssequence
+              (Sifthenelse (Ebinop Olt (Etempvar _i tint)
+                             (Econst_int (Int.repr 3) tint) tint)
+                Sskip
+                Sbreak)
+              (Ssequence
+                (Sset _sum
+                  (Ebinop Oadd (Etempvar _sum tint)
+                    (Efield
+                      (Ederef (Etempvar _b (tptr (Tstruct __1069 noattr)))
+                        (Tstruct __1069 noattr)) _value tint) tint))
+                (Scall None
+                  (Evar _owned_Widget_drop (Tfunction
+                                             ((tptr (Tstruct __1071 noattr)) ::
+                                              (tptr (Tfunction
+                                                      ((tptr (Tstruct __1069 noattr)) ::
+                                                       nil) tvoid cc_default)) ::
+                                              nil) tvoid cc_default))
+                  ((Eaddrof (Evar _o (Tstruct __1071 noattr))
+                     (tptr (Tstruct __1071 noattr))) ::
+                   (Evar _widget_free (Tfunction
+                                        ((tptr (Tstruct __1069 noattr)) ::
+                                         nil) tvoid cc_default)) :: nil))))
+            (Sset _i
+              (Ebinop Oadd (Etempvar _i tint) (Econst_int (Int.repr 1) tint)
+                tint))))
+        (Sreturn (Some (Etempvar _sum tint)))))))
 |}.
 
 Definition f_main := {|
@@ -2034,6 +2205,8 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_ok_wrap_borrow_drop, Gfun(Internal f_ok_wrap_borrow_drop)) ::
  (_ok_wrap_unwrap_free, Gfun(Internal f_ok_wrap_unwrap_free)) ::
  (_ok_borrowed_wrapper, Gfun(Internal f_ok_borrowed_wrapper)) ::
+ (_ok_write_in_loop, Gfun(Internal f_ok_write_in_loop)) ::
+ (_ok_wrap_and_drop_in_loop, Gfun(Internal f_ok_wrap_and_drop_in_loop)) ::
  (_bad_write_after_wrap, Gfun(Internal f_bad_write_after_wrap)) ::
  (_bad_unwrap_twice, Gfun(Internal f_bad_unwrap_twice)) ::
  (_bad_drop_twice, Gfun(Internal f_bad_drop_twice)) ::
@@ -2041,34 +2214,34 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_bad_dead_borrowed_wrapper, Gfun(Internal f_bad_dead_borrowed_wrapper)) ::
  (_bad_free_after_wrap_and_drop, Gfun(Internal f_bad_free_after_wrap_and_drop)) ::
  (_bad_free_through_borrow, Gfun(Internal f_bad_free_through_borrow)) ::
- (_beyond_loop, Gfun(Internal f_beyond_loop)) ::
+ (_bad_drop_in_loop, Gfun(Internal f_bad_drop_in_loop)) ::
  (_main, Gfun(Internal f_main)) :: nil).
 
 Definition public_idents : list ident :=
-(_main :: _beyond_loop :: _bad_free_through_borrow ::
+(_main :: _bad_drop_in_loop :: _bad_free_through_borrow ::
  _bad_free_after_wrap_and_drop :: _bad_dead_borrowed_wrapper ::
  _bad_read_dead_borrow :: _bad_drop_twice :: _bad_unwrap_twice ::
- _bad_write_after_wrap :: _ok_borrowed_wrapper :: _ok_wrap_unwrap_free ::
- _ok_wrap_borrow_drop :: _canon_contract_handler :: _fprintf :: _fflush ::
- _stderr :: _abort :: _free :: _malloc :: ___builtin_debug ::
- ___builtin_write32_reversed :: ___builtin_write16_reversed ::
- ___builtin_read32_reversed :: ___builtin_read16_reversed ::
- ___builtin_fnmsub :: ___builtin_fnmadd :: ___builtin_fmsub ::
- ___builtin_fmadd :: ___builtin_fmin :: ___builtin_fmax ::
- ___builtin_expect :: ___builtin_unreachable :: ___builtin_va_end ::
- ___builtin_va_copy :: ___builtin_va_arg :: ___builtin_va_start ::
- ___builtin_membar :: ___builtin_annot_intval :: ___builtin_annot ::
- ___builtin_sel :: ___builtin_memcpy_aligned :: ___builtin_sqrt ::
- ___builtin_fsqrt :: ___builtin_fabsf :: ___builtin_fabs ::
- ___builtin_ctzll :: ___builtin_ctzl :: ___builtin_ctz :: ___builtin_clzll ::
- ___builtin_clzl :: ___builtin_clz :: ___builtin_bswap16 ::
- ___builtin_bswap32 :: ___builtin_bswap :: ___builtin_bswap64 ::
- ___builtin_ais_annot :: ___compcert_i64_umulh :: ___compcert_i64_smulh ::
- ___compcert_i64_sar :: ___compcert_i64_shr :: ___compcert_i64_shl ::
- ___compcert_i64_umod :: ___compcert_i64_smod :: ___compcert_i64_udiv ::
- ___compcert_i64_sdiv :: ___compcert_i64_utof :: ___compcert_i64_stof ::
- ___compcert_i64_utod :: ___compcert_i64_stod :: ___compcert_i64_dtou ::
- ___compcert_i64_dtos :: ___compcert_va_composite ::
+ _bad_write_after_wrap :: _ok_wrap_and_drop_in_loop :: _ok_write_in_loop ::
+ _ok_borrowed_wrapper :: _ok_wrap_unwrap_free :: _ok_wrap_borrow_drop ::
+ _canon_contract_handler :: _fprintf :: _fflush :: _stderr :: _abort ::
+ _free :: _malloc :: ___builtin_debug :: ___builtin_write32_reversed ::
+ ___builtin_write16_reversed :: ___builtin_read32_reversed ::
+ ___builtin_read16_reversed :: ___builtin_fnmsub :: ___builtin_fnmadd ::
+ ___builtin_fmsub :: ___builtin_fmadd :: ___builtin_fmin ::
+ ___builtin_fmax :: ___builtin_expect :: ___builtin_unreachable ::
+ ___builtin_va_end :: ___builtin_va_copy :: ___builtin_va_arg ::
+ ___builtin_va_start :: ___builtin_membar :: ___builtin_annot_intval ::
+ ___builtin_annot :: ___builtin_sel :: ___builtin_memcpy_aligned ::
+ ___builtin_sqrt :: ___builtin_fsqrt :: ___builtin_fabsf ::
+ ___builtin_fabs :: ___builtin_ctzll :: ___builtin_ctzl :: ___builtin_ctz ::
+ ___builtin_clzll :: ___builtin_clzl :: ___builtin_clz ::
+ ___builtin_bswap16 :: ___builtin_bswap32 :: ___builtin_bswap ::
+ ___builtin_bswap64 :: ___builtin_ais_annot :: ___compcert_i64_umulh ::
+ ___compcert_i64_smulh :: ___compcert_i64_sar :: ___compcert_i64_shr ::
+ ___compcert_i64_shl :: ___compcert_i64_umod :: ___compcert_i64_smod ::
+ ___compcert_i64_udiv :: ___compcert_i64_sdiv :: ___compcert_i64_utof ::
+ ___compcert_i64_stof :: ___compcert_i64_utod :: ___compcert_i64_stod ::
+ ___compcert_i64_dtou :: ___compcert_i64_dtos :: ___compcert_va_composite ::
  ___compcert_va_float64 :: ___compcert_va_int64 :: ___compcert_va_int32 ::
  nil).
 

@@ -60,6 +60,13 @@ Proof. apply accepted_obeys. vm_compute. reflexivity. Qed.
 Theorem ok_borrowed_wrapper_obeys: obeys specs (starting_at _ok_borrowed_wrapper prog).
 Proof. apply accepted_obeys. vm_compute. reflexivity. Qed.
 
+Theorem ok_write_in_loop_obeys: obeys specs (starting_at _ok_write_in_loop prog).
+Proof. apply accepted_obeys. vm_compute. reflexivity. Qed.
+
+Theorem ok_wrap_and_drop_in_loop_obeys:
+  obeys specs (starting_at _ok_wrap_and_drop_in_loop prog).
+Proof. apply accepted_obeys. vm_compute. reflexivity. Qed.
+
 (** ** Rejected *)
 
 (** Why a function is rejected, when the monitor finds a violation on its way
@@ -124,7 +131,7 @@ Proof. rejects. Qed.
 Example bad_free_through_borrow_rejected: rejected _bad_free_through_borrow DropOfBorrow.
 Proof. rejects. Qed.
 
-(** Correct, but loops are not supported yet. *)
+(** [first_violation] does not follow loops, so no reason is given here. *)
 
-Example beyond_loop_rejected: checks _beyond_loop = false /\ reason _beyond_loop = None.
-Proof. split; vm_compute; reflexivity. Qed.
+Example bad_drop_in_loop_rejected: checks _bad_drop_in_loop = false.
+Proof. vm_compute. reflexivity. Qed.

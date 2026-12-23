@@ -79,6 +79,124 @@ Example reject_free_on_one_path:
   accepts (s_alloc _p :: Sifthenelse (num 1) (s_free _p) Sskip :: s_read _p :: nil) = false.
 Proof. vm_compute. reflexivity. Qed.
 
+(** ** Loops
+
+  [s_while] and [s_for] are what [clightgen] produces for [while] and [for]. *)
+
+Definition s_while (c: expr) (body: statement) : statement :=
+  Sloop (Ssequence (Sifthenelse c Sskip Sbreak) body) Sskip.
+Definition s_for (body step: statement) : statement :=
+  Sloop (Ssequence (Sifthenelse (temp _x) Sskip Sbreak) body) step.
+Definition s_set (id1 id2: ident) := Sset id1 (temp id2).
+
+Example accept_empty_loop:
+  accepts (Sloop Sbreak Sskip :: nil) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+(** [while (x) *p = 0; mem_free(p);] *)
+Example accept_use_in_loop:
+  accepts (s_alloc _p :: s_while (temp _x) (s_write _p) :: s_free _p :: nil) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+(** [while (x) { p = mem_alloc(4); *p = 0; mem_free(p); }] *)
+Example accept_alloc_and_free_in_loop:
+  accepts (s_while (temp _x) (seq (s_alloc _p :: s_write _p :: s_free _p :: nil)) :: nil) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+(** The resource is replaced on each iteration:
+  [p = mem_alloc(4); while (x) { mem_free(p); p = mem_alloc(4); } mem_free(p);] *)
+Example accept_replace_in_loop:
+  accepts (s_alloc _p :: s_while (temp _x) (seq (s_free _p :: s_alloc _p :: nil))
+           :: s_free _p :: nil) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+(** Two owners trade places on each iteration, and are both freed after it. *)
+Example accept_swap_in_loop:
+  accepts (s_alloc _p :: s_alloc _q
+           :: s_while (temp _x) (seq (s_set _t _p :: s_set _p _q :: s_set _q _t :: nil))
+           :: s_free _p :: s_free _q :: nil) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+(** Wrap, borrow, read and drop, on each iteration. *)
+Example accept_wrapper_in_loop:
+  accepts (s_while (temp _x)
+             (seq (s_alloc _p :: s_wrap :: s_borrow :: s_read _b :: s_drop :: nil)) :: nil) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+(** Leaving with [break] after freeing, skipping the [mem_free] that follows with
+  [return], and [continue]. *)
+Example accept_break_continue_return:
+  accepts (s_alloc _p
+           :: s_for (seq (Sifthenelse (deref _p) Scontinue Sskip
+                          :: Sifthenelse (num 1) (seq (s_free _p :: s_return :: nil)) Sskip
+                          :: Sifthenelse (num 1) Sbreak Sskip :: nil)) (s_read _p)
+           :: s_free _p :: nil) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Example accept_nested_loops:
+  accepts (s_alloc _p
+           :: s_while (temp _x) (seq
+                (s_alloc _q :: s_while (temp _x) (seq (s_read _p :: s_write _q :: nil))
+                 :: s_free _q :: s_free _p :: s_alloc _p :: nil))
+           :: s_free _p :: nil) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+(** Freed on every iteration: the second one is a double drop. *)
+Example reject_free_in_loop:
+  accepts (s_alloc _p :: s_while (temp _x) (s_free _p) :: nil) = false.
+Proof. vm_compute. reflexivity. Qed.
+
+(** Wrapped on every iteration: the second one moves a moved pointer. *)
+Example reject_move_in_loop:
+  accepts (s_alloc _p :: s_while (temp _x) s_wrap :: nil) = false.
+Proof. vm_compute. reflexivity. Qed.
+
+(** Each iteration reads what the previous one freed:
+  [while (x) { x = *q; q = mem_alloc(4); mem_free(q); }] *)
+Example reject_use_of_previous_iteration:
+  accepts (s_alloc _q :: s_while (temp _x)
+             (seq (s_read _q :: s_alloc _q :: s_free _q :: nil)) :: nil) = false.
+Proof. vm_compute. reflexivity. Qed.
+
+(** The error appears only on the third iteration, as [p] is freed, and then
+  copied from variable to variable until it is read. *)
+Example reject_error_after_several_iterations:
+  accepts (s_alloc _p :: s_alloc _q :: s_alloc _t :: s_free _p
+           :: s_while (temp _x) (seq (s_read _t :: s_set _t _q :: s_set _q _p :: nil))
+           :: nil) = false.
+Proof. vm_compute. reflexivity. Qed.
+
+(** Freed in the loop on one path, then used after it. *)
+Example reject_use_after_loop:
+  accepts (s_alloc _p :: s_while (temp _x) (seq (s_free _p :: Sbreak :: nil))
+           :: s_read _p :: nil) = false.
+Proof. vm_compute. reflexivity. Qed.
+
+(** The borrow survives the loop, but its owner may have been replaced. *)
+Example reject_borrow_across_replacement:
+  accepts (s_alloc _p :: s_wrap :: s_borrow
+           :: s_while (temp _x) (seq (s_drop :: s_alloc _p :: s_wrap :: nil))
+           :: s_read _b :: nil) = false.
+Proof. vm_compute. reflexivity. Qed.
+
+(** The last rejections are for the final or repeated use: without it, the same
+  loops are accepted. *)
+Example accept_without_the_error:
+  forallb accepts
+    ((s_alloc _q :: s_while (temp _x) (seq (s_alloc _q :: s_free _q :: nil)) :: nil)
+     :: (s_alloc _p :: s_alloc _q :: s_alloc _t :: s_free _p
+         :: s_while (temp _x) (seq (s_set _t _q :: s_set _q _p :: nil)) :: nil)
+     :: (s_alloc _p :: s_while (temp _x) (seq (s_free _p :: Sbreak :: nil)) :: nil)
+     :: (s_alloc _p :: s_wrap :: s_borrow
+         :: s_while (temp _x) (seq (s_drop :: s_alloc _p :: s_wrap :: nil)) :: nil)
+     :: nil) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+(** Freed in the step of a [for] loop, reached through [continue]. *)
+Example reject_free_in_step:
+  accepts (s_alloc _p :: s_for Scontinue (s_free _p) :: nil) = false.
+Proof. vm_compute. reflexivity. Qed.
+
 (** ** Code the monitor cannot follow
 
   Each of these hides a use after free from the monitor. *)
@@ -112,8 +230,10 @@ Proof. vm_compute. reflexivity. Qed.
 
 (** ** Correct code that is rejected all the same *)
 
-Example reject_loop:
-  accepts (Sloop Sbreak Sskip :: nil) = false.
+(** The first iteration frees [p] and leaves the loop at once, but the checker
+  does not know the value of the condition. *)
+Example reject_loop_that_runs_once:
+  accepts (s_alloc _p :: s_while (num 1) (s_free _p) :: nil) = false.
 Proof. vm_compute. reflexivity. Qed.
 
 Example reject_call_without_signature:

@@ -50,6 +50,31 @@ int ok_borrowed_wrapper(void)
     return v;
 }
 
+int ok_write_in_loop(void)
+{
+    Widget *p = widget_new();
+    if (p == NULL) { return 1; }
+    for (int i = 0; i < 3; i++) { p->value = i; }
+    widget_free(p);
+    return 0;
+}
+
+/* A new widget on each iteration, with both ways out of the body. */
+int ok_wrap_and_drop_in_loop(void)
+{
+    int sum = 0;
+    for (int i = 0; i < 3; i++) {
+        Widget *p = widget_new();
+        if (p == NULL) { continue; }
+        p->value = i;
+        owned_Widget o = owned_Widget_wrap(p);
+        sum += owned_Widget_borrow(&o)->value;
+        owned_Widget_drop(&o, widget_free);
+        if (sum > 100) { break; }
+    }
+    return sum;
+}
+
 /* ---- Rejected: ownership errors ---- */
 
 int bad_write_after_wrap(void)
@@ -111,15 +136,17 @@ int bad_free_through_borrow(void)
     return 0;
 }
 
-/* ---- Rejected: correct, but beyond the checker for now ---- */
-
-int beyond_loop(void)
+/* The first iteration drops the widget, and the second one reads it. */
+int bad_drop_in_loop(void)
 {
-    Widget *p = widget_new();
-    if (p == NULL) { return 1; }
-    for (int i = 0; i < 3; i++) { p->value = i; }
-    widget_free(p);
-    return 0;
+    owned_Widget o = owned_Widget_wrap(widget_new());
+    const Widget *b = owned_Widget_borrow(&o);
+    int sum = 0;
+    for (int i = 0; i < 3; i++) {
+        sum += b->value;
+        owned_Widget_drop(&o, widget_free);
+    }
+    return sum;
 }
 
 int main(void) { return 0; }
