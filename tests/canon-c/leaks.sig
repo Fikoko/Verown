@@ -14,3 +14,14 @@ trust frees_borrowed(borrow o)
 trust frees_moved(move o) -> move o
 trust frees_other(drop o, borrow other)
 trust frees_wrapped(out, move p) -> move p
+
+# The misuses_ functions do nothing against their signatures, except inside.
+
+trust fine_last(drop o)
+trust fine_sum(borrow o, untracked n)
+trust misuses_read(drop o)
+trust misuses_write(drop o)
+trust misuses_twice(drop o)
+trust misuses_loop(drop o, untracked n)
+trust misuses_untracked(untracked o)
+trust misuses_call(drop o)

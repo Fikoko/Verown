@@ -15,6 +15,7 @@ ok        main (entry point)
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 exit 0
@@ -35,6 +36,7 @@ ok        widget_sum
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 25 functions without a signature: bad_claim_peek, bad_claim_stale, bad_dead_borrow_from_function, bad_dead_borrowed_wrapper, bad_drop_in_loop, bad_drop_twice, bad_free_after_wrap_and_drop, bad_free_through_borrow, bad_give_and_lend, bad_read_dead_borrow, bad_unwrap_twice, bad_use_after_consume, bad_write_after_wrap, contract_default_handler, contract_fail_, main, ok_borrowed_wrapper, ok_functions, ok_replace, ok_wrap_and_drop_in_loop, ok_wrap_borrow_drop, ok_wrap_unwrap_free, ok_write_in_loop, widget_peek, widget_stale.
 The functions fit their claims. This says nothing about a program that uses them.
 exit 0
@@ -56,6 +58,7 @@ ok        ok_wrap_borrow_drop (entry point)
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 exit 0
@@ -77,6 +80,7 @@ ok        ok_wrap_unwrap_free (entry point)
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 exit 0
@@ -98,6 +102,7 @@ ok        ok_borrowed_wrapper (entry point)
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 exit 0
@@ -119,6 +124,7 @@ ok        ok_write_in_loop (entry point)
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 exit 0
@@ -140,6 +146,7 @@ ok        ok_wrap_and_drop_in_loop (entry point)
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 exit 0
@@ -163,6 +170,7 @@ rejected  bad_write_after_wrap (entry point)
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -186,6 +194,7 @@ rejected  bad_unwrap_twice (entry point)
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -209,6 +218,7 @@ rejected  bad_drop_twice (entry point)
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -232,6 +242,7 @@ rejected  bad_read_dead_borrow (entry point)
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -255,6 +266,7 @@ rejected  bad_dead_borrowed_wrapper (entry point)
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -278,6 +290,7 @@ rejected  bad_free_after_wrap_and_drop (entry point)
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -301,6 +314,7 @@ rejected  bad_free_through_borrow (entry point)
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -324,6 +338,7 @@ rejected  bad_drop_in_loop (entry point)
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -345,6 +360,7 @@ ok        ok_functions (entry point)
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 exit 0
@@ -366,6 +382,7 @@ ok        ok_replace (entry point)
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 exit 0
@@ -389,6 +406,7 @@ rejected  bad_use_after_consume (entry point)
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -412,6 +430,7 @@ rejected  bad_dead_borrow_from_function (entry point)
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -435,6 +454,7 @@ rejected  bad_give_and_lend (entry point)
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -462,6 +482,7 @@ ok        bad_claim_peek (entry point)
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 22 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -489,6 +510,7 @@ ok        bad_claim_stale (entry point)
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Not examined: 22 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -496,8 +518,8 @@ exit 1
 $ verown tests/canon-c/leaks.v signatures/libc.sig tests/canon-c/leaks.sig
 ok        main (entry point)
 
-Trusted signatures: fine_drop, fine_unwrap, fine_wrap, free, frees_borrowed, frees_moved, frees_other, frees_wrapped, leaks_borrow, leaks_drop, leaks_fill, leaks_number, leaks_unwrap, leaks_wrap, malloc.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: fine_drop, fine_unwrap, fine_wrap, free, malloc.
+Trusted signatures: fine_drop, fine_last, fine_sum, fine_unwrap, fine_wrap, free, frees_borrowed, frees_moved, frees_other, frees_wrapped, leaks_borrow, leaks_drop, leaks_fill, leaks_number, leaks_unwrap, leaks_wrap, malloc, misuses_call, misuses_loop, misuses_read, misuses_twice, misuses_untracked, misuses_write.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: fine_drop, fine_last, fine_sum, fine_unwrap, fine_wrap, free, malloc, misuses_call, misuses_loop, misuses_read, misuses_twice, misuses_untracked, misuses_write.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           frees_borrowed, because of: free(o->ptr);
           frees_moved, because of: free(p);
@@ -509,7 +531,25 @@ Could not be proved to keep no copies of pointers and release only what their si
           leaks_number, because of: number = p;
           leaks_unwrap, because of: return other->ptr;
           leaks_wrap, because of: kept = p;
-Not examined: 1 functions without a signature (--verbose lists them).
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: fine_drop, fine_last, fine_sum, fine_unwrap, fine_wrap, misuses_call.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          frees_borrowed, not checked because of the failure above
+          frees_moved, not checked because of the failure above
+          frees_other, not checked because of the failure above
+          frees_wrapped, not checked because of the failure above
+          leaks_borrow, not checked because of the failure above
+          leaks_drop, not checked because of the failure above
+          leaks_fill, not checked because of the failure above
+          leaks_number, not checked because of the failure above
+          leaks_unwrap, not checked because of the failure above
+          leaks_wrap, not checked because of the failure above
+          misuses_loop, because of: free(o->ptr);
+          misuses_read, because of: return *p;
+          misuses_twice, because of: free(o->ptr);
+          misuses_untracked, because of: return *o->ptr;
+          misuses_write, because of: *p = 0;
+          peek, because of: return *p;
+Not examined: 2 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 exit 0
 

@@ -6,7 +6,7 @@
   not verified, and need not be: [ok_except] checks what it finds. *)
 
 From compcert Require Import Coqlib Maps AST Globalenvs Ctypes Cop Clight.
-From Verown Require Import ClightMonitor Checker Frames Primitives Bodies.
+From Verown Require Import ClightMonitor Checker Frames Primitives Bodies Inside.
 
 Definition ids : Type := PTree.t unit.
 Definition is_in (id: ident) (s: ids) : bool := match s!id with Some _ => true | None => false end.
@@ -141,6 +141,60 @@ Definition explain (sp cl: spec) (p: program) (id: ident) : option statement :=
   | _, _ => None
   end.
 
+(** ** Inside trusted functions
+
+  The functions of the table for which [Inside] proves nothing, trusted or helpers. *)
+
+Definition trust_table (sp cl: spec) (p: program) : table := with_helpers sp (snd (trust sp cl p)).
+
+Definition careless_in (sp cl: spec) (p: program) : list ident :=
+  let (assumed, helpers) := trust sp cl p in
+  careless (fun id => is_in id assumed) (with_helpers sp helpers) p.
+
+(** To explain a failure: a statement where the check fails. A condition is shown as an
+  empty [if]. *)
+
+Section BLAME.
+
+Variable sg: fsig.
+Variable vars: ident -> option cls.
+Variable temps: ident -> cls.
+Variable callees: expr -> option (list entry).
+
+Fixpoint blame (s: statement) (M: mode) : option statement :=
+  match s with
+  | Ssequence s1 s2 =>
+      match flow sg vars temps callees s1 M with
+      | None => blame s1 M
+      | Some r => match nrm r with Some M1 => blame s2 M1 | None => None end
+      end
+  | Sifthenelse a s1 s2 =>
+      if reads_ok sg vars temps M false a
+      then match blame s1 M with Some r => Some r | None => blame s2 M end
+      else Some (Sifthenelse a Sskip Sskip)
+  | Sloop s1 s2 =>
+      let try (I: mode) := match blame s1 I with
+                           | Some r => Some r
+                           | None => match flow sg vars temps callees s1 I with
+                                     | Some r => blame s2 (middle r) | None => None end
+                           end in
+      match try M with Some r => Some r | None => try Gone end
+  | _ => match flow sg vars temps callees s M with Some _ => None | None => Some s end
+  end.
+
+End BLAME.
+
+Definition explain_inside (sp cl: spec) (p: program) (id: ident) : option statement :=
+  let (assumed, helpers) := trust sp cl p in
+  let tab := with_helpers sp helpers in
+  match tab id, (prog_defmap p)!id with
+  | Some (sg, h), Some (Gfun (Internal f)) =>
+      if is_in id assumed then None else
+      let st := infer_function sg h (callees_in tab p) f in
+      blame sg (get_vars st) (get_temp st) (callees_in tab p (get_vars st)) (fn_body f) Whole
+  | _, _ => None
+  end.
+
 (** ** Soundness *)
 
 Lemma ids_of_in: forall l s id, In id l \/ is_in id s = true ->
@@ -179,4 +233,48 @@ Proof.
   + apply (in_prog_defmap (program_of_program p)). apply Genv.find_def_symbol.
     exists b; split; auto. apply Genv.find_funct_ptr_iff; auto.
   + cbn [fst]. rewrite (keys_in _ _ _ SP). reflexivity.
+Qed.
+
+Lemma trust_library: forall sp cl p,
+  (forall id fd sg, In (id, sg) (assumptions sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
+     honest_function (globalenv p) fd sg) ->
+  honest_except (fun id => is_in id (fst (trust sp cl p))) (trust_table sp cl p) p.
+Proof.
+  intros sp cl p A id fd [sg h] IN TB AS. apply (A id); auto. unfold assumptions, trust_table in *.
+  destruct (trust sp cl p) as [assumed helpers]. apply in_flat_map. exists (id, Gfun fd).
+  split; auto. simpl in *. rewrite TB, AS. left; auto.
+Qed.
+
+(** If the functions of [careless_in] are careful, all trusted functions are. *)
+
+Theorem trust_careful: forall sp cl p,
+  (forall id fd sg, In (id, sg) (assumptions sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
+     honest_function (globalenv p) fd sg) ->
+  (forall id fd x, In id (careless_in sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
+     trust_table sp cl p id = Some x -> careful_function (trust_table sp cl p) p fd x) ->
+  forall id fd sg, sp!id = Some sg -> In (id, Gfun fd) (prog_defs p) ->
+  careful_function (trust_table sp cl p) p fd (sg, false).
+Proof.
+  intros sp cl p A C id fd sg SP IN.
+  assert (TB: trust_table sp cl p id = Some (sg, false)).
+  { unfold trust_table, with_helpers. rewrite SP. auto. }
+  pose proof (trust_library _ _ _ A) as LIB.
+  assert (C': forall id fd x,
+    In id (careless (fun id => is_in id (fst (trust sp cl p))) (trust_table sp cl p) p) ->
+    In (id, Gfun fd) (prog_defs p) -> trust_table sp cl p id = Some x ->
+    careful_function (trust_table sp cl p) p fd x).
+  { intros id' fd' x I. apply C. unfold careless_in, trust_table in *.
+    destruct (trust sp cl p). exact I. }
+  destruct (ok_except (fun id => is_in id (fst (trust sp cl p))) (trust_table sp cl p) p) eqn:OK.
+- eapply table_careful; eauto.
+- destruct fd as [f | ]; [ | intros n; eapply external_careful; eauto].
+  apply (C' id); auto. unfold careless. apply in_flat_map. exists (id, Gfun (Internal f)).
+  split; auto. simpl. rewrite TB.
+  assert (K: is_in id (fst (trust sp cl p)) = true).
+  { unfold trust, trust_table in *. cbv zeta in *. unfold trust in OK. cbv zeta in OK.
+    destruct (ok_except (fun id0 => is_in id0 (fst (search sp cl p)))
+                (with_helpers sp (snd (search sp cl p))) p) eqn:Q.
+    - congruence.
+    - simpl. eapply keys_in; eauto. }
+  rewrite K. left; auto.
 Qed.

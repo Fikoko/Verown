@@ -168,6 +168,22 @@ let () =
       |> List.iter (fun (x, why) ->
           Printf.printf "          %s%s\n" x
             (match why with Some s -> ", because of: " ^ Show.stmt file.names s | None -> ""))
+    end;
+    (* Whether they use memory correctly inside. *)
+    let what = "access a resource only if it is given to them to use, and not after releasing it" in
+    let careless = careless_in sp cl p in
+    let careful = List.filter_map (fun (_, id, _) ->
+        if has_body id && not (List.mem id careless) then Some (name id) else None) trusted in
+    if careful <> [] then
+      Printf.printf "Proved to %s%s: %s.\n" what
+        (if careless = [] then "" else ", if the next ones do") (list careful);
+    if careless <> [] then begin
+      Printf.printf "Could not be proved to %s, so this is assumed too:\n" what;
+      careless |> List.map (fun id -> (name id, explain_inside sp cl p id)) |> List.sort compare
+      |> List.iter (fun (x, why) ->
+          Printf.printf "          %s%s\n" x
+            (match why with Some s -> ", because of: " ^ Show.stmt file.names s
+                          | None -> ", not checked because of the failure above"))
     end in
   let relied_on = List.map (fun (_, _, (e : Signature_file.entry)) -> e.name) trusted in
   print_newline ();

@@ -404,6 +404,13 @@ Definition droppable (sg: fsig) (vargs: list val) (m: mem) (b: block) : Prop :=
   exists j b1 o, nth_error (sig_params sg) j = Some PDrop /\ nth_error vargs j = Some (Vptr b1 o)
     /\ (b1 = b \/ (P b1 /\ ptr_in m b1 b)).
 
+(** The pointers given to the function to use: all but those that its signature calls
+  untracked. *)
+
+Definition lent (sg: fsig) (vargs: list val) (m: mem) (b: block) : Prop :=
+  exists j md b1 o, nth_error (sig_params sg) j = Some md /\ md <> PIgnore
+    /\ nth_error vargs j = Some (Vptr b1 o) /\ (b1 = b \/ (P b1 /\ ptr_in m b1 b)).
+
 (** What callers guarantee. *)
 
 Record well_called (fd: fundef) (sg: fsig) (vargs: list val) (m: mem) : Prop := {

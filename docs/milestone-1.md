@@ -117,17 +117,37 @@ So a signature that says `borrow` or `move` for a function that releases is foun
   does not look for leaks.
 - **That it gives back the pointer it announces,** and not a null pointer or one that is not
   tracked. The resource then leaks, too. It cannot give back another tracked pointer.
-- **What it does inside.** It could release something and then read it, or release it twice, or
-  read through a pointer that its signature calls `untracked`. The class of a variable is the
-  same for the whole body, so this check knows nothing of the order of statements.
+- **What it does with memory that its caller does not track.** It could release a block that it
+  allocated itself, and then read it.
+- **What functions of the C library do with pointers that their signatures call `untracked`.**
+
+The class of a variable is the same for the whole body, so this check knows nothing of the order
+of statements. [`Inside.v`](../theories/Inside.v) follows it, in a second pass that uses the same
+classes. At each statement it knows how much may have been released: nothing, only what a
+variable held whose address was passed as `drop`, or anything. If it accepts the bodies, then in
+every run of a trusted function, complete or not, the function and those that it calls only
+access a tracked block, or hand it to a library function to use,
+
+- if the caller gave it to them to use: its parameter is not `untracked`; and
+- while the block still has every permission that it had when the call began.
+
+So they do not read or write a resource after releasing it, and do not release it twice.
+`touches_only_live` puts this together with the first checker: in a program that it accepts, a
+trusted function touches a resource only if that was live when the call began and has not been
+released since. Canon-C's six wrappers all pass, with nothing new assumed. The `misuses_`
+functions of [`leaks.c`](../tests/canon-c/leaks.c) do not.
+
+This pass is strict. After a release it lets a function access only its own variables, global
+ones, and the variable that held what was released, as in `free(o->ptr); o->ptr = NULL;`.
 
 The check cannot prove a function that returns a new resource, such as a constructor: that has to be
 a claim, checked by the first checker.
 
 [`Trust.v`](../theories/Trust.v) runs this check for any program, as the
-[command-line tool](command-line.md#what-a-verdict-means) does. It finds the functions that the
+[command-line tool](command-line.md#what-a-verdict-means) does, and then the second pass. It finds the functions that the
 primitives may call and gives them signatures, and gives up on what fails. `trust_sound` says that
-only the functions it lists are assumed to be honest.
+only the functions it lists are assumed to be honest, and `trust_careful` says the same of the
+second pass.
 
 ### The first checker
 

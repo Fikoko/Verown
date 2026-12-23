@@ -5,7 +5,7 @@
   function, extracted to OCaml, with a parser and a printer around it. *)
 
 From compcert Require Import Coqlib Maps Errors AST Values Globalenvs Ctypes Clight.
-From Verown Require Import Ownership ClightMonitor Contract Checker Frames Escape Trust.
+From Verown Require Import Ownership ClightMonitor Contract Checker Frames Escape Bodies Inside Trust.
 
 Inductive verdict : Type :=
   | Good
@@ -144,6 +144,30 @@ Theorem report_live_not_released: forall sp cl p,
 Proof.
   intros sp cl p A H. intros. eapply live_not_released with (cl := cl); eauto using report_checks.
   eapply trust_sound; eauto.
+Qed.
+
+(** While a call of a trusted function runs, it and the functions it calls touch the memory of
+  a resource only if it was live when the call began, and has not been released since. The
+  tool lists [careless_in]: the functions that are assumed to be careful, not proved. *)
+
+Theorem report_touches_only_live: forall sp cl p,
+  accepted (report sp cl p) = true ->
+  (forall id fd sg, In (id, sg) (assumptions sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
+     honest_function (globalenv p) fd sg) ->
+  (forall id fd x, In id (careless_in sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
+     trust_table sp cl p id = Some x -> careful_function (trust_table sp cl p) p fd x) ->
+  forall f optid a al k e le m E fl al0 rs L B sg t fd vargs s b r,
+  let k' := Kcall optid f e le k in
+  observed sp p (State f (Scall optid a al) k e le m, mk_ghost (Followed E) fl al0 rs, L) B ->
+  callee sp e a = Some sg ->
+  step2 (globalenv p) (State f (Scall optid a al) k e le m) t (Callstate fd vargs k' m) ->
+  run_to (globalenv p) k' (Callstate fd vargs k' m) s ->
+  touches (trust_table sp cl p) p s b -> B b = Some r ->
+  is_live (own L) r = true /\ kept m (mem_of s) b.
+Proof.
+  intros sp cl p A H C. intros. eapply touches_only_live with (cl := cl); eauto using report_checks.
+  - eapply trust_sound; eauto.
+  - eapply trust_careful; eauto.
 Qed.
 
 (** ** Making a program from what the parser read *)

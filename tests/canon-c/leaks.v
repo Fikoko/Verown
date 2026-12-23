@@ -79,6 +79,8 @@ Definition ___compcert_va_int64 : ident := $"__compcert_va_int64".
 Definition __res : ident := $"_res".
 Definition _b : ident := $"b".
 Definition _fine_drop : ident := $"fine_drop".
+Definition _fine_last : ident := $"fine_last".
+Definition _fine_sum : ident := $"fine_sum".
 Definition _fine_unwrap : ident := $"fine_unwrap".
 Definition _fine_wrap : ident := $"fine_wrap".
 Definition _free : ident := $"free".
@@ -86,6 +88,7 @@ Definition _frees_borrowed : ident := $"frees_borrowed".
 Definition _frees_moved : ident := $"frees_moved".
 Definition _frees_other : ident := $"frees_other".
 Definition _frees_wrapped : ident := $"frees_wrapped".
+Definition _i : ident := $"i".
 Definition _keep : ident := $"keep".
 Definition _kept : ident := $"kept".
 Definition _leaks_borrow : ident := $"leaks_borrow".
@@ -96,14 +99,22 @@ Definition _leaks_unwrap : ident := $"leaks_unwrap".
 Definition _leaks_wrap : ident := $"leaks_wrap".
 Definition _main : ident := $"main".
 Definition _malloc : ident := $"malloc".
+Definition _misuses_call : ident := $"misuses_call".
+Definition _misuses_loop : ident := $"misuses_loop".
+Definition _misuses_read : ident := $"misuses_read".
+Definition _misuses_twice : ident := $"misuses_twice".
+Definition _misuses_untracked : ident := $"misuses_untracked".
+Definition _misuses_write : ident := $"misuses_write".
 Definition _n : ident := $"n".
 Definition _number : ident := $"number".
 Definition _o : ident := $"o".
 Definition _other : ident := $"other".
 Definition _out : ident := $"out".
 Definition _p : ident := $"p".
+Definition _peek : ident := $"peek".
 Definition _ptr : ident := $"ptr".
 Definition _release : ident := $"release".
+Definition _s : ident := $"s".
 Definition _t'1 : ident := 128%positive.
 
 Definition v_kept := {|
@@ -397,6 +408,201 @@ Definition f_frees_wrapped := {|
           (Ederef (Etempvar __res (tptr (Tstruct __214 noattr)))
             (Tstruct __214 noattr)) (Evar _b (Tstruct __214 noattr)))
         (Sreturn None)))))
+|}.
+
+Definition f_fine_last := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := ((_o, (tptr (Tstruct __214 noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_n, tint) :: nil);
+  fn_body :=
+(Ssequence
+  (Sset _n (Econst_int (Int.repr 0) tint))
+  (Ssequence
+    (Sifthenelse (Ebinop One
+                   (Efield
+                     (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+                       (Tstruct __214 noattr)) _ptr (tptr tint))
+                   (Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid)) tint)
+      (Ssequence
+        (Sset _n
+          (Ederef
+            (Efield
+              (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+                (Tstruct __214 noattr)) _ptr (tptr tint)) tint))
+        (Ssequence
+          (Scall None
+            (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+            ((Efield
+               (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+                 (Tstruct __214 noattr)) _ptr (tptr tint)) :: nil))
+          (Sassign
+            (Efield
+              (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+                (Tstruct __214 noattr)) _ptr (tptr tint))
+            (Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid)))))
+      Sskip)
+    (Sreturn (Some (Etempvar _n tint)))))
+|}.
+
+Definition f_fine_sum := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := ((_o, (tptr (Tstruct __214 noattr))) :: (_n, tint) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_s, tint) :: (_i, tint) :: nil);
+  fn_body :=
+(Ssequence
+  (Sset _s (Econst_int (Int.repr 0) tint))
+  (Ssequence
+    (Ssequence
+      (Sset _i (Econst_int (Int.repr 0) tint))
+      (Sloop
+        (Ssequence
+          (Sifthenelse (Ebinop Olt (Etempvar _i tint) (Etempvar _n tint)
+                         tint)
+            Sskip
+            Sbreak)
+          (Sset _s
+            (Ebinop Oadd (Etempvar _s tint)
+              (Ederef
+                (Ebinop Oadd
+                  (Efield
+                    (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+                      (Tstruct __214 noattr)) _ptr (tptr tint))
+                  (Etempvar _i tint) (tptr tint)) tint) tint)))
+        (Sset _i
+          (Ebinop Oadd (Etempvar _i tint) (Econst_int (Int.repr 1) tint)
+            tint))))
+    (Sreturn (Some (Etempvar _s tint)))))
+|}.
+
+Definition f_misuses_read := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := ((_o, (tptr (Tstruct __214 noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tint)) :: nil);
+  fn_body :=
+(Ssequence
+  (Sset _p
+    (Efield
+      (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+        (Tstruct __214 noattr)) _ptr (tptr tint)))
+  (Ssequence
+    (Scall None
+      (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+      ((Etempvar _p (tptr tint)) :: nil))
+    (Sreturn (Some (Ederef (Etempvar _p (tptr tint)) tint)))))
+|}.
+
+Definition f_misuses_write := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_o, (tptr (Tstruct __214 noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tint)) :: nil);
+  fn_body :=
+(Ssequence
+  (Sset _p
+    (Efield
+      (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+        (Tstruct __214 noattr)) _ptr (tptr tint)))
+  (Ssequence
+    (Scall None
+      (Evar _fine_drop (Tfunction ((tptr (Tstruct __214 noattr)) :: nil)
+                         tvoid cc_default))
+      ((Etempvar _o (tptr (Tstruct __214 noattr))) :: nil))
+    (Sassign (Ederef (Etempvar _p (tptr tint)) tint)
+      (Econst_int (Int.repr 0) tint))))
+|}.
+
+Definition f_misuses_twice := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_o, (tptr (Tstruct __214 noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Scall None (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+    ((Efield
+       (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+         (Tstruct __214 noattr)) _ptr (tptr tint)) :: nil))
+  (Scall None (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+    ((Efield
+       (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+         (Tstruct __214 noattr)) _ptr (tptr tint)) :: nil)))
+|}.
+
+Definition f_misuses_loop := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_o, (tptr (Tstruct __214 noattr))) :: (_n, tint) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_i, tint) :: nil);
+  fn_body :=
+(Ssequence
+  (Sset _i (Econst_int (Int.repr 0) tint))
+  (Sloop
+    (Ssequence
+      (Sifthenelse (Ebinop Olt (Etempvar _i tint) (Etempvar _n tint) tint)
+        Sskip
+        Sbreak)
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Efield
+           (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+             (Tstruct __214 noattr)) _ptr (tptr tint)) :: nil)))
+    (Sset _i
+      (Ebinop Oadd (Etempvar _i tint) (Econst_int (Int.repr 1) tint) tint))))
+|}.
+
+Definition f_misuses_untracked := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := ((_o, (tptr (Tstruct __214 noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := nil;
+  fn_body :=
+(Sreturn (Some (Ederef
+                 (Efield
+                   (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+                     (Tstruct __214 noattr)) _ptr (tptr tint)) tint)))
+|}.
+
+Definition f_peek := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := ((_p, (tptr tint)) :: nil);
+  fn_vars := nil;
+  fn_temps := nil;
+  fn_body :=
+(Sreturn (Some (Ederef (Etempvar _p (tptr tint)) tint)))
+|}.
+
+Definition f_misuses_call := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := ((_o, (tptr (Tstruct __214 noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tint)) :: (_t'1, tint) :: nil);
+  fn_body :=
+(Ssequence
+  (Sset _p
+    (Efield
+      (Ederef (Etempvar _o (tptr (Tstruct __214 noattr)))
+        (Tstruct __214 noattr)) _ptr (tptr tint)))
+  (Ssequence
+    (Scall None
+      (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+      ((Etempvar _p (tptr tint)) :: nil))
+    (Ssequence
+      (Scall (Some _t'1)
+        (Evar _peek (Tfunction ((tptr tint) :: nil) tint cc_default))
+        ((Etempvar _p (tptr tint)) :: nil))
+      (Sreturn (Some (Etempvar _t'1 tint))))))
 |}.
 
 Definition f_main := {|
@@ -714,10 +920,21 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_frees_moved, Gfun(Internal f_frees_moved)) ::
  (_frees_other, Gfun(Internal f_frees_other)) ::
  (_frees_wrapped, Gfun(Internal f_frees_wrapped)) ::
+ (_fine_last, Gfun(Internal f_fine_last)) ::
+ (_fine_sum, Gfun(Internal f_fine_sum)) ::
+ (_misuses_read, Gfun(Internal f_misuses_read)) ::
+ (_misuses_write, Gfun(Internal f_misuses_write)) ::
+ (_misuses_twice, Gfun(Internal f_misuses_twice)) ::
+ (_misuses_loop, Gfun(Internal f_misuses_loop)) ::
+ (_misuses_untracked, Gfun(Internal f_misuses_untracked)) ::
+ (_peek, Gfun(Internal f_peek)) ::
+ (_misuses_call, Gfun(Internal f_misuses_call)) ::
  (_main, Gfun(Internal f_main)) :: nil).
 
 Definition public_idents : list ident :=
-(_main :: _frees_wrapped :: _frees_other :: _frees_moved ::
+(_main :: _misuses_call :: _misuses_untracked :: _misuses_loop ::
+ _misuses_twice :: _misuses_write :: _misuses_read :: _fine_sum ::
+ _fine_last :: _frees_wrapped :: _frees_other :: _frees_moved ::
  _frees_borrowed :: _leaks_drop :: _leaks_number :: _leaks_fill ::
  _leaks_unwrap :: _leaks_borrow :: _leaks_wrap :: _fine_drop ::
  _fine_unwrap :: _fine_wrap :: _free :: _malloc :: ___builtin_debug ::

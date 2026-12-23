@@ -133,9 +133,19 @@ Assumed to keep no copies of pointers and release only what their signatures say
   does not change the verdict, because `report_sound` does not need it. Look at them: either
   they break one of these rules, or their code is too complicated for this check.
 
-Nothing else is assumed, says `report_no_access_assuming`. But a proved function can still be
-wrong in [other ways](milestone-1.md#trusted-bodies): it could forget to release its `drop`
-parameter, or read it after releasing it.
+Nothing else is assumed, says `report_no_access_assuming`.
+
+That is about what trusted functions do to the rest of the program. The tool also looks at how
+they use memory themselves:
+
+```
+Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, ...
+```
+
+`report_touches_only_live` says what this means. Here, too, functions that could not be proved are
+listed with a statement, and the verdict stays the same. The list can contain functions that a
+trusted function calls. A proved function can still be wrong in
+[other ways](milestone-1.md#trusted-bodies): it could forget to release its `drop` parameter.
 
 **Rejected** does not mean that the program is wrong. The checker handles a small part of C:
 no `switch` or `goto`, no tracked pointers in global variables or on the heap, and none in a
@@ -158,6 +168,7 @@ about whole programs, and says nothing about functions on their own.
 | `clightgen`, and the C preprocessor | Trusted |
 | Signatures marked `trust` | Trusted |
 | That these functions keep no copies of tracked pointers, and release only what their signatures say | Proved for those that the tool says are proved, trusted for the others |
+| That these functions do not access a resource after releasing it, or one not given to them to use | The same |
 
 The reader accepts only what `clightgen` writes, and stops at anything else. The tests have
 Rocq prove, for several files, that the tool and Rocq read the same program.

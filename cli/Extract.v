@@ -19,7 +19,7 @@ Set Extraction Output Directory "build".
 
 Extraction "core.ml"
   (* the tool *)
-  report judge_claims all_good accepted program_of assumptions explain
+  report judge_claims all_good accepted program_of assumptions explain careless_in explain_inside
   (* constants *)
   Int.repr Int.signed Int64.repr Int64.signed Ptrofs.repr Ptrofs.signed
   Float.of_bits Float.to_bits Float32.of_bits Float32.to_bits

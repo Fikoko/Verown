@@ -11,7 +11,7 @@
 
 From Stdlib Require Import String List.
 From compcert Require Import Coqlib Maps AST Ctypes Clight Clightdefs Globalenvs Values Memory.
-From Verown Require Import Ownership ClightMonitor Checker Frames Escape Bodies.
+From Verown Require Import Ownership ClightMonitor Checker Frames Escape Bodies Inside.
 From VerownTests Require Import wrappers CheckWrappers CheckFunctions.
 From VerownTests Require leaks.
 Import ListNotations.
@@ -101,6 +101,64 @@ Proof.
   exact (checked_programs_keep_live _ _ _ (accepted_checks _ _ A) (wrappers_honest _ LIB)).
 Qed.
 
+(** ** Inside the wrappers
+
+  They access a resource only if it is given to them to use, and not after releasing it. So
+  no wrapper touches a released resource, in a program that is accepted: while a call of a
+  wrapper runs, a resource is only touched if it was live when the call began and has not
+  been released since. *)
+
+Example wrappers_careful: careless (fun _ => false) wrappers_table prog = [].
+Proof. vm_compute. reflexivity. Qed.
+
+Lemma table_all_careful: forall sp helpers p,
+  let tab := with_helpers sp helpers in
+  bodies_ok tab p = true -> library_honest tab p -> careless (fun _ => false) tab p = [] ->
+  forall id fd sg, sp!id = Some sg -> In (id, Gfun fd) (prog_defs p) ->
+  careful_function tab p fd (sg, false).
+Proof.
+  intros sp helpers p tab OK LIB NC id fd sg SP IN.
+  apply table_careful with (assumed := fun _ => false) (id := id); auto.
+- intros id' fd' x I. rewrite NC in I. contradiction.
+- unfold tab, with_helpers. rewrite SP. reflexivity.
+Qed.
+
+Definition touches_only_live_resources (sp: spec) (tab: table) (p: program) : Prop :=
+  forall f optid a al k e le m E fl al0 rs L B sg t fd vargs s b r,
+    let k' := Kcall optid f e le k in
+    observed sp p (State f (Scall optid a al) k e le m, mk_ghost (Followed E) fl al0 rs, L) B ->
+    callee sp e a = Some sg ->
+    step2 (globalenv p) (State f (Scall optid a al) k e le m) t (Callstate fd vargs k' m) ->
+    run_to (globalenv p) k' (Callstate fd vargs k' m) s ->
+    touches tab p s b -> B b = Some r ->
+    is_live (own L) r = true /\ kept m (mem_of s) b.
+
+Lemma checked_programs_careful: forall cl sp helpers p,
+  let tab := with_helpers sp helpers in
+  check cl sp p = true -> bodies_ok tab p = true -> library_honest tab p ->
+  careless (fun _ => false) tab p = [] -> touches_only_live_resources sp tab p.
+Proof.
+  intros cl sp helpers p tab CK OK LIB NC. red. intros.
+  eapply touches_only_live with (cl := cl); eauto.
+- apply (bodies_honest sp helpers); auto.
+- apply table_all_careful; auto.
+Qed.
+
+Lemma careless_anywhere: forall tab main p,
+  careless (fun _ => false) tab (starting_at main p) = careless (fun _ => false) tab p.
+Proof. reflexivity. Qed.
+
+Theorem accepted_programs_careful: forall cl main,
+  accepts_with cl main = true ->
+  library_honest wrappers_table (starting_at main prog) ->
+  touches_only_live_resources trusted wrappers_table (starting_at main prog).
+Proof.
+  intros cl main A LIB.
+  exact (checked_programs_careful _ _ _ _ (accepted_checks _ _ A)
+    (eq_trans (any_entry_point _ _ _) wrappers_checked) LIB
+    (eq_trans (careless_anywhere _ _ _) wrappers_careful)).
+Qed.
+
 (** ** Wrappers that must be rejected *)
 
 Definition leaks_trusted : spec := PTree_Properties.of_list
@@ -115,6 +173,14 @@ Definition leaks_trusted : spec := PTree_Properties.of_list
     (leaks._leaks_number, mk_fsig [PDrop] RNone);
     (leaks._leaks_drop,   mk_fsig [PDrop; PIgnore] RNone);
     (leaks._fine_drop,    mk_fsig [PDrop] RNone);
+    (leaks._fine_last,    mk_fsig [PDrop] RNone);
+    (leaks._fine_sum,     mk_fsig [PBorrow; PIgnore] RNone);
+    (leaks._misuses_read,      mk_fsig [PDrop] RNone);
+    (leaks._misuses_write,     mk_fsig [PDrop] RNone);
+    (leaks._misuses_twice,     mk_fsig [PDrop] RNone);
+    (leaks._misuses_loop,      mk_fsig [PDrop; PIgnore] RNone);
+    (leaks._misuses_untracked, mk_fsig [PIgnore] RNone);
+    (leaks._misuses_call,      mk_fsig [PDrop] RNone);
     (leaks._frees_borrowed, mk_fsig [PBorrow] RNone);
     (leaks._frees_moved,    mk_fsig [PMove] (RMoveOf 0));
     (leaks._frees_other,    mk_fsig [PDrop; PBorrow] RNone);
@@ -127,15 +193,29 @@ Example leaks_rejected:
   rejected (with_helpers leaks_trusted (PTree.empty _)) leaks.prog
   = [ leaks._leaks_wrap; leaks._leaks_borrow; leaks._leaks_unwrap; leaks._leaks_fill;
       leaks._leaks_number; leaks._leaks_drop; leaks._frees_borrowed; leaks._frees_moved;
-      leaks._frees_other; leaks._frees_wrapped ].
+      leaks._frees_other; leaks._frees_wrapped; leaks._misuses_call ].
 Proof. vm_compute. reflexivity. Qed.
 
-(** With a signature for [keep], [leaks_drop] is right, and [keep] is rejected instead. *)
+(** With a signature for [keep], [leaks_drop] is right, and [keep] is rejected instead.
+  [misuses_call] also needs one for the function that it calls. *)
+
+Definition leaks_helpers : spec := PTree_Properties.of_list
+  [ (leaks._keep, mk_fsig [PDrop] RNone); (leaks._peek, untracked 1) ].
 
 Example keep_rejected:
-  let helpers := PTree.set leaks._keep (mk_fsig [PDrop] RNone) (PTree.empty _) in
-  rejected (with_helpers leaks_trusted helpers) leaks.prog
+  rejected (with_helpers leaks_trusted leaks_helpers) leaks.prog
   = [ leaks._leaks_wrap; leaks._leaks_borrow; leaks._leaks_unwrap; leaks._leaks_fill;
       leaks._leaks_number; leaks._keep; leaks._frees_borrowed; leaks._frees_moved;
       leaks._frees_other; leaks._frees_wrapped ].
+Proof. vm_compute. reflexivity. Qed.
+
+(** The [misuses_] functions pass that check, but not the one of what they do inside. What
+  [misuses_call] does wrong is in the function that it calls. *)
+
+Example misuses_rejected:
+  let tab := with_helpers leaks_trusted leaks_helpers in
+  let failed := fun id => existsb (Pos.eqb id) (rejected tab leaks.prog) in
+  filter (fun id => negb (failed id)) (careless failed tab leaks.prog)
+  = [ leaks._misuses_read; leaks._misuses_write; leaks._misuses_twice; leaks._misuses_loop;
+      leaks._misuses_untracked; leaks._peek ].
 Proof. vm_compute. reflexivity. Qed.

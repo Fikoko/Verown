@@ -6,7 +6,7 @@
 | `wrappers.v` | Clight generated from it. Do not edit; see `generate.sh` |
 | `CheckWrappers.v` | The checker's verdicts, with signatures trusted for every function that is called |
 | `CheckFunctions.v` | The same with only `malloc`, `free` and the wrappers trusted, and the other functions checked |
-| `CheckBodies.v` | Proof that the wrappers keep no copies of pointers, and release only what their signatures say |
+| `CheckBodies.v` | Proof that the wrappers keep no copies of pointers, release only what their signatures say, and access a resource only while they may |
 | `leaks.c`, `leaks.v` | Bad wrappers, which that check must reject, and the Clight generated from them. They use no code of Canon-C |
 | `leaks.sig` | Signatures for them, to test the command-line tool |
 
