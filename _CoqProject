@@ -3,5 +3,7 @@
 -R _compcert/x86_64 compcert.x86_64
 -R _compcert/x86 compcert.x86
 -R _compcert/cfrontend compcert.cfrontend
+-R _compcert/export compcert.export
 -R _compcert/flocq Flocq
 -R theories Verown
+-R tests/canon-c VerownTests

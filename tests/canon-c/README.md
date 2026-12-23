@@ -1,0 +1,18 @@
+# Canon-C's ownership wrappers
+
+| File | |
+|---|---|
+| `wrappers.c` | Small functions that use `DEFINE_OWNED` and `DEFINE_BORROWED` |
+| `wrappers.v` | Clight generated from it. Do not edit; see `generate.sh` |
+| `CheckWrappers.v` | The ownership signatures, and the checker's verdict on each function |
+
+`wrappers.v` was generated with CompCert 3.18's `clightgen` for x86_64 Linux, from
+Canon-C commit `6b1a8d4ee119e9be0159fbd64df3ce4dbd543c35`. It says version 3.17
+because the 3.18 release does.
+
+It contains code translated from Canon-C's headers, which are:
+
+> Copyright (c) 2026 Eclipse Canon-C contributors.
+> SPDX-License-Identifier: MIT AND CC0-1.0
+
+The MIT terms are the same as those in this repository's [LICENSE](../../LICENSE).

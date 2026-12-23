@@ -7,8 +7,8 @@ proved correct, in the [Rocq](https://rocq-prover.org/) proof assistant.
 
 > **Status: early research.** A first checker exists inside Rocq and is proved
 > sound, but it handles only a small part of C: a `main` without loops that calls
-> only functions with an ownership signature. There is no command-line tool, and it
-> has not been run on real C code yet.
+> only functions with an ownership signature. It has been run on small programs that
+> use Canon-C's real ownership wrappers. There is no command-line tool yet.
 
 ## The problem
 
@@ -74,7 +74,7 @@ not carry over to compiled code.
 - [x] Draft design and dependency review
 - [x] Define ownership state and violations in Rocq
 - [x] First checker, for loop-free code, with its soundness proof
-- [ ] Run it on Clight generated from Canon-C's ownership wrappers
+- [x] Run it on Clight generated from uses of Canon-C's ownership wrappers
 - [ ] Loops, and functions checked one at a time against their signatures
 - [ ] Extraction to OCaml and a command-line tool
 - [ ] Optional integration with a first user,
@@ -91,9 +91,10 @@ This is expected to take years, not months.
 | [`ClightMonitor.v`](theories/ClightMonitor.v) | The monitor attached to Clight executions, proofs that it only observes them, and the statement of the soundness theorem |
 | [`Checker.v`](theories/Checker.v) | A checker for loop-free code, and the proof that it is sound |
 | [`Examples.v`](theories/Examples.v), [`CheckerExamples.v`](theories/CheckerExamples.v) | Small hand-written examples, for the monitor and for the checker |
+| [`tests/canon-c/`](tests/canon-c) | C functions that use Canon-C's wrappers, the Clight generated from them, and the checker's verdict on each |
 | [`Assumptions.v`](theories/Assumptions.v) | Prints the axioms the main theorems rely on |
 
-To check it, install Rocq (tested with 9.1.1 and `rocq-stdlib` 9.2.0) and run:
+To check it, install Rocq (tested with 9.1.1 and `rocq-stdlib` 9.2.0) and run the following. `clightgen` is not needed.
 
 ```bash
 make -j4

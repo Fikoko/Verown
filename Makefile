@@ -6,15 +6,18 @@ FLAGS := $(shell cat _CoqProject)
 QUIET := -w -deprecated -w -deprecated-native-compiler-option -native-compiler no
 
 COMPCERT := $(addprefix _compcert/,$(shell cat scripts/compcert-files.txt))
-VEROWN := $(wildcard theories/*.v)
+VEROWN := $(wildcard theories/*.v) $(wildcard tests/canon-c/*.v)
 
 all: .depend
 	$(MAKE) -f Makefile $(VEROWN:.v=.vo) BUILD=1
 
-_compcert:
+# Fetched again whenever the list of files changes.
+_compcert/LICENSE: scripts/compcert-files.txt scripts/fetch-compcert.sh
+	rm -rf _compcert
 	./scripts/fetch-compcert.sh
+	touch $@
 
-.depend: $(VEROWN) scripts/compcert-files.txt | _compcert
+.depend: $(VEROWN) _compcert/LICENSE
 	$(ROCQ) dep $(FLAGS) $(COMPCERT) $(VEROWN) > $@
 
 _compcert/%.vo: _compcert/%.v
@@ -23,8 +26,11 @@ _compcert/%.vo: _compcert/%.v
 theories/%.vo: theories/%.v
 	$(ROCQ) c -q $(QUIET) $(FLAGS) $<
 
+tests/%.vo: tests/%.v
+	$(ROCQ) c -q $(QUIET) $(FLAGS) $<
+
 clean:
-	find theories _compcert -name '*.vo*' -o -name '*.glob' -o -name '.*.aux' | xargs rm -f
+	find theories tests _compcert -name '*.vo*' -o -name '*.glob' -o -name '.*.aux' | xargs rm -f
 	rm -f .depend
 
 ifdef BUILD

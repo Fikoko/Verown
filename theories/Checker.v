@@ -111,7 +111,13 @@ Fixpoint exec (sp: spec) (e: env) (s: statement) (K: check_cont) : check_cont :=
       | Some sg =>
           Nat.eqb (length (sig_params sg)) (length al)
           && forallb (plain e false) al && forallb (single E) al &&
-          check_after (call_effect E sg a al L) (fun res => K (set_opt optid res E))
+          match sig_out sg with
+          | None => true
+          | Some n => match out_var e al n with Some _ => true | None => false end
+          end &&
+          check_after (call_effect E sg a al L)
+                      (fun res => let (E', r) := deliver sg E e al res in
+                                  K (set_opt optid r E'))
       end
   | Ssequence s1 s2 => exec sp e s1 (exec sp e s2 K) E L
   | Sifthenelse a s1 s2 =>
@@ -173,6 +179,15 @@ Proof.
     match e!id with Some _ => x | None => y end = match e'!id with Some _ => x | None => y end).
   { intros. specialize (A id). destruct (e!id), (e'!id); auto; exfalso; intuition discriminate. }
   destruct a1; auto; destruct (var_base _) as [[] | ]; auto.
+Qed.
+
+Lemma agree_deliver: forall sg E e e' al res,
+  agree e e' -> deliver sg E e al res = deliver sg E e' al res.
+Proof.
+  intros sg E e e' al res A. unfold deliver, out_var.
+  destruct (sig_out sg); auto. destruct (nth_error al n) as [[] | ]; auto.
+  destruct e0; auto. specialize (A i).
+  destruct (e!i), (e'!i); auto; exfalso; intuition discriminate.
 Qed.
 
 (** ** Continuations *)
@@ -273,7 +288,9 @@ Proof. reflexivity. Qed.
 Lemma ghost_call: forall g E f optid a al k e le m sg,
   callee sp e a = Some sg ->
   followed_step sp g E (State f (Scall optid a al) k e le m) =
-  bind (call_effect E sg a al) (fun res => ret (enter g (Primitive res) nil)).
+  bind (call_effect E sg a al) (fun res =>
+    let (E', r) := deliver sg E e al res in
+    ret (enter (stay g E') (Primitive r) nil)).
 Proof.
   intros. simpl. rewrite H. unfold call_effect, bind.
   apply FunctionalExtensionality.functional_extensionality; intro L.
@@ -296,7 +313,8 @@ Proof.
 - simpl. split_checks. unfold bind, ret. rewrite H0. discriminate.
 - destruct (callee sp e0 e1) as [sg | ] eqn:CE; try discriminate.
   rewrite (agree_callee _ _ _ _ A) in CE. rewrite (ghost_call _ _ _ _ _ _ _ _ _ _ _ CE).
-  split_checks. unfold bind, ret. rewrite H0. discriminate.
+  split_checks. unfold bind, ret. rewrite H0.
+  destruct (deliver sg E e l x) as [E' r']. intro X; discriminate X.
 - simpl. split_checks. unfold bind, ret. rewrite H0. discriminate.
 - destruct o; simpl; [ | discriminate].
   split_checks. unfold bind, ret. rewrite H0. discriminate.
@@ -325,7 +343,9 @@ Proof.
     simpl in C. destruct (callee sp e0 a) as [sg | ] eqn:CE; try discriminate C.
     rewrite (agree_callee _ _ _ _ A) in CE.
     rewrite (ghost_call _ _ _ _ _ _ _ _ _ _ _ CE) in GS.
-    split_checks. unfold bind, ret in GS. rewrite H0 in GS. inv GS.
+    split_checks. unfold bind, ret in GS. rewrite H0 in GS.
+    rewrite <- (agree_deliver _ _ _ _ _ _ A) in GS.
+    destruct (deliver sg E e0 al0 x) as [E' r'] eqn:DE. inv GS.
     unfold enter; simpl. apply good_primitive. simpl. constructor; auto.
   + (* sequence *)
     inv GS. constructor; auto.

@@ -13,6 +13,8 @@ common/Memory.v
 common/Memtype.v
 common/Smallstep.v
 common/Values.v
+export/Clightdefs.v
+export/Ctypesdefs.v
 flocq/Calc/Bracket.v
 flocq/Calc/Div.v
 flocq/Calc/Operations.v

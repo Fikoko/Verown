@@ -29,7 +29,19 @@ Inductive rmode : Type :=
   | RMoveOf (n: nat)       (**r the resource of argument [n], now owned by the result *)
   | RBorrowOf (n: nat).    (**r a borrow of the resource of argument [n] *)
 
-Record fsig : Type := mk_fsig { sig_params : list pmode; sig_result : rmode }.
+(** CompCert turns a function that returns a structure into one that writes it
+  through an extra first argument: [o = wrap(p)] becomes [wrap(&o, p)]. With
+  [sig_out = Some n], the result goes to the local variable whose address is
+  argument [n]; with [None], it is the function's return value. *)
+
+Record fsig : Type := mk_fsig_out {
+  sig_params : list pmode;
+  sig_result : rmode;
+  sig_out : option nat
+}.
+
+Definition mk_fsig (params: list pmode) (res: rmode) : fsig :=
+  mk_fsig_out params res None.
 
 (** Functions with a signature are _primitives_: the signature is trusted and
   their bodies are not examined. All other functions are followed step by step. *)
@@ -307,6 +319,23 @@ Definition callee (sp: spec) (e: env) (a: expr) : option fsig :=
   | _ => None
   end.
 
+(** Where the result of a primitive goes: the caller's variables, updated if the
+  result is written to one of them, and the handle of the returned value. *)
+
+Definition out_var (e: env) (al: list expr) (n: nat) : option ident :=
+  match nth_error al n with
+  | Some (Eaddrof (Evar id _) _) => match e!id with Some _ => Some id | None => None end
+  | _ => None
+  end.
+
+Definition deliver (sg: fsig) (E: penv) (e: env) (al: list expr)
+                   (res: option handle) : penv * option handle :=
+  match sig_out sg with
+  | None => (E, res)
+  | Some n =>
+      (match out_var e al n with Some id => set_var id res E | None => E end, None)
+  end.
+
 (** ** One ghost step
 
   [ghost_step sp g s] is the effect on the ghost state of the Clight step taken
@@ -346,7 +375,8 @@ Definition followed_step (sp: spec) (g: ghost) (E: penv) (s: state) : M ghost :=
       | Some sg =>
           let* hl' := pass (sig_params sg) hl in
           let* res := produce (sig_result sg) hl' in
-          ret (enter g (Primitive res) nil)
+          let (E', r) := deliver sg E e al res in
+          ret (enter (stay g E') (Primitive r) nil)
       | None => ret (enter g (Followed penv_empty) hl)
       end
   | State f (Sbuiltin optid ef tyargs al) k e le m =>
