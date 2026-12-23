@@ -4,7 +4,8 @@
 |---|---|
 | `wrappers.c` | Small functions that use `DEFINE_OWNED` and `DEFINE_BORROWED` |
 | `wrappers.v` | Clight generated from it. Do not edit; see `generate.sh` |
-| `CheckWrappers.v` | The ownership signatures, and the checker's verdict on each function |
+| `CheckWrappers.v` | The checker's verdicts, with signatures trusted for every function that is called |
+| `CheckFunctions.v` | The same with only `malloc`, `free` and the wrappers trusted, and the other functions checked |
 
 `wrappers.v` was generated with CompCert 3.18's `clightgen` for x86_64 Linux, from
 Canon-C commit `6b1a8d4ee119e9be0159fbd64df3ce4dbd543c35`. It says version 3.17

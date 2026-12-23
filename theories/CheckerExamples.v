@@ -22,7 +22,7 @@ Fixpoint seq (l: list statement) : statement :=
 Definition main_fn (l: list statement) : function :=
   mkfunction int_t cc_default nil ((_o, owned_t) :: (_v, ptr_t) :: nil) nil (seq l).
 
-Definition accepts (l: list statement) : bool := check_function specs (main_fn l).
+Definition accepts (l: list statement) : bool := check_function specs no_claims (main_fn l).
 
 Definition s_alloc (id: ident) := Scall (Some id) (fn _mem_alloc) (num 4 :: nil).
 Definition s_free (id: ident) := Scall None (fn _mem_free) (temp id :: nil).
@@ -268,15 +268,15 @@ Example whole_program_obeys:
   exists p, whole good_body = OK p /\ obeys specs p.
 Proof.
   destruct (whole good_body) as [p | msg] eqn:W; [ | discriminate W].
-  exists p; split; auto. apply check_sound.
-  assert (C: match whole good_body with OK p => check specs p | Error _ => false end = true)
+  exists p; split; auto. apply (check_sound no_claims).
+  assert (C: match whole good_body with OK p => check no_claims specs p | Error _ => false end = true)
     by (vm_compute; reflexivity).
   rewrite W in C. exact C.
 Qed.
 
 Example whole_program_rejected:
   match whole (s_alloc _p :: s_free _p :: s_free _p :: s_return :: nil) with
-  | OK p => check specs p = false
+  | OK p => check no_claims specs p = false
   | Error _ => False
   end.
 Proof. vm_compute. reflexivity. Qed.

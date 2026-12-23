@@ -51,8 +51,8 @@ Two choices made in the Rocq definition:
 - **Ownership belongs to handles, not pointer values.** After a move, the old and
   new pointers are equal, so the ghost state records which handle each variable
   stands for. Copying a pointer gives a second name for the same handle.
-- **Functions with a signature are trusted.** The monitor applies the signature and
-  does not look at the body. Functions without one are followed step by step.
+- **Primitives are trusted.** For functions with a trusted signature, the monitor applies
+  the signature and does not look at the body. All others are followed step by step.
 
 **Known gap.** The monitor tracks local variables and temporaries. A pointer stored
 through another pointer and loaded back is no longer tracked, so its misuse is not
@@ -64,7 +64,7 @@ but no theorem says yet that its restrictions are sufficient.
 ### The first checker
 
 `check` in [`Checker.v`](../theories/Checker.v) runs the monitor along every path of
-`main`, and finds an invariant for each loop. It can do so because the ghost state never
+each function, and finds an invariant for each loop. It can do so because the ghost state never
 depends on memory.
 
 - **Accepted:** assignments, `if`, loops with `break` and `continue`, `return`, and
@@ -74,10 +74,38 @@ depends on memory.
   anywhere but in a local variable, loading a pointer from anywhere else, making a
   pointer from an integer, and keeping two resources in one structure.
 
-Only `main` is examined. Functions with a signature are trusted, whether or not
-their bodies respect it. The number of paths can grow exponentially with the number
+The number of paths can grow exponentially with the number
 of branches, and with the number of consecutive loops whose first invariant has to be
 weakened.
+
+### Functions
+
+The checker is given two sets of signatures. **Trusted** ones describe primitives, such as
+`free` or Canon-C's wrappers. **Claims** describe functions of the program, and each is
+checked against the function's body, on its own. Recursion needs nothing special.
+
+`check_sound` does not mention the claims. It says that the program obeys the discipline
+as seen by a monitor that knows the trusted signatures only, and that follows every other
+call into the function's body. A wrong claim can only cause a rejection.
+
+| In a claim | The function | Its caller |
+|---|---|---|
+| `PBorrow` | may use the parameter, but not move or release it | must pass something usable, and keeps it |
+| `PMove`, `PDrop` | owns the parameter | must own it, and loses it |
+| `ROwned`, `RMoveOf` | must return a resource it owns | owns the result |
+| `RBorrowOf n` | must return a borrow of parameter `n`, or that parameter itself | gets a borrow |
+
+Consequences of these rules:
+
+- **`NULL` is allowed** wherever a resource is expected, as it is not tracked.
+- **Leaks are not reported.** A function may own a parameter and never release it.
+- **A resource cannot be both given and lent in one call**, as in `replace(p, p)`. Lending it
+  twice is fine.
+- **Moving a resource ends its borrows**, as in Rust, also for trusted functions. The
+  monitor would allow such a borrow until the resource is dropped, but a function may return
+  the very pointer it was lent, whose use after a move is a violation.
+- **Structures cannot be returned by a function with a claim**, and pointers loaded from
+  memory are still rejected. So the bodies of Canon-C's wrappers cannot be checked yet.
 
 ### Loops
 
@@ -228,7 +256,8 @@ structures, `realloc`, arenas and pools, and separate compilation.
 3. Is dropping twice through a nulling API an error? The table says yes, but
    Canon-C documents some free functions as safe to call on an empty value.
 4. Is a borrow invalidated by *moving* its owner, or only by dropping it? The
-   definition above says only by dropping, which is more permissive than Rust.
+   definition above says only by dropping, which is more permissive than Rust. The
+   checker is stricter, and says by moving too.
 
 ## 7. Done means
 

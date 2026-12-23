@@ -149,4 +149,119 @@ int bad_drop_in_loop(void)
     return sum;
 }
 
+/* ---- Functions checked against a claim about them ---- */
+
+/* Returns a new widget, or NULL. */
+static Widget *widget_make(int value)
+{
+    Widget *w = widget_new();
+    if (w == NULL) { return NULL; }
+    w->value = value;
+    return w;
+}
+
+/* Only reads its arguments, which may be the same widget. */
+static int widget_sum(const Widget *a, const Widget *b) { return a->value + b->value; }
+
+/* Returns a borrow: the pointer it was given. */
+static const Widget *widget_same(const Widget *w) { return w; }
+
+/* Takes the widget, and gives it back. */
+static Widget *widget_bump(Widget *w) { w->value = w->value + 1; return w; }
+
+/* Takes the widget, and releases it on every path. */
+static void widget_consume(Widget *w)
+{
+    if (w->value > 10) { widget_free(w); return; }
+    owned_Widget o = owned_Widget_wrap(w);
+    owned_Widget_drop(&o, widget_free);
+}
+
+static int widget_countdown(const Widget *w, int n)
+{
+    if (n <= 0) { return w->value; }
+    return widget_countdown(w, n - 1);
+}
+
+/* Releases the first widget, and then reads the second. */
+static int widget_replace(Widget *old, const Widget *new)
+{
+    widget_free(old);
+    return new->value;
+}
+
+/* These do not do what the tests claim. */
+static int widget_peek(Widget *w) { int v = w->value; widget_free(w); return v; }
+static Widget *widget_stale(Widget *w) { widget_free(w); return w; }
+
+int ok_functions(void)
+{
+    int sum = 0;
+    for (int i = 0; i < 3; i++) {
+        Widget *p = widget_make(i);
+        if (p == NULL) { return 1; }
+        sum += widget_sum(p, p);
+        Widget *q = widget_bump(p);
+        const Widget *r = widget_same(q);
+        sum += widget_countdown(r, 3);
+        widget_consume(q);
+    }
+    return sum;
+}
+
+int ok_replace(void)
+{
+    Widget *p = widget_make(1);
+    Widget *q = widget_make(2);
+    if (p == NULL || q == NULL) { return 1; }
+    int v = widget_replace(p, q);
+    widget_free(q);
+    return v;
+}
+
+int bad_use_after_consume(void)
+{
+    Widget *p = widget_make(1);
+    if (p == NULL) { return 1; }
+    widget_consume(p);
+    return p->value;
+}
+
+int bad_dead_borrow_from_function(void)
+{
+    Widget *p = widget_make(1);
+    if (p == NULL) { return 1; }
+    const Widget *r = widget_same(p);
+    widget_free(p);
+    return r->value;
+}
+
+/* widget_replace is correct, but not when both arguments are the same. */
+int bad_give_and_lend(void)
+{
+    Widget *p = widget_make(1);
+    if (p == NULL) { return 1; }
+    return widget_replace(p, p);
+}
+
+/* Correct, if widget_peek did only read, as claimed. */
+int bad_claim_peek(void)
+{
+    Widget *p = widget_make(1);
+    if (p == NULL) { return 1; }
+    int v = widget_peek(p);
+    widget_free(p);
+    return v;
+}
+
+/* Correct, if widget_stale gave its argument back, as claimed. */
+int bad_claim_stale(void)
+{
+    Widget *p = widget_make(1);
+    if (p == NULL) { return 1; }
+    p = widget_stale(p);
+    widget_free(p);
+    return 0;
+}
+
 int main(void) { return 0; }

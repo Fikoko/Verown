@@ -12,7 +12,7 @@ From Verown Require Import Ownership ClightMonitor Simulation.
 (** ** Checking that one state is an instance of another *)
 
 Definition apply_map (m: PTree.t positive) (x: positive) : positive :=
-  match m!x with Some y => y | None => 1%positive end.
+  match m!x with Some y => y | None => x end.
 
 Definition usableb (L: ledger) (h: handle) : bool :=
   match (handles (own L))!h with Some s => usable_status L s | None => false end.
@@ -20,11 +20,11 @@ Definition usableb (L: ledger) (h: handle) : bool :=
 Definition knownb (L: ledger) (h: handle) : bool :=
   match (handles (own L))!h with Some _ => true | None => false end.
 
-Definition status_eqb (s1 s2: status) : bool :=
-  match s1, s2 with
-  | Owner r1, Owner r2 | Borrower r1, Borrower r2 | Moved r1, Moved r2 => peq r1 r2
-  | _, _ => false
-  end.
+(** An invariant may treat an owner as a mere borrower. *)
+
+Definition covers (mr: PTree.t resource) (s s': status) : bool :=
+  peq (status_resource s') (apply_map mr (status_resource s))
+  && (negb (is_owner s) || is_owner s').
 
 Definition opt_is (o: option positive) (x: positive) : bool :=
   match o with Some y => peq y x | None => false end.
@@ -43,28 +43,40 @@ Definition check_status (mh: PTree.t handle) (mr: PTree.t resource) (LI LS: ledg
   forallb (fun x => let '(h, s) := x in
      negb (usable_status LI s) ||
      match (handles (own LS))!(apply_map mh h) with
-     | Some s' => status_eqb s' (rename (apply_map mr) s) && usable_status LS s'
+     | Some s' => covers mr s s' && usable_status LS s'
      | None => false
      end)
     (PTree.elements (handles (own LI))).
 
-Definition check_injective (mh: PTree.t handle) (mr: PTree.t resource) (LI: ledger) : bool :=
+(** Distinct resources of the invariant may be the same one in [S], unless one of
+  them is owned. *)
+
+Definition check_unique (mr: PTree.t resource) (LI: ledger) : bool :=
   let l := filter (fun x => usable_status LI (snd x)) (PTree.elements (handles (own LI))) in
   forallb (fun x => forallb (fun y =>
-     (negb (peq (apply_map mh (fst x)) (apply_map mh (fst y))) || peq (fst x) (fst y))
-     && (negb (peq (apply_map mr (status_resource (snd x)))
-                   (apply_map mr (status_resource (snd y))))
-         || peq (status_resource (snd x)) (status_resource (snd y)))) l) l.
+     negb (is_owner (snd x))
+     || negb (peq (apply_map mr (status_resource (snd x)))
+                  (apply_map mr (status_resource (snd y))))
+     || peq (status_resource (snd x)) (status_resource (snd y))) l) l.
 
 Definition check_bounded (L: ledger) : bool :=
   forallb (fun x => plt (fst x) (next L) && plt (status_resource (snd x)) (next L))
     (PTree.elements (handles (own L)))
   && forallb (fun x => plt (fst x) (next L)) (PTree.elements (live (own L))).
 
-Definition instance (mh: PTree.t handle) (mr: PTree.t resource)
+(** The pinned resource of the function must keep its name. *)
+
+Definition check_pin (mr: PTree.t resource) (LI: ledger) (pin: option resource) : bool :=
+  match pin with
+  | None => true
+  | Some p => peq (apply_map mr p) p && plt p (next LI)
+  end.
+
+Definition instance (pin: option resource) (mh: PTree.t handle) (mr: PTree.t resource)
                     (ES: penv) (LS: ledger) (EI: penv) (LI: ledger) : bool :=
   check_vars mh LI (ptemps EI) (ptemps ES) && check_vars mh LI (pvars EI) (pvars ES)
-  && check_status mh mr LI LS && check_injective mh mr LI && check_bounded LI.
+  && check_status mh mr LI LS && check_unique mr LI && check_bounded LI
+  && check_pin mr LI pin.
 
 (** ** Soundness *)
 
@@ -80,9 +92,6 @@ Proof. intros L h (s & A & B). unfold usableb. rewrite A. auto. Qed.
 Lemma opt_is_true: forall o x, opt_is o x = true -> o = Some x.
 Proof. destruct o; simpl; intros; try discriminate. bools. congruence. Qed.
 
-Lemma status_eqb_true: forall s1 s2, status_eqb s1 s2 = true -> s1 = s2.
-Proof. destruct s1, s2; simpl; intros; try discriminate; bools; congruence. Qed.
-
 Lemma check_bounded_sound: forall L, check_bounded L = true -> bounded L.
 Proof.
   unfold check_bounded; intros L C. bools. rewrite forallb_forall in H, H0.
@@ -94,14 +103,13 @@ Proof.
 - intros h s X. apply PTree.elements_correct in X. apply H in X. bools. auto.
 Qed.
 
-Lemma check_vars_sound: forall mh rh rr LI LS L tI tS t,
-  rel rh rr LS L ->
+Lemma check_vars_sound: forall mh rh LI LS tI tS t,
   check_vars mh LI tI tS = true ->
   (forall h, usable LI h -> usable LS (apply_map mh h)) ->
   (forall i, vrel rh LS tS!i t!i) ->
   forall i, vrel (fun h => rh (apply_map mh h)) LI tI!i t!i.
 Proof.
-  unfold check_vars; intros * R C US V i. bools. rewrite forallb_forall in H, H0.
+  unfold check_vars; intros * C US V i. bools. rewrite forallb_forall in H, H0.
   specialize (V i). destruct (tI!i) as [h | ] eqn:X; simpl.
 - apply PTree.elements_correct in X. apply H in X. bools. split.
   + unfold known, knownb in *. destruct ((handles (own LI))!h); congruence.
@@ -113,60 +121,58 @@ Qed.
 
 (** If [S] is an instance of [I], whatever [S] stands for, [I] stands for too. *)
 
-Theorem instance_sound: forall mh mr ES LS EI LI rh rr E L,
-  instance mh mr ES LS EI LI = true ->
-  rel rh rr LS L -> erel rh LS ES E ->
-  exists rh' rr', rel rh' rr' LI L /\ erel rh' LI EI E.
+Theorem instance_sound: forall C mh mr ES LS EI LI rh rr E L,
+  instance (option_map fst (pin C)) mh mr ES LS EI LI = true ->
+  rel C rh rr LS L -> erel rh LS ES E ->
+  exists rh' rr', rel C rh' rr' LI L /\ erel rh' LI EI E.
 Proof.
-  unfold instance; intros * C R X. bools.
+  unfold instance; intros * CK R X. bools.
   match goal with H: check_status _ _ _ _ = true |- _ => rename H into CS end.
-  match goal with H: check_injective _ _ _ = true |- _ => rename H into CI end.
+  match goal with H: check_unique _ _ = true |- _ => rename H into CI end.
   match goal with H: check_bounded _ = true |- _ => rename H into CB end.
+  match goal with H: check_pin _ _ _ = true |- _ => rename H into CP end.
   unfold check_status in CS. rewrite forallb_forall in CS.
   assert (ST: forall h s, (handles (own LI))!h = Some s -> usable_status LI s = true ->
-     (handles (own LS))!(apply_map mh h) = Some (rename (apply_map mr) s)
-     /\ usable_status LS (rename (apply_map mr) s) = true).
+     exists s', (handles (own LS))!(apply_map mh h) = Some s'
+     /\ usable_status LS s' = true
+     /\ status_resource s' = apply_map mr (status_resource s)
+     /\ (is_owner s = true -> is_owner s' = true)).
   { intros h s A B. apply PTree.elements_correct in A. apply CS in A.
     rewrite B in A. simpl in A.
     destruct ((handles (own LS))!(apply_map mh h)) as [s' | ]; try discriminate.
-    bools. match goal with Q: status_eqb _ _ = true |- _ => apply status_eqb_true in Q end.
-    subst s'. auto. }
+    unfold covers in A. bools. exists s'. repeat split; auto.
+    intros O. rewrite O in *. auto. }
+  set (rh' := fun h => rh (apply_map mh h)). set (rr' := fun r => rr (apply_map mr r)).
+  assert (T: forall h s h', tracks rh' LI h s h' ->
+     exists s1, tracks rh LS (apply_map mh h) s1 h'
+     /\ status_resource s1 = apply_map mr (status_resource s)
+     /\ (is_owner s = true -> is_owner s1 = true)).
+  { intros h s h' (A & B & D). destruct (ST _ _ A B) as (s1 & P1 & P2 & P3 & P4).
+    exists s1; split; auto. split; auto. }
   assert (US: forall h, usable LI h -> usable LS (apply_map mh h)).
-  { intros h (s & A & B). destruct (ST _ _ A B). eexists; eauto. }
-  assert (RES: forall s, status_resource (rename (apply_map mr) s)
-                         = apply_map mr (status_resource s)) by (destruct s; auto).
-  assert (INJ: forall h1 h2 s1 s2,
-     (handles (own LI))!h1 = Some s1 -> usable_status LI s1 = true ->
-     (handles (own LI))!h2 = Some s2 -> usable_status LI s2 = true ->
-     (apply_map mh h1 = apply_map mh h2 -> h1 = h2)
-     /\ (apply_map mr (status_resource s1) = apply_map mr (status_resource s2) ->
-         status_resource s1 = status_resource s2)).
-  { intros h1 h2 s1 s2 A1 B1 A2 B2. unfold check_injective in CI.
+  { intros h (s & A & B). destruct (ST _ _ A B) as (s1 & P1 & P2 & _). exists s1; auto. }
+  exists rh', rr'. split.
+- destruct R. constructor; auto using check_bounded_sound.
+  + intros h s h' A. destruct (T _ _ _ A) as (s1 & P1 & P2 & P3).
+    destruct (rel_status _ _ _ P1) as (s' & Q1 & (Q2 & Q3 & Q4) & Q5).
+    rewrite P2 in *. exists s'. unfold backs. auto 8.
+  + intros h1 s1 h1' h2 s2 h2' A1 O A2 Q.
+    destruct (T _ _ _ A1) as (t1 & P1 & P2 & P3). destruct (T _ _ _ A2) as (t2 & Q1 & Q2 & _).
+    unfold rr' in Q. rewrite <- P2, <- Q2 in Q.
+    specialize (rel_unique _ _ _ _ _ _ P1 (P3 O) Q1 Q). rewrite P2, Q2 in rel_unique.
+    destruct A1 as (A1 & B1 & _), A2 as (A2 & B2 & _). unfold check_unique in CI.
     rewrite forallb_forall in CI. specialize (CI (h1, s1)).
     rewrite forallb_forall in CI.
     specialize (CI (proj2 (filter_In _ _ _)
                      (conj (PTree.elements_correct _ _ A1) B1)) (h2, s2)
                    (proj2 (filter_In _ _ _)
                      (conj (PTree.elements_correct _ _ A2) B2))).
-    cbn [fst snd] in CI. bools.
-    match goal with
-    | P1: negb (proj_sumbool (peq (apply_map mh _) _)) || _ = true,
-      P2: negb (proj_sumbool (peq (apply_map mr _) _)) || _ = true |- _ =>
-        split; intro Q; [rewrite Q, peq_same in P1; simpl in P1
-                        | rewrite Q, peq_same in P2; simpl in P2]
-    end; bools; auto. }
-  exists (fun h => rh (apply_map mh h)), (fun r => rr (apply_map mr r)). split.
-- destruct R. constructor; auto using check_bounded_sound.
-  + intros h s A B. destruct (ST _ _ A B) as [P Q].
-    destruct (rel_status _ _ P Q) as [V W]. rewrite RES in W. split; auto.
-    rewrite V. destruct s; auto.
-  + intros h1 h2 U1 U2 Q. pose proof (US _ U1). pose proof (US _ U2).
-    destruct U1 as (s1 & A1 & B1), U2 as (s2 & A2 & B2).
-    eapply INJ; eauto.
-  + intros h1 h2 s1 s2 A1 B1 A2 B2 Q.
-    destruct (ST _ _ A1 B1) as [P1 Q1]. destruct (ST _ _ A2 B2) as [P2 Q2].
-    destruct (INJ _ _ _ _ A1 B1 A2 B2) as [_ J]. apply J.
-    rewrite <- !RES in *. eapply rel_inj_resource; eauto.
+    cbn [fst snd] in CI. rewrite O, rel_unique, peq_same in CI. simpl in CI. bools. auto.
+  + intros h s h' A O. destruct (T _ _ _ A) as (s1 & P1 & P2 & P3).
+    unfold rr'. rewrite <- P2. eauto.
+  + intros r o P. rewrite P in CP. simpl in CP. bools. split; auto.
+    intros h s h' A Q. destruct (T _ _ _ A) as (s1 & P1 & P2 & P3).
+    unfold rr'. rewrite H0. destruct (rel_pin _ _ P) as [_ PN]. eapply PN; eauto. congruence.
 - intros [i | i]; simpl.
   + eapply check_vars_sound with (tS := ptemps ES); eauto. intro j; apply (X (PTemp j)).
   + eapply check_vars_sound with (tS := pvars ES); eauto. intro j; apply (X (PVar j)).
@@ -207,7 +213,7 @@ Definition forget (ps: list place) (E: penv) (L: ledger) : penv * ledger :=
   renamings, and the variables for which that fails. *)
 
 Record matching : Type := mk_matching {
-  to_h : PTree.t handle; from_h : PTree.t handle;
+  to_h : PTree.t handle;
   to_r : PTree.t resource; from_r : PTree.t resource;
   bad : list place
 }.
@@ -218,7 +224,7 @@ Definition fits (m: PTree.t positive) (x y: positive) : bool :=
 Definition match_place (LI: ledger) (ES: penv) (LS: ledger)
                        (m: matching) (x: place * handle) : matching :=
   let '(p, h) := x in
-  let fail := mk_matching (to_h m) (from_h m) (to_r m) (from_r m) (p :: bad m) in
+  let fail := mk_matching (to_h m) (to_r m) (from_r m) (p :: bad m) in
   match (handles (own LI))!h with
   | None => fail
   | Some s =>
@@ -232,10 +238,10 @@ Definition match_place (LI: ledger) (ES: penv) (LS: ledger)
               let r := status_resource s in let r' := status_resource s' in
               if usable_status LS s'
                  && match s, s' with
-                    | Owner _, Owner _ | Borrower _, Borrower _ => true | _, _ => false end
-                 && fits (to_h m) h h' && fits (from_h m) h' h
+                    | Borrower _, _ | Owner _, Owner _ => true | _, _ => false end
+                 && fits (to_h m) h h'
                  && fits (to_r m) r r' && fits (from_r m) r' r
-              then mk_matching (PTree.set h h' (to_h m)) (PTree.set h' h (from_h m))
+              then mk_matching (PTree.set h h' (to_h m))
                                (PTree.set r r' (to_r m)) (PTree.set r' r (from_r m)) (bad m)
               else fail
           end
@@ -246,5 +252,5 @@ Definition match_states (ES: penv) (LS: ledger) (EI: penv) (LI: ledger) : matchi
   let new := filter (fun x => match lookup EI (fst x) with None => true | _ => false end)
                     (places ES) in
   fold_left (match_place LI ES LS) (places EI)
-    (mk_matching (PTree.empty _) (PTree.empty _) (PTree.empty _) (PTree.empty _)
+    (mk_matching (PTree.empty _) (PTree.empty _) (PTree.empty _)
                  (map fst new)).

@@ -6,8 +6,8 @@ borrowing it, and when it may no longer be used. The analyzer itself will be
 proved correct, in the [Rocq](https://rocq-prover.org/) proof assistant.
 
 > **Status: early research.** A first checker exists inside Rocq and is proved
-> sound, but it handles only a small part of C: a `main`, loops
-> included, that calls only functions with an ownership signature. It has been run on
+> sound, but it handles only a small part of C: functions,
+> loops included, that keep tracked pointers in local variables. It has been run on
 > small programs that use Canon-C's real ownership wrappers. There is no command-line tool yet.
 
 ## The problem
@@ -64,8 +64,9 @@ machine-checked theorem about the analyzer:
 > If Verown accepts a program, no execution of that program uses a resource after
 > moving it, drops it twice, or uses a borrow after its owner is gone.
 
-The theorem is about the Clight program and is only as good as the ownership
-specification it is given. The translation from C to Clight stays trusted.
+The theorem is about the Clight program and is only as good as the part of the
+ownership specification that it trusts. Signatures of primitives such as `free` are
+trusted. Those of other functions are checked against their bodies. The translation from C to Clight stays trusted.
 [The design](docs/milestone-1.md) explains these limits, and what does and does
 not carry over to compiled code.
 
@@ -76,7 +77,7 @@ not carry over to compiled code.
 - [x] First checker, for loop-free code, with its soundness proof
 - [x] Run it on Clight generated from uses of Canon-C's ownership wrappers
 - [x] Loops, with inferred invariants
-- [ ] Functions checked one at a time against their signatures
+- [x] Functions checked one at a time against their signatures
 - [ ] Extraction to OCaml and a command-line tool
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
@@ -91,7 +92,8 @@ This is expected to take years, not months.
 | [`Ownership.v`](theories/Ownership.v) | The discipline as a monitor on ownership events, with proofs that an accepted sequence has no use after move, double drop or dead borrow |
 | [`ClightMonitor.v`](theories/ClightMonitor.v) | The monitor attached to Clight executions, proofs that it only observes them, and the statement of the soundness theorem |
 | [`Simulation.v`](theories/Simulation.v) | Abstract ghost states, and the proof that what succeeds on them succeeds on the real ones |
-| [`Invariant.v`](theories/Invariant.v) | Loop invariants: a check that is proved sound, and an unverified guess |
+| [`Invariant.v`](theories/Invariant.v) | Loop invariants: a check that is proved sound, and an unverified search |
+| [`Contract.v`](theories/Contract.v) | What a function's signature means for the function and for its callers, and the proof that the two fit |
 | [`Checker.v`](theories/Checker.v) | The checker, and the proof that it is sound |
 | [`Examples.v`](theories/Examples.v), [`CheckerExamples.v`](theories/CheckerExamples.v) | Small hand-written examples, for the monitor and for the checker |
 | [`tests/canon-c/`](tests/canon-c) | C functions that use Canon-C's wrappers, the Clight generated from them, and the checker's verdict on each |

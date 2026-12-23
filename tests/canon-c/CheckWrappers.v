@@ -40,7 +40,7 @@ Definition starting_at (main: ident) (p: Clight.program) : Clight.program :=
      prog_comp_env := prog_comp_env p;
      prog_comp_env_eq := prog_comp_env_eq p |}.
 
-Definition checks (main: ident) : bool := check specs (starting_at main prog).
+Definition checks (main: ident) : bool := check no_claims specs (starting_at main prog).
 
 (** ** Accepted
 
@@ -49,7 +49,7 @@ Definition checks (main: ident) : bool := check specs (starting_at main prog).
 
 Lemma accepted_obeys: forall main,
   checks main = true -> obeys specs (starting_at main prog).
-Proof. intros main C. apply check_sound. exact C. Qed.
+Proof. intros main C. apply (check_sound no_claims). exact C. Qed.
 
 Theorem ok_wrap_borrow_drop_obeys: obeys specs (starting_at _ok_wrap_borrow_drop prog).
 Proof. apply accepted_obeys. vm_compute. reflexivity. Qed.

@@ -9,16 +9,27 @@
   _usable_ abstract handles: those that still own or borrow a live resource. A
   handle that was moved from, or whose resource was dropped, says nothing about
   the real state. This is safe since every operation on it is a violation, and
-  it lets such a handle stand for "unknown". *)
+  it lets such a handle stand for "unknown".
+
+  A usable abstract handle promises less than the real one may allow:
+  - an abstract borrower may stand for a real owner, as when a function is given a
+    borrow by a caller that owns the resource;
+  - it may stand for nothing at all, as when a function that returns a new
+    resource returns [NULL] instead. *)
 
 From compcert Require Import Coqlib Maps AST.
 From compcert Require Import Ctypes Cop Clight.
 From Verown Require Import Ownership ClightMonitor.
 
+Ltac positives := unfold Ple, Plt in *; lia.
+
 (** ** Usable handles *)
 
 Definition active (s: status) : bool :=
   match s with Moved _ => false | _ => true end.
+
+Definition is_owner (s: status) : bool :=
+  match s with Owner _ => true | _ => false end.
 
 Definition usable_status (L: ledger) (s: status) : bool :=
   active s && is_live (own L) (status_resource s).
@@ -28,13 +39,6 @@ Definition usable (L: ledger) (h: handle) : Prop :=
 
 Definition known (L: ledger) (h: handle) : Prop := (handles (own L))!h <> None.
 
-Definition rename (sg: resource -> resource) (s: status) : status :=
-  match s with
-  | Owner r => Owner (sg r)
-  | Borrower r => Borrower (sg r)
-  | Moved r => Moved (sg r)
-  end.
-
 (** ** The relation *)
 
 Definition bounded (L: ledger) : Prop :=
@@ -42,33 +46,84 @@ Definition bounded (L: ledger) : Prop :=
   /\ (forall r, Ple (next L) r -> (live (own L))!r = None)
   /\ (forall h s, (handles (own L))!h = Some s -> Plt (status_resource s) (next L)).
 
-Record rel (rh: handle -> handle) (rr: resource -> resource) (A L: ledger) : Prop := {
-  rel_bounded: bounded A;
-  rel_inv: inv L;
-  rel_status: forall h s, (handles (own A))!h = Some s -> usable_status A s = true ->
-    (handles (own L))!(rh h) = Some (rename rr s)
-    /\ (live (own L))!(rr (status_resource s)) = Some true;
-  rel_inj_handle: forall h1 h2, usable A h1 -> usable A h2 -> rh h1 = rh h2 -> h1 = h2;
-  rel_inj_resource: forall h1 h2 s1 s2,
-    (handles (own A))!h1 = Some s1 -> usable_status A s1 = true ->
-    (handles (own A))!h2 = Some s2 -> usable_status A s2 = true ->
-    rr (status_resource s1) = rr (status_resource s2) ->
-    status_resource s1 = status_resource s2
+(** What the current function must respect.
+  - [keep_handle] and [keep_resource] are what its callers still rely on: it must
+    leave them as they are.
+  - [pin = Some (r, o)] says what the abstract resource [r] stands for, throughout
+    the function: [o], or nothing if [o = None]. *)
+
+Record context : Type := mk_context {
+  keep_handle : handle -> Prop;
+  keep_resource : resource -> Prop;
+  pin : option (resource * option resource)
 }.
 
-(** [vrel rh A oa o]: the abstract handle [oa] stands for the real one [o]. *)
+Definition no_context : context := mk_context (fun _ => False) (fun _ => False) None.
 
-Definition vrel (rh: handle -> handle) (A: ledger) (oa o: option handle) : Prop :=
+(** The abstract handle [h] is usable, has status [s], and stands for [h']. *)
+
+Definition tracks (rh: handle -> option handle) (A: ledger)
+                  (h: handle) (s: status) (h': handle) : Prop :=
+  (handles (own A))!h = Some s /\ usable_status A s = true /\ rh h = Some h'.
+
+(** The real status [s'] allows everything that the abstract one [s] does. *)
+
+Definition backs (rr: resource -> resource) (s s': status) : Prop :=
+  status_resource s' = rr (status_resource s) /\ active s' = true
+  /\ (is_owner s = true -> is_owner s' = true).
+
+Record rel (C: context) (rh: handle -> option handle) (rr: resource -> resource)
+           (A L: ledger) : Prop := {
+  rel_bounded: bounded A;
+  rel_inv: inv L;
+  rel_status: forall h s h', tracks rh A h s h' ->
+    exists s', (handles (own L))!h' = Some s' /\ backs rr s s'
+               /\ (live (own L))!(rr (status_resource s)) = Some true;
+  rel_unique: forall h1 s1 h1' h2 s2 h2',
+    tracks rh A h1 s1 h1' -> is_owner s1 = true -> tracks rh A h2 s2 h2' ->
+    rr (status_resource s1) = rr (status_resource s2) ->
+    status_resource s1 = status_resource s2;
+  rel_free: forall h s h', tracks rh A h s h' -> is_owner s = true ->
+    ~ keep_handle C h' /\ ~ keep_resource C (rr (status_resource s));
+  rel_kept: (forall h, keep_handle C h -> Plt h (next L))
+            /\ (forall r, keep_resource C r -> Plt r (next L));
+  rel_pin: forall r o, pin C = Some (r, o) ->
+    Plt r (next A)
+    /\ forall h s h', tracks rh A h s h' -> status_resource s = r -> o = Some (rr r)
+}.
+
+(** The abstract value [oa] stands for the real one [o]. *)
+
+Definition vrel (rh: handle -> option handle) (A: ledger) (oa o: option handle) : Prop :=
   match oa with
   | None => o = None
-  | Some h => known A h /\ (usable A h -> o = Some (rh h))
+  | Some h => known A h /\ (usable A h -> o = rh h)
   end.
 
 (** From one abstract state to a later one, handles stay known, no handle becomes
-  usable again, and the renaming of usable ones does not change. *)
+  usable again, and what usable ones stand for does not change. *)
 
-Definition later (rh rh': handle -> handle) (A A': ledger) : Prop :=
+Definition later (rh rh': handle -> option handle) (A A': ledger) : Prop :=
   forall h, known A h -> known A' h /\ (usable A' h -> usable A h /\ rh' h = rh h).
+
+(** From one real ledger to a later one, what must be kept is kept. *)
+
+Definition respects (C: context) (L L': ledger) : Prop :=
+  (forall h, keep_handle C h -> (handles (own L'))!h = (handles (own L))!h)
+  /\ (forall r, keep_resource C r -> (live (own L'))!r = (live (own L))!r)
+  /\ Ple (next L) (next L').
+
+Lemma respects_refl: forall C L, respects C L L.
+Proof. intros; split; [ | split]; auto. apply Ple_refl. Qed.
+
+Lemma respects_trans: forall C L1 L2 L3,
+  respects C L1 L2 -> respects C L2 L3 -> respects C L1 L3.
+Proof.
+  intros C L1 L2 L3 (A1 & B1 & N1) (A2 & B2 & N2). split; [ | split].
+- intros. rewrite A2, A1; auto.
+- intros. rewrite B2, B1; auto.
+- eapply Ple_trans; eauto.
+Qed.
 
 Lemma later_refl: forall rh A, later rh rh A A.
 Proof. intros rh A h K; auto. Qed.
@@ -113,13 +168,13 @@ Qed.
 Lemma known_bound: forall A h s, bounded A -> (handles (own A))!h = Some s -> Plt h (next A).
 Proof.
   intros A h s (B & _ & _) H. destruct (plt h (next A)); auto.
-  rewrite B in H. discriminate. unfold Ple, Plt in *; lia.
+  rewrite B in H. discriminate. positives.
 Qed.
 
 Lemma live_bound: forall A r b, bounded A -> (live (own A))!r = Some b -> Plt r (next A).
 Proof.
   intros A r b (_ & B & _) H. destruct (plt r (next A)); auto.
-  rewrite B in H. discriminate. unfold Ple, Plt in *; lia.
+  rewrite B in H. discriminate. positives.
 Qed.
 
 Lemma inv_bounded: forall L, inv L -> bounded L.
@@ -131,41 +186,6 @@ Qed.
 Lemma fresh_bounded: forall A, bounded A -> is_fresh (own A) (next A) = true.
 Proof.
   intros A (B & _ & _). unfold is_fresh. rewrite B; auto. apply Ple_refl.
-Qed.
-
-(** ** Simulation of ghost operations *)
-
-(** [simulates Q ma m]: from related ledgers, if [ma] succeeds on the abstract
-  one, then [m] succeeds on the real one, with related results. *)
-
-Definition result_rel (A B: Type) := (handle -> handle) -> ledger -> A -> B -> Prop.
-
-Definition simulates {X Y} (rh: handle -> handle) (rr: resource -> resource) (A L: ledger)
-    (Q: result_rel X Y) (ma: M X) (m: M Y) : Prop :=
-  forall x A', ma A = Ok (x, A') ->
-  exists rh' rr' y L',
-    m L = Ok (y, L') /\ rel rh' rr' A' L' /\ later rh rh' A A' /\ Q rh' A' x y.
-
-Definition any {X Y} : result_rel X Y := fun _ _ _ _ => True.
-
-Lemma sim_ret: forall X Y (Q: result_rel X Y) rh rr A L x y,
-  rel rh rr A L -> Q rh A x y -> simulates rh rr A L Q (ret x) (ret y).
-Proof.
-  intros * R q x' A' E. inv E. exists rh, rr, y, L; auto using later_refl.
-Qed.
-
-Lemma sim_bind: forall X Y X' Y' (Q: result_rel X Y) (Q': result_rel X' Y')
-    rh rr A L ma m fa f,
-  simulates rh rr A L Q ma m ->
-  (forall rh1 rr1 A1 L1 x y, rel rh1 rr1 A1 L1 -> later rh rh1 A A1 -> Q rh1 A1 x y ->
-     simulates rh1 rr1 A1 L1 Q' (fa x) (f y)) ->
-  simulates rh rr A L Q' (bind ma fa) (bind m f).
-Proof.
-  intros * S1 S2 x' A' E. unfold bind in E.
-  destruct (ma A) as [[x A1] | ] eqn:MA; try discriminate.
-  destruct (S1 _ _ MA) as (rh1 & rr1 & y & L1 & M1 & R1 & X1 & Q1).
-  destruct (S2 _ _ _ _ _ _ R1 X1 Q1 _ _ E) as (rh2 & rr2 & y' & L2 & M2 & R2 & X2 & Q2).
-  exists rh2, rr2, y', L2. unfold bind. rewrite M1. eauto using later_trans.
 Qed.
 
 (** What a successful step on a tracked handle says about it. *)
@@ -185,17 +205,6 @@ Proof.
   | (if ?b then _ else _) = _ => destruct b eqn:?; try discriminate
   end; auto.
 Qed.
-
-(** Updating the renamings at the next fresh names. *)
-
-Definition upd (f: positive -> positive) (x y: positive) : positive -> positive :=
-  fun z => if peq z x then y else f z.
-
-Lemma upd_same: forall f x y, upd f x y x = y.
-Proof. unfold upd; intros. apply peq_true. Qed.
-
-Lemma upd_other: forall f x y z, z <> x -> upd f x y z = f z.
-Proof. unfold upd; intros. apply peq_false; auto. Qed.
 
 (** The ledger operations, seen through their effect on [own] only. *)
 
@@ -262,315 +271,557 @@ Ltac follow EQ E :=
   let Q := fresh "Q" in
   pose proof (eq_trans (eq_sym EQ) E) as Q; clear E; inv Q.
 
-Ltac positives := unfold Ple, Plt in *; lia.
+(** ** Changing one side of the relation *)
+
+(** The abstract state may forget. *)
+
+Lemma rel_forget: forall C rh rr A A' L,
+  rel C rh rr A L -> bounded A' -> Ple (next A) (next A') ->
+  (forall h s, (handles (own A'))!h = Some s -> usable_status A' s = true ->
+     (handles (own A))!h = Some s /\ usable_status A s = true) ->
+  rel C rh rr A' L.
+Proof.
+  intros * R B N OLD.
+  assert (T: forall h s h', tracks rh A' h s h' -> tracks rh A h s h').
+  { intros h s h' (X & Y & Z). destruct (OLD _ _ X Y). split; auto. }
+  destruct R. constructor; eauto.
+  intros r o P. destruct (rel_pin0 _ _ P) as [P1 P2]. split; eauto.
+  positives.
+Qed.
+
+(** The real state may change, except for what the abstract one relies on. *)
+
+Lemma rel_real: forall C rh rr A L L',
+  rel C rh rr A L -> inv L' -> Ple (next L) (next L') ->
+  (forall h s h', tracks rh A h s h' ->
+     (handles (own L'))!h' = (handles (own L))!h'
+     /\ (live (own L'))!(rr (status_resource s)) = (live (own L))!(rr (status_resource s))) ->
+  rel C rh rr A L'.
+Proof.
+  intros * R I N SAME. destruct R. constructor; auto.
+- intros h s h' T. destruct (SAME _ _ _ T) as [-> ->]. exact (rel_status0 _ _ _ T).
+- destruct rel_kept0 as [K1 K2]. split; intros x P;
+  [apply K1 in P | apply K2 in P]; positives.
+Qed.
+
+(** Updating the renamings at the next fresh name. *)
+
+Definition upd {T} (f: positive -> T) (x: positive) (y: T) : positive -> T :=
+  fun z => if peq z x then y else f z.
+
+Lemma upd_same: forall T (f: positive -> T) x y, upd f x y x = y.
+Proof. unfold upd; intros. apply peq_true. Qed.
+
+Lemma upd_other: forall T (f: positive -> T) x y z, z <> x -> upd f x y z = f z.
+Proof. unfold upd; intros. apply peq_false; auto. Qed.
+
+(** The abstract state may get a new handle, standing for [o]. *)
+
+Lemma rel_new: forall C rh rr rr' A A' L s o,
+  rel C rh rr A L -> bounded A' -> next A' = Pos.succ (next A) ->
+  (handles (own A'))!(next A) = Some s ->
+  (forall h s, h <> next A -> (handles (own A'))!h = Some s -> usable_status A' s = true ->
+     (handles (own A))!h = Some s /\ usable_status A s = true) ->
+  (forall h, known A h -> known A' h) ->
+  (forall r, Plt r (next A) -> rr' r = rr r) ->
+  (forall h', o = Some h' ->
+     (exists s', (handles (own L))!h' = Some s' /\ backs rr' s s'
+                 /\ (live (own L))!(rr' (status_resource s)) = Some true)
+     /\ (forall h2 s2 h2', tracks rh A h2 s2 h2' -> is_owner s = true \/ is_owner s2 = true ->
+           usable_status A' s2 = true ->
+           rr' (status_resource s) = rr (status_resource s2) ->
+           status_resource s = status_resource s2)
+     /\ (is_owner s = true ->
+           ~ keep_handle C h' /\ ~ keep_resource C (rr' (status_resource s)))
+     /\ (forall r x, pin C = Some (r, x) -> status_resource s = r -> x = Some (rr' r))) ->
+  rel C (upd rh (next A) o) rr' A' L
+  /\ later rh (upd rh (next A) o) A A'
+  /\ vrel (upd rh (next A) o) A' (Some (next A)) o.
+Proof.
+  intros * R B NX HN OLD KN RR NEW. pose proof R as R0. destruct R0.
+  assert (LT: forall h s, (handles (own A))!h = Some s ->
+              h <> next A /\ rr' (status_resource s) = rr (status_resource s)).
+  { intros h s1 X. split.
+    intro; subst h. apply known_bound in X; auto. positives.
+    apply RR. destruct rel_bounded0 as (_ & _ & B3). eauto. }
+  assert (T: forall h s1 h', tracks (upd rh (next A) o) A' h s1 h' ->
+     (h = next A /\ s1 = s /\ o = Some h')
+     \/ (h <> next A /\ tracks rh A h s1 h' /\ usable_status A' s1 = true
+         /\ rr' (status_resource s1) = rr (status_resource s1))).
+  { intros h s1 h' (X & Y & Z). destruct (peq h (next A)).
+    - left. subst h. rewrite upd_same in Z. split; [auto | split]; congruence.
+    - right. rewrite upd_other in Z by auto. destruct (OLD _ _ n X Y) as [X' Y'].
+      repeat split; auto. eapply LT; eauto. }
+  split; [ | split].
+- constructor; auto.
+  + intros h s1 h' X. destruct (T _ _ _ X) as [(-> & -> & ->) | (_ & X' & _ & E)].
+    * apply NEW; auto.
+    * unfold backs. rewrite E. apply rel_status0 in X'. exact X'.
+  + intros * X1 O1 X2 EQ.
+    destruct (T _ _ _ X1) as [(-> & -> & E1) | (_ & Y1 & U1 & E1)];
+    destruct (T _ _ _ X2) as [(-> & -> & E2) | (_ & Y2 & U2 & E2)]; auto.
+    * destruct (NEW _ E1) as (_ & N & _). eapply N; eauto. congruence.
+    * destruct (NEW _ E2) as (_ & N & _). symmetry. eapply N; eauto. congruence.
+    * eapply rel_unique0 with (1 := Y1); eauto. congruence.
+  + intros h s1 h' X O. destruct (T _ _ _ X) as [(-> & -> & E) | (_ & Y & _ & E)].
+    * destruct (NEW _ E) as (_ & _ & N & _). auto.
+    * rewrite E. eauto.
+  + intros r x P. destruct (rel_pin0 _ _ P) as [P1 P2]. split. positives.
+    intros h s1 h' X Q. destruct (T _ _ _ X) as [(-> & -> & E) | (_ & Y & _ & E)].
+    * destruct (NEW _ E) as (_ & _ & _ & N). eauto.
+    * rewrite RR by auto. eauto.
+- intros h K. split; auto. intros (s1 & X & Y).
+  unfold known in K. destruct ((handles (own A))!h) as [s2 | ] eqn:Z; [ | congruence].
+  destruct (LT _ _ Z) as [N _]. destruct (OLD _ _ N X Y) as [X' Y'].
+  split. exists s1; split; congruence. apply upd_other; auto.
+- simpl. split. unfold known; congruence. intros _. rewrite upd_same; auto.
+Qed.
+
+(** ** Simulation of ghost operations *)
+
+(** [simulates C Q ma m]: from related ledgers, if [ma] succeeds on the abstract
+  one, then [m] succeeds on the real one, with related results. *)
+
+Definition result_rel (A B: Type) := (handle -> option handle) -> ledger -> A -> B -> Prop.
+
+Definition simulates {X Y} (C: context) (rh: handle -> option handle)
+    (rr: resource -> resource) (A L: ledger)
+    (Q: result_rel X Y) (ma: M X) (m: M Y) : Prop :=
+  forall x A', ma A = Ok (x, A') ->
+  exists rh' rr' y L',
+    m L = Ok (y, L') /\ rel C rh' rr' A' L' /\ later rh rh' A A' /\ respects C L L'
+    /\ Q rh' A' x y.
+
+Definition any {X Y} : result_rel X Y := fun _ _ _ _ => True.
+
+Lemma sim_ret: forall X Y (Q: result_rel X Y) C rh rr A L x y,
+  rel C rh rr A L -> Q rh A x y -> simulates C rh rr A L Q (ret x) (ret y).
+Proof.
+  intros * R q x' A' E. inv E. exists rh, rr, y, L; auto using later_refl, respects_refl.
+Qed.
+
+Lemma sim_bind: forall X Y X' Y' (Q: result_rel X Y) (Q': result_rel X' Y')
+    C rh rr A L ma m fa f,
+  simulates C rh rr A L Q ma m ->
+  (forall rh1 rr1 A1 L1 x y, rel C rh1 rr1 A1 L1 -> later rh rh1 A A1 -> Q rh1 A1 x y ->
+     simulates C rh1 rr1 A1 L1 Q' (fa x) (f y)) ->
+  simulates C rh rr A L Q' (bind ma fa) (bind m f).
+Proof.
+  intros * S1 S2 x' A' E. unfold bind in E.
+  destruct (ma A) as [[x A1] | ] eqn:MA; try discriminate.
+  destruct (S1 _ _ MA) as (rh1 & rr1 & y & L1 & M1 & R1 & X1 & P1 & Q1).
+  destruct (S2 _ _ _ _ _ _ R1 X1 Q1 _ _ E) as (rh2 & rr2 & y' & L2 & M2 & R2 & X2 & P2 & Q2).
+  exists rh2, rr2, y', L2. unfold bind. rewrite M1.
+  eauto 8 using later_trans, respects_trans.
+Qed.
+
+(** What a usable abstract handle says about the value it stands for. *)
+
+Lemma vrel_usable: forall rh A h s o,
+  vrel rh A (Some h) o -> (handles (own A))!h = Some s -> usable_status A s = true ->
+  o = None \/ exists h', o = Some h' /\ tracks rh A h s h'.
+Proof.
+  intros * [_ U] H US. rewrite U by (exists s; auto).
+  destruct (rh h) as [h' | ] eqn:X; auto. right; exists h'; repeat split; auto.
+Qed.
+
+Lemma backs_usable: forall rr s s' L,
+  backs rr s s' -> (live (own L))!(rr (status_resource s)) = Some true ->
+  usable_status L s' = true.
+Proof.
+  intros * (E & AC & _) LV. apply usable_status_intro; auto. congruence.
+Qed.
+
+Lemma vrel_known: forall rh A h o, vrel rh A (Some h) o ->
+  exists s, (handles (own A))!h = Some s.
+Proof.
+  intros * [K _]. unfold known in K. destruct ((handles (own A))!h); eauto. congruence.
+Qed.
 
 (** *** Use *)
 
-
-Lemma sim_use: forall rh rr A L oa o,
-  rel rh rr A L -> vrel rh A oa o -> simulates rh rr A L any (use oa) (use o).
+Lemma use_inv: forall A h s x A', (handles (own A))!h = Some s ->
+  use (Some h) A = Ok (x, A') ->
+  usable_status A s = true /\ own A' = own A /\ next A' = next A.
 Proof.
-  intros * R V x A' E. destruct oa as [h | ]; simpl in V.
-- destruct V as [K U]. unfold known in K.
-  destruct ((handles (own A))!h) as [s | ] eqn:H; try congruence.
+  intros * H E.
   assert (US: usable_status A s = true).
   { simpl in E. rewrite H in E. unfold emit in E.
     destruct (ostep _ _) eqn:S; try discriminate. eapply ok_usable; eauto. }
-  follow (use_ok _ _ _ H US) E.
-  rewrite U by (exists s; auto).
-  destruct (rel_status _ _ _ _ R _ _ H US) as [H' LV'].
-  assert (US': usable_status L (rename rr s) = true).
-  { apply usable_status_inv in US. destruct US as [AC _].
-    apply usable_status_intro; destruct s; auto. }
-  pose proof (use_ok _ _ _ H' US') as E'.
-  exists rh, rr, tt. eexists. split; [exact E' | ]. split; [ | split; [ | exact I]].
-  + destruct R. constructor; auto. eapply safe_inv; [apply safe_use | | exact E']; auto.
-  + intros h0 K0. split; auto.
-- subst o. inv E. exists rh, rr, tt, L. simpl. unfold any. auto using later_refl.
+  follow (use_ok _ _ _ H US) E. auto.
+Qed.
+
+Lemma same_own: forall C rh rr A A' L, rel C rh rr A L ->
+  own A' = own A -> next A' = next A -> rel C rh rr A' L /\ later rh rh A A'.
+Proof.
+  intros * R O N. split.
+- eapply rel_forget; eauto.
+  destruct R. unfold bounded. rewrite O, N. auto.
+  rewrite N; apply Ple_refl.
+  unfold usable_status. rewrite O. auto.
+- intros h K. unfold known, usable, usable_status in *. rewrite O. auto.
+Qed.
+
+Lemma sim_use: forall C rh rr A L oa o,
+  rel C rh rr A L -> vrel rh A oa o -> simulates C rh rr A L any (use oa) (use o).
+Proof.
+  intros * R V x A' E. destruct oa as [h | ].
+- destruct (vrel_known _ _ _ _ V) as [s H].
+  destruct (use_inv _ _ _ _ _ H E) as (US & O & N).
+  destruct (same_own _ _ _ _ _ _ R O N) as [R' LT].
+  destruct (vrel_usable _ _ _ _ _ V H US) as [-> | (h' & -> & T)].
+  + exists rh, rr, tt, L. simpl. unfold any. auto using respects_refl.
+  + destruct (rel_status _ _ _ _ _ R _ _ _ T) as (s' & H' & BK & LV).
+    pose proof (use_ok _ _ _ H' (backs_usable _ _ _ _ BK LV)) as E'.
+    exists rh, rr, tt. eexists. split; [exact E' | ]. split; [ | split; [ | split]].
+    * eapply rel_real; eauto. eapply safe_inv; [apply safe_use | apply R | exact E'].
+      apply Ple_refl.
+    * auto.
+    * split; [ | split]; simpl; auto. apply Ple_refl.
+    * exact I.
+- simpl in V. subst o. inv E. exists rh, rr, tt, L. simpl. unfold any.
+  auto using later_refl, respects_refl.
 Qed.
 
 (** *** Drop *)
 
-Lemma sim_drop: forall rh rr A L oa o,
-  rel rh rr A L -> vrel rh A oa o -> simulates rh rr A L any (drop oa) (drop o).
+Lemma drop_inv: forall A h s x A', (handles (own A))!h = Some s ->
+  drop (Some h) A = Ok (x, A') ->
+  exists r, s = Owner r /\ (live (own A))!r = Some true
+            /\ own A' = set_live r false (own A) /\ next A' = next A.
 Proof.
-  intros * R V x A' E. destruct oa as [h | ]; simpl in V.
-- destruct V as [K U]. unfold known in K.
-  destruct ((handles (own A))!h) as [s | ] eqn:H; try congruence.
+  intros * H E.
   assert (US: usable_status A s = true).
   { simpl in E. rewrite H in E. unfold emit in E.
     destruct (ostep _ _) eqn:S; try discriminate. eapply ok_usable; eauto. }
   assert (OW: exists r, s = Owner r).
   { simpl in E. rewrite H in E. unfold emit in E. simpl in E. rewrite H in E.
     destruct s; try discriminate; eauto. }
-  destruct OW as [r ->].
-  destruct (usable_status_inv _ _ US) as [_ LV]. simpl in LV.
-  follow (drop_ok _ _ _ H LV) E.
-  rewrite U by (exists (Owner r); auto).
-  destruct (rel_status _ _ _ _ R _ _ H US) as [H' LV']. simpl in H', LV'.
-  pose proof (drop_ok _ _ _ H' LV') as E'.
-  (* Usable after the drop means usable before, with another resource. *)
-  assert (P: forall s, usable_status (mk_ledger (set_live r false (own A))
-                 (history A ++ EDrop h r :: nil) (next A)) s = true ->
-             usable_status A s = true /\ status_resource s <> r).
-  { intros s0 US0. apply usable_status_inv in US0. destruct US0 as [AC LV0].
-    simpl in LV0. rewrite PTree.gsspec in LV0. destruct peq; try discriminate.
-    split; auto. apply usable_status_intro; auto. }
-  exists rh, rr, tt. eexists. split; [exact E' | ]. split; [ | split; [ | exact I]].
-  + pose proof R as R0. destruct R0. constructor.
-    * pose proof (live_bound _ _ _ rel_bounded0 LV) as LT.
-      destruct rel_bounded0 as (B1 & B2 & B3). split; [auto | split]; simpl; auto.
-      intros r0 Q. rewrite PTree.gso; auto. intro; subst. positives.
-    * eapply safe_inv; [apply safe_drop | | exact E']; auto.
-    * simpl. intros h0 s0 H0 US0. apply P in US0. destruct US0 as [US0 NE].
-      destruct (rel_status0 _ _ H0 US0) as [X Y]. split; auto.
-      rewrite PTree.gso; auto. intro Q. apply NE.
-      apply (rel_inj_resource0 h0 h s0 (Owner r)); auto.
-    * intros h1 h2 (s1 & X1 & Y1) (s2 & X2 & Y2). simpl in X1, X2.
-      apply P in Y1. apply P in Y2.
-      apply rel_inj_handle0; [exists s1 | exists s2]; tauto.
-    * simpl. intros h1 h2 s1 s2 X1 Y1 X2 Y2. apply P in Y1. apply P in Y2.
-      eapply rel_inj_resource0; eauto; tauto.
-  + intros h0 K0. split; auto. intros (s0 & X & Y). simpl in X. apply P in Y.
-    split; auto. exists s0; tauto.
-- subst o. inv E. exists rh, rr, tt, L. simpl. unfold any. auto using later_refl.
+  destruct OW as [r ->]. destruct (usable_status_inv _ _ US) as [_ LV]. simpl in LV.
+  follow (drop_ok _ _ _ H LV) E. exists r; auto.
 Qed.
 
-(** *** Move and borrow *)
+(** An abstract resource may be given up, whatever happens to the real one. *)
 
-(** Both add a handle at the next fresh name, for an existing resource. *)
+Lemma killed: forall A A' r, bounded A -> (live (own A))!r = Some true ->
+  own A' = set_live r false (own A) -> next A' = next A ->
+  bounded A'
+  /\ (forall s, usable_status A' s = true ->
+        usable_status A s = true /\ status_resource s <> r)
+  /\ (forall s, usable_status A s = true -> status_resource s <> r ->
+        usable_status A' s = true)
+  /\ (forall rh, later rh rh A A').
+Proof.
+  intros * B LV O N.
+  assert (P: forall s, usable_status A' s = true ->
+        usable_status A s = true /\ status_resource s <> r).
+  { intros s US. apply usable_status_inv in US. destruct US as [AC LV0].
+    rewrite O in LV0. simpl in LV0. rewrite PTree.gsspec in LV0.
+    destruct peq; try discriminate. split; auto. apply usable_status_intro; auto. }
+  split; [ | split; [auto | split]].
+- pose proof (live_bound _ _ _ B LV) as LT. destruct B as (B1 & B2 & B3).
+  unfold bounded. rewrite O, N. split; [auto | split]; simpl; auto.
+  intros r0 Q. rewrite PTree.gso; auto. intro; subst. positives.
+- intros s US NE. apply usable_status_inv in US. destruct US.
+  apply usable_status_intro; auto. rewrite O; simpl. rewrite PTree.gso; auto.
+- intros rh h K. unfold known in *. rewrite O. split; auto.
+  intros (s & X & Y). split; auto. rewrite O in X. apply P in Y. exists s; tauto.
+Qed.
 
-Lemma rel_add_handle: forall rh rr A L A' L' s r,
-  rel rh rr A L -> inv L' ->
+Lemma rel_kill: forall C rh rr A A' L r, rel C rh rr A L ->
+  (live (own A))!r = Some true ->
+  own A' = set_live r false (own A) -> next A' = next A ->
+  rel C rh rr A' L /\ later rh rh A A'
+  /\ (forall h s h', tracks rh A' h s h' -> tracks rh A h s h' /\ status_resource s <> r).
+Proof.
+  intros * R LV O N.
+  destruct (killed _ _ _ (rel_bounded _ _ _ _ _ R) LV O N) as (B & P & _ & LT).
+  split; [ | split; auto].
+- eapply rel_forget; eauto. rewrite N; apply Ple_refl.
+  intros h s X Y. rewrite O in X. apply P in Y. tauto.
+- intros h s h' (X & Y & Z). rewrite O in X. apply P in Y. unfold tracks. tauto.
+Qed.
+
+(** What real statuses say about abstract ones, after a resource is given up. *)
+
+Lemma apart: forall C rh rr A L h r h' h2 s2 h2',
+  rel C rh rr A L -> tracks rh A h (Owner r) h' -> tracks rh A h2 s2 h2' ->
+  status_resource s2 <> r -> h2' <> h' /\ rr (status_resource s2) <> rr r.
+Proof.
+  intros * R T T2 NE.
+  assert (X: rr (status_resource s2) <> rr r).
+  { intro Q. apply NE. symmetry. symmetry in Q.
+    apply (rel_unique _ _ _ _ _ R _ _ _ _ _ _ T eq_refl T2 Q). }
+  split; auto. intro; subst h2'.
+  destruct (rel_status _ _ _ _ _ R _ _ _ T) as (s' & P1 & (Q1 & _) & _).
+  destruct (rel_status _ _ _ _ _ R _ _ _ T2) as (s'' & P2 & (Q2 & _) & _).
+  simpl in Q1. congruence.
+Qed.
+
+Lemma sim_drop: forall C rh rr A L oa o,
+  rel C rh rr A L -> vrel rh A oa o -> simulates C rh rr A L any (drop oa) (drop o).
+Proof.
+  intros * R V x A' E. destruct oa as [h | ].
+- destruct (vrel_known _ _ _ _ V) as [s H].
+  destruct (drop_inv _ _ _ _ _ H E) as (r & -> & LV & O & N).
+  assert (US: usable_status A (Owner r) = true) by (apply usable_status_intro; auto).
+  destruct (rel_kill _ _ _ _ _ _ _ R LV O N) as (R' & LT & OLD).
+  destruct (vrel_usable _ _ _ _ _ V H US) as [-> | (h' & -> & T)].
+  + exists rh, rr, tt, L. simpl. unfold any. auto using respects_refl.
+  + destruct (rel_status _ _ _ _ _ R _ _ _ T) as (s' & H' & (E1 & _ & E2) & LV').
+    specialize (E2 eq_refl). destruct s' as [r' | |]; try discriminate.
+    simpl in E1, LV'. subst r'.
+    pose proof (drop_ok _ _ _ H' LV') as E'.
+    destruct (rel_free _ _ _ _ _ R _ _ _ T eq_refl) as [_ FR]. simpl in FR.
+    exists rh, rr, tt. eexists. split; [exact E' | ]. split; [ | split; [auto | split]].
+    * eapply rel_real; eauto. eapply safe_inv; [apply safe_drop | apply R | exact E'].
+      apply Ple_refl.
+      simpl. intros h2 s2 h2' T2. split; auto. apply OLD in T2. destruct T2 as [T2 NE].
+      apply PTree.gso. exact (proj2 (apart _ _ _ _ _ _ _ _ _ _ _ R T T2 NE)).
+    * split; [ | split]; simpl; auto. 2: apply Ple_refl.
+      intros r0 K. apply PTree.gso. congruence.
+    * exact I.
+- simpl in V. subst o. inv E. exists rh, rr, tt, L. simpl. unfold any.
+  auto using later_refl, respects_refl.
+Qed.
+
+(** *** New resources *)
+
+(** The abstract ledger after adding a handle to a new resource. *)
+
+Definition with_new (mk: resource -> status) (A: ledger) (hist: list event) : ledger :=
+  mk_ledger (set_handle (next A) (mk (next A)) (set_live (next A) true (own A)))
+            hist (Pos.succ (next A)).
+
+Lemma new_resource: forall mk C rh rr A L o ho hist,
+  rel C rh rr A L ->
+  (forall r, status_resource (mk r) = r /\ active (mk r) = true) ->
+  (forall h', o = Some h' ->
+     exists s', (handles (own L))!h' = Some s'
+     /\ active s' = true /\ status_resource s' = ho
+     /\ (is_owner (mk (next A)) = true -> is_owner s' = true)
+     /\ (live (own L))!ho = Some true
+     /\ (forall h2 s2 h2', tracks rh A h2 s2 h2' ->
+           is_owner (mk (next A)) = true \/ is_owner s2 = true ->
+           ho <> rr (status_resource s2))
+     /\ (is_owner (mk (next A)) = true -> ~ keep_handle C h' /\ ~ keep_resource C ho)) ->
+  let A' := with_new mk A hist in
+  let rh' := upd rh (next A) o in
+  let rr' := upd rr (next A) ho in
+  rel C rh' rr' A' L /\ later rh rh' A A' /\ vrel rh' A' (Some (next A)) o.
+Proof.
+  intros * R MK NEW. destruct (MK (next A)) as [MK1 MK2].
+  destruct (rel_bounded _ _ _ _ _ R) as (B1 & B2 & B3).
+  apply rel_new with (rr := rr) (s := mk (next A)); auto.
+- split; [ | split]; simpl.
+  + intros h P. rewrite PTree.gso. apply B1. positives. intro; subst; positives.
+  + intros r P. rewrite PTree.gso. apply B2. positives. intro; subst; positives.
+  + intros h s X. rewrite PTree.gsspec in X. destruct peq.
+    inv X. rewrite MK1. positives. apply B3 in X. positives.
+- simpl. apply PTree.gss.
+- simpl. intros h s N X US. rewrite PTree.gso in X by auto. split; auto.
+  apply usable_status_inv in US. destruct US as [AC LV]. simpl in LV.
+  apply usable_status_intro; auto. rewrite PTree.gso in LV; auto.
+  apply B3 in X. intro Q; rewrite Q in X. positives.
+- unfold known; simpl. intros h K. rewrite PTree.gsspec. destruct peq; auto. congruence.
+- intros r P. apply upd_other. intro; subst; positives.
+- intros h' E. destruct (NEW _ E) as (s' & P1 & P2 & P3 & P4 & P5 & P6 & P7).
+  unfold backs. rewrite MK1, upd_same. split; [ | split; [ | split]]; auto.
+  + exists s'; auto.
+  + intros h2 s2 h2' T O _ Q. exfalso. eapply P6; eauto.
+  + intros r x P Q. subst r. destruct (rel_pin _ _ _ _ _ R _ _ P). positives.
+Qed.
+
+Lemma acquire_new: forall A, bounded A ->
+  acquire A = Ok (Some (next A), with_new Owner A (history A ++ EAcquire (next A) (next A) :: nil)).
+Proof. exact acquire_ok. Qed.
+
+Lemma sim_acquire: forall C rh rr A L,
+  rel C rh rr A L -> simulates C rh rr A L vrel acquire acquire.
+Proof.
+  intros * R x A' E.
+  follow (acquire_new _ (rel_bounded _ _ _ _ _ R)) E.
+  pose proof (rel_inv _ _ _ _ _ R) as IL. pose proof (inv_bounded _ IL) as BL.
+  pose proof (acquire_ok _ BL) as E'.
+  match type of E' with _ = Ok (_, ?l) => set (L' := l) in * end.
+  assert (R': rel C rh rr A L').
+  { eapply rel_real; eauto. eapply safe_inv; [apply safe_acquire | exact IL | exact E'].
+    unfold L'; simpl; positives.
+    intros h s h' T. destruct (rel_status _ _ _ _ _ R _ _ _ T) as (s' & X & _ & Y).
+    apply known_bound in X; auto. apply live_bound in Y; auto.
+    unfold L'; simpl. split; apply PTree.gso; intro Q; rewrite Q in *; positives. }
+  destruct (rel_kept _ _ _ _ _ R) as [K1 K2].
+  destruct (new_resource Owner C rh rr A L' (Some (next L)) (next L)
+              (history A ++ EAcquire (next A) (next A) :: nil) R')
+    as (R2 & LT & V); auto.
+  { intros h' Q; inv Q. exists (Owner (next L)). unfold L'; simpl.
+    rewrite !PTree.gss. do 5 (split; [auto | ]). split.
+    - intros h2 s2 h2' T _ Q. destruct (rel_status _ _ _ _ _ R _ _ _ T) as (s' & _ & _ & Y).
+      apply live_bound in Y; auto. rewrite <- Q in Y. positives.
+    - intros _. split; intro Q; [apply K1 in Q | apply K2 in Q]; positives. }
+  do 4 eexists. split; [exact E' | ]. split; [exact R2 | ]. split; [exact LT | ].
+  split; [ | exact V]. unfold L'. split; [ | split]; simpl.
+- intros h K. apply PTree.gso. apply K1 in K. intro; subst; positives.
+- intros r K. apply PTree.gso. apply K2 in K. intro; subst; positives.
+- positives.
+Qed.
+
+(** *** Move
+
+  The checker is stricter than the monitor: a move ends the borrows of the
+  resource, as in Rust. In the monitor, a borrow survives until the resource is
+  dropped. The reason is that a function may return the pointer it was given, and
+  claim that it is a borrow. The monitor sees the same handle, and rejects its use
+  once the owner has moved. *)
+
+Definition strict_move (oh: option handle) : M (option handle) :=
+  bind (drop oh) (fun _ => match oh with None => ret None | Some _ => acquire end).
+
+Lemma sim_move: forall C rh rr A L oa o,
+  rel C rh rr A L -> vrel rh A oa o ->
+  simulates C rh rr A L vrel (strict_move oa) (move o).
+Proof.
+  intros * R V x A' E. unfold strict_move, bind in E.
+  destruct (drop oa A) as [[u A1] | ] eqn:D; try discriminate.
+  destruct oa as [h | ].
+- destruct (vrel_known _ _ _ _ V) as [s H].
+  destruct (drop_inv _ _ _ _ _ H D) as (r & -> & LV & O & N).
+  assert (US: usable_status A (Owner r) = true) by (apply usable_status_intro; auto).
+  destruct (rel_kill _ _ _ _ _ _ _ R LV O N) as (R1 & LT1 & OLD).
+  follow (acquire_new _ (rel_bounded _ _ _ _ _ R1)) E.
+  destruct (vrel_usable _ _ _ _ _ V H US) as [-> | (h' & -> & T)].
+  + destruct (new_resource Owner C rh rr A1 L None 1%positive
+              (history A1 ++ EAcquire (next A1) (next A1) :: nil) R1)
+      as (R2 & LT & V2); auto. discriminate.
+    do 4 eexists. split; [reflexivity | ]. split; [exact R2 | ].
+    split; [eapply later_trans; eauto | ]. split; [apply respects_refl | exact V2].
+  + destruct (rel_status _ _ _ _ _ R _ _ _ T) as (s' & H' & (E1 & _ & E2) & LV').
+    specialize (E2 eq_refl). destruct s' as [r' | |]; try discriminate.
+    simpl in E1, LV'. subst r'.
+    pose proof (rel_inv _ _ _ _ _ R) as IL. pose proof (inv_bounded _ IL) as BL.
+    pose proof (move_ok _ _ _ BL H' LV') as E'.
+    destruct (rel_free _ _ _ _ _ R _ _ _ T eq_refl) as [FH FR]. simpl in FR.
+    destruct (rel_kept _ _ _ _ _ R) as [K1 K2].
+    match type of E' with _ = Ok (_, ?l) => set (L' := l) in * end.
+    assert (NH: h' <> next L) by (apply known_bound in H'; auto; intro; subst; positives).
+    assert (R': rel C rh rr A1 L').
+    { eapply rel_real; eauto. eapply safe_inv; [apply safe_move | exact IL | exact E'].
+      unfold L'; simpl; positives.
+      intros h2 s2 h2' T2. apply OLD in T2. destruct T2 as [T2 NE].
+      destruct (apart _ _ _ _ _ _ _ _ _ _ _ R T T2 NE) as [N1 N2].
+      destruct (rel_status _ _ _ _ _ R _ _ _ T2) as (s'' & X & _ & _).
+      apply known_bound in X; auto.
+      unfold L'; simpl. split; auto. rewrite !PTree.gso; auto.
+      intro; subst; positives. }
+    destruct (new_resource Owner C rh rr A1 L' (Some (next L)) (rr r)
+              (history A1 ++ EAcquire (next A1) (next A1) :: nil) R')
+      as (R2 & LT & V2); auto.
+    { intros h0 Q; inv Q. exists (Owner (rr r)). unfold L'; simpl.
+      rewrite PTree.gss. do 5 (split; [auto | ]). split.
+      - intros h2 s2 h2' T2 _ Q. apply OLD in T2. destruct T2 as [T2 NE].
+        destruct (apart _ _ _ _ _ _ _ _ _ _ _ R T T2 NE) as [_ N2]. congruence.
+      - intros _. split; auto. intro Q; apply K1 in Q; positives. }
+    do 4 eexists. split; [exact E' | ]. split; [exact R2 | ].
+    split; [eapply later_trans; eauto | ]. split; [ | exact V2].
+    unfold L'. split; [ | split]; simpl; auto.
+    * intros h0 K. rewrite !PTree.gso; auto. congruence.
+      apply K1 in K. intro; subst; positives.
+    * positives.
+- simpl in V. subst o. simpl in D. inv D. inv E. exists rh, rr, None, L. simpl.
+  auto using later_refl, respects_refl.
+Qed.
+
+(** *** Borrow *)
+
+(** A new abstract borrower of a known resource, standing for any handle that the
+  real state has for it. *)
+
+Lemma new_borrower: forall C rh rr A A' L h s o,
+  rel C rh rr A L -> (handles (own A))!h = Some s -> usable_status A s = true ->
+  own A' = set_handle (next A) (Borrower (status_resource s)) (own A) ->
   next A' = Pos.succ (next A) ->
-  live (own A') = live (own A) -> live (own L') = live (own L) ->
-  (handles (own A'))!(next A) = Some s ->
-  (handles (own L'))!(next L) = Some (rename rr s) ->
-  status_resource s = r ->
-  (exists h0 s0, (handles (own A))!h0 = Some s0 /\ usable_status A s0 = true
-                 /\ status_resource s0 = r) ->
-  (forall h, h <> next A -> (handles (own A))!h = None -> (handles (own A'))!h = None) ->
-  (forall h, h <> next A -> known A h -> known A' h) ->
-  (forall h s, (handles (own A'))!h = Some s -> Plt (status_resource s) (next A)) ->
-  (forall h s, h <> next A -> (handles (own A'))!h = Some s -> usable_status A' s = true ->
-     (handles (own A))!h = Some s
-     /\ (handles (own L'))!(rh h) = (handles (own L))!(rh h)) ->
-  rel (upd rh (next A) (next L)) rr A' L'
-  /\ later rh (upd rh (next A) (next L)) A A'
-  /\ vrel (upd rh (next A) (next L)) A' (Some (next A)) (Some (next L)).
+  (forall h', o = Some h' ->
+     (exists h0, tracks rh A h s h0)
+     /\ exists s', (handles (own L))!h' = Some s' /\ active s' = true
+                   /\ status_resource s' = rr (status_resource s)) ->
+  rel C (upd rh (next A) o) rr A' L /\ later rh (upd rh (next A) o) A A'
+  /\ vrel (upd rh (next A) o) A' (Some (next A)) o.
 Proof.
-  intros * R IL NX LA LL HA HL SR (h0 & s0 & H0 & US0 & SR0) NONE KN BND OLD.
-  assert (US: forall s, usable_status A' s = usable_status A s).
-  { intros. unfold usable_status, is_live. rewrite LA. auto. }
-  pose proof R as R0. destruct R0.
-  assert (LT: forall h s, (handles (own A))!h = Some s -> h <> next A).
-  { intros h s1 X Y. subst h. apply known_bound in X; auto. positives. }
-  assert (LT': forall h s, (handles (own A))!h = Some s -> usable_status A s = true ->
-               rh h <> next L).
-  { intros h s1 X Y Z. destruct (rel_status0 _ _ X Y) as [W _].
-    apply known_bound in W; [ | apply inv_bounded; auto]. rewrite Z in W. positives. }
-  split; [ | split].
-- constructor; auto.
-  + destruct rel_bounded0 as (B1 & B2 & B3). split; [ | split]; rewrite NX.
-    * intros h P. apply NONE. positives. apply B1. positives.
-    * intros r0 P. rewrite LA. apply B2. positives.
-    * intros h s1 X. apply BND in X. positives.
-  + intros h s1 X Y. destruct (peq h (next A)).
-    * subst h. rewrite HA in X. inv X. rewrite upd_same. split; auto.
-      rewrite LL, <- SR0. eapply rel_status0; eauto.
-    * destruct (OLD _ _ n X Y) as [X' Z]. rewrite upd_other, Z, LL by auto.
-      rewrite US in Y. auto.
-  + intros h1 h2 (s1 & X1 & Y1) (s2 & X2 & Y2) EQ. unfold upd in EQ.
-    destruct (peq h1 (next A)), (peq h2 (next A)); try congruence.
-    * destruct (OLD _ _ n X2 Y2) as [X' _]. rewrite US in Y2.
-      exfalso. eapply LT'; eauto.
-    * destruct (OLD _ _ n X1 Y1) as [X' _]. rewrite US in Y1.
-      exfalso. eapply LT'; eauto.
-    * destruct (OLD _ _ n X1 Y1) as [X1' _]. destruct (OLD _ _ n0 X2 Y2) as [X2' _].
-      rewrite US in Y1, Y2. apply rel_inj_handle0; auto; [exists s1 | exists s2]; auto.
-  + assert (Q: forall h s1, (handles (own A'))!h = Some s1 -> usable_status A' s1 = true ->
-               exists h' s', (handles (own A))!h' = Some s' /\ usable_status A s' = true
-                             /\ status_resource s' = status_resource s1).
-    { intros h s1 X Y. destruct (peq h (next A)).
-      - subst h. rewrite HA in X. inv X. exists h0, s0; auto.
-      - destruct (OLD _ _ n X Y) as [X' _]. rewrite US in Y. exists h, s1; auto. }
-    intros h1 h2 s1 s2 X1 Y1 X2 Y2 EQ.
-    destruct (Q _ _ X1 Y1) as (a & sa & P1 & P2 & P3).
-    destruct (Q _ _ X2 Y2) as (b & sb & Q1 & Q2 & Q3).
-    rewrite <- P3, <- Q3 in *. eapply rel_inj_resource0; eauto.
-- intros h K. assert (h <> next A).
-  { unfold known in K. destruct ((handles (own A))!h) eqn:X; try congruence. eauto. }
-  split; auto. intros (s1 & X & Y). destruct (OLD _ _ H X Y) as [X' _]. rewrite US in Y.
-  split. exists s1; auto. apply upd_other; auto.
-- simpl. split. unfold known. congruence. intros _. rewrite upd_same. auto.
+  intros * R H US O N NEW. pose proof (rel_bounded _ _ _ _ _ R) as (B1 & B2 & B3).
+  assert (UQ: forall s0, usable_status A' s0 = usable_status A s0)
+    by (intros; unfold usable_status; rewrite O; auto).
+  apply rel_new with (rr := rr) (s := Borrower (status_resource s)); auto.
+- unfold bounded. rewrite O, N. split; [ | split]; simpl.
+  + intros h0 P. rewrite PTree.gso. apply B1. positives. intro; subst; positives.
+  + intros r P. apply B2. positives.
+  + intros h0 s0 X. rewrite PTree.gsspec in X. destruct peq.
+    inv X. simpl. apply B3 in H. positives. apply B3 in X. positives.
+- rewrite O; simpl. apply PTree.gss.
+- rewrite O; simpl. intros h0 s0 NE X Y. rewrite PTree.gso in X by auto.
+  rewrite UQ in Y. auto.
+- unfold known; rewrite O; simpl. intros h0 K. rewrite PTree.gsspec. destruct peq; auto.
+  congruence.
+- intros h' E. destruct (NEW _ E) as ((h0 & T) & s' & P1 & P2 & P3).
+  destruct (rel_status _ _ _ _ _ R _ _ _ T) as (_ & _ & _ & LV).
+  split; [ | split; [ | split]]; simpl.
+  + exists s'. unfold backs; simpl. repeat split; auto; discriminate.
+  + intros h2 s2 h2' T2 [X | X] _ Q; try discriminate. symmetry in Q |- *.
+    eapply (rel_unique _ _ _ _ _ R) with (1 := T2); eauto.
+  + discriminate.
+  + intros r x P Q. destruct (rel_pin _ _ _ _ _ R _ _ P) as [_ PN]. eauto.
 Qed.
 
-Lemma sim_move: forall rh rr A L oa o,
-  rel rh rr A L -> vrel rh A oa o -> simulates rh rr A L vrel (move oa) (move o).
+Lemma borrow_inv: forall A h s x A', bounded A -> (handles (own A))!h = Some s ->
+  borrow (Some h) A = Ok (x, A') ->
+  usable_status A s = true /\ x = Some (next A)
+  /\ own A' = set_handle (next A) (Borrower (status_resource s)) (own A)
+  /\ next A' = Pos.succ (next A).
 Proof.
-  intros * R V x A' E. destruct oa as [h | ]; simpl in V.
-- destruct V as [K U]. unfold known in K.
-  destruct ((handles (own A))!h) as [s | ] eqn:H; try congruence.
-  assert (US: usable_status A s = true).
-  { unfold move, derive in E. rewrite H in E. unfold emit in E.
-    destruct (ostep _ _) eqn:S; try discriminate. eapply ok_usable; eauto. }
-  assert (OW: exists r, s = Owner r).
-  { unfold move, derive in E. rewrite H in E. unfold emit in E. simpl in E. rewrite H in E.
-    destruct s; try discriminate; eauto. }
-  destruct OW as [r ->].
-  destruct (usable_status_inv _ _ US) as [_ LV]. simpl in LV.
-  pose proof R as R0. destruct R0.
-  follow (move_ok _ _ _ rel_bounded0 H LV) E.
-  rewrite U by (exists (Owner r); auto).
-  destruct (rel_status0 _ _ H US) as [H' LV']. simpl in H', LV'.
-  pose proof (move_ok _ _ _ (inv_bounded _ rel_inv0) H' LV') as E'.
-  assert (NH: h <> next A) by (intro; subst h; apply known_bound in H; auto; positives).
-  assert (NH': rh h <> next L).
-  { intro Q. rewrite Q in H'. apply known_bound in H'; [positives | apply inv_bounded; auto]. }
-  exists (upd rh (next A) (next L)), rr. do 2 eexists. split; [exact E' | ].
-  eapply rel_add_handle with (s := Owner r); simpl; eauto.
-  + eapply safe_inv; [apply safe_move | | exact E']; auto.
-  + apply PTree.gss.
-  + apply PTree.gss.
-  + intros h0 N X. rewrite !PTree.gso; auto. congruence.
-  + unfold known; simpl. intros h0 N X. rewrite PTree.gso by auto.
-    rewrite PTree.gsspec. destruct peq; congruence.
-  + destruct rel_bounded0 as (B1 & B2 & B3). pose proof (B3 _ _ H).
-    intros h0 s0 X. rewrite !PTree.gsspec in X.
-    repeat destruct peq; try (inv X; auto; fail). eauto.
-  + intros h0 s0 N X Y. rewrite PTree.gso in X by auto. rewrite PTree.gsspec in X.
-    destruct (peq h0 h). inv X. discriminate Y.
-    assert (Y0: usable_status A s0 = true) by exact Y.
-    split; auto. rewrite !PTree.gso; auto.
-    * intro Q. apply n. apply rel_inj_handle0; auto; [exists s0 | exists (Owner r)]; auto.
-    * intro Q. destruct (rel_status0 _ _ X Y0) as [W _]. rewrite Q in W.
-      apply known_bound in W; [positives | apply inv_bounded; auto].
-- subst o. inv E. exists rh, rr, None, L. simpl. auto using later_refl.
-Qed.
-
-Lemma sim_borrow: forall rh rr A L oa o,
-  rel rh rr A L -> vrel rh A oa o -> simulates rh rr A L vrel (borrow oa) (borrow o).
-Proof.
-  intros * R V x A' E. destruct oa as [h | ]; simpl in V.
-- destruct V as [K U]. unfold known in K.
-  destruct ((handles (own A))!h) as [s | ] eqn:H; try congruence.
+  intros * B H E.
   assert (US: usable_status A s = true).
   { unfold borrow, derive in E. rewrite H in E. unfold emit in E.
     destruct (ostep _ _) eqn:S; try discriminate. eapply ok_usable; eauto 6. }
-  pose proof R as R0. destruct R0.
-  follow (borrow_ok _ _ _ rel_bounded0 H US) E.
-  rewrite U by (exists s; auto).
-  destruct (rel_status0 _ _ H US) as [H' LV'].
-  assert (US': usable_status L (rename rr s) = true).
-  { apply usable_status_inv in US. destruct US as [AC _].
-    apply usable_status_intro; destruct s; auto. }
-  pose proof (borrow_ok _ _ _ (inv_bounded _ rel_inv0) H' US') as E'.
-  exists (upd rh (next A) (next L)), rr. do 2 eexists. split; [exact E' | ].
-  eapply rel_add_handle with (s := Borrower (status_resource s)); simpl; eauto.
-  + eapply safe_inv; [apply safe_borrow | | exact E']; auto.
-  + apply PTree.gss.
-  + rewrite PTree.gss. destruct s; auto.
-  + intros h0 N X. rewrite PTree.gso; auto.
-  + unfold known; simpl. intros h0 N X. rewrite PTree.gso by auto. auto.
-  + destruct rel_bounded0 as (B1 & B2 & B3). pose proof (B3 _ _ H).
-    intros h0 s0 X. rewrite PTree.gsspec in X. destruct peq; [inv X; auto | eauto].
-  + intros h0 s0 N X Y. rewrite PTree.gso in X by auto.
-    assert (Y0: usable_status A s0 = true) by exact Y.
-    split; auto. rewrite PTree.gso; auto.
-    intro Q. destruct (rel_status0 _ _ X Y0) as [W _]. rewrite Q in W.
-    apply known_bound in W; [positives | apply inv_bounded; auto].
-- subst o. inv E. exists rh, rr, None, L. simpl. auto using later_refl.
+  follow (borrow_ok _ _ _ B H US) E. auto.
 Qed.
 
-(** *** Acquire *)
-
-Lemma sim_acquire: forall rh rr A L,
-  rel rh rr A L -> simulates rh rr A L vrel acquire acquire.
+Lemma sim_borrow: forall C rh rr A L oa o,
+  rel C rh rr A L -> vrel rh A oa o -> simulates C rh rr A L vrel (borrow oa) (borrow o).
 Proof.
-  intros * R x A' E. pose proof R as R0. destruct R0.
-  follow (acquire_ok _ rel_bounded0) E.
-  pose proof (acquire_ok _ (inv_bounded _ rel_inv0)) as E'.
-  destruct rel_bounded0 as (B1 & B2 & B3).
-  assert (B: bounded A) by (split; auto).
-  assert (OLD: forall h s, h <> next A -> (handles (own A))!h = Some s ->
-             active s = true ->
-             (PTree.set (next A) true (live (own A)))!(status_resource s) = Some true ->
-             usable_status A s = true
-             /\ (handles (own L))!(rh h) = Some (rename rr s)
-             /\ (live (own L))!(rr (status_resource s)) = Some true
-             /\ status_resource s <> next A
-             /\ rh h <> next L /\ rr (status_resource s) <> next L).
-  { intros h s N X AC LV. pose proof (B3 _ _ X) as P.
-    assert (NR: status_resource s <> next A) by (intro Q; rewrite Q in P; positives).
-    rewrite PTree.gso in LV by auto.
-    assert (Y: usable_status A s = true) by (apply usable_status_intro; auto).
-    destruct (rel_status0 _ _ X Y) as [W1 W2]. pose proof W1 as W3. pose proof W2 as W4.
-    apply known_bound in W1; [ | apply inv_bounded; auto].
-    apply live_bound in W2; [ | apply inv_bounded; auto].
-    repeat split; auto; intro Q; rewrite Q in *; positives. }
-  exists (upd rh (next A) (next L)), (upd rr (next A) (next L)).
-  do 2 eexists. split; [exact E' | ]. split; [ | split].
-- constructor.
-  + split; [ | split]; simpl.
-    * intros h P. rewrite PTree.gso. apply B1. positives. intro; subst; positives.
-    * intros r P. rewrite PTree.gso. apply B2. positives. intro; subst; positives.
-    * intros h s X. rewrite PTree.gsspec in X. destruct peq.
-      inv X. simpl. positives. apply B3 in X. positives.
-  + eapply safe_inv; [apply safe_acquire | | exact E']; auto.
-  + simpl. intros h s X Y. apply usable_status_inv in Y. destruct Y as [AC LV]. simpl in LV.
-    rewrite PTree.gsspec in X. destruct (peq h (next A)).
-    * inv X. simpl. rewrite !upd_same, !PTree.gss. auto.
-    * destruct (OLD _ _ n X AC LV) as (P1 & P2 & P3 & P4 & P5 & P6).
-      rewrite !upd_other, !PTree.gso by auto. split; auto.
-      rewrite P2. destruct s; simpl in *; rewrite upd_other; auto.
-  + intros h1 h2 (s1 & X1 & Y1) (s2 & X2 & Y2) EQ. simpl in X1, X2.
-    apply usable_status_inv in Y1. destruct Y1 as [AC1 LV1]. simpl in LV1.
-    apply usable_status_inv in Y2. destruct Y2 as [AC2 LV2]. simpl in LV2.
-    rewrite PTree.gsspec in X1, X2. unfold upd in EQ.
-    destruct (peq h1 (next A)), (peq h2 (next A)); try congruence.
-    * destruct (OLD _ _ n X2 AC2 LV2) as (_ & _ & _ & _ & P5 & _). congruence.
-    * destruct (OLD _ _ n X1 AC1 LV1) as (_ & _ & _ & _ & P5 & _). congruence.
-    * destruct (OLD _ _ n X1 AC1 LV1) as (P1 & _).
-      destruct (OLD _ _ n0 X2 AC2 LV2) as (Q1 & _).
-      apply rel_inj_handle0; auto; [exists s1 | exists s2]; auto.
-  + simpl. intros h1 h2 s1 s2 X1 Y1 X2 Y2 EQ.
-    apply usable_status_inv in Y1. destruct Y1 as [AC1 LV1]. simpl in LV1.
-    apply usable_status_inv in Y2. destruct Y2 as [AC2 LV2]. simpl in LV2.
-    rewrite PTree.gsspec in X1, X2.
-    destruct (peq h1 (next A)), (peq h2 (next A)).
-    * congruence.
-    * inv X1. simpl in *. destruct (OLD _ _ n X2 AC2 LV2) as (_ & _ & _ & P4 & _ & P6).
-      rewrite upd_same, upd_other in EQ by auto. congruence.
-    * inv X2. simpl in *. destruct (OLD _ _ n X1 AC1 LV1) as (_ & _ & _ & P4 & _ & P6).
-      rewrite upd_same, upd_other in EQ by auto. congruence.
-    * destruct (OLD _ _ n X1 AC1 LV1) as (P1 & _ & _ & P4 & _).
-      destruct (OLD _ _ n0 X2 AC2 LV2) as (Q1 & _ & _ & Q4 & _).
-      rewrite !upd_other in EQ by auto.
-      exact (rel_inj_resource0 _ _ _ _ X1 P1 X2 Q1 EQ).
-- intros h K.
-  assert (N: h <> next A).
-  { intro; subst h. apply K. apply B1. apply Ple_refl. }
-  split. unfold known; simpl. rewrite PTree.gso; auto.
-  intros (s & X & Y). simpl in X. rewrite PTree.gso in X by auto.
-  apply usable_status_inv in Y. destruct Y as [AC LV]. simpl in LV.
-  destruct (OLD _ _ N X AC LV) as (P1 & _). split. exists s; auto. apply upd_other; auto.
-- simpl. split. unfold known; simpl. rewrite PTree.gss. congruence.
-  intros _. rewrite upd_same. auto.
+  intros * R V x A' E. destruct oa as [h | ].
+- destruct (vrel_known _ _ _ _ V) as [s H].
+  destruct (borrow_inv _ _ _ _ _ (rel_bounded _ _ _ _ _ R) H E) as (US & -> & O & N).
+  destruct (vrel_usable _ _ _ _ _ V H US) as [-> | (h' & -> & T)].
+  + destruct (new_borrower _ _ _ _ _ _ _ _ None R H US O N) as (R2 & LT & V2).
+    discriminate.
+    do 4 eexists. split; [reflexivity | ]. eauto using respects_refl.
+  + destruct (rel_status _ _ _ _ _ R _ _ _ T) as (s' & H' & BK & LV).
+    pose proof (rel_inv _ _ _ _ _ R) as IL. pose proof (inv_bounded _ IL) as BL.
+    pose proof (borrow_ok _ _ _ BL H' (backs_usable _ _ _ _ BK LV)) as E'.
+    destruct (rel_kept _ _ _ _ _ R) as [K1 K2].
+    match type of E' with _ = Ok (_, ?l) => set (L' := l) in * end.
+    assert (R': rel C rh rr A L').
+    { eapply rel_real; eauto. eapply safe_inv; [apply safe_borrow | exact IL | exact E'].
+      unfold L'; simpl; positives.
+      intros h2 s2 h2' T2. destruct (rel_status _ _ _ _ _ R _ _ _ T2) as (s'' & X & _ & _).
+      apply known_bound in X; auto. unfold L'; simpl. split; auto.
+      apply PTree.gso. intro; subst; positives. }
+    destruct (new_borrower _ _ _ _ _ _ _ _ (Some (next L)) R' H US O N) as (R2 & LT & V2).
+    { intros h0 Q; inv Q. split; eauto. destruct BK as (Q1 & _).
+      exists (Borrower (status_resource s')). unfold L'; simpl.
+      rewrite PTree.gss. auto. }
+    do 4 eexists. split; [exact E' | ]. split; [exact R2 | ]. split; [exact LT | ].
+    split; [ | exact V2]. unfold L'. split; [ | split]; simpl; auto.
+    * intros h0 K. apply PTree.gso. apply K1 in K. intro; subst; positives.
+    * positives.
+- simpl in V. subst o. inv E. exists rh, rr, None, L. simpl.
+  auto using later_refl, respects_refl.
 Qed.
 
-(** ** Simulation of calls and variable updates *)
+(** ** Simulation of calls to primitives *)
 
-Lemma sim_weaken: forall X Y (Q Q': result_rel X Y) rh rr A L ma m,
-  simulates rh rr A L Q ma m -> (forall r a x y, Q r a x y -> Q' r a x y) ->
-  simulates rh rr A L Q' ma m.
-Proof.
-  intros * S W x A' E. destruct (S _ _ E) as (a & b & c & d & P1 & P2 & P3 & P4).
-  exists a, b, c, d; auto.
-Qed.
-
-Lemma sim_use_all: forall la l, forall rh rr A L,
-  rel rh rr A L -> Forall2 (vrel rh A) la l ->
-  simulates rh rr A L any (use_all la) (use_all l).
+Lemma sim_use_all: forall C la l, forall rh rr A L,
+  rel C rh rr A L -> Forall2 (vrel rh A) la l ->
+  simulates C rh rr A L any (use_all la) (use_all l).
 Proof.
   induction la; intros l rh rr A L R F; inv F; simpl.
 - apply sim_ret; auto. exact I.
@@ -578,13 +829,30 @@ Proof.
   intros. apply IHla; auto. eapply vrel_list_later; eauto.
 Qed.
 
+(** [pass], with strict moves. *)
+
+Fixpoint strict_pass (ml: list pmode) (hl: list (option handle)) : M (list (option handle)) :=
+  match ml, hl with
+  | m :: ml', h :: hl' =>
+      bind
+        match m with
+        | PIgnore => ret None
+        | PBorrow => bind (use h) (fun _ => ret h)
+        | PMove => strict_move h
+        | PDrop => bind (drop h) (fun _ => ret None)
+        end (fun h' =>
+      bind (strict_pass ml' hl') (fun rest => ret (h' :: rest)))
+  | _, _ => ret nil
+  end.
+
 Definition vrel_list : result_rel (list (option handle)) (list (option handle)) :=
   fun rh A => Forall2 (vrel rh A).
 
-Lemma sim_pass: forall ml la l rh rr A L,
-  rel rh rr A L -> Forall2 (vrel rh A) la l ->
-  simulates rh rr A L vrel_list (pass ml la) (pass ml l).
+Lemma sim_pass: forall C ml la l rh rr A L,
+  rel C rh rr A L -> Forall2 (vrel rh A) la l ->
+  simulates C rh rr A L vrel_list (strict_pass ml la) (pass ml l).
 Proof.
+  intros C.
   assert (NIL: forall rh A, vrel_list rh A nil nil) by (constructor).
   induction ml as [ | m ml]; intros la l rh rr A L R F; simpl.
   apply sim_ret; auto.
@@ -607,9 +875,9 @@ Proof.
   induction F; intros [ | n]; simpl; auto.
 Qed.
 
-Lemma sim_produce: forall r la l rh rr A L,
-  rel rh rr A L -> Forall2 (vrel rh A) la l ->
-  simulates rh rr A L vrel (produce r la) (produce r l).
+Lemma sim_produce: forall C r la l rh rr A L,
+  rel C rh rr A L -> Forall2 (vrel rh A) la l ->
+  simulates C rh rr A L vrel (produce r la) (produce r l).
 Proof.
   intros. destruct r; simpl.
 - apply sim_ret; simpl; auto.
@@ -620,7 +888,7 @@ Qed.
 
 (** Variable maps. *)
 
-Definition erel (rh: handle -> handle) (A: ledger) (Ea E: penv) : Prop :=
+Definition erel (rh: handle -> option handle) (A: ledger) (Ea E: penv) : Prop :=
   forall p, vrel rh A (lookup Ea p) (lookup E p).
 
 Lemma erel_later: forall rh rh' A A' Ea E,
@@ -711,10 +979,14 @@ Proof.
   destruct (first_handle Ea l) as [h | ] eqn:F; simpl.
 - destruct (first_handle_some _ _ _ F) as (p & I & P).
   pose proof (X p) as V. rewrite P in V. destruct V as [K U]. split; auto.
-  intros US. apply first_handle_same; eauto.
-  intros q J. specialize (S q J). pose proof (X q) as W.
-  destruct (lookup Ea q) as [h' | ]; simpl in S, W; auto.
-  apply proj_sumbool_true in S. subst h'. right; apply W; auto.
+  intros US.
+  assert (ALL: forall q, In q l -> lookup E q = None \/ lookup E q = rh h).
+  { intros q J. specialize (S q J). pose proof (X q) as W.
+    destruct (lookup Ea q) as [h' | ]; simpl in S, W; auto.
+    apply proj_sumbool_true in S. subst h'. right; apply W; auto. }
+  destruct (rh h) as [h' | ].
+  + apply first_handle_same; auto. exists p; auto.
+  + apply first_handle_none. intros q J. destruct (ALL q J); auto.
 - apply first_handle_none. intros p I. pose proof (X p) as V.
   rewrite (first_handle_none_inv _ _ F p I) in V. exact V.
 Qed.
@@ -727,31 +999,39 @@ Proof.
   apply andb_true_iff in S; destruct S; auto using vrel_handle_of.
 Qed.
 
+(** Storing into a field leaves the handle of the structure alone if the stored
+  value is not tracked. So the abstract handles must already agree. *)
+
 Lemma erel_assign_place: forall rh A Ea E e a1 a2,
   erel rh A Ea E -> single Ea a2 = true ->
+  (forall h id, handle_of Ea a2 = Some h -> var_base a1 = Some (PVar id) ->
+     (exists ty, a1 = Evar id ty)
+     \/ lookup Ea (PVar id) = None \/ lookup Ea (PVar id) = Some h) ->
   erel rh A (assign_place Ea e a1 a2) (assign_place E e a1 a2).
 Proof.
-  intros * X S. pose proof (vrel_handle_of _ _ _ _ _ X S) as V.
+  intros * X S OK. pose proof (vrel_handle_of _ _ _ _ _ X S) as V.
   unfold assign_place.
-  assert (FIELD: forall id, erel rh A
-     match e!id with
-     | Some _ => match handle_of Ea a2 with Some h => set_var id (Some h) Ea | None => Ea end
-     | None => Ea end
-     match e!id with
-     | Some _ => match handle_of E a2 with Some h => set_var id (Some h) E | None => E end
-     | None => E end).
-  { intros id. destruct (e!id); auto.
-    destruct (handle_of Ea a2) as [ha | ]; simpl in V.
-    - destruct (handle_of E a2) as [h | ] eqn:HE.
-      + apply erel_set_var; auto.
-      + (* the abstract handle is unusable, and constrains nothing *)
-        destruct V as [K U]. intros [i | i]; simpl. apply (X (PTemp i)).
-        rewrite PTree.gsspec. destruct peq. 2: apply (X (PVar i)).
-        split; auto. intros US. specialize (U US). discriminate.
-    - rewrite V. auto. }
+  assert (FIELD: forall id, (forall h, handle_of Ea a2 = Some h ->
+       lookup Ea (PVar id) = None \/ lookup Ea (PVar id) = Some h) ->
+     erel rh A
+     match handle_of Ea a2 with Some h => set_var id (Some h) Ea | None => Ea end
+     match handle_of E a2 with Some h => set_var id (Some h) E | None => E end).
+  { intros id F. destruct (handle_of Ea a2) as [ha | ]; [ | rewrite V; auto].
+    destruct (handle_of E a2) as [h | ] eqn:HE. apply erel_set_var; auto.
+    destruct V as [K U]. intros [i | i]; simpl. apply (X (PTemp i)).
+    rewrite PTree.gsspec. destruct peq. 2: apply (X (PVar i)).
+    subst i. pose proof (X (PVar id)) as W. simpl in W. split; auto. intros US.
+    destruct (F _ eq_refl) as [Q | Q]; simpl in Q; rewrite Q in W.
+    rewrite W; auto. apply W; auto. }
   destruct a1; simpl; auto.
 - destruct (e!i); auto using erel_set_var.
-- destruct (var_base a1) as [[] | ]; auto.
+- destruct (var_base a1) as [[ | id] | ] eqn:B; auto.
+  destruct (e!id); auto. specialize (FIELD id).
+  assert (Y: forall h, handle_of Ea a2 = Some h ->
+       lookup Ea (PVar id) = None \/ lookup Ea (PVar id) = Some h).
+  { intros h Q. destruct (OK h id Q) as [[ty Z] | Z]; auto. discriminate. }
+  specialize (FIELD Y).
+  destruct (handle_of Ea a2), (handle_of E a2); auto.
 Qed.
 
 Lemma erel_deliver: forall rh A sg Ea E e al oa o,
