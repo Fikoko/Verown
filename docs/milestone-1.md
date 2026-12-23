@@ -1,0 +1,172 @@
+# Milestone 1 design
+
+**Status: draft. No statement here has been formalized in Rocq.** Facts about
+CompCert were read from the v3.18 sources; facts about Canon-C from commit
+`6b1a8d4`.
+
+Milestone 1 takes one small API and answers three questions about it: how its
+ownership annotations reach Clight, what the checker proves, and what survives
+compilation.
+
+## 1. Ownership errors are not all stuck states
+
+A tempting shortcut is to say that every ownership error is a stuck state in
+Clight, so that proving "accepted programs do not get stuck" is enough. That is
+false:
+
+| Error | Stuck in Clight? |
+|---|---|
+| Freeing a block twice | Yes. `extcall_free_sem` must load the block's size header, and that load fails after the first `free`. |
+| Reading or writing freed memory | Yes. The block has no permissions left. |
+| Comparing a dangling pointer, even with `NULL` | Yes. `Cop.v` requires the pointer to be (weakly) valid. |
+| Using a pointer after moving it, while the block is live | **No.** A move is an ordinary copy, and both copies work. |
+| Holding or copying a dangling borrow | **No.** Only accessing or comparing it is stuck. |
+| Using a resource after returning it to a pool or arena | **No, in general.** The underlying block is still allocated. |
+| Dropping twice through an API that nulls its pointer | **No.** The second drop does nothing. |
+
+So "moved" has to be a notion of its own, which Clight's state does not contain.
+
+## 2. The theorems
+
+### Ghost ownership state
+
+Pair each Clight state with a ghost state recording, for each resource, whether
+it is owned, moved or dropped, and for each borrow, which resource it came from.
+The ghost state only observes: it never changes what the Clight program does. An
+execution **violates** the discipline when it
+
+- uses a resource through a pointer that has been moved from,
+- drops a resource that is already moved or dropped, or
+- uses a borrow whose resource has been dropped.
+
+"Uses" means reads or writes through it, compares it, or passes it to a function
+that expects a live pointer. Merely holding a stale pointer is not a violation.
+
+### Theorem A: the discipline holds
+
+> If `verown p = Accept`, no execution of `p` in Clight, observed with ghost
+> state, reaches a violation.
+
+This is the main theorem. It is about source programs, and it covers all three
+errors, including those that are not stuck states.
+
+### Theorem B: the memory-level consequence
+
+> If `verown p = Accept`, and every drop in `p` ends in `free`, then no execution
+> of `p` gets stuck by freeing or accessing a block that a tracked drop has
+> already freed.
+
+B should follow from A once the ghost state is related to CompCert's memory. It
+does **not** say that `p` never gets stuck: an accepted program may still divide
+by zero or run off the end of an array.
+
+### What compilation preserves
+
+CompCert's refinement theorem, `transf_c_program_is_refinement`, says that *if no
+behavior of the source goes wrong*, every behavior of the compiled code is a
+behavior of the source. Two consequences:
+
+1. **It needs whole-program safety, not just B.** One unrelated undefined behavior
+   voids the hypothesis. The honest statement is conditional:
+
+   > If `verown p = Accept` **and** `p` is otherwise free of undefined behavior
+   > (shown by another tool), the compiled program does not go wrong.
+
+   Verown discharges part of that hypothesis; it does not replace it.
+2. **Theorem A itself is not carried.** CompCert preserves observable events, and
+   moves are not observable. A remains a fact about the source.
+
+There is also a gap in levels. CompCert's published theorems start from CompCert
+C, not Clight. A result about Clight needs either the later passes' proofs composed
+from `Clight.semantics2`, or a link back through `SimplExpr` and `SimplLocals`.
+Both rely on non-commercial files, so this part stays separate and optional (see
+[dependencies](dependencies.md)).
+
+## 3. The annotations do not reach Clight
+
+In Canon-C, the annotations are macros that expand to their argument:
+
+```c
+#define owned(T) T
+#define borrowed(T) T
+#define moved(T) T
+#define dropped(T) T
+```
+
+The preprocessor erases them, so the Clight program contains no trace of them.
+Options:
+
+1. **A specification file**, listing each function's ownership signature by name
+   and given to the analyzer beside the Clight program. It is simple and needs no
+   change to C code, but can drift from the headers.
+2. **Alternative macro definitions** for analysis builds that leave something
+   CompCert keeps. Whether anything usable survives in Clight is to be checked.
+3. **Wrapper types** (`owned_T`, `borrowed_T`). These are real structs, so they do
+   survive, but only code that uses them is covered.
+
+**Proposal: option 1 for milestone 1**, using functions generated for wrapper
+types. A generator from headers can come later. The specification is part of what
+must be trusted: the theorem is relative to it.
+
+## 4. The first API
+
+**Proposal:** Canon-C's `DEFINE_OWNED(T)` and `DEFINE_BORROWED(T)` in
+`core/ownership.h`, for one struct type, with `mem_alloc` and `mem_free`. It is
+small, and has one function for each notion:
+
+| Function | Meaning for the checker |
+|---|---|
+| `owned_T_wrap(ptr)` | The wrapper takes ownership; `ptr` is moved from |
+| `owned_T_unwrap(o)` | Ownership moves to the result; `o` is moved from |
+| `owned_T_borrow(o)` | The result borrows from `o` |
+| `owned_T_drop(o, free_fn)` | The resource is dropped; earlier borrows die |
+| `borrowed_T_from(ptr)`, `borrowed_T_get(b)` | The result borrows from the same resource |
+
+Expected verdicts:
+
+| Program | Verdict | Without the checker |
+|---|---|---|
+| wrap, borrow, read, drop | Accept | Runs correctly |
+| wrap, unwrap, free the result | Accept | Runs correctly |
+| wrap `p`, then write through `p` | Reject | Well defined in C, so other tools may say nothing |
+| unwrap twice | Reject | Canon-C's run-time guard fires, if enabled |
+| drop twice | Reject | Second drop does nothing, as the pointer was nulled |
+| borrow, drop, read the borrow | Reject | Stuck: use after free |
+| wrap `p`, drop, `mem_free(p)` | Reject | Stuck: double free |
+
+Rows 3 and 5 are why Theorem A is needed: neither is a stuck state.
+
+Deliberately left out: loops that move resources, resources stored in other
+structures, `realloc`, arenas and pools, and separate compilation.
+
+## 5. Limits of the model
+
+- **`malloc` never fails.** In CompCert's semantics it always returns a fresh
+  block, so results say nothing about code reached only when it returns `NULL`.
+  The checker should still require sound handling of that branch.
+- **Only `malloc` and `free` are built in.** `realloc`, `calloc` and other external
+  functions have unspecified semantics, so each needs an assumption.
+- **`owned_T_drop` calls through a function pointer.** The checker must know the
+  target; milestone 1 can require a named function.
+- **C to Clight is not covered.** The theorem is about the Clight program the
+  checker is given. Preprocessing and parsing remain trusted.
+
+## 6. Open questions
+
+1. Is Clight the right level, or CompCert C? Clight has pure expressions, which
+   makes analysis simpler, but adds distance from the source.
+2. Should ghost state be a separate monitor, as above, or an instrumented copy of
+   the semantics with an erasure proof?
+3. Is dropping twice through a nulling API an error? The table says yes, but
+   Canon-C documents some free functions as safe to call on an empty value.
+4. Is a borrow invalidated by *moving* its owner, or only by dropping it? The
+   definition above says only by dropping, which is more permissive than Rust.
+
+## 7. Done means
+
+- [ ] Ghost state and violations defined in Rocq over `Clight.semantics2`
+- [ ] Specification format defined
+- [ ] Checker runs on every program in the table with the expected verdict
+- [ ] Theorem A proved for the supported subset, with no `Admitted`
+- [ ] Theorem B proved for the same subset
+- [ ] `Print Assumptions` output recorded in the repository

@@ -1,0 +1,64 @@
+# Dependencies and licenses
+
+**Status: planned dependencies. Nothing is imported or vendored yet.** License
+terms were read from CompCert v3.18's `LICENSE` file and file headers. This is an
+engineering record, not legal advice.
+
+CompCert as a whole is under the INRIA Non-Commercial License. Some files are
+dual-licensed under the LGPL, version 2.1 or later. Verown's core must import only
+those.
+
+## Core: definitions, checker, Theorems A and B
+
+| Files | License |
+|---|---|
+| `cfrontend/Clight.v`, `Cop.v`, `Ctypes.v` | LGPL 2.1+ or INRIA Non-Commercial |
+| `common/`, `lib/` | LGPL 2.1+ or INRIA Non-Commercial |
+| `Archi.v`, `Builtins1.v` for the target | LGPL 2.1+ or INRIA Non-Commercial |
+| `export/Clightdefs.v`, `Ctypesdefs.v`, to load `clightgen` output | LGPL 2.1+ or INRIA Non-Commercial |
+| Flocq (bundled in `flocq/`), needed by `lib/Floats.v` | **LGPL 3+** |
+| Rocq 9.0 to 9.2, the range CompCert 3.18 accepts, and its standard library | To be recorded |
+
+Following the `Require` lines from `Clight.v` and `Clightdefs.v` (x86_64) reached
+only files whose headers name the LGPL. Flocq is version **3** or later, so the
+core's dependencies are not all "2.1 or later".
+
+## Optional: results about compiled code
+
+| Files | License |
+|---|---|
+| `driver/Compiler.v`, `driver/Complements.v` | INRIA Non-Commercial **only** |
+| `cfrontend/SimplExpr.v`, `SimplLocals.v` | INRIA Non-Commercial **only** |
+| The remaining compiler passes and their proofs | Mostly INRIA Non-Commercial only |
+
+This belongs in a separate directory with its own build target. The core must
+build without it.
+
+## External tool: `clightgen`
+
+`clightgen` turns C source into a Clight program in Rocq syntax. Its own sources in
+`export/` are dual-licensed, but it calls `SimplExpr` and `SimplLocals`, which are
+not. The built tool should therefore be treated as **non-commercial**: run as a
+separate program, never shipped with Verown.
+
+An analyzer usable commercially would need another route from C to Clight, or a
+CompCert license from AbsInt.
+
+## Installing CompCert
+
+The full opam package, `coq-compcert`, installs the non-commercial files too.
+Depending on it does not by itself keep the core within the LGPL files.
+
+## Rules
+
+1. Core files never import from the optional part.
+2. No CompCert file is copied in without its header and an entry here.
+3. Every new dependency is added here in the same commit.
+
+## Open questions
+
+- [ ] Verown's own license
+- [ ] How to obtain only the LGPL files: vendored subset, or a check on imports
+- [ ] Confirmation from the CompCert developers of the LGPL reading above
+- [ ] Whether using `clightgen` here needs confirmation of its own
+- [ ] What an extracted OCaml binary contains, and what the LGPL then requires
