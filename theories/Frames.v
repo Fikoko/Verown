@@ -284,7 +284,8 @@ Record well_called (fd: fundef) (sg: fsig) (vargs: list val) (m: mem) : Prop := 
   co_memory: confined T P m;
   co_tracked: forall b, T b -> Mem.valid_block m b /\ ~ P b;
   co_private: forall b, P b -> Mem.valid_block m b;
-  co_globals: forall id b, Genv.find_symbol ge id = Some b -> ~ T b /\ ~ P b;
+  co_globals: forall id b, Genv.find_symbol ge id = Some b ->
+    Mem.valid_block m b /\ ~ T b /\ ~ P b;
   co_args: forall i b o, nth_error vargs i = Some (Vptr b o) -> Mem.valid_block m b;
   co_target: forall n, sig_out sg = Some n ->
     exists b targs tres cc ty a, nth_error vargs n = Some (Vptr b Ptrofs.zero) /\ P b
@@ -313,7 +314,7 @@ Record respects_pointers (sg: fsig) (vargs: list val) (m: mem) (v: val) (m': mem
 End CONTRACT.
 
 Definition honest_function (ge: genv) (fd: fundef) (sg: fsig) : Prop :=
-  forall T P k vargs m v m',
+  forall T P k vargs m v m', is_call_cont k ->
     run_to ge k (Callstate fd vargs k m) (Returnstate v k m') ->
     well_called ge T P fd sg vargs m -> respects_pointers T P sg vargs m v m'.
 

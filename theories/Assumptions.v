@@ -1,6 +1,6 @@
 (** Prints every axiom the main theorems rely on. *)
 
-From Verown Require Import Ownership ClightMonitor Checker Tool Escape Primitives.
+From Verown Require Import Ownership ClightMonitor Checker Tool Escape Primitives Bodies.
 
 Print Assumptions no_use_after_move.
 Print Assumptions nothing_after_drop.
@@ -15,3 +15,4 @@ Print Assumptions nothing_escapes.
 Print Assumptions no_access_after_release.
 Print Assumptions report_no_access.
 Print Assumptions only_malloc_free_honest.
+Print Assumptions bodies_honest.

@@ -1,8 +1,7 @@
 (** * [malloc] and [free] respect their signatures
 
   [Escape] assumes that primitives are [honest]. For [malloc] and [free], as CompCert
-  defines them, this is a theorem. For other primitives, such as Canon-C's wrappers, it
-  remains an assumption about their code. *)
+  defines them, this is a theorem. [Bodies] proves it for primitives that have a body. *)
 
 From compcert Require Import Coqlib Maps AST Integers Values Memory Memdata Globalenvs Events.
 From compcert Require Import Smallstep Ctypes Cop Clight.
@@ -30,7 +29,7 @@ Qed.
 Theorem malloc_honest: forall ge targs tres cc,
   honest_function ge (External EF_malloc targs tres cc) malloc_sig.
 Proof.
-  intros ge targs tres cc T P k vargs m v m' R C.
+  intros ge targs tres cc T P k vargs m v m' _ R C.
   apply external_run in R. destruct R as (t & X). simpl in X. inv X.
   match goal with Y: Mem.alloc _ _ _ = _ |- _ => rename Y into AL end.
   match goal with Y: Mem.store _ _ _ _ _ = _ |- _ => rename Y into ST end.
@@ -61,7 +60,7 @@ Qed.
 Theorem free_honest: forall ge targs tres cc,
   honest_function ge (External EF_free targs tres cc) free_sig.
 Proof.
-  intros ge targs tres cc T P k vargs m v m' R C.
+  intros ge targs tres cc T P k vargs m v m' _ R C.
   apply external_run in R. destruct R as (t & X). simpl in X.
   assert (E: v = Vundef
     /\ (forall b, Mem.valid_block m b -> Mem.valid_block m' b)

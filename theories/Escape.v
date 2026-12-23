@@ -646,7 +646,7 @@ Proof.
 - eapply w_memory; eauto.
 - intros b T. destruct (w_tracked _ _ _ _ _ W _ T). split; auto. intros (d' & id & X). congruence.
 - intros b (d' & id & X). eapply w_homes; eauto. congruence.
-- intros id b X. eapply globals_public; eauto.
+- intros id b X. split. eapply w_globals; eauto. eapply globals_public; eauto.
 - intros i b o N. destruct (eval_arg _ _ _ _ _ _ EV _ _ N) as (aj & ty & v1 & _ & _ & EX & CV).
   apply cast_ptr in CV. eapply (proj1 (eval_valid sp ge L B H m K d f e le E W F)); eauto.
 - intros n SO. destruct (out_target _ SO) as (id & b & ty & att & _ & EB & HI & N & NT).
@@ -980,7 +980,7 @@ Proof.
     inv IN.
     * (* from the primitive itself *)
       assert (RP: respects_pointers (tracked B) (private H) sg vargs m v m0)
-        by (match goal with X: honest_function _ _ _ |- _ => eapply X; eauto end).
+        by (match goal with X: honest_function _ _ _ |- _ => eapply X; eauto; exact I end).
       assert (Y: let B' := learned L r' v B in
         world B' H m0 (Kcall None f0 e0 (set_opttemp optid0 v le0) k0)
         /\ frame_ok L B' H m0 (length fl) f0 e0 (set_opttemp optid0 v le0) (set_opt optid0 r' E1)

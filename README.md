@@ -67,7 +67,7 @@ machine-checked theorem about the analyzer:
 The theorem is about the Clight program and is only as good as the part of the
 ownership specification that it trusts. Signatures of primitives such as `free` are
 trusted, and so is that such functions keep no copies of the pointers they get, which is
-proved for `malloc` and `free`. Signatures of other functions are checked against their bodies. The translation from C to Clight stays
+proved for `malloc`, `free` and Canon-C's ownership wrappers. Signatures of other functions are checked against their bodies. The translation from C to Clight stays
 trusted, and so do the parts of the command-line tool [around the checker](docs/command-line.md#what-is-trusted).
 [The design](docs/milestone-1.md) explains these limits, and what does and does
 not carry over to compiled code.
@@ -82,6 +82,7 @@ not carry over to compiled code.
 - [x] Functions checked one at a time against their signatures
 - [x] Extraction to OCaml and a command-line tool
 - [x] Proof that tracked pointers cannot escape the checker's view
+- [x] Proof, from their code, that Canon-C's ownership wrappers keep no copies of pointers
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs
@@ -101,6 +102,7 @@ This is expected to take years, not months.
 | [`Provenance.v`](theories/Provenance.v), [`Frames.v`](theories/Frames.v) | Where pointer values come from, and what is known about them in memory and in the running functions |
 | [`Escape.v`](theories/Escape.v) | Proof that no pointer to a tracked resource escapes, so that no accepted program accesses the memory of a released one |
 | [`Primitives.v`](theories/Primitives.v) | Proof that `malloc` and `free` meet the assumption that `Escape.v` makes |
+| [`Runs.v`](theories/Runs.v), [`Bodies.v`](theories/Bodies.v) | A check of the bodies of trusted functions, and the proof that those it accepts keep no copies of tracked pointers |
 | [`Tool.v`](theories/Tool.v) | What the command-line tool computes, and the proof that its verdict is sound |
 | [`cli/`](cli) | The extraction to OCaml, and the file readers and printer around the checker |
 | [`Examples.v`](theories/Examples.v), [`CheckerExamples.v`](theories/CheckerExamples.v) | Small hand-written examples, for the monitor and for the checker |

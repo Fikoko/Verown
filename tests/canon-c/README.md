@@ -6,6 +6,8 @@
 | `wrappers.v` | Clight generated from it. Do not edit; see `generate.sh` |
 | `CheckWrappers.v` | The checker's verdicts, with signatures trusted for every function that is called |
 | `CheckFunctions.v` | The same with only `malloc`, `free` and the wrappers trusted, and the other functions checked |
+| `CheckBodies.v` | Proof that the wrappers keep no copies of the pointers they get |
+| `leaks.c`, `leaks.v` | Bad wrappers, which that check must reject, and the Clight generated from them. They use no code of Canon-C |
 
 `wrappers.v` was generated with CompCert 3.18's `clightgen` for x86_64 Linux, from
 Canon-C commit `6b1a8d4ee119e9be0159fbd64df3ce4dbd543c35`. It says version 3.17

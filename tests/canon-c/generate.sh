@@ -1,5 +1,5 @@
 #!/bin/sh
-# Regenerate wrappers.v from wrappers.c.
+# Regenerate wrappers.v from wrappers.c, and leaks.v from leaks.c.
 #
 # Needs clightgen from CompCert 3.18, which is licensed for non-commercial use
 # only (see docs/dependencies.md), and a checkout of Canon-C. Building Verown does
@@ -13,3 +13,4 @@ set -eu
 cd "$(dirname "$0")"
 "${CLIGHTGEN:-clightgen}" -fstruct-passing ${CLIGHTGEN_FLAGS:-} \
   -I "${CANON_C:?set CANON_C to a checkout of Canon-C}" -o wrappers.v wrappers.c
+"${CLIGHTGEN:-clightgen}" -fstruct-passing ${CLIGHTGEN_FLAGS:-} -o leaks.v leaks.c

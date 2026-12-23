@@ -117,8 +117,9 @@ right. [The design](milestone-1.md) explains what that covers. In particular:
 
 `report_no_access` adds that no statement accesses the memory of a released resource, even
 through a copy of the pointer that nobody tracked. It needs more from the functions marked
-`trust`: they must not keep copies of tracked pointers. That is proved for `malloc` and `free`,
-and [assumed for all others](milestone-1.md#nothing-escapes).
+`trust`: they must not keep copies of tracked pointers. That is proved for `malloc` and `free`.
+For functions with a body it [can be checked in Rocq](milestone-1.md#trusted-bodies), but the
+tool does not do that yet, so there it is an assumption.
 
 **Rejected** does not mean that the program is wrong. The checker handles a small part of C:
 no `switch` or `goto`, no tracked pointers in global variables or on the heap, and none in a
