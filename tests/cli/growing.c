@@ -93,6 +93,30 @@ void bad_share(vec *v, vec *w) { free(v->items); v->items = w->items; v->len = w
 /* Moves the items of a vector that it only borrows. */
 int bad_first(vec *v) { push(v, 0); return v->items[0]; }
 
+/* Writes to the items from before the vector grew. */
+_Bool bad_push_old(vec *v, int x)
+{
+  int *old = v->items;
+  if (v->len >= v->cap && !grow(v, v->len + 1)) return 0;
+  old[v->len++] = x;
+  return 1;
+}
+
+/* Reads the old items if realloc has moved them. */
+int bad_shrink_reads(vec *v)
+{
+  int *old = v->items, *p = realloc(old, 4);
+  if (p) { v->items = p; v->cap = 1; }
+  return *old;
+}
+
+/* Forgets to store the new pointer, so the next use of the vector fails. */
+void bad_shrink_forgets(vec *v)
+{
+  int *p = realloc(v->items, 4);
+  if (p) v->cap = 1;
+}
+
 int ok_main(void)
 {
   vec v = empty();

@@ -16,6 +16,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -41,6 +42,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 25 functions without a signature: bad_claim_peek, bad_claim_stale, bad_dead_borrow_from_function, bad_dead_borrowed_wrapper, bad_drop_in_loop, bad_drop_twice, bad_free_after_wrap_and_drop, bad_free_through_borrow, bad_give_and_lend, bad_read_dead_borrow, bad_unwrap_twice, bad_use_after_consume, bad_write_after_wrap, contract_default_handler, contract_fail_, main, ok_borrowed_wrapper, ok_functions, ok_replace, ok_wrap_and_drop_in_loop, ok_wrap_borrow_drop, ok_wrap_unwrap_free, ok_write_in_loop, widget_peek, widget_stale.
@@ -67,6 +69,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -93,6 +96,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -119,6 +123,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -145,6 +150,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -171,6 +177,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -199,6 +206,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -225,6 +233,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -251,6 +260,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -277,6 +287,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -303,6 +314,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -329,6 +341,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -355,6 +368,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -381,6 +395,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -405,6 +420,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -434,6 +450,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -461,6 +478,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -487,6 +505,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -513,6 +532,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -543,6 +563,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 22 functions without a signature (--verbose lists them).
@@ -573,6 +594,7 @@ Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, own
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, fflush, fprintf.
 Proved to access a resource only if it is given to them to use, and not after releasing it: borrowed_Widget_from, borrowed_Widget_get, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
+Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
 Not examined: 22 functions without a signature (--verbose lists them).
@@ -613,6 +635,7 @@ Could not be proved to access a resource only if it is given to them to use, and
           misuses_twice, because of: free(o->ptr);
           misuses_untracked, because of: return *o->ptr;
           misuses_write, because of: *p = 0;
+Assumed to leave only valid pointers behind: frees_borrowed, frees_moved, frees_other, frees_wrapped, leaks_borrow, leaks_drop, leaks_fill, leaks_number, leaks_unwrap, leaks_wrap, misuses_call, misuses_loop, misuses_read, misuses_twice, misuses_untracked, misuses_write.
 Proved to release, return or store the resource as their signatures say: fine_drop, fine_last, fine_unwrap, fine_wrap, free, frees_moved, frees_wrapped, leaks_number, misuses_call, misuses_read, misuses_twice, misuses_write.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           forgets_drop, to release argument 1
@@ -1589,11 +1612,11 @@ Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, 
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init, vec_push.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-          vec_push, because of: v->items[t'3] = x;
+Assumed to leave only valid pointers behind: first, vec_alloc.
 Assumed to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
@@ -1612,11 +1635,11 @@ Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, 
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init, vec_push.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-          vec_push, because of: v->items[t'3] = x;
+Assumed to leave only valid pointers behind: first, vec_alloc.
 Assumed to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
@@ -1635,11 +1658,11 @@ Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, 
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init, vec_push.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-          vec_push, because of: v->items[t'3] = x;
+Assumed to leave only valid pointers behind: first, vec_alloc.
 Assumed to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
@@ -1658,11 +1681,11 @@ Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, 
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init, vec_push.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-          vec_push, because of: v->items[t'3] = x;
+Assumed to leave only valid pointers behind: first, vec_alloc.
 Assumed to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
@@ -1681,11 +1704,11 @@ Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, 
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init, vec_push.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-          vec_push, because of: v->items[t'3] = x;
+Assumed to leave only valid pointers behind: first, vec_alloc.
 Assumed to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
@@ -1706,11 +1729,11 @@ Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, 
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init, vec_push.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-          vec_push, because of: v->items[t'3] = x;
+Assumed to leave only valid pointers behind: first, vec_alloc.
 Assumed to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
@@ -1728,11 +1751,11 @@ Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, 
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init, vec_push.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-          vec_push, because of: v->items[t'3] = x;
+Assumed to leave only valid pointers behind: first, vec_alloc.
 Assumed to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
@@ -1750,11 +1773,11 @@ Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, 
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init, vec_push.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-          vec_push, because of: v->items[t'3] = x;
+Assumed to leave only valid pointers behind: first, vec_alloc.
 Assumed to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
@@ -1772,11 +1795,11 @@ Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, 
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init, vec_push.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-          vec_push, because of: v->items[t'3] = x;
+Assumed to leave only valid pointers behind: first, vec_alloc.
 Assumed to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
@@ -1794,11 +1817,11 @@ Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, 
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init, vec_push.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-          vec_push, because of: v->items[t'3] = x;
+Assumed to leave only valid pointers behind: first, vec_alloc.
 Assumed to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
@@ -1814,11 +1837,11 @@ Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, 
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init, vec_push.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-          vec_push, because of: v->items[t'3] = x;
+Assumed to leave only valid pointers behind: first, vec_alloc.
 Assumed to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
@@ -1839,11 +1862,11 @@ Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, 
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init, vec_push.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-          vec_push, because of: v->items[t'3] = x;
+Assumed to leave only valid pointers behind: first, vec_alloc.
 Assumed to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
@@ -1861,11 +1884,11 @@ Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, 
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init, vec_push.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-          vec_push, because of: v->items[t'3] = x;
+Assumed to leave only valid pointers behind: first, vec_alloc.
 Assumed to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
@@ -1883,11 +1906,11 @@ Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, 
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init, vec_push.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-          vec_push, because of: v->items[t'3] = x;
+Assumed to leave only valid pointers behind: first, vec_alloc.
 Assumed to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
@@ -1906,11 +1929,11 @@ Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, 
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init, vec_push.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-          vec_push, because of: v->items[t'3] = x;
+Assumed to leave only valid pointers behind: first, vec_alloc.
 Assumed to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
@@ -1930,11 +1953,11 @@ Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, 
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init, vec_push.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-          vec_push, because of: v->items[t'3] = x;
+Assumed to leave only valid pointers behind: first, vec_alloc.
 Assumed to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
@@ -1967,6 +1990,7 @@ Could not be proved to access a resource only if it is given to them to use, and
           bad_free_sometimes, not checked because of the failure above
           bad_get_frees, not checked because of the failure above
           bad_get_keeps, not checked because of the failure above
+Assumed to leave only valid pointers behind: bad_free_forgets, bad_free_loop, bad_free_next, bad_free_padded, bad_free_reads, bad_free_sometimes, bad_get_frees, bad_get_keeps.
 New memory inside a structure is not followed by the proofs: vec_empty, vec_four.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: bad_free_forgets, bad_free_loop, bad_free_next, bad_free_padded, bad_free_reads, bad_free_sometimes, free, vec_free, vec_reset.
@@ -1980,8 +2004,8 @@ exit 0
 $ verown --entry ok_main tests/cli/growing.v signatures/libc.sig tests/cli/growing.sig
 ok        ok_main (entry point)
 
-Trusted signatures: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_share, empty, free, malloc, push, push_copy, push_twice, realloc, release, shrink, sum_of.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: empty, free, malloc, push, push_copy, push_twice, release, shrink, sum_of.
+Trusted signatures: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, empty, free, malloc, push, push_copy, push_twice, realloc, release, shrink, sum_of.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_push_old, bad_shrink_forgets, bad_shrink_reads, empty, free, malloc, push, push_copy, push_twice, release, shrink, sum_of.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           bad_first, because of: push(v, 0);
@@ -1989,17 +2013,21 @@ Could not be proved to keep no copies of pointers and release only what their si
           bad_push_keeps, because of: kept = v->items;
           bad_push_keeps_new, because of: kept = v->items;
           bad_share, because of: v->items = w->items;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: empty, push_copy, release, shrink, sum_of.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: empty, push, push_copy, release, shrink, sum_of.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           bad_first, not checked because of the failure above
           bad_push_all, not checked because of the failure above
           bad_push_keeps, not checked because of the failure above
           bad_push_keeps_new, not checked because of the failure above
+          bad_push_old, because of: old[t'3] = x;
           bad_share, not checked because of the failure above
-          push, because of: v->items[t'3] = x;
+          bad_shrink_forgets, because the variable that it updates may hold a pointer to released memory at the end
+          bad_shrink_reads, because of: return *old;
           push_twice, because of: t'3 = push(v, x);
-Assumed to release what they replace in the variable that they update: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_share, push, push_copy, push_twice, shrink.
-New memory inside a structure is not followed by the proofs: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_share, empty, push, push_copy, push_twice, shrink.
+Assumed to leave only valid pointers behind: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, push_twice, realloc.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, push, push_copy, push_twice, shrink.
+New memory inside a structure is not followed by the proofs: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, empty, push, push_copy, push_twice, shrink.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, release.
 Not examined: 3 functions without a signature (--verbose lists them).
@@ -2014,8 +2042,8 @@ rejected  bad_stale (entry point)
           `p` is used after it was released or given away
           at: x = *p;
 
-Trusted signatures: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_share, empty, free, malloc, push, push_copy, push_twice, realloc, release, shrink, sum_of.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: empty, free, malloc, push, push_copy, push_twice, release, shrink, sum_of.
+Trusted signatures: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, empty, free, malloc, push, push_copy, push_twice, realloc, release, shrink, sum_of.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_push_old, bad_shrink_forgets, bad_shrink_reads, empty, free, malloc, push, push_copy, push_twice, release, shrink, sum_of.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           bad_first, because of: push(v, 0);
@@ -2023,17 +2051,21 @@ Could not be proved to keep no copies of pointers and release only what their si
           bad_push_keeps, because of: kept = v->items;
           bad_push_keeps_new, because of: kept = v->items;
           bad_share, because of: v->items = w->items;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: empty, push_copy, release, shrink, sum_of.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: empty, push, push_copy, release, shrink, sum_of.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           bad_first, not checked because of the failure above
           bad_push_all, not checked because of the failure above
           bad_push_keeps, not checked because of the failure above
           bad_push_keeps_new, not checked because of the failure above
+          bad_push_old, because of: old[t'3] = x;
           bad_share, not checked because of the failure above
-          push, because of: v->items[t'3] = x;
+          bad_shrink_forgets, because the variable that it updates may hold a pointer to released memory at the end
+          bad_shrink_reads, because of: return *old;
           push_twice, because of: t'3 = push(v, x);
-Assumed to release what they replace in the variable that they update: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_share, push, push_copy, push_twice, shrink.
-New memory inside a structure is not followed by the proofs: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_share, empty, push, push_copy, push_twice, shrink.
+Assumed to leave only valid pointers behind: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, push_twice, realloc.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, push, push_copy, push_twice, shrink.
+New memory inside a structure is not followed by the proofs: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, empty, push, push_copy, push_twice, shrink.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, release.
 Not examined: 3 functions without a signature (--verbose lists them).
@@ -2045,8 +2077,8 @@ rejected  bad_realloc (entry point)
           this function releases its argument or gives it back, as `realloc` does. Only trusted functions may call it
           at: t'2 = realloc(p, 8);
 
-Trusted signatures: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_share, empty, free, malloc, push, push_copy, push_twice, realloc, release, shrink, sum_of.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: empty, free, malloc, push, push_copy, push_twice, release, shrink, sum_of.
+Trusted signatures: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, empty, free, malloc, push, push_copy, push_twice, realloc, release, shrink, sum_of.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_push_old, bad_shrink_forgets, bad_shrink_reads, empty, free, malloc, push, push_copy, push_twice, release, shrink, sum_of.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           bad_first, because of: push(v, 0);
@@ -2054,17 +2086,21 @@ Could not be proved to keep no copies of pointers and release only what their si
           bad_push_keeps, because of: kept = v->items;
           bad_push_keeps_new, because of: kept = v->items;
           bad_share, because of: v->items = w->items;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: empty, push_copy, release, shrink, sum_of.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: empty, push, push_copy, release, shrink, sum_of.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           bad_first, not checked because of the failure above
           bad_push_all, not checked because of the failure above
           bad_push_keeps, not checked because of the failure above
           bad_push_keeps_new, not checked because of the failure above
+          bad_push_old, because of: old[t'3] = x;
           bad_share, not checked because of the failure above
-          push, because of: v->items[t'3] = x;
+          bad_shrink_forgets, because the variable that it updates may hold a pointer to released memory at the end
+          bad_shrink_reads, because of: return *old;
           push_twice, because of: t'3 = push(v, x);
-Assumed to release what they replace in the variable that they update: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_share, push, push_copy, push_twice, shrink.
-New memory inside a structure is not followed by the proofs: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_share, empty, push, push_copy, push_twice, shrink.
+Assumed to leave only valid pointers behind: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, push_twice, realloc.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, push, push_copy, push_twice, shrink.
+New memory inside a structure is not followed by the proofs: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, empty, push, push_copy, push_twice, shrink.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, release.
 Not examined: 3 functions without a signature (--verbose lists them).
@@ -2327,6 +2363,7 @@ Could not be proved to access a resource only if it is given to them to use, and
           cstr_alloc_join, because of: t'2 = cstr_len(sp);
           cstr_join, because of: t'2 = cstr_len(sp);
           option_charp_none, because of: *_res = __compound;
+Assumed to leave only valid pointers behind: abort, cstr_alloc_join, cstr_join, memcpy, option_charp_none, printf, puts.
 New memory inside a structure is not followed by the proofs: cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free.
@@ -2355,6 +2392,7 @@ Could not be proved to access a resource only if it is given to them to use, and
           cstr_alloc_join, because of: t'2 = cstr_len(sp);
           cstr_join, because of: t'2 = cstr_len(sp);
           option_charp_none, because of: *_res = __compound;
+Assumed to leave only valid pointers behind: abort, cstr_alloc_join, cstr_join, memcpy, option_charp_none, printf, puts.
 New memory inside a structure is not followed by the proofs: cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free.
@@ -2385,6 +2423,7 @@ Could not be proved to access a resource only if it is given to them to use, and
           cstr_alloc_join, because of: t'2 = cstr_len(sp);
           cstr_join, because of: t'2 = cstr_len(sp);
           option_charp_none, because of: *_res = __compound;
+Assumed to leave only valid pointers behind: abort, cstr_alloc_join, cstr_join, memcpy, option_charp_none, printf, puts.
 New memory inside a structure is not followed by the proofs: cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free.
@@ -2417,6 +2456,7 @@ Could not be proved to access a resource only if it is given to them to use, and
           cstr_alloc_join, because of: t'2 = cstr_len(sp);
           cstr_join, because of: t'2 = cstr_len(sp);
           option_charp_none, because of: *_res = __compound;
+Assumed to leave only valid pointers behind: abort, cstr_alloc_join, cstr_join, memcpy, option_charp_none, printf, puts.
 New memory inside a structure is not followed by the proofs: cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free.
@@ -2449,6 +2489,7 @@ Could not be proved to access a resource only if it is given to them to use, and
           cstr_alloc_join, because of: t'2 = cstr_len(sp);
           cstr_join, because of: t'2 = cstr_len(sp);
           option_charp_none, because of: *_res = __compound;
+Assumed to leave only valid pointers behind: abort, cstr_alloc_join, cstr_join, memcpy, option_charp_none, printf, puts.
 New memory inside a structure is not followed by the proofs: cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free.
@@ -2475,6 +2516,7 @@ Could not be proved to access a resource only if it is given to them to use, and
           cstr_alloc_join, because of: t'2 = cstr_len(sp);
           cstr_join, because of: t'2 = cstr_len(sp);
           option_charp_none, because of: *_res = __compound;
+Assumed to leave only valid pointers behind: abort, cstr_alloc_join, cstr_join, memcpy, option_charp_none, printf, puts.
 New memory inside a structure is not followed by the proofs: cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free.
@@ -2504,6 +2546,7 @@ Could not be proved to access a resource only if it is given to them to use, and
           cstr_alloc_join, because of: t'2 = cstr_len(sp);
           cstr_join, because of: t'2 = cstr_len(sp);
           option_charp_none, because of: *_res = __compound;
+Assumed to leave only valid pointers behind: abort, cstr_alloc_join, cstr_join, memcpy, option_charp_none, printf, puts.
 New memory inside a structure is not followed by the proofs: cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free.

@@ -111,13 +111,18 @@ Qed.
 Example wrappers_careful: careless (fun _ => false) wrappers_table prog = [].
 Proof. vm_compute. reflexivity. Qed.
 
+(** What is assumed of functions without a definition: that they leave valid pointers behind. *)
+
+Definition library_settled : table -> program -> Prop := settled_except (fun _ => false).
+
 Lemma table_all_careful: forall sp helpers p,
   let tab := with_helpers sp helpers in
-  bodies_ok tab p = true -> library_honest tab p -> careless (fun _ => false) tab p = [] ->
+  bodies_ok tab p = true -> library_honest tab p -> library_settled tab p ->
+  careless (fun _ => false) tab p = [] ->
   forall id fd sg, sp!id = Some sg -> In (id, Gfun fd) (prog_defs p) ->
   careful_function tab p fd (sg, false).
 Proof.
-  intros sp helpers p tab OK LIB NC id fd sg SP IN.
+  intros sp helpers p tab OK LIB SE NC id fd sg SP IN.
   apply table_careful with (assumed := fun _ => false) (id := id); auto.
 - intros id' fd' x I. rewrite NC in I. contradiction.
 - unfold tab, with_helpers. rewrite SP. reflexivity.
@@ -135,10 +140,10 @@ Definition touches_only_live_resources (sp: spec) (tab: table) (p: program) : Pr
 
 Lemma checked_programs_careful: forall cl sp helpers p,
   let tab := with_helpers sp helpers in
-  check cl sp p = true -> bodies_ok tab p = true -> library_honest tab p ->
+  check cl sp p = true -> bodies_ok tab p = true -> library_honest tab p -> library_settled tab p ->
   careless (fun _ => false) tab p = [] -> touches_only_live_resources sp tab p.
 Proof.
-  intros cl sp helpers p tab CK OK LIB NC. red. intros.
+  intros cl sp helpers p tab CK OK LIB SE NC. red. intros.
   eapply touches_only_live with (cl := cl); eauto.
 - apply (bodies_honest sp helpers); auto.
 - apply table_all_careful; auto.
@@ -151,11 +156,12 @@ Proof. reflexivity. Qed.
 Theorem accepted_programs_careful: forall cl main,
   accepts_with cl main = true ->
   library_honest wrappers_table (starting_at main prog) ->
+  library_settled wrappers_table (starting_at main prog) ->
   touches_only_live_resources trusted wrappers_table (starting_at main prog).
 Proof.
-  intros cl main A LIB.
+  intros cl main A LIB SE.
   exact (checked_programs_careful _ _ _ _ (accepted_checks _ _ A)
-    (eq_trans (any_entry_point _ _ _) wrappers_checked) LIB
+    (eq_trans (any_entry_point _ _ _) wrappers_checked) LIB SE
     (eq_trans (careless_anywhere _ _ _) wrappers_careful)).
 Qed.
 

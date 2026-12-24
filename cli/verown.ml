@@ -240,11 +240,22 @@ let () =
         (if careless = [] then "" else ", if the next ones do") (list careful);
     if careless <> [] then begin
       Printf.printf "Could not be proved to %s, so this is assumed too:\n" what;
-      careless |> List.map (fun id -> (name id, explain_inside sp cl p id)) |> List.sort compare
+      let why id = match explain_inside sp cl p id with
+        | Some s -> ", because of: " ^ Show.stmt file.names s
+        | None when List.mem id assumed -> ", not checked because of the failure above"
+        | None when List.mem id (either_in sp cl p) -> ", because it may release its argument or give it back"
+        | None -> ", because the variable that it updates may hold a pointer to released memory at the end" in
+      careless |> List.map (fun id -> (name id, why id)) |> List.sort compare
       |> List.iter (fun (x, why) ->
-          Printf.printf "          %s%s\n" x
-            (match why with Some s -> ", because of: " ^ Show.stmt file.names s
-                          | None -> ", not checked because of the failure above"))
+          Printf.printf "          %s%s\n" x why)
+    end;
+    if careful <> [] then begin
+      let unsettled = unsettled_in sp cl p in
+      if unsettled <> [] then
+        Printf.printf "Assumed to leave only valid pointers behind: %s.\n" (list (List.map name unsettled));
+      let either = either_in sp cl p in
+      if either <> [] then
+        Printf.printf "Assumed to release nothing if they return NULL: %s.\n" (list (List.map name either))
     end;
     if updating <> [] then
       Printf.printf "Assumed to release what they replace in the variable that they update: %s.\n"

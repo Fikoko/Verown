@@ -62,8 +62,10 @@ tool reports it. It also reports the leak when `fclose` is removed.
   `vec_int_free` and `dynvec_int_free` are among the proved ones, and also proved to release the items.
 - Among the proved functions of `dynvec` are the ones that can move the items: `dynvec_int_push`, `dynvec_int_insert`,
   `dynvec_int_extend` and `dynvec_int_shrink_to_fit`. This relies on an assumption about `realloc`, which has no body: that it
-  releases its argument or gives it back. For the first three, the tool cannot prove that they use the items only
-  while these are live. [More about this](command-line.md#structures-that-own-memory).
+  releases its argument or gives it back, and has released nothing if it returns `NULL`. All but `dynvec_int_extend` are
+  also proved to use the items only while these are live. `dynvec_int_extend` copies from a pointer that its caller
+  gives it. The tool cannot prove that this does not point to the old items.
+  [More about this](command-line.md#structures-that-own-memory).
 - Four functions of `dynvec` remain: `dynvec_int_len`, `dynvec_int_capacity`, `dynvec_int_reserve` and
   `dynvec_int_with_capacity`, for the same reason as those of `vec`, below. In `dynstring`, this and other reasons stop 11, such as
   the ones that append.

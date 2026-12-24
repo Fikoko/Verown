@@ -126,7 +126,8 @@ check does **not** prove about a trusted function:
 The class of a variable is the same for the whole body, so this check knows nothing of the order
 of statements. [`Inside.v`](../theories/Inside.v) follows it, in a second pass that uses the same
 classes. At each statement it knows how much may have been released: nothing, only what a
-variable held whose address was passed as `drop`, or anything. If it accepts the bodies, then in
+variable held whose address was passed as `drop`, or anything. It also knows some pointers that are
+still valid; see _Moving the memory_ below. If it accepts the bodies, then in
 every run of a trusted function, complete or not, the function and those that it calls only
 access a tracked block, or hand it to a library function to use,
 
@@ -136,7 +137,8 @@ access a tracked block, or hand it to a library function to use,
 So they do not read or write a resource after releasing it, and do not release it twice.
 `touches_only_live` puts this together with the first checker: in a program that it accepts, a
 trusted function touches a resource only if that was live when the call began and has not been
-released since. Canon-C's six wrappers all pass, with nothing new assumed. The `misuses_`
+released since. Canon-C's six wrappers all pass. One thing is assumed here, of library functions such as `fprintf`:
+that they do not move tracked pointers around in variables that they were not given to use. The `misuses_`
 functions of [`leaks.c`](../tests/canon-c/leaks.c) do not.
 
 This pass is strict. After a release it lets a function access only its own variables, global
@@ -159,8 +161,14 @@ theorems about memory do not follow the new resource, because no pointer is retu
 - *Moving the memory.* After a function with `update`, the variable may hold new memory, or what it held before if nothing had
   to move. Which one it is depends on the run, so the proofs do not say: `Escape.v` _forgets_ the resource at the call, and
   the theorems say nothing more about its block. What is proved is that the old block is nowhere else. `realloc` has no body, so that it returns its
-  argument or releases it is an assumption. The second pass, about accesses, does not cover functions that use the items
-  after a call that may have moved them.
+  argument or releases it is an assumption.
+
+  The second pass must show that the function itself uses only the new items. After such a call, it remembers
+  which pointers are valid: some temporaries, and some bytes of the variable. A pointer is valid if its block has not been
+  released since the function was called. After `p = realloc(v->items, n)`, that is `p`, and nothing in `v`, until `v->items = p`. If
+  `p` is null, nothing has been released. This is known in the branch after `if (!p)`. A function with `update` must return with
+  valid pointers in all pointer fields, or without having released anything. Its callers rely on that. What a function
+  leaves behind is `settles`, in `Inside.v`. For functions without a definition it is assumed.
 
 #### Promises
 

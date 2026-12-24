@@ -82,8 +82,11 @@ Definition _bad_first : ident := $"bad_first".
 Definition _bad_push_all : ident := $"bad_push_all".
 Definition _bad_push_keeps : ident := $"bad_push_keeps".
 Definition _bad_push_keeps_new : ident := $"bad_push_keeps_new".
+Definition _bad_push_old : ident := $"bad_push_old".
 Definition _bad_realloc : ident := $"bad_realloc".
 Definition _bad_share : ident := $"bad_share".
+Definition _bad_shrink_forgets : ident := $"bad_shrink_forgets".
+Definition _bad_shrink_reads : ident := $"bad_shrink_reads".
 Definition _bad_stale : ident := $"bad_stale".
 Definition _cap : ident := $"cap".
 Definition _empty : ident := $"empty".
@@ -99,6 +102,7 @@ Definition _min_cap : ident := $"min_cap".
 Definition _n : ident := $"n".
 Definition _new_cap : ident := $"new_cap".
 Definition _ok_main : ident := $"ok_main".
+Definition _old : ident := $"old".
 Definition _p : ident := $"p".
 Definition _push : ident := $"push".
 Definition _push_copy : ident := $"push_copy".
@@ -688,6 +692,129 @@ Definition f_bad_first := {|
                      (Econst_int (Int.repr 0) tint) (tptr tint)) tint))))
 |}.
 
+Definition f_bad_push_old := {|
+  fn_return := tbool;
+  fn_callconv := cc_default;
+  fn_params := ((_v, (tptr (Tstruct __101 noattr))) :: (_x, tint) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_old, (tptr tint)) :: (_t'3, tulong) :: (_t'2, tbool) ::
+               (_t'1, tint) :: nil);
+  fn_body :=
+(Ssequence
+  (Sset _old
+    (Efield
+      (Ederef (Etempvar _v (tptr (Tstruct __101 noattr)))
+        (Tstruct __101 noattr)) _items (tptr tint)))
+  (Ssequence
+    (Ssequence
+      (Sifthenelse (Ebinop Oge
+                     (Efield
+                       (Ederef (Etempvar _v (tptr (Tstruct __101 noattr)))
+                         (Tstruct __101 noattr)) _len tulong)
+                     (Efield
+                       (Ederef (Etempvar _v (tptr (Tstruct __101 noattr)))
+                         (Tstruct __101 noattr)) _cap tulong) tint)
+        (Ssequence
+          (Scall (Some _t'2)
+            (Evar _grow (Tfunction
+                          ((tptr (Tstruct __101 noattr)) :: tulong :: nil)
+                          tbool cc_default))
+            ((Etempvar _v (tptr (Tstruct __101 noattr))) ::
+             (Ebinop Oadd
+               (Efield
+                 (Ederef (Etempvar _v (tptr (Tstruct __101 noattr)))
+                   (Tstruct __101 noattr)) _len tulong)
+               (Econst_int (Int.repr 1) tint) tulong) :: nil))
+          (Sset _t'1
+            (Ecast (Eunop Onotbool (Etempvar _t'2 tbool) tint) tbool)))
+        (Sset _t'1 (Econst_int (Int.repr 0) tint)))
+      (Sifthenelse (Etempvar _t'1 tint)
+        (Sreturn (Some (Econst_int (Int.repr 0) tint)))
+        Sskip))
+    (Ssequence
+      (Ssequence
+        (Ssequence
+          (Sset _t'3
+            (Efield
+              (Ederef (Etempvar _v (tptr (Tstruct __101 noattr)))
+                (Tstruct __101 noattr)) _len tulong))
+          (Sassign
+            (Efield
+              (Ederef (Etempvar _v (tptr (Tstruct __101 noattr)))
+                (Tstruct __101 noattr)) _len tulong)
+            (Ebinop Oadd (Etempvar _t'3 tulong)
+              (Econst_int (Int.repr 1) tint) tulong)))
+        (Sassign
+          (Ederef
+            (Ebinop Oadd (Etempvar _old (tptr tint)) (Etempvar _t'3 tulong)
+              (tptr tint)) tint) (Etempvar _x tint)))
+      (Sreturn (Some (Econst_int (Int.repr 1) tint))))))
+|}.
+
+Definition f_bad_shrink_reads := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := ((_v, (tptr (Tstruct __101 noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_old, (tptr tint)) :: (_p, (tptr tint)) ::
+               (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Sset _old
+    (Efield
+      (Ederef (Etempvar _v (tptr (Tstruct __101 noattr)))
+        (Tstruct __101 noattr)) _items (tptr tint)))
+  (Ssequence
+    (Ssequence
+      (Scall (Some _t'1)
+        (Evar _realloc (Tfunction ((tptr tvoid) :: tulong :: nil)
+                         (tptr tvoid) cc_default))
+        ((Etempvar _old (tptr tint)) :: (Econst_int (Int.repr 4) tint) ::
+         nil))
+      (Sset _p (Etempvar _t'1 (tptr tvoid))))
+    (Ssequence
+      (Sifthenelse (Etempvar _p (tptr tint))
+        (Ssequence
+          (Sassign
+            (Efield
+              (Ederef (Etempvar _v (tptr (Tstruct __101 noattr)))
+                (Tstruct __101 noattr)) _items (tptr tint))
+            (Etempvar _p (tptr tint)))
+          (Sassign
+            (Efield
+              (Ederef (Etempvar _v (tptr (Tstruct __101 noattr)))
+                (Tstruct __101 noattr)) _cap tulong)
+            (Econst_int (Int.repr 1) tint)))
+        Sskip)
+      (Sreturn (Some (Ederef (Etempvar _old (tptr tint)) tint))))))
+|}.
+
+Definition f_bad_shrink_forgets := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_v, (tptr (Tstruct __101 noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tint)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _realloc (Tfunction ((tptr tvoid) :: tulong :: nil) (tptr tvoid)
+                       cc_default))
+      ((Efield
+         (Ederef (Etempvar _v (tptr (Tstruct __101 noattr)))
+           (Tstruct __101 noattr)) _items (tptr tint)) ::
+       (Econst_int (Int.repr 4) tint) :: nil))
+    (Sset _p (Etempvar _t'1 (tptr tvoid))))
+  (Sifthenelse (Etempvar _p (tptr tint))
+    (Sassign
+      (Efield
+        (Ederef (Etempvar _v (tptr (Tstruct __101 noattr)))
+          (Tstruct __101 noattr)) _cap tulong)
+      (Econst_int (Int.repr 1) tint))
+    Sskip))
+|}.
+
 Definition f_ok_main := {|
   fn_return := tint;
   fn_callconv := cc_default;
@@ -1119,12 +1246,16 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_bad_push_all, Gfun(Internal f_bad_push_all)) ::
  (_bad_share, Gfun(Internal f_bad_share)) ::
  (_bad_first, Gfun(Internal f_bad_first)) ::
+ (_bad_push_old, Gfun(Internal f_bad_push_old)) ::
+ (_bad_shrink_reads, Gfun(Internal f_bad_shrink_reads)) ::
+ (_bad_shrink_forgets, Gfun(Internal f_bad_shrink_forgets)) ::
  (_ok_main, Gfun(Internal f_ok_main)) ::
  (_bad_stale, Gfun(Internal f_bad_stale)) ::
  (_bad_realloc, Gfun(Internal f_bad_realloc)) :: nil).
 
 Definition public_idents : list ident :=
-(_bad_realloc :: _bad_stale :: _ok_main :: _bad_first :: _bad_share ::
+(_bad_realloc :: _bad_stale :: _ok_main :: _bad_shrink_forgets ::
+ _bad_shrink_reads :: _bad_push_old :: _bad_first :: _bad_share ::
  _bad_push_all :: _bad_push_keeps_new :: _bad_push_keeps :: _release ::
  _empty :: _sum_of :: _shrink :: _push_copy :: _push_twice :: _push ::
  _free :: _realloc :: _malloc :: ___builtin_debug ::

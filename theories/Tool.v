@@ -160,7 +160,8 @@ Qed.
 
 (** While a call of a trusted function runs, it and the functions it calls touch the memory of
   a resource only if it was live when the call began, and has not been released since. The
-  tool lists [careless_in]: the functions that are assumed to be careful, not proved. *)
+  tool lists [careless_in]: the functions that are assumed to be careful, not proved. It also lists
+  [unsettled_in]: the functions that are assumed to leave valid pointers behind. *)
 
 Theorem report_touches_only_live: forall sp cl p,
   accepted (report sp cl p) = true ->
@@ -168,6 +169,8 @@ Theorem report_touches_only_live: forall sp cl p,
      honest_function (globalenv p) fd sg) ->
   (forall id fd x, In id (careless_in sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
      trust_table sp cl p id = Some x -> careful_function (trust_table sp cl p) p fd x) ->
+  (forall id fd x, In id (unsettled_in sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
+     trust_table sp cl p id = Some x -> settled_function p fd x) ->
   forall f optid a al k e le m E fl al0 rs L B sg t fd vargs s b r,
   let k' := Kcall optid f e le k in
   observed sp p (State f (Scall optid a al) k e le m, mk_ghost (Followed E) fl al0 rs, L) B ->
@@ -177,7 +180,7 @@ Theorem report_touches_only_live: forall sp cl p,
   touches (trust_table sp cl p) p s b -> B b = Some r ->
   is_live (own L) r = true /\ kept m (mem_of s) b.
 Proof.
-  intros sp cl p A H C. intros. eapply touches_only_live with (cl := cl); eauto using report_checks.
+  intros sp cl p A H C SE. intros. eapply touches_only_live with (cl := cl); eauto using report_checks.
   - eapply trust_sound; eauto.
   - eapply trust_careful; eauto.
 Qed.

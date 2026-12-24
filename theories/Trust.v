@@ -231,35 +231,59 @@ Definition careless_in (sp cl: spec) (p: program) : list ident :=
   let (assumed, helpers) := trust sp cl p in
   careless (fun id => is_in id assumed) (with_helpers sp helpers) p.
 
+(** The functions of the table that are assumed to leave behind what [settles] says: those above, and
+  the primitives without a definition. *)
+
+Definition unsettled (assumed: ident -> bool) (tab: table) (p: program) : list ident :=
+  careless assumed tab p
+  ++ flat_map (fun x => match snd x, tab (fst x) with
+                        | Gfun (External ef targs tres cc), Some _ =>
+                            if assumed (fst x) || is_library (External ef targs tres cc) then fst x :: nil else nil
+                        | _, _ => nil end) (prog_defs p).
+
+Definition unsettled_in (sp cl: spec) (p: program) : list ident :=
+  let (assumed, helpers) := trust sp cl p in
+  unsettled (fun id => is_in id assumed) (with_helpers sp helpers) p.
+
+(** Those among them that release their argument or give it back, as [realloc] does. *)
+
+Definition either_in (sp cl: spec) (p: program) : list ident :=
+  filter (fun id => match trust_table sp cl p id with Some (sg, _) => either sg | None => false end)
+    (unsettled_in sp cl p).
+
 (** To explain a failure: a statement where the check fails. A condition is shown as an
   empty [if]. *)
 
 Section BLAME.
 
 Variable sg: fsig.
+Variable parms: list type.
 Variable vars: ident -> option cls.
 Variable temps: ident -> cls.
+Variable ce: composite_env.
 Variable callees: expr -> option (list entry).
+Variable vp: option ident.
 
-Fixpoint blame (s: statement) (M: mode) : option statement :=
+Fixpoint blame (s: statement) (M: know) : option statement :=
   match s with
   | Ssequence s1 s2 =>
-      match flow sg vars temps callees s1 M with
+      match flow sg parms vars temps ce callees vp s1 M with
       | None => blame s1 M
       | Some r => match nrm r with Some M1 => blame s2 M1 | None => None end
       end
   | Sifthenelse a s1 s2 =>
-      if reads_ok sg vars temps M false a
-      then match blame s1 M with Some r => Some r | None => blame s2 M end
+      if reads_ok sg parms vars temps ce M false a
+      then match blame s1 (after_test true a M) with
+           | Some r => Some r | None => blame s2 (after_test false a M) end
       else Some (Sifthenelse a Sskip Sskip)
   | Sloop s1 s2 =>
-      let try (I: mode) := match blame s1 I with
+      let try (I: know) := match blame s1 I with
                            | Some r => Some r
-                           | None => match flow sg vars temps callees s1 I with
+                           | None => match flow sg parms vars temps ce callees vp s1 I with
                                      | Some r => blame s2 (middle r) | None => None end
                            end in
-      match try M with Some r => Some r | None => try Gone end
-  | _ => match flow sg vars temps callees s M with Some _ => None | None => Some s end
+      match try M with Some r => Some r | None => try (mk_know Gone nil nil None) end
+  | _ => match flow sg parms vars temps ce callees vp s M with Some _ => None | None => Some s end
   end.
 
 End BLAME.
@@ -271,7 +295,8 @@ Definition explain_inside (sp cl: spec) (p: program) (id: ident) : option statem
   | Some (sg, h), Some (Gfun (Internal f)) =>
       if is_in id assumed then None else
       let st := infer_function sg h (callees_in tab p) f in
-      blame sg (get_vars st) (get_temp st) (callees_in tab p (get_vars st)) (fn_body f) Whole
+      blame sg (type_of_params (fn_params f)) (get_vars st) (get_temp st) (prog_comp_env p)
+        (callees_in tab p (get_vars st)) (out_param sg f) (fn_body f) start
   | _, _ => None
   end.
 
@@ -325,17 +350,33 @@ Proof.
   split; auto. simpl in *. rewrite TB, AS. left; auto.
 Qed.
 
-(** If the functions of [careless_in] are careful, all trusted functions are. *)
+Lemma unsettled_settled: forall assumed tab p,
+  (forall id fd x, In id (unsettled assumed tab p) -> In (id, Gfun fd) (prog_defs p) -> tab id = Some x ->
+     settled_function p fd x) ->
+  settled_except assumed tab p.
+Proof.
+  intros assumed tab p S id fd x IN TB H. apply (S id); auto. unfold unsettled. apply in_app_iff.
+  destruct H as [H | H]; auto. destruct fd as [f | ef targs tres cc].
+- left. unfold careless. apply in_flat_map. exists (id, Gfun (Internal f)). split; auto. simpl in *.
+  rewrite TB. rewrite orb_false_r in H. rewrite H. left; auto.
+- right. apply in_flat_map. exists (id, Gfun (External ef targs tres cc)). split; auto. cbn [fst snd].
+  rewrite TB, H. left; auto.
+Qed.
+
+(** If the functions of [careless_in] are careful, and those of [unsettled_in] leave behind what they
+  should, all trusted functions are careful. *)
 
 Theorem trust_careful: forall sp cl p,
   (forall id fd sg, In (id, sg) (assumptions sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
      honest_function (globalenv p) fd sg) ->
   (forall id fd x, In id (careless_in sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
      trust_table sp cl p id = Some x -> careful_function (trust_table sp cl p) p fd x) ->
+  (forall id fd x, In id (unsettled_in sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
+     trust_table sp cl p id = Some x -> settled_function p fd x) ->
   forall id fd sg, sp!id = Some sg -> In (id, Gfun fd) (prog_defs p) ->
   careful_function (trust_table sp cl p) p fd (sg, false).
 Proof.
-  intros sp cl p A C id fd sg SP IN.
+  intros sp cl p A C SE id fd sg SP IN.
   assert (TB: trust_table sp cl p id = Some (sg, false)).
   { unfold trust_table, with_helpers. rewrite SP. auto. }
   pose proof (trust_library _ _ _ A) as LIB.
@@ -344,6 +385,9 @@ Proof.
     In (id, Gfun fd) (prog_defs p) -> trust_table sp cl p id = Some x ->
     careful_function (trust_table sp cl p) p fd x).
   { intros id' fd' x I. apply C. unfold careless_in, trust_table in *.
+    destruct (trust sp cl p). exact I. }
+  assert (SE': settled_except (fun id => is_in id (fst (trust sp cl p))) (trust_table sp cl p) p).
+  { apply unsettled_settled. intros id' fd' x I. apply SE. unfold unsettled_in, trust_table in *.
     destruct (trust sp cl p). exact I. }
   destruct (ok_except (fun id => is_in id (fst (trust sp cl p))) (trust_table sp cl p) p) eqn:OK.
 - eapply table_careful; eauto.

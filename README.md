@@ -98,7 +98,8 @@ not carry over to compiled code.
 - [x] Programs that use containers, which own memory through a field
 - [x] Proof that most of `vec`, a container that never moves its memory, handles the field correctly
 - [x] The same for most of `dynvec`, a container that grows, if `realloc` does what is assumed about it
-- [ ] Proof that growing containers use only live memory, and the functions of `vec`, `dynvec` and `dynstring` that remain
+- [x] Proof that functions that move the memory of a container, such as `push`, use only live memory
+- [ ] The functions of `vec`, `dynvec` and `dynstring` that remain
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs
@@ -119,7 +120,7 @@ This is expected to take years, not months.
 | [`Escape.v`](theories/Escape.v) | Proof that no pointer to a tracked resource escapes, so that no accepted program accesses the memory of a released one |
 | [`Primitives.v`](theories/Primitives.v) | Proof that `malloc` and `free` meet the assumption that `Escape.v` makes |
 | [`Runs.v`](theories/Runs.v), [`Bodies.v`](theories/Bodies.v) | A check of the bodies of trusted functions, and the proof that those it accepts keep no copies of tracked pointers and release only what their signatures say |
-| [`Inside.v`](theories/Inside.v) | A second check of these bodies, that follows the order of statements, and the proof that those it accepts access a resource only if it is given to them to use, and not after releasing it |
+| [`Known.v`](theories/Known.v), [`Inside.v`](theories/Inside.v) | A second check of these bodies, that follows the order of statements, and the proof that those it accepts access a resource only if it is given to them to use, and not after releasing it |
 | [`Promises.v`](theories/Promises.v) | A third check of these bodies, for what they must do, and the proof that those it accepts release, return or store the pointer they take, as promised |
 | [`Reach.v`](theories/Reach.v) | Proof that a call does not change a variable whose address it was not given |
 | [`Freed.v`](theories/Freed.v) | A check that follows memory instead of signatures, and the proof that when an accepted program returns, `free` has taken back everything that `malloc` returned |

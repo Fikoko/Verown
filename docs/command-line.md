@@ -134,13 +134,17 @@ other copy. The limits:
 - It does not prove that the function releases what it replaces. The tool lists that as an assumption.
 - After an `update`, `report_no_access` and `report_live_not_released` say nothing more about the memory that the
   variable held before or holds now. That a pointer to an old item is not used follows from the signatures only.
-- After a call that may move the memory, the tool cannot tell whether what is in the variable is live. So for `vec_push`, which
-  writes an item after that, it says that it could not prove that it uses only live memory.
+- A function that uses the items after a call that may have moved them, as `vec_push` does, can be proved to use only
+  live memory. But after one `update`, the tool cannot prove a second one of the same variable in the same function, as in
+  `push(v, x) && push(v, y)`. It also cannot prove that an argument is not a pointer to an old item, as in
+  `vec_extend(v, src, n)`.
 
 `realloc` itself returns either new memory or the old, so its signature is `trust realloc(drop p, untracked) -> move p`, in
 `libc.sig`. This form, with `drop` and `move` for the same parameter, means **released or given back**. Only
 trusted functions may call such a function: in others it is a reason to reject, because the caller could not know whether
-`p` still has to be released. That `realloc` keeps to this is assumed, and listed.
+`p` still has to be released. That `realloc` keeps to this is assumed, and listed. So is that it has released nothing if
+it returns `NULL`. **This is false for `realloc(p, 0)`** in some C libraries, such as glibc, which release `p` and return
+`NULL`. The tool does not check that the size is not 0.
 
 [`signatures/libc.sig`](../signatures/libc.sig) has `malloc`, `calloc`, `realloc` and `free`,
 [`string.sig`](../signatures/string.sig) has `memcpy`, `strlen` and so on, and
@@ -252,6 +256,18 @@ Proved to access a resource only if it is given to them to use, and not after re
 `report_touches_only_live` says what this means. Here, too, functions that could not be proved are
 listed with a statement, and the verdict stays the same. The list can contain functions that a
 trusted function calls.
+
+This proof relies on what called functions leave behind. The tool proves that too, except for functions without a
+definition and those that it could not prove. It lists these:
+
+```
+Assumed to leave only valid pointers behind: realloc, ...
+Assumed to release nothing if they return NULL: realloc.
+```
+
+The first line means that after the call, the variable of an `update` holds no pointers to released memory in its
+pointer fields; that a pointer that is given back, as by `realloc`, was not released; and that the function
+moves no tracked pointers around in variables that it was not given to use.
 
 Last, it looks at whether they do what they promise:
 
