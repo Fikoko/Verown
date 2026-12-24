@@ -503,12 +503,14 @@ Record error : Type := mk_error {
 
 (** The outcome of checking the rest of the function from some point. [Weaken d ps]
   says that the invariant proposed for the loop at depth [d] does not hold, and
-  would have to forget the variables [ps]. *)
+  would have to forget the variables [ps]. [Arrived E L] says that the end of a
+  statement is reached in a state that has not been checked. *)
 
 Inductive answer : Type :=
   | Pass
   | Fail (e: error)
-  | Weaken (d: nat) (ps: list place).
+  | Weaken (d: nat) (ps: list place)
+  | Arrived (E: penv) (L: ledger).   (**r see [join] *)
 
 Definition both (a b: answer) : answer := match a with Pass => b | _ => a end.
 (** All of them have to pass. *)
@@ -590,9 +592,48 @@ Fixpoint iterate (pin: option resource) (fuel: nat) (d: nat)
 
 Definition max_iterations : nat := 50.
 
+(** Statements such as [if] can end in several ways. Checking what follows each time would take
+  time that is exponential in the number of these statements. So [join f K] first runs the
+  statement, [f], without what follows, [K], to find a state in which it ends. If the others are
+  instances of it, checking [K] once is enough. It has to pass from this state anyway, so
+  nothing is lost. If they are not, another one is tried, and in the end [K] is checked each
+  time.
+
+  Trying takes time as well, which would add up for conditions inside others. [quick] says that
+  [K] takes no time, so that there is nothing to gain. [f] is told the same about what it is
+  given. *)
+
+Definition into (pin: option resource) (I: penv * ledger) : check_cont := fun E L =>
+  let m := match_states E L (fst I) (snd I) in
+  match bad m with
+  | nil => if instance pin (to_h m) (to_r m) E L (fst I) (snd I) then Pass else Arrived E L
+  | _ => Arrived E L
+  end.
+
+Fixpoint join_at (pin: option resource) (tries: nat) (f: bool -> check_cont -> answer)
+                 (K: check_cont) (I: penv * ledger) : answer :=
+  match f true (into pin I) with
+  | Pass => K (fst I) (snd I)
+  | Arrived E L =>
+      match tries with
+      | O => f false K
+      | S tries' => join_at pin tries' f K (E, trim E L)
+      end
+  | a => a
+  end.
+
+Definition join (pin: option resource) (quick: bool) (f: bool -> check_cont -> answer)
+                (K: check_cont) : answer :=
+  if quick then f true K else
+  match f true Arrived with
+  | Arrived E L => join_at pin 2 f K (E, trim E L)
+  | a => a
+  end.
+
 (** Keep [simpl] from unrolling the search. *)
 
 Arguments iterate : simpl never.
+Arguments join : simpl never.
 Arguments contained : simpl never.
 Arguments guard : simpl never.
 
@@ -638,10 +679,11 @@ Definition why_not_contained (e: env) (E: penv) (L: ledger) (s: statement) : rea
   | _ => Leaks
   end.
 
-(** [exec J d s K Kb Kc] checks statement [s], at loop depth [d], where [K], [Kb]
-  and [Kc] check what follows its normal end, [break] and [continue]. *)
+(** [exec J d q s K Kb Kc] checks statement [s], at loop depth [d], where [K], [Kb]
+  and [Kc] check what follows its normal end, [break] and [continue]. [q] says that [K] takes
+  no time: see [join]. *)
 
-Fixpoint exec (J: job) (d: nat) (s: statement) (K Kb Kc: check_cont) : check_cont :=
+Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) : check_cont :=
   fun E L =>
   let e := local_env J in
   let bad w := mk_error w (Some s) E L in
@@ -692,23 +734,25 @@ Fixpoint exec (J: job) (d: nat) (s: statement) (K Kb Kc: check_cont) : check_con
                 (bad (why_not_call E (hd (mk_fsig nil RNone) l) al))
           (guard (forallb (fun sg => gives_known e (strangers J) E (sig_params sg) al) l)
                  (bad UnknownPointer)
-          (each (fun sg => check_after (claim_effect E sg a al L) s E L
-                                       (fun res => K (set_opt optid res E))) l))
+          (join (pinned_res J) q (fun _ K =>
+             each (fun sg => check_after (claim_effect E sg a al L) s E L
+                                         (fun res => K (set_opt optid res E))) l) K))
       end
       end
       end
       end
-  | Ssequence s1 s2 => exec J d s1 (exec J d s2 K Kb Kc) Kb Kc E L
+  | Ssequence s1 s2 => exec J d false s1 (exec J d q s2 K Kb Kc) Kb Kc E L
   | Sifthenelse a s1 s2 =>
       guard (plain E false a) (bad LoadsPointer)
       (check_after (use_places E (tested a ++ uses false a) L) s E L
-                   (fun _ L' => both (exec J d s1 K Kb Kc E L')
-                                     (exec J d s2 K Kb Kc E L')))
+                   (fun _ L' => join (pinned_res J) q (fun q' K =>
+                      both (exec J d q' s1 K Kb Kc E L') (exec J d q' s2 K Kb Kc E L')) K))
   | Sloop s1 s2 =>
-      iterate (pinned_res J) (fuel J) d (fun I =>
-        let next := exec J (S d) s2 (back (pinned_res J) d I) K fail_cont in
-        exec J (S d) s1 next K next (fst I) (snd I))
-      E L (E, trim E L)
+      join (pinned_res J) q (fun _ K =>
+        iterate (pinned_res J) (fuel J) d (fun I =>
+          let next := exec J (S d) true s2 (back (pinned_res J) d I) K fail_cont in
+          exec J (S d) false s1 next K next (fst I) (snd I))
+        E L (E, trim E L)) K
   | Sbreak => Kb E L
   | Scontinue => Kc E L
   | Sreturn None => located s (on_return J None L)
@@ -726,7 +770,7 @@ Definition check_body (n: nat) (sp cl: spec) (pt: type -> targets) (f: function)
     (R: option handle -> ledger -> answer) (lp: list (option handle)) (A: ledger) : answer :=
   let e := locals (fn_vars f) empty_env in
   exec (mk_job n sp cl pt e (hidden_in sp e (fn_body f))
-               (marks_of sp cl e (fn_body f) (param_marks (fn_params f) lp)) pin R) O (fn_body f)
+               (marks_of sp cl e (fn_body f) (param_marks (fn_params f) lp)) pin R) O true (fn_body f)
        (fun _ => R None) fail_cont fail_cont
        (bind_params (fn_params f) lp penv_empty) A.
 
@@ -880,12 +924,23 @@ Definition job_of (f: function) (e0: env) (C: context) (R: option handle -> ledg
 
 Definition loop_next (J: job) (d: nat) (s2: statement) (K: check_cont)
                      (I: penv * ledger) : check_cont :=
-  exec J (S d) s2 (back (pinned_res J) d I) K fail_cont.
+  exec J (S d) true s2 (back (pinned_res J) d I) K fail_cont.
 
 Definition loop_accepted (J: job) (d: nat) (s1 s2: statement) (K: check_cont)
                          (I: penv * ledger) : Prop :=
   let next := loop_next J d s2 K I in
-  exec J (S d) s1 next K next (fst I) (snd I) = Pass.
+  exec J (S d) false s1 next K next (fst I) (snd I) = Pass.
+
+(** The checker's state [(Ea, A)] stands for the real ghost state [(E, L)]. *)
+
+Definition stands_for (C: context) (Ea: penv) (A: ledger) (E: penv) (L: ledger) : Prop :=
+  exists rh rr, rel C rh rr A L /\ erel rh A Ea E.
+
+(** Passing [K'] is enough for [K], maybe from another state that stands for the same. *)
+
+Definition leads (J: job) (K' K: check_cont) : Prop :=
+  forall C Ea A E L, pin_of C = pinned_res J -> stands_for C Ea A E L -> K' Ea A = Pass ->
+  exists Ea' A', stands_for C Ea' A' E L /\ K Ea' A' = Pass.
 
 (** [follows J k K Kb Kc]: the checks [K], [Kb] and [Kc] cover what continuation [k]
   does after a normal end, a [break] and a [continue]. *)
@@ -894,20 +949,17 @@ Inductive follows (J: job) : cont -> check_cont -> check_cont -> check_cont -> P
   | follows_end: forall k,
       is_call_cont k ->
       follows J k (fun _ => on_return J None) fail_cont fail_cont
-  | follows_seq: forall d s k K Kb Kc,
+  | follows_seq: forall d q s k K Kb Kc,
       follows J k K Kb Kc ->
-      follows J (Kseq s k) (exec J d s K Kb Kc) Kb Kc
+      follows J (Kseq s k) (exec J d q s K Kb Kc) Kb Kc
   | follows_loop1: forall d s1 s2 k K Kb Kc I,
       follows J k K Kb Kc -> loop_accepted J d s1 s2 K I ->
       follows J (Kloop1 s1 s2 k) (loop_next J d s2 K I) K (loop_next J d s2 K I)
   | follows_loop2: forall d s1 s2 k K Kb Kc I,
       follows J k K Kb Kc -> loop_accepted J d s1 s2 K I ->
-      follows J (Kloop2 s1 s2 k) (back (pinned_res J) d I) K fail_cont.
-
-(** The checker's state [(Ea, A)] stands for the real ghost state [(E, L)]. *)
-
-Definition stands_for (C: context) (Ea: penv) (A: ledger) (E: penv) (L: ledger) : Prop :=
-  exists rh rr, rel C rh rr A L /\ erel rh A Ea E.
+      follows J (Kloop2 s1 s2 k) (back (pinned_res J) d I) K fail_cont
+  | follows_join: forall k K' K Kb Kc,
+      follows J k K Kb Kc -> leads J K' K -> follows J k K' Kb Kc.
 
 (** The callers of the function being executed. Each one waits for a result, with an
   abstract state [A2] that the callee's context protects. *)
@@ -947,12 +999,12 @@ Definition cont_of (s: state) : cont :=
   match s with State _ _ k _ _ _ => k | Callstate _ _ k _ => k | Returnstate _ k _ => k end.
 
 Inductive good : mstate -> Prop :=
-  | good_body: forall f s k e0 e le m E al L Ea A d K Kb Kc C R Fm fl,
+  | good_body: forall f s k e0 e le m E al L Ea A d q K Kb Kc C R Fm fl,
       agree e0 e ->
       stack L C R (call_cont k) fl ->
       follows (job_of f e0 C R Fm) k K Kb Kc ->
       stands_for C Ea A E L ->
-      exec (job_of f e0 C R Fm) d s K Kb Kc Ea A = Pass ->
+      exec (job_of f e0 C R Fm) d q s K Kb Kc Ea A = Pass ->
       good (State f s k e le m, mk_ghost (Followed E) fl al None, L)
   | good_loop: forall f s1 s2 k e0 e le m E al L d K Kb Kc I C R Fm fl,
       agree e0 e ->
@@ -991,7 +1043,7 @@ Lemma guard_pass: forall b e a, guard b e a = Pass -> b = true /\ a = Pass.
 Proof. destruct b; simpl; intros; auto; discriminate. Qed.
 
 Lemma located_pass: forall s a, located s a = Pass -> a = Pass.
-Proof. destruct a as [ | [w [s' | ] E L] | ]; simpl; intros; auto; discriminate. Qed.
+Proof. destruct a as [ | [w [s' | ] E L] | | ]; simpl; intros; auto; discriminate. Qed.
 
 Lemma both_pass: forall a b, both a b = Pass -> a = Pass /\ b = Pass.
 Proof. destruct a; simpl; intros; auto; discriminate. Qed.
@@ -1020,9 +1072,79 @@ Lemma iterate_pass: forall pn d body E L fuel I, iterate pn fuel d body E L I = 
 Proof.
   induction fuel0; intros I H. discriminate H.
   unfold iterate in H; fold iterate in H.
-  destruct (both (back pn d I E L) (body I)) as [ | | d' ps] eqn:B; try discriminate.
+  destruct (both (back pn d I E L) (body I)) as [ | | d' ps | ] eqn:B; try discriminate.
 - apply both_pass in B. eauto.
 - destruct (Nat.eqb d d'); try discriminate. eauto.
+Qed.
+
+Lemma leads_refl: forall J K, leads J K K.
+Proof. intros J K C Ea A E L _ S P. eauto. Qed.
+
+Lemma leads_trans: forall J K1 K2 K3, leads J K1 K2 -> leads J K2 K3 -> leads J K1 K3.
+Proof.
+  intros * X Y C Ea A E L PN S P. destruct (X _ _ _ _ _ PN S P) as (E1 & A1 & S1 & P1). eauto.
+Qed.
+
+Lemma join_pass: forall J q f K, join (pinned_res J) q f K = Pass ->
+  exists q' K', f q' K' = Pass /\ leads J K' K.
+Proof.
+  assert (AT: forall J f K tries I, join_at (pinned_res J) tries f K I = Pass ->
+            exists q' K', f q' K' = Pass /\ leads J K' K).
+  { induction tries; intros I H; simpl in H;
+    destruct (f true (into (pinned_res J) I)) eqn:F; try discriminate; eauto using leads_refl;
+    (exists true, (into (pinned_res J) I); split; auto; intros C Ea A E L PN (rh & rr & R & X) P;
+     exists (fst I), (snd I); split; auto; unfold into in P; destruct (bad _); [ | discriminate];
+     destruct (instance _ _ _ _ _ _ _) eqn:IN; [ | discriminate]; rewrite <- PN in IN;
+     destruct (instance_sound _ _ _ _ _ _ _ _ _ _ _ IN R X) as (rh' & rr' & R' & X');
+     exists rh', rr'; auto). }
+  intros J q f K H. unfold join in H. destruct q; [eauto using leads_refl | ].
+  destruct (f true Arrived) eqn:F; try discriminate; eauto.
+  exists true, Arrived; split; auto. intros C Ea A E L _ _ P. discriminate.
+Qed.
+
+(** What comes next, for each kind of continuation. *)
+
+Lemma follows_seq_inv: forall J s k K Kb Kc, follows J (Kseq s k) K Kb Kc ->
+  exists d q K', follows J k K' Kb Kc /\ leads J K (exec J d q s K' Kb Kc).
+Proof.
+  intros * F. remember (Kseq s k) as k0. revert s k Heqk0. induction F; intros s0 k0 EQ; inv EQ.
+- contradiction.
+- exists d, q, K. split; auto using leads_refl.
+- destruct (IHF _ _ eq_refl) as (d & q & K1 & X & Y). exists d, q, K1. split; eauto using leads_trans.
+Qed.
+
+Lemma follows_loop1_inv: forall J s1 s2 k K Kb Kc, follows J (Kloop1 s1 s2 k) K Kb Kc ->
+  exists d Kb' Kc' I, follows J k Kb Kb' Kc' /\ loop_accepted J d s1 s2 Kb I
+    /\ leads J K (loop_next J d s2 Kb I) /\ Kc = loop_next J d s2 Kb I.
+Proof.
+  intros * F. remember (Kloop1 s1 s2 k) as k0. revert s1 s2 k Heqk0.
+  induction F; intros s3 s4 k0 EQ; inv EQ.
+- contradiction.
+- exists d, Kb, Kc, I. auto using leads_refl.
+- destruct (IHF _ _ _ eq_refl) as (d & Kb' & Kc' & I & X1 & X2 & X3 & X4).
+  exists d, Kb', Kc', I. eauto 6 using leads_trans.
+Qed.
+
+Lemma follows_loop2_inv: forall J s1 s2 k K Kb Kc, follows J (Kloop2 s1 s2 k) K Kb Kc ->
+  exists d Kb' Kc' I, follows J k Kb Kb' Kc' /\ loop_accepted J d s1 s2 Kb I
+    /\ leads J K (back (pinned_res J) d I) /\ Kc = fail_cont.
+Proof.
+  intros * F. remember (Kloop2 s1 s2 k) as k0. revert s1 s2 k Heqk0.
+  induction F; intros s3 s4 k0 EQ; inv EQ.
+- contradiction.
+- exists d, Kb, Kc, I. auto using leads_refl.
+- destruct (IHF _ _ _ eq_refl) as (d & Kb' & Kc' & I & X1 & X2 & X3 & X4).
+  exists d, Kb', Kc', I. eauto 6 using leads_trans.
+Qed.
+
+Lemma follows_switch_inv: forall J k K Kb Kc, ~ follows J (Kswitch k) K Kb Kc.
+Proof. intros * F. remember (Kswitch k) as k0. induction F; inv Heqk0; auto. Qed.
+
+Lemma follows_end_inv: forall J k K Kb Kc, follows J k K Kb Kc -> is_call_cont k ->
+  leads J K (fun _ => on_return J None) /\ Kb = fail_cont /\ Kc = fail_cont.
+Proof.
+  intros * F I. induction F; try contradiction; auto using leads_refl.
+  destruct (IHF I) as (X & Y & Z). eauto using leads_trans.
 Qed.
 
 Ltac split_checks :=
@@ -1218,7 +1340,7 @@ Proof.
     | rewrite ghost_step_primitive; discriminate ].
   match goal with X: agree _ _ |- _ => rename X into AG end.
   match goal with X: stands_for _ _ _ _ _ |- _ => rename X into SF end.
-  match goal with X: exec _ _ _ _ _ _ _ _ = Pass |- _ => rename X into CK end.
+  match goal with X: exec _ _ _ _ _ _ _ _ _ = Pass |- _ => rename X into CK end.
   destruct s0; simpl in CK; apply guard_pass in CK; destruct CK as [_ CK]; try discriminate.
 - split_checks. destruct (uses_ok _ _ _ _ _ _ _ _ SF ABS) as (L' & rh & rr & U & _).
   simpl. unfold bind, ret. rewrite U. discriminate.
@@ -1235,6 +1357,9 @@ Proof.
       destruct (through e1); [ | discriminate].
       destruct (pointed cl p t) as [sgs | ] eqn:PT; [ | discriminate].
       destruct (pointed_some _ _ PT) as (sg & I). split_checks.
+      match goal with X: join (pin_of C) _ _ _ = Pass |- _ =>
+        change (pin_of C) with (pinned_res (job_of f e0 C R Fm)) in X;
+        apply join_pass in X; destruct X as (q' & K' & X & _) end.
       match goal with X: each _ _ = Pass |- _ => pose proof (each_pass _ _ _ X _ I) as Y end.
       simpl in Y. split_checks. eauto. }
     destruct EFF as (sg & [y A2] & ABS). unfold claim_effect, bind in ABS.
@@ -1249,10 +1374,6 @@ Proof.
 Qed.
 
 (** ** Good states are preserved *)
-
-Lemma follows_return: forall J k K Kb Kc, follows J k K Kb Kc -> is_call_cont k ->
-  K = (fun _ => on_return J None).
-Proof. intros * F I. inv F; auto; contradiction. Qed.
 
 Lemma bind_params_erel: forall rh A params lp l, Forall2 (vrel rh A) lp l ->
   forall Ea E, erel rh A Ea E ->
@@ -1320,7 +1441,7 @@ Proof.
   match goal with X: agree _ _ |- _ => rename X into AG end.
   match goal with X: stands_for _ _ _ _ _ |- _ => rename X into SF end.
   match goal with X: follows _ _ _ _ _ |- _ => rename X into F end.
-  match goal with X: exec _ _ _ _ _ _ _ _ = Pass |- _ => rename X into CK end.
+  match goal with X: exec _ _ _ _ _ _ _ _ _ = Pass |- _ => rename X into CK end.
   match goal with X: stack _ _ _ _ _ |- _ => rename X into SK end.
   inv ST; try (match goal with X: _ \/ _ |- _ => destruct X; subst end);
   simpl in CK; apply guard_pass in CK; destruct CK as [_ CK]; try discriminate CK.
@@ -1355,7 +1476,8 @@ Proof.
       assert (CALL: exists f1 sg res A', fd = Internal f1
         /\ check_claim n sp cl (pointed cl p) f1 sg = true
         /\ length (sig_params sg) = length al0 /\ forallb (single Ea) al0 = true
-        /\ claim_effect Ea sg a al0 A = Ok (res, A') /\ K (set_opt optid res Ea) A' = Pass).
+        /\ claim_effect Ea sg a al0 A = Ok (res, A')
+        /\ exists K', follows (job_of f e0 C R Fm) k K' Kb Kc /\ K' (set_opt optid res Ea) A' = Pass).
       { destruct (callee cl e0 a) as [sg | ] eqn:CC.
         - rewrite (agree_callee _ _ _ _ AG) in CC. split_checks.
           match goal with X: is_function _ = true, Y: eval_expr _ _ _ _ _ _,
@@ -1367,11 +1489,14 @@ Proof.
           destruct (pointed cl p ty) as [sgs | ] eqn:PT; [ | discriminate CK]. split_checks.
           match goal with X: classify_fun _ = _, Y: type_of_fundef _ = _, Z: Genv.find_funct _ _ = _ |- _ =>
             destruct (reached_claim _ _ _ _ _ _ _ _ TH PT X Y Z) as (fc & sg & -> & I & CF) end.
-          match goal with X: each _ _ = Pass |- _ => pose proof (each_pass _ _ _ X _ I) as Y end.
+          match goal with X: join _ _ _ _ = Pass |- _ =>
+            change (pin_of C) with (pinned_res (job_of f e0 C R Fm)) in X;
+            apply join_pass in X; destruct X as (q' & K' & X & LD); pose proof (each_pass _ _ _ X _ I) as Y end.
           match goal with X: forallb (fun sg => Nat.eqb _ _) _ = true |- _ =>
             rewrite forallb_forall in X; specialize (X _ I); apply Nat.eqb_eq in X; rename X into LEN end.
-          simpl in Y. split_checks. eauto 12. }
-      destruct CALL as (fc & sg & res & A' & -> & CF & LEN & SG & ABS & NEXT).
+          simpl in Y. split_checks. do 4 eexists. repeat (split; [eauto | ]).
+          exists K'; split; auto. eapply follows_join; eauto. }
+      destruct CALL as (fc & sg & res & A' & -> & CF & LEN & SG & ABS & K' & F' & NEXT).
       pose proof ABS as ABS'. unfold claim_effect, bind in ABS'.
       destruct (use_places _ _ A) as [[u A1] | ] eqn:UA; try discriminate.
       destruct (uses_ok _ _ _ _ _ _ _ _ SF UA) as (L1 & rh & rr & U & _).
@@ -1380,30 +1505,46 @@ Proof.
   + (* sequence *)
     inv GS. eapply good_body; eauto. constructor; eauto.
   + (* skip; next statement *)
-    inv GS. inv F. contradiction. eapply good_body; eauto.
+    inv GS. apply follows_seq_inv in F. destruct F as (d1 & q1 & K' & F & LD).
+    destruct (LD _ _ _ _ _ eq_refl SF CK) as (Ea' & A' & SF' & CK'). eapply good_body; eauto.
   + (* continue in a sequence *)
-    inv GS. inv F. contradiction. eapply good_body with (d := d); eauto.
+    inv GS. apply follows_seq_inv in F. destruct F as (d1 & q1 & K' & F & _).
+    eapply good_body with (d := d); eauto.
   + (* break in a sequence *)
-    inv GS. inv F. contradiction. eapply good_body with (d := d); eauto.
+    inv GS. apply follows_seq_inv in F. destruct F as (d1 & q1 & K' & F & _).
+    eapply good_body with (d := d); eauto.
   + (* if *)
     split_checks. destruct (uses_ok _ _ _ _ _ _ _ _ SF ABS) as (L1 & rh & rr & U & R1 & X & RS).
     simpl in GS. unfold bind, ret in GS. rewrite U in GS. inv GS.
+    match goal with X: join _ _ _ _ = Pass |- _ => rename X into JP end.
+    change (pin_of C) with (pinned_res (job_of f e0 C R Fm)) in JP.
+    apply join_pass in JP. destruct JP as (q' & K' & JP & LD). split_checks.
     assert (SK': stack L' C R (call_cont k) fl) by (eapply stack_respects; eauto; apply R1).
-    destruct b; (eapply good_body with (d := d); eauto; exists rh, rr; auto).
+    destruct b; (eapply good_body with (d := d) (K := K'); eauto;
+                 [eapply follows_join; eauto | exists rh, rr; auto]).
   + (* loop: enter the body from the invariant *)
-    inv GS. apply iterate_pass in CK. destruct CK as (I & B & CK).
+    inv GS. change (pin_of C) with (pinned_res (job_of f e0 C R Fm)) in CK.
+    apply join_pass in CK. destruct CK as (q' & K' & CK & LD).
+    apply iterate_pass in CK. destruct CK as (I & B & CK).
     eapply good_body with (d := S d) (Ea := fst I) (A := snd I); eauto.
-    econstructor; eauto. eapply back_pass; eauto.
+    eapply follows_loop1; [eapply follows_join; eauto | exact CK]. eapply back_pass; eauto.
   + (* end of the body *)
-    inv GS. inv F. contradiction. eapply good_body with (d := S d0); eauto. econstructor; eauto.
+    inv GS. apply follows_loop1_inv in F. destruct F as (d1 & Kb' & Kc' & I & F & LA & LD & ->).
+    destruct (LD _ _ _ _ _ eq_refl SF CK) as (Ea' & A' & SF' & CK').
+    eapply good_body with (d := S d1); eauto. econstructor; eauto.
   + (* continue *)
-    inv GS. inv F. contradiction. eapply good_body with (d := S d0); eauto. econstructor; eauto.
+    inv GS. apply follows_loop1_inv in F. destruct F as (d1 & Kb' & Kc' & I & F & LA & LD & ->).
+    eapply good_body with (d := S d1); eauto. econstructor; eauto.
   + (* break out of the body *)
-    inv GS. inv F. contradiction. eapply good_body with (d := d); eauto.
+    inv GS. apply follows_loop1_inv in F. destruct F as (d1 & Kb' & Kc' & I & F & _).
+    eapply good_body with (d := d); eauto.
   + (* back to the loop head *)
-    inv GS. inv F. contradiction. eapply good_loop; eauto. eapply back_pass; eauto.
+    inv GS. apply follows_loop2_inv in F. destruct F as (d1 & Kb' & Kc' & I & F & LA & LD & ->).
+    destruct (LD _ _ _ _ _ eq_refl SF CK) as (Ea' & A' & SF' & CK').
+    eapply good_loop; eauto. eapply back_pass; eauto.
   + (* break out of the increment *)
-    inv GS. inv F. contradiction. eapply good_body with (d := d); eauto.
+    inv GS. apply follows_loop2_inv in F. destruct F as (d1 & Kb' & Kc' & I & F & _).
+    eapply good_body with (d := d); eauto.
   + (* return without a value *)
     split_checks. inv GS. destruct SF as (rh & rr & R1 & X).
     eapply good_return with (oa := None); eauto. reflexivity.
@@ -1414,12 +1555,13 @@ Proof.
     apply vrel_handle_of; auto.
   + (* end of the function *)
     inv GS. match goal with X: is_call_cont _ |- _ => rename X into IC end.
-    rewrite (follows_return _ _ _ _ _ F IC) in CK. rewrite (call_cont_id _ IC) in SK.
-    destruct SF as (rh & rr & R1 & X).
+    destruct (follows_end_inv _ _ _ _ _ F IC) as (LD & _).
+    destruct (LD _ _ _ _ _ eq_refl SF CK) as (Ea' & A' & SF' & CK').
+    rewrite (call_cont_id _ IC) in SK. destruct SF' as (rh & rr & R1 & X).
     eapply good_return with (oa := None); eauto. reflexivity.
-  + (* switch *) inv F; contradiction.
-  + inv F; contradiction.
-  + inv F; contradiction.
+  + (* switch *) exfalso; eapply follows_switch_inv; eauto.
+  + exfalso; eapply follows_switch_inv; eauto.
+  + exfalso; eapply follows_switch_inv; eauto.
 - (* at a loop head, in the invariant *)
   inv ST; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end).
   inv GS. eapply good_body with (Ea := fst I) (A := snd I); eauto.
@@ -1463,6 +1605,7 @@ Proof.
     inv N; unfold leave; simpl.
     * eapply good_body with (d := O) (s := Sskip); eauto.
     * apply good_primitive; simpl. auto.
+Unshelve. all: exact true.
 Qed.
 
 Lemma good_star: forall ms t ms',

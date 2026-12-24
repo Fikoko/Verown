@@ -169,12 +169,14 @@ Record leak : Type := mk_leak {
   lost_at : option statement   (**r [None]: the end of the function *)
 }.
 
-(** [Again d D]: the loop at depth [d] can also be reached with the debts [D]. *)
+(** [Again d D]: the loop at depth [d] can also be reached with the debts [D].
+  [Reached D]: the end of a statement can be reached with [D], see [meet_after]. *)
 
 Inductive finding : Type :=
   | Fine
   | Leaky (l: leak)
-  | Again (d: nat) (D: debts).
+  | Again (d: nat) (D: debts)
+  | Reached (D: debts).
 
 Definition next_debts : Type := debts -> finding.
 
@@ -244,6 +246,28 @@ Fixpoint search (fuel: nat) (d: nat) (body: debts -> finding) (D I: debts) {stru
 
 Arguments search : simpl never.
 
+(** As in the checker, what follows a statement that can end in several ways is checked once if
+  possible: see [join] in [Checker]. *)
+
+Definition onto (I: debts) : next_debts := fun D => if covered D I then Fine else Reached D.
+
+Fixpoint meet_at (tries: nat) (f: bool -> next_debts -> finding) (K: next_debts) (I: debts)
+    : finding :=
+  match f true (onto I) with
+  | Fine => K I
+  | Reached D => match tries with O => f false K | S tries' => meet_at tries' f K D end
+  | a => a
+  end.
+
+Definition meet_after (quick: bool) (f: bool -> next_debts -> finding) (K: next_debts) : finding :=
+  if quick then f true K else
+  match f true Reached with
+  | Reached D => meet_at 2 f K D
+  | a => a
+  end.
+
+Arguments meet_after : simpl never.
+
 Definition stray : next_debts := fun _ => Leaky (mk_leak NotFollowed None None).
 
 Fixpoint all_fine {A} (f: A -> finding) (l: list A) : finding :=
@@ -264,7 +288,7 @@ Definition returned_debts (J: setting) (a: expr) (D: debts) : debts :=
   then match exact a with Some q => settle (PTemp q) D | None => D end
   else D.
 
-Fixpoint walk (J: setting) (d: nat) (s: statement) (K Kb Kc: next_debts) : next_debts :=
+Fixpoint walk (J: setting) (d: nat) (q: bool) (s: statement) (K Kb Kc: next_debts) : next_debts :=
   fun D =>
   let e := vars J in
   match s with
@@ -299,19 +323,23 @@ Fixpoint walk (J: setting) (d: nat) (s: statement) (K Kb Kc: next_debts) : next_
       match via_pointer J ty with
       | MayReach _ => Leaky (mk_leak NotFollowed None (Some s))
       | Reaches l =>
-          all_fine (fun sg => receive optid (gains sg) s
-                                (pay_exact (sig_params sg) al (arg_types a) D) K) l
+          meet_after q (fun _ K =>
+            all_fine (fun sg => receive optid (gains sg) s
+                                  (pay_exact (sig_params sg) al (arg_types a) D) K) l) K
       end
       end
       end
       end
-  | Ssequence s1 s2 => walk J d s1 (walk J d s2 K Kb Kc) Kb Kc D
+  | Ssequence s1 s2 => walk J d false s1 (walk J d q s2 K Kb Kc) Kb Kc D
   | Sifthenelse a s1 s2 =>
-      also (walk J d s1 K Kb Kc (given true a D)) (walk J d s2 K Kb Kc (given false a D))
+      meet_after q (fun q' K =>
+        also (walk J d q' s1 K Kb Kc (given true a D))
+             (walk J d q' s2 K Kb Kc (given false a D))) K
   | Sloop s1 s2 =>
-      search (tries J) d (fun I =>
-        let next := walk J (S d) s2 (head d I) K stray in
-        walk J (S d) s1 next K next I) D D
+      meet_after q (fun _ K =>
+        search (tries J) d (fun I =>
+          let next := walk J (S d) true s2 (head d I) K stray in
+          walk J (S d) false s1 next K next I) D D) K
   | Sbreak => Kb D
   | Scontinue => Kc D
   | Sreturn None => nothing_owed (Some s) D
@@ -331,7 +359,7 @@ Fixpoint inherited (ml: list pmode) (params: list (ident * type)) : debts :=
 
 Definition walk_body (sp cl: spec) (pt: type -> targets) (own: bool) (ml: list pmode) (f: function) : finding :=
   let J := mk_setting max_iterations sp cl pt (locals (fn_vars f) empty_env) own (fn_return f) in
-  walk J O (fn_body f) (nothing_owed None) stray stray (inherited ml (fn_params f)).
+  walk J O true (fn_body f) (nothing_owed None) stray stray (inherited ml (fn_params f)).
 
 Definition walk_claim (sp cl: spec) (pt: type -> targets) (f: function) (sg: fsig) : finding :=
   walk_body sp cl pt (gains sg) (sig_params sg) f.
@@ -981,22 +1009,94 @@ Definition setting_of (f: function) (e: env) (own: bool) : setting :=
   mk_setting max_iterations sp cl (pointed cl p) e own (fn_return f).
 
 Definition after_body (J: setting) (d: nat) (s2: statement) (K: next_debts) (I: debts) : next_debts :=
-  walk J (S d) s2 (head d I) K stray.
+  walk J (S d) true s2 (head d I) K stray.
 
 Definition loop_fine (J: setting) (d: nat) (s1 s2: statement) (K: next_debts) (I: debts) : Prop :=
-  let next := after_body J d s2 K I in walk J (S d) s1 next K next I = Fine.
+  let next := after_body J d s2 K I in walk J (S d) false s1 next K next I = Fine.
+
+(** Passing [K'] is enough for [K], maybe with other names for the same debts. *)
+
+Definition brings (K' K: next_debts) : Prop := forall D, K' D = Fine ->
+  exists I, K I = Fine /\ forall E le h b, meets E le D h b -> meets E le I h b.
+
+Lemma brings_refl: forall K, brings K K.
+Proof. intros K D F. eauto. Qed.
+
+Lemma brings_trans: forall K1 K2 K3, brings K1 K2 -> brings K2 K3 -> brings K1 K3.
+Proof.
+  intros * X Y D F. destruct (X _ F) as (I1 & F1 & M1). destruct (Y _ F1) as (I2 & F2 & M2).
+  exists I2; auto.
+Qed.
+
+Lemma meet_after_fine: forall q f K, meet_after q f K = Fine ->
+  exists q' K', f q' K' = Fine /\ brings K' K.
+Proof.
+  assert (AT: forall f K left I, meet_at left f K I = Fine ->
+            exists q' K', f q' K' = Fine /\ brings K' K).
+  { induction left; intros I H; simpl in H; destruct (f true (onto I)) eqn:F; try discriminate;
+    eauto using brings_refl;
+    (exists true, (onto I); split; auto; intros D O; exists I; split; auto; unfold onto in O;
+     destruct (covered D I) eqn:C; [ | discriminate]; intros; eapply meets_covered; eauto). }
+  intros q f K H. unfold meet_after in H. destruct q; [eauto using brings_refl | ].
+  destruct (f true Reached) eqn:F; try discriminate; eauto.
+  exists true, Reached; split; auto. intros D X. discriminate.
+Qed.
 
 Inductive proceeds (J: setting) : cont -> next_debts -> next_debts -> next_debts -> Prop :=
   | proceeds_end: forall k, is_call_cont k -> proceeds J k (nothing_owed None) stray stray
-  | proceeds_seq: forall d s k K Kb Kc,
-      proceeds J k K Kb Kc -> proceeds J (Kseq s k) (walk J d s K Kb Kc) Kb Kc
+  | proceeds_seq: forall d q s k K Kb Kc,
+      proceeds J k K Kb Kc -> proceeds J (Kseq s k) (walk J d q s K Kb Kc) Kb Kc
   | proceeds_loop1: forall d s1 s2 k K Kb Kc I,
       proceeds J k K Kb Kc -> loop_fine J d s1 s2 K I ->
       proceeds J (Kloop1 s1 s2 k) (after_body J d s2 K I) K (after_body J d s2 K I)
   | proceeds_loop2: forall d s1 s2 k K Kb Kc I,
       proceeds J k K Kb Kc -> loop_fine J d s1 s2 K I ->
-      proceeds J (Kloop2 s1 s2 k) (head d I) K stray.
+      proceeds J (Kloop2 s1 s2 k) (head d I) K stray
+  | proceeds_meet: forall k K' K Kb Kc,
+      proceeds J k K Kb Kc -> brings K' K -> proceeds J k K' Kb Kc.
 
+Lemma proceeds_seq_inv: forall J s k K Kb Kc, proceeds J (Kseq s k) K Kb Kc ->
+  exists d q K', proceeds J k K' Kb Kc /\ brings K (walk J d q s K' Kb Kc).
+Proof.
+  intros * F. remember (Kseq s k) as k0. revert s k Heqk0. induction F; intros s0 k0 EQ; inv EQ.
+- contradiction.
+- exists d, q, K. split; auto using brings_refl.
+- destruct (IHF _ _ eq_refl) as (d & q & K1 & X & Y). exists d, q, K1. split; eauto using brings_trans.
+Qed.
+
+Lemma proceeds_loop1_inv: forall J s1 s2 k K Kb Kc, proceeds J (Kloop1 s1 s2 k) K Kb Kc ->
+  exists d Kb' Kc' I, proceeds J k Kb Kb' Kc' /\ loop_fine J d s1 s2 Kb I
+    /\ brings K (after_body J d s2 Kb I) /\ Kc = after_body J d s2 Kb I.
+Proof.
+  intros * F. remember (Kloop1 s1 s2 k) as k0. revert s1 s2 k Heqk0.
+  induction F; intros s3 s4 k0 EQ; inv EQ.
+- contradiction.
+- exists d, Kb, Kc, I. auto using brings_refl.
+- destruct (IHF _ _ _ eq_refl) as (d & Kb' & Kc' & I & X1 & X2 & X3 & X4).
+  exists d, Kb', Kc', I. eauto 6 using brings_trans.
+Qed.
+
+Lemma proceeds_loop2_inv: forall J s1 s2 k K Kb Kc, proceeds J (Kloop2 s1 s2 k) K Kb Kc ->
+  exists d Kb' Kc' I, proceeds J k Kb Kb' Kc' /\ loop_fine J d s1 s2 Kb I
+    /\ brings K (head d I) /\ Kc = stray.
+Proof.
+  intros * F. remember (Kloop2 s1 s2 k) as k0. revert s1 s2 k Heqk0.
+  induction F; intros s3 s4 k0 EQ; inv EQ.
+- contradiction.
+- exists d, Kb, Kc, I. auto using brings_refl.
+- destruct (IHF _ _ _ eq_refl) as (d & Kb' & Kc' & I & X1 & X2 & X3 & X4).
+  exists d, Kb', Kc', I. eauto 6 using brings_trans.
+Qed.
+
+Lemma proceeds_switch_inv: forall J k K Kb Kc, ~ proceeds J (Kswitch k) K Kb Kc.
+Proof. intros * F. remember (Kswitch k) as k0. induction F; inv Heqk0; auto. Qed.
+
+Lemma proceeds_end_inv: forall J k K Kb Kc, proceeds J k K Kb Kc -> is_call_cont k ->
+  brings K (nothing_owed None) /\ Kb = stray /\ Kc = stray.
+Proof.
+  intros * F I. induction F; try contradiction; auto using brings_refl.
+  destruct (IHF I) as (X & Y & Z). eauto using brings_trans.
+Qed.
 (** The functions that wait for a call to return, with what they owe. *)
 
 Definition waiting := list (penv * temp_env * debts).
@@ -1033,10 +1133,10 @@ Inductive in_primitive (L: ledger) (B: block -> option resource) (G: resource ->
       in_primitive L B G (Kcall optid f e le k) (Primitive None :: Primitive r :: fl).
 
 Inductive settled (B: block -> option resource) (G: resource -> Prop) : mstate -> Prop :=
-  | settled_body: forall f s k e0 e le m E fl al rs L own W d K Kb Kc D,
+  | settled_body: forall f s k e0 e le m E fl al rs L own W d qk K Kb Kc D,
       agree e0 e -> callers_owe own (call_cont k) fl W ->
       proceeds (setting_of f e0 own) k K Kb Kc ->
-      walk (setting_of f e0 own) d s K Kb Kc D = Fine ->
+      walk (setting_of f e0 own) d qk s K Kb Kc D = Fine ->
       accounted L B G (somewhere ((E, le, D) :: W)) ->
       settled B G (State f s k e le m, mk_ghost (Followed E) fl al rs, L)
   | settled_loop: forall f s1 s2 k e0 e le m E fl al rs L own W d K Kb Kc I,
@@ -1111,6 +1211,18 @@ Proof. intros. exists E, le, D; split; auto. left; auto. Qed.
 Lemma somewhere_tail: forall x W h b, somewhere W h b -> somewhere (x :: W) h b.
 Proof. intros * (E & le & D & I & X). exists E, le, D; split; auto. right; auto. Qed.
 
+Lemma somewhere_moves: forall E le D D' W h b,
+  (forall E le h b, meets E le D h b -> meets E le D' h b) ->
+  somewhere ((E, le, D) :: W) h b -> somewhere ((E, le, D') :: W) h b.
+Proof. intros * M X. eapply somewhere_here; [apply M | exact X]. Qed.
+
+Lemma accounted_moves: forall L B G E le D D' W,
+  (forall E le h b, meets E le D h b -> meets E le D' h b) ->
+  accounted L B G (somewhere ((E, le, D) :: W)) -> accounted L B G (somewhere ((E, le, D') :: W)).
+Proof.
+  intros * M X. eapply accounted_imp; [exact X | auto | ]. intros h b. apply somewhere_moves; auto.
+Qed.
+
 Lemma no_debts: forall E le W h b, somewhere ((E, le, nil) :: W) h b -> somewhere W h b.
 Proof.
   intros * (E0 & le0 & D0 & [I | I] & X).
@@ -1120,10 +1232,6 @@ Qed.
 
 Lemma nothing_owed_nil: forall os D, nothing_owed os D = Fine -> D = nil.
 Proof. destruct D; auto; discriminate. Qed.
-
-Lemma proceeds_return: forall J k K Kb Kc, proceeds J k K Kb Kc -> is_call_cont k ->
-  K = nothing_owed None.
-Proof. intros * P I. inv P; auto; contradiction. Qed.
 
 Lemma claim_walked: forall e le m a vf fd sg,
   callee cl e a = Some sg -> is_function a = true ->
@@ -1186,6 +1294,7 @@ Proof.
   intros h b [X | (-> & -> & o & ->)].
 - eapply somewhere_here; [ | exact X]. apply meets_received.
 - apply somewhere_head. apply meets_result; auto.
+Unshelve. all: exact true.
 Qed.
 
 Lemma settled_step: forall B G ms t ms',
@@ -1205,7 +1314,7 @@ Proof.
   match goal with X: agree _ _ |- _ => rename X into AG end.
   match goal with X: callers_owe _ _ _ _ |- _ => rename X into CO end.
   match goal with X: proceeds _ _ _ _ _ |- _ => rename X into PR end.
-  match goal with X: walk _ _ _ _ _ _ _ = Fine |- _ => rename X into WK end.
+  match goal with X: walk _ _ _ _ _ _ _ _ = Fine |- _ => rename X into WK end.
   match goal with X: accounted _ _ _ _ |- _ => rename X into AC end.
   simpl learn.
   inv STEP; try (match goal with X: _ \/ _ |- _ => destruct X; subst end);
@@ -1275,13 +1384,14 @@ Proof.
       assert (CALL: exists fc sg, fd = Internal fc
         /\ walk_claim sp cl (pointed cl p) fc sg = Fine
         /\ length (sig_params sg) = length (fn_params fc)
+        /\ exists K', proceeds (setting_of f e0 own) k K' Kb Kc
         /\ receive optid (gains sg) (Scall optid a al0)
-             (pay_exact (sig_params sg) al0 (arg_types a) D) K = Fine).
+             (pay_exact (sig_params sg) al0 (arg_types a) D) K' = Fine).
       { destruct (callee cl e0 a) as [sg | ] eqn:CC.
         - rewrite (agree_callee _ _ _ _ AG) in CC.
           destruct (is_function a) eqn:IF; try discriminate WK.
           match goal with Y: eval_expr _ _ _ _ a _, Z: Genv.find_funct _ _ = _ |- _ =>
-            destruct (claim_walked _ _ _ _ _ _ _ CC IF Y Z) as (fc & -> & CF & LN) end. eauto 6.
+            destruct (claim_walked _ _ _ _ _ _ _ CC IF Y Z) as (fc & -> & CF & LN) end. eauto 8.
         - destruct (through a) as [ty | ] eqn:TH; [ | discriminate WK].
           destruct (pointed cl p ty) as [sgs | ] eqn:PT; [ | discriminate WK].
           pose proof CK as CL. unfold check in CL. apply andb_true_iff in CL. destruct CL as [CL _].
@@ -1289,8 +1399,10 @@ Proof.
             destruct (reached _ _ _ _ CL _ _ _ _ _ _ _ _ TH PT X Y Z)
               as (id & fc & sg & -> & DM & C & I) end.
           destruct (walked _ _ _ DM C) as [W1 W2].
-          exists fc, sg. split; auto. split; auto. split; auto. exact (all_fine_each _ _ _ WK _ I). }
-      destruct CALL as (fc & sg & -> & CF & LN & RC). apply MORE.
+          apply meet_after_fine in WK. destruct WK as (q' & K' & WK & BR).
+          exists fc, sg. split; auto. split; auto. split; auto. exists K'.
+          split; [eapply proceeds_meet; eauto | exact (all_fine_each _ _ _ WK _ I)]. }
+      destruct CALL as (fc & sg & -> & CF & LN & K' & PR' & RC). apply MORE.
       destruct (use_places E (uses false a ++ flat_map (uses false) al0) L) as [[[] L1] | ] eqn:U.
       2: { exfalso. simpl in GS. unfold bind in GS. rewrite U in GS. discriminate. }
       erewrite ghost_follow in GS by eauto. inv GS.
@@ -1307,40 +1419,52 @@ Proof.
   + (* sequence *)
     apply MORE. inv GS. eapply settled_body; eauto. constructor; eauto.
   + (* skip; next statement *)
-    apply MORE. inv GS. inv PR. contradiction. eapply settled_body; eauto.
+    apply MORE. inv GS. apply proceeds_seq_inv in PR. destruct PR as (d1 & q1 & K' & PR & BR).
+    destruct (BR _ WK) as (D' & WK' & MV). eapply settled_body; eauto using accounted_moves.
   + (* continue in a sequence *)
-    apply MORE. inv GS. inv PR. contradiction. eapply settled_body with (d := d); eauto.
+    apply MORE. inv GS. apply proceeds_seq_inv in PR. destruct PR as (d1 & q1 & K' & PR & _).
+    eapply settled_body with (d := d); eauto.
   + (* break in a sequence *)
-    apply MORE. inv GS. inv PR. contradiction. eapply settled_body with (d := d); eauto.
+    apply MORE. inv GS. apply proceeds_seq_inv in PR. destruct PR as (d1 & q1 & K' & PR & _).
+    eapply settled_body with (d := d); eauto.
   + (* if *)
     apply MORE. simpl in GS. unfold bind, ret in GS.
     destruct (use_places _ _ L) as [[u L1] | ] eqn:U; inv GS.
+    apply meet_after_fine in WK. destruct WK as (q' & K' & WK & BR).
     apply also_fine in WK. destruct WK as [WK1 WK2].
     assert (AC': accounted L' B G (somewhere ((E, le, given b a D) :: W))).
     { eapply accounted_imp; [eapply accounted_uses; eauto | auto | ].
       intros h b0 X. eapply somewhere_here; [ | exact X]. eapply meets_given; eauto. }
-    destruct b; eapply settled_body with (d := d); eauto.
+    assert (PR': proceeds (setting_of f e0 own) k K' Kb Kc) by (eapply proceeds_meet; eauto).
+    destruct b; eapply settled_body with (d := d) (K := K'); eauto.
   + (* loop: enter the body from the invariant *)
-    apply MORE. inv GS. apply search_fine in WK. destruct WK as (I & CV & WK).
+    apply MORE. inv GS. apply meet_after_fine in WK. destruct WK as (q' & K' & WK & BR).
+    apply search_fine in WK. destruct WK as (I & CV & WK).
+    assert (PR': proceeds (setting_of f e0 own) k K' Kb Kc) by (eapply proceeds_meet; eauto).
     eapply settled_body with (d := S d) (D := I); eauto.
     econstructor; eauto.
     eapply accounted_imp; [exact AC | auto | ].
     intros h b X. eapply somewhere_here; [ | exact X]. apply meets_covered; auto.
   + (* end of the body *)
-    apply MORE. inv GS. inv PR. contradiction. eapply settled_body with (d := S d0); eauto.
-    econstructor; eauto.
+    apply MORE. inv GS. apply proceeds_loop1_inv in PR.
+    destruct PR as (d1 & Kb' & Kc' & I & PR & LF & BR & ->). destruct (BR _ WK) as (D' & WK' & MV).
+    eapply settled_body with (d := S d1); eauto using accounted_moves. econstructor; eauto.
   + (* continue *)
-    apply MORE. inv GS. inv PR. contradiction. eapply settled_body with (d := S d0); eauto.
-    econstructor; eauto.
+    apply MORE. inv GS. apply proceeds_loop1_inv in PR.
+    destruct PR as (d1 & Kb' & Kc' & I & PR & LF & BR & ->).
+    eapply settled_body with (d := S d1); eauto. econstructor; eauto.
   + (* break out of the body *)
-    apply MORE. inv GS. inv PR. contradiction. eapply settled_body with (d := d); eauto.
+    apply MORE. inv GS. apply proceeds_loop1_inv in PR.
+    destruct PR as (d1 & Kb' & Kc' & I & PR & _). eapply settled_body with (d := d); eauto.
   + (* back to the loop head *)
-    apply MORE. inv GS. inv PR. contradiction. unfold head in WK.
-    destruct (covered D I) eqn:CV; [ | discriminate].
+    apply MORE. inv GS. apply proceeds_loop2_inv in PR.
+    destruct PR as (d1 & Kb' & Kc' & I & PR & LF & BR & ->). destruct (BR _ WK) as (D' & WK' & MV).
+    unfold head in WK'. destruct (covered D' I) eqn:CV; [ | discriminate].
     eapply settled_loop; eauto. eapply accounted_imp; [exact AC | auto | ].
-    intros h b X. eapply somewhere_here; [ | exact X]. apply meets_covered; auto.
+    intros h b X. eapply somewhere_here; [ | exact X]. intros M. eapply meets_covered; eauto.
   + (* break out of the increment *)
-    apply MORE. inv GS. inv PR. contradiction. eapply settled_body with (d := d); eauto.
+    apply MORE. inv GS. apply proceeds_loop2_inv in PR.
+    destruct PR as (d1 & Kb' & Kc' & I & PR & _). eapply settled_body with (d := d); eauto.
   + (* return without a value *)
     apply MORE. inv GS. apply nothing_owed_nil in WK. subst D.
     eapply settled_return; eauto. eapply accounted_imp; [exact AC | auto | ].
@@ -1366,13 +1490,14 @@ Proof.
         by (apply filter_In; rewrite A; auto). rewrite WK in Z. contradiction.
   + (* end of the function *)
     apply MORE. inv GS. match goal with X: is_call_cont _ |- _ => rename X into IC end.
-    rewrite (proceeds_return _ _ _ _ _ PR IC) in WK. rewrite (call_cont_id _ IC) in CO.
-    apply nothing_owed_nil in WK. subst D.
+    destruct (proceeds_end_inv _ _ _ _ _ PR IC) as (BR & _).
+    destruct (BR _ WK) as (D' & WK' & MV). rewrite (call_cont_id _ IC) in CO.
+    apply nothing_owed_nil in WK'. subst D'. apply (accounted_moves _ _ _ _ _ _ nil) in AC; [ | exact MV].
     eapply settled_return; eauto. eapply accounted_imp; [exact AC | auto | ].
     intros h b X. left. eapply no_debts; eauto.
-  + inv PR; contradiction.
-  + inv PR; contradiction.
-  + inv PR; contradiction.
+  + exfalso; eapply proceeds_switch_inv; eauto.
+  + exfalso; eapply proceeds_switch_inv; eauto.
+  + exfalso; eapply proceeds_switch_inv; eauto.
 - (* at a loop head, in the invariant *)
   apply MORE. inv STEP; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end).
   inv GS. eapply settled_body; eauto. econstructor; eauto.
@@ -1432,6 +1557,7 @@ Proof.
       eapply OW; [reflexivity | exact H0].
     * replace (learned L None v B) with B by (destruct v; auto).
       apply settled_primitive; simpl. eapply in_primitive_more; eauto.
+Unshelve. all: exact true.
 Qed.
 
 Lemma giving_settled: forall ms B G, observed_giving sp p ms B G ->

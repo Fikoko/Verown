@@ -1411,6 +1411,177 @@ Not examined: 22 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
+$ verown --entry ok_many_tests tests/cli/paths.v signatures/libc.sig signatures/stdio.sig
+ok        ok_many_tests (entry point)
+
+Trusted signatures: abort, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 13 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_many_tests returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_many_tests returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --entry bad_after_many_tests tests/cli/paths.v signatures/libc.sig signatures/stdio.sig
+rejected  bad_after_many_tests (entry point)
+          `p` is used after it was released or given away
+          at: return *p;
+
+Trusted signatures: abort, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 13 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_one_branch tests/cli/paths.v signatures/libc.sig signatures/stdio.sig
+rejected  bad_one_branch (entry point)
+          `p` is released or given away a second time
+          at: free(p);
+
+Trusted signatures: abort, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 13 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_other_branch tests/cli/paths.v signatures/libc.sig signatures/stdio.sig
+rejected  bad_other_branch (entry point)
+          `p` is released or given away a second time
+          at: free(p);
+
+Trusted signatures: abort, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 13 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_leak_in_one_branch tests/cli/paths.v signatures/libc.sig signatures/stdio.sig
+ok        bad_leak_in_one_branch (entry point)
+leak      bad_leak_in_one_branch (entry point)
+          the resource from `malloc(sizeof(...))` may never be released
+          at: return 0;
+
+Trusted signatures: abort, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 13 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --entry ok_same_in_both tests/cli/paths.v signatures/libc.sig signatures/stdio.sig
+ok        ok_same_in_both (entry point)
+
+Trusted signatures: abort, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 13 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_same_in_both returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_same_in_both returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --entry ok_different tests/cli/paths.v signatures/libc.sig signatures/stdio.sig
+ok        ok_different (entry point)
+
+Trusted signatures: abort, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 13 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_different returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_different returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --entry bad_borrow_of_released tests/cli/paths.v signatures/libc.sig signatures/stdio.sig
+rejected  bad_borrow_of_released (entry point)
+          `a` or `p` is used after it was released or given away
+          at: if (p == 0) ...
+
+Trusted signatures: abort, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 13 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry ok_exits tests/cli/paths.v signatures/libc.sig signatures/stdio.sig
+ok        ok_exits (entry point)
+
+Trusted signatures: abort, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 13 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_exits returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_exits returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --entry bad_exit tests/cli/paths.v signatures/libc.sig signatures/stdio.sig
+rejected  bad_exit (entry point)
+          `p` is released or given away a second time
+          at: free(p);
+
+Trusted signatures: abort, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 13 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry ok_nested tests/cli/paths.v signatures/libc.sig signatures/stdio.sig
+ok        ok_nested (entry point)
+
+Trusted signatures: abort, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 13 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_nested returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_nested returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --entry ok_chain tests/cli/paths.v signatures/libc.sig signatures/stdio.sig
+ok        ok_chain (entry point)
+
+Trusted signatures: abort, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 13 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_chain returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_chain returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --entry bad_chain tests/cli/paths.v signatures/libc.sig signatures/stdio.sig
+rejected  bad_chain (entry point)
+          `p` is released or given away a second time
+          at: free(p);
+
+Trusted signatures: abort, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 13 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
 $ verown --guess --verbose --entry ok_apply tests/cli/pointers.v signatures/libc.sig
 guessed   3 claims
           claim apply(borrow f, untracked x)

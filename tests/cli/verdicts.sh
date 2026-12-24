@@ -44,6 +44,11 @@ for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/re
 done
 run --guess tests/cli/reasons.v signatures/libc.sig
 
+# Many paths.
+for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/paths.c); do
+  run --entry $f tests/cli/paths.v signatures/libc.sig signatures/stdio.sig
+done
+
 # Calls through function pointers.
 for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/pointers.c); do
   run --guess --verbose --entry $f tests/cli/pointers.v signatures/libc.sig

@@ -1005,7 +1005,7 @@ Proof.
       { eapply followed_args; eauto. }
       { constructor; auto. }
   + (* builtin *)
-    exfalso. inv G. match goal with X: exec _ _ _ _ _ _ _ _ = Pass |- _ =>
+    exfalso. inv G. match goal with X: exec _ _ _ _ _ _ _ _ _ = Pass |- _ =>
       simpl in X; apply guard_pass in X; destruct X; discriminate end.
   + (* return *) apply RET; auto. apply undef_ok.
   + (* return a value *)

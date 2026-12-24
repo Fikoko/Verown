@@ -9,12 +9,13 @@ Run them with `make test`.
 | `reasons.c` | One function for each reason to reject |
 | `reads.c` | What may be done with pointers that are read from memory. `verown --guess` finds the claims |
 | `pointers.c` | Calls through function pointers |
+| `paths.c` | Functions with far too many paths to check each one |
 | `unfreed.c` | Functions that release everything, and functions that leak |
 | `*.sig` | Signatures, some of them wrong on purpose |
 | `verdicts.sh` | Runs the tool on the tests here and in `../canon-c`, and on invalid input |
 | `verdicts.txt` | What it must print. After an intended change, copy `build/verdicts.txt` over it |
 
-`syntax.v`, `reasons.v`, `unfreed.v`, `reads.v` and `pointers.v` were generated with CompCert 3.18's `clightgen` for x86_64 Linux:
+`syntax.v`, `reasons.v`, `unfreed.v`, `reads.v`, `pointers.v` and `paths.v` were generated with CompCert 3.18's `clightgen` for x86_64 Linux:
 
 ```bash
 clightgen -fstruct-passing -fall -o syntax.v syntax.c
@@ -34,4 +35,8 @@ clightgen -fstruct-passing -o reads.v reads.c
 
 ```bash
 clightgen -fstruct-passing -o pointers.v pointers.c
+```
+
+```bash
+clightgen -fstruct-passing -o paths.v paths.c
 ```

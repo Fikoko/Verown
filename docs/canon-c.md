@@ -12,14 +12,17 @@ compilation and the ports to other systems were left out.
 
 | | |
 |---|---|
-| Programs accepted | 23 of 58 |
-| Functions for which a claim was found and checked | 3047 |
-| Functions for which none was found | 309, most of them because they call another one |
+| Programs accepted | 34 of 58 |
+| Functions for which a claim was found and checked | 3093 |
+| Functions for which none was found | 263, most of them because they call another one |
 
-**Accepted:** `any_all`, `bits`, `borrow`, `const_correctness`, `crc`, `diag`, `file`, `filter`, `find`,
-`hashmap_multi`, `header_combination`, `intern`, `lifetime`, `ownership`, `range`, `reverse`, `search`, `sizes`,
-`slice`, `sort`, `str`, `str_join` and `unique`. Before Verown could follow
-[calls through function pointers](command-line.md#function-pointers), there were 13.
+**Accepted:** `any_all`, `array`, `bits`, `borrow`, `checked`, `compare`, `const_correctness`, `crc`, `deque`, `diag`,
+`file`, `filter`, `find`, `fold`, `hashmap_multi`, `header_combination`, `intern`, `lifetime`, `option`, `ownership`,
+`priority_queue`, `queue`, `range`, `result`, `reverse`, `search`, `sizes`, `slice`, `sort`, `stack`, `str`, `str_join`,
+`types` and `unique`.
+
+The first run accepted 13. [Calls through function pointers](command-line.md#function-pointers) made it 23, and
+[joining paths](milestone-1.md#many-paths) made it 34.
 
 Most of these own nothing: they work on memory that the caller provides. For them, the verdict says little. The
 ones that own something are more interesting.
@@ -46,7 +49,6 @@ The reasons for the functions that fail by themselves, not because of a function
 
 | Functions | Reason |
 |---|---|
-| 46 | Too many paths. The number can double with each `if`, and these are nearly all tests with many assertions |
 | 22 | A function without a body that has no signature, such as `setjmp`, `va_start` or `realloc` |
 | 16 | A compiler builtin, or a `volatile` access |
 | 9 | Releasing a pointer that was read from memory, such as `free(v->items)` |

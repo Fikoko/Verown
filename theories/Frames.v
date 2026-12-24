@@ -572,8 +572,8 @@ Ltac split_checks :=
       apply check_after_pass in H; destruct H as (?x & ?A' & ?ABS & H)
   end.
 
-Lemma exec_tight: forall J d s K Kb Kc C Ea A E L e,
-  exec J d s K Kb Kc Ea A = Pass -> agree (local_env J) e -> stands_for C Ea A E L ->
+Lemma exec_tight: forall J d q s K Kb Kc C Ea A E L e,
+  exec J d q s K Kb Kc Ea A = Pass -> agree (local_env J) e -> stands_for C Ea A E L ->
   tight (trusted J) (hidden J) e E s.
 Proof.
   intros * CK AG (rh & rr & _ & X).
@@ -658,7 +658,7 @@ Lemma good_tight: forall n sp cl p f s k e le m E fl al rs L,
   tight sp (hidden_of sp f) e E s.
 Proof.
   intros * G. inv G.
-- match goal with X: exec _ _ _ _ _ _ _ _ = Pass |- _ => eapply exec_tight in X; eauto end.
+- match goal with X: exec _ _ _ _ _ _ _ _ _ = Pass |- _ => eapply exec_tight in X; eauto end.
 - repeat split; auto. intros id [].
 Qed.
 

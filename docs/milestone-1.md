@@ -191,9 +191,24 @@ depends on memory.
   anywhere but in a local variable, storing it in a local variable whose address leaks, loading a pointer
   from the memory of a tracked resource, and keeping two resources in one structure.
 
-The number of paths can grow exponentially with the number
-of branches, and with the number of consecutive loops whose first invariant has to be
-weakened.
+### Many paths
+
+A function with 40 `if`s, one after another, has 2<sup>40</sup> paths. So the checker does not follow each to the
+end. After an `if`, a loop, or a call through a function pointer:
+
+1. It takes the first state in which the statement ends.
+2. It checks that the other states in which it ends are instances of this one, as for [loops](#loops).
+3. If so, it checks what follows only once, from this state. If not, it tries up to two of the others, and then
+   follows each path separately.
+
+A mistake that is on one path only is still found, since then the states differ. `join_pass` in
+[`Checker.v`](../theories/Checker.v) proves that joining is safe, and Theorem A covers it. The check for
+[leaks](#leaks) does the same.
+
+The time can still grow exponentially when many statements in a row leave states that really differ. An
+example is a function with 16 pointers, where each may or may not have been released by a different `if`. When it
+guesses a claim for such a function, the tool gives up after a second and says so. The entry point has no such
+limit, and checking it could take very long.
 
 ### Leaks
 

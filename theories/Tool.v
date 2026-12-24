@@ -21,7 +21,7 @@ Definition of_answer (a: answer) : verdict :=
   match a with
   | Pass => Good
   | Fail e => Rejected e
-  | Weaken _ _ => Rejected (mk_error NoInvariant None penv_empty ledger_init)
+  | Weaken _ _ | Arrived _ _ => Rejected (mk_error NoInvariant None penv_empty ledger_init)
   end.
 
 Definition judge_claim (sp cl: spec) (p: program) (x: ident * fsig) : verdict :=
