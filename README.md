@@ -7,7 +7,7 @@ proved correct, in the [Rocq](https://rocq-prover.org/) proof assistant.
 
 > **Status: early research.** There is a first checker, proved sound in Rocq, and a
 > [command-line tool](docs/command-line.md) made from it. But it handles only a small part of C: functions,
-> loops included, that keep tracked pointers in local variables. It accepts 35 of the 58 test programs of
+> loops included, that keep tracked pointers in local variables. It accepts 38 of the 58 test programs of
 > Canon-C that it was [tried on](docs/canon-c.md), and says why it rejects the others.
 
 ## The problem
@@ -111,6 +111,7 @@ not carry over to compiled code.
 - [x] Checked claims, instead of trust, for functions that get a container from their caller and use it, such as one that calls `push` in a loop
 - [x] The same for functions that append one container to another
 - [x] Proof that no leak is missed in functions that get a container
+- [x] `switch`, in checked and in trusted functions
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs

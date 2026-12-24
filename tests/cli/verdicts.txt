@@ -856,9 +856,7 @@ rejected  returns_other
 rejected  through_pointer
           a call through a pointer could reach `passes_as_untracked`, which has the same type and no claim
           at: t'1 = f();
-rejected  uses_switch
-          `switch` is not supported
-          at: switch (x) ...
+ok        uses_switch
 
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
@@ -3946,6 +3944,382 @@ Could not be proved to release, return or store the resource as their signatures
 Not examined: 18 functions without a signature: bad_count_after_free, bad_free_twice, bad_unwrap_twice, count, cstr_compare, cstr_equal, cstr_free, cstr_join, cstr_len, discard, main, mem_alloc, mem_copy, mem_free, mem_regions_overlap, ok_copies_in_loop, ok_greeting, ok_join.
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 2 of the functions above may leak.
+exit 0
+
+$ verown --guess --entry ok_each tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig
+guessed   0 claims
+ok        ok_each (entry point)
+
+Trusted signatures: free, malloc, puts, read_kind, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 33 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_each returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_each returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry ok_after tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig
+guessed   0 claims
+ok        ok_after (entry point)
+
+Trusted signatures: free, malloc, puts, read_kind, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 33 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_after returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_after returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry ok_loop tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig
+guessed   0 claims
+ok        ok_loop (entry point)
+
+Trusted signatures: free, malloc, puts, read_kind, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 33 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_loop returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_loop returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry ok_nested tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig
+guessed   0 claims
+ok        ok_nested (entry point)
+
+Trusted signatures: free, malloc, puts, read_kind, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 33 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_nested returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_nested returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry ok_machine tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig
+guessed   0 claims
+ok        ok_machine (entry point)
+
+Trusted signatures: free, malloc, puts, read_kind, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 33 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_machine returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_machine returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry ok_empty tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig
+guessed   0 claims
+ok        ok_empty (entry point)
+
+Trusted signatures: free, malloc, puts, read_kind, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 33 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_empty returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_empty returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry ok_helpers tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig
+guessed   2 claims (--verbose lists them)
+ok        ok_helpers (entry point)
+
+Trusted signatures: free, malloc, puts, read_kind, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 31 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_helpers returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_helpers returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --verbose --entry ok_trusted tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig tests/cli/switches-trust.sig
+ok        ok_trusted (entry point)
+
+Trusted signatures: free, malloc, puts, read_kind, realloc, t_clear, t_drop, t_grow, t_init, t_init2, t_make.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, t_clear, t_drop, t_grow, t_init, t_init2, t_make.
+Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: t_clear, t_drop, t_grow, t_init, t_init2, t_make.
+Assumed to leave only valid pointers behind: puts, read_kind, realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: t_grow.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: t_grow, t_init, t_init2.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, t_clear, t_drop.
+Not examined: 27 functions without a signature: bad_after, bad_fall, bad_inner, bad_last, bad_loop, bad_trusted, bad_use, clear, drop, leak_case, leak_fall, leak_none, make, ok_after, ok_each, ok_empty, ok_helpers, ok_loop, ok_machine, ok_nested, w_after, w_clear, w_drop, w_init1, w_init2, w_init3, w_keep.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_trusted returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+For this, structures given to these are assumed to still hold the pointer that was stored there: t_clear.
+exit 0
+
+$ verown --entry bad_trusted tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig tests/cli/switches-wrong.sig
+ok        bad_trusted (entry point)
+
+Trusted signatures: free, malloc, puts, read_kind, realloc, t_init, w_after, w_clear, w_drop, w_init1, w_init2, w_init3, w_keep.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, t_init, w_drop.
+Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          w_after, because of: free(p);
+          w_clear, because the variable that it writes to may keep an old pointer
+          w_init1, because the variable that it writes to may keep an old pointer
+          w_init2, because the variable that it writes to may keep an old pointer
+          w_init3, because the variable that it writes to may keep an old pointer
+          w_keep, because of: kept = p;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: t_init, w_drop.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          w_after, not checked because of the failure above
+          w_clear, not checked because of the failure above
+          w_init1, not checked because of the failure above
+          w_init2, not checked because of the failure above
+          w_init3, not checked because of the failure above
+          w_keep, not checked because of the failure above
+Assumed to leave only valid pointers behind: puts, read_kind, realloc, w_after, w_clear, w_init1, w_init2, w_init3, w_keep.
+Assumed to release nothing if they return NULL: realloc.
+Proved to leave new memory only where their signatures say: t_init.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          w_init1, not checked because of the failure above
+          w_init2, not checked because of the failure above
+          w_init3, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          w_clear, to release argument 1
+          w_drop, to release argument 1
+Not examined: 25 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when bad_trusted returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --entry bad_fall tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig
+guessed   0 claims
+rejected  bad_fall (entry point)
+          `p` is released or given away a second time
+          at: free(p);
+
+Trusted signatures: free, malloc, puts, read_kind, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 33 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_after tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig
+guessed   0 claims
+rejected  bad_after (entry point)
+          `p` is released or given away a second time
+          at: free(p);
+
+Trusted signatures: free, malloc, puts, read_kind, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 33 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_use tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig
+guessed   0 claims
+rejected  bad_use (entry point)
+          `p` is used after it was released or given away
+          at: switch (p[0]) ...
+
+Trusted signatures: free, malloc, puts, read_kind, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 33 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_loop tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig
+guessed   0 claims
+rejected  bad_loop (entry point)
+          `p` may be in different states from one loop iteration to the next
+          at: free(p);
+
+Trusted signatures: free, malloc, puts, read_kind, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 33 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_last tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig
+guessed   0 claims
+rejected  bad_last (entry point)
+          `p` is used after it was released or given away
+          at: puts(p);
+
+Trusted signatures: free, malloc, puts, read_kind, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 33 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_inner tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig
+guessed   0 claims
+rejected  bad_inner (entry point)
+          `p` may be in different states from one loop iteration to the next
+          at: free(p);
+
+Trusted signatures: free, malloc, puts, read_kind, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 33 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry leak_case tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig
+guessed   0 claims
+ok        leak_case (entry point)
+leak      leak_case (entry point)
+          the resource from `malloc(8)` may never be released
+          at: return 1;
+
+Trusted signatures: free, malloc, puts, read_kind, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 33 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --entry leak_none tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig
+guessed   0 claims
+ok        leak_none (entry point)
+leak      leak_none (entry point)
+          the resource from `malloc(8)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc, puts, read_kind, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 33 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --entry leak_fall tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig
+guessed   0 claims
+ok        leak_fall (entry point)
+leak      leak_fall (entry point)
+          the resource from `malloc(8)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc, puts, read_kind, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 33 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --verbose --functions-only tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig
+no claim  bad_after
+          `p` is released or given away a second time
+          at: free(p);
+no claim  bad_fall
+          `p` is released or given away a second time
+          at: free(p);
+no claim  bad_inner
+          `p` may be in different states from one loop iteration to the next
+          at: free(p);
+no claim  bad_last
+          `p` is used after it was released or given away
+          at: puts(p);
+no claim  bad_loop
+          `p` may be in different states from one loop iteration to the next
+          at: free(p);
+no claim  bad_trusted
+          a tracked pointer is passed as an `untracked` argument, or a signature asks for something impossible
+          at: w_keep(p, 1);
+no claim  bad_use
+          `p` is used after it was released or given away
+          at: switch (p[0]) ...
+no claim  clear
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(n->text);
+no claim  t_clear
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(n->text);
+no claim  t_grow
+          this function releases its argument or gives it back, as `realloc` does. Only trusted functions may call it
+          at: t'1 = realloc(n->text, 32);
+no claim  t_init
+          a tracked pointer is stored outside a local variable
+          at: n->text = t'1;
+no claim  t_init2
+          a tracked pointer is stored outside a local variable
+          at: n->text = t'1;
+no claim  w_after
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(p);
+no claim  w_clear
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(n->text);
+no claim  1 functions that call these
+guessed   19 claims
+          claim drop(drop p, untracked kind)
+          claim leak_case()
+          claim leak_fall()
+          claim leak_none()
+          claim make(untracked kind) -> owned
+          claim ok_after()
+          claim ok_each()
+          claim ok_empty()
+          claim ok_helpers()
+          claim ok_loop()
+          claim ok_machine()
+          claim ok_nested()
+          claim t_drop(drop p, untracked kind)
+          claim t_make(untracked kind) -> owned
+          claim w_drop(drop p, untracked kind)
+          claim w_init1(borrow n, untracked kind)
+          claim w_init2(borrow n, untracked kind)
+          claim w_init3(borrow n, untracked kind)
+          claim w_keep(untracked p, untracked kind)
+leak      leak_case
+          the resource from `malloc(8)` may never be released
+          at: return 1;
+leak      leak_fall
+          the resource from `malloc(8)` may never be released
+          at: return 0;
+leak      leak_none
+          the resource from `malloc(8)` may never be released
+          at: return 0;
+leak      w_drop
+          `p`, which the function owns, may never be released
+          at: the end of the function
+
+Trusted signatures: free, malloc, puts, read_kind, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 15 functions without a signature: bad_after, bad_fall, bad_inner, bad_last, bad_loop, bad_trusted, bad_use, clear, ok_trusted, t_clear, t_grow, t_init, t_init2, w_after, w_clear.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 4 of the functions above may leak.
 exit 0
 
 $ verown 

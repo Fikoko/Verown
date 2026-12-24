@@ -294,7 +294,7 @@ Definition returned_debts (J: setting) (a: expr) (D: debts) : debts :=
   then match exact a with Some q => settle (PTemp q) D | None => D end
   else D.
 
-Fixpoint walk (J: setting) (d: nat) (q: bool) (s: statement) (K Kb Kc: next_debts) : next_debts :=
+Fixpoint walk (J: setting) (d: nat) (q: bool) (s: statement) (K Kb Kc: next_debts) {struct s} : next_debts :=
   fun D =>
   let e := vars J in
   match s with
@@ -356,7 +356,29 @@ Fixpoint walk (J: setting) (d: nat) (q: bool) (s: statement) (K Kb Kc: next_debt
   | Scontinue => Kc D
   | Sreturn None => nothing_owed (Some s) D
   | Sreturn (Some a) => nothing_owed (Some s) (returned_debts J a D)
+  | Sswitch _ sl => meet_after q (fun q' K => walk_entries J d q' sl false K K Kc D) K
   | _ => Leaky (mk_leak NotFollowed None (Some s))
+  end
+
+(** As [exec_cases] and [exec_entries]. *)
+
+with walk_cases (J: setting) (d: nat) (q: bool) (sl: labeled_statements) (K Kb Kc: next_debts) {struct sl} : next_debts :=
+  match sl with
+  | LSnil => fun D => K D
+  | LScons _ s sl => fun D => walk J d false s (walk_cases J d q sl K Kb Kc) Kb Kc D
+  end
+
+with walk_entries (J: setting) (d: nat) (q: bool) (sl: labeled_statements) (dflt: bool) (K Kb Kc: next_debts) {struct sl} : next_debts :=
+  fun D =>
+  match sl with
+  | LSnil => if dflt then Fine else K D
+  | LScons o s sl =>
+      let dflt := match o with None => true | Some _ => dflt end in
+      let rest := walk_entries J d q sl dflt K Kb Kc D in
+      match s, sl with
+      | Sskip, LScons _ _ _ => rest
+      | _, _ => also (walk J d false s (walk_cases J d q sl K Kb Kc) Kb Kc D) rest
+      end
   end.
 
 (** What a function owes from the start. *)
@@ -1120,6 +1142,8 @@ Inductive proceeds (J: setting) : cont -> next_debts -> next_debts -> next_debts
   | proceeds_loop2: forall d s1 s2 k K Kb Kc I,
       proceeds J k K Kb Kc -> loop_fine J d s1 s2 K I ->
       proceeds J (Kloop2 s1 s2 k) (head d I) K stray
+  | proceeds_switch: forall k K Kb Kc,
+      proceeds J k K Kb Kc -> proceeds J (Kswitch k) K K Kc
   | proceeds_meet: forall k K' K Kb Kc,
       proceeds J k K Kb Kc -> brings K' K -> proceeds J k K' Kb Kc.
 
@@ -1156,8 +1180,51 @@ Proof.
   exists d, Kb', Kc', I. eauto 6 using brings_trans.
 Qed.
 
-Lemma proceeds_switch_inv: forall J k K Kb Kc, ~ proceeds J (Kswitch k) K Kb Kc.
-Proof. intros * F. remember (Kswitch k) as k0. induction F; inv Heqk0; auto. Qed.
+Lemma proceeds_switch_inv: forall J k K Kb Kc, proceeds J (Kswitch k) K Kb Kc ->
+  exists Kb', proceeds J k Kb Kb' Kc /\ brings K Kb.
+Proof.
+  intros * F. remember (Kswitch k) as k0. revert k Heqk0. induction F; intros k0 EQ; inv EQ.
+- contradiction.
+- exists Kb. auto using brings_refl.
+- destruct (IHF _ eq_refl) as (Kb' & X & Y). exists Kb'. eauto using brings_trans.
+Qed.
+
+Lemma walk_cases_is: forall J d q sl K Kb Kc,
+  walk_cases J d q sl K Kb Kc = walk J d q (seq_of_labeled_statement sl) K Kb Kc.
+Proof. induction sl; intros; [reflexivity | ]. simpl. rewrite IHsl. reflexivity. Qed.
+
+Lemma walk_entries_first: forall J d q o s sl dflt K Kb Kc D,
+  walk_entries J d q (LScons o s sl) dflt K Kb Kc D = Fine ->
+  walk J d q (Ssequence s (seq_of_labeled_statement sl)) K Kb Kc D = Fine
+  /\ walk_entries J d q sl (match o with None => true | Some _ => dflt end) K Kb Kc D = Fine.
+Proof.
+  intros J d q o s sl. revert o s. induction sl as [ | o1 s1 sl IH]; intros o s dflt K Kb Kc D X.
+- assert (Y: also (walk J d false s (walk_cases J d q LSnil K Kb Kc) Kb Kc D)
+                  (walk_entries J d q LSnil (match o with None => true | Some _ => dflt end) K Kb Kc D) = Fine)
+    by (destruct s; exact X).
+  apply also_fine in Y. destruct Y as [Y1 Y2]. rewrite walk_cases_is in Y1. split; [exact Y1 | exact Y2].
+- assert (Y: (s = Sskip /\ walk_entries J d q (LScons o1 s1 sl) (match o with None => true | Some _ => dflt end) K Kb Kc D = Fine)
+             \/ also (walk J d false s (walk_cases J d q (LScons o1 s1 sl) K Kb Kc) Kb Kc D)
+                  (walk_entries J d q (LScons o1 s1 sl) (match o with None => true | Some _ => dflt end) K Kb Kc D) = Fine)
+    by (destruct s; auto).
+  destruct Y as [[-> Y] | Y].
+  + split; [exact (proj1 (IH _ _ _ _ _ _ _ Y)) | exact Y].
+  + apply also_fine in Y. destruct Y as [Y1 Y2]. rewrite walk_cases_is in Y1. split; [exact Y1 | exact Y2].
+Qed.
+
+Lemma walk_entries_fine: forall J d q sl K Kb Kc D, walk_entries J d q sl false K Kb Kc D = Fine ->
+  forall z, walk J d q (seq_of_labeled_statement (select_switch z sl)) K Kb Kc D = Fine.
+Proof.
+  intros * X z. unfold select_switch.
+  assert (A: forall sl dflt sl', walk_entries J d q sl dflt K Kb Kc D = Fine -> select_switch_case z sl = Some sl' ->
+            walk J d q (seq_of_labeled_statement sl') K Kb Kc D = Fine).
+  { induction sl0 as [ | o s sl0 IH]; simpl select_switch_case; intros dflt sl' Y F; [discriminate | ].
+    apply walk_entries_first in Y. destruct Y as [Y1 Y2].
+    destruct o; [destruct (zeq _ _); [inv F; exact Y1 | ] | ]; eauto. }
+  destruct (select_switch_case z sl) eqn:F; [eauto | ].
+  clear A F. induction sl as [ | o s sl IH]; [exact X | ].
+  apply walk_entries_first in X. destruct X as [Y1 Y2]. destruct o; simpl; auto.
+Qed.
 
 Lemma proceeds_end_inv: forall J k K Kb Kc, proceeds J k K Kb Kc -> is_call_cont k ->
   brings K (nothing_owed None) /\ Kb = stray /\ Kc = stray.
@@ -1595,9 +1662,24 @@ Proof.
     apply nothing_owed_nil in WK'. subst D'. apply (accounted_moves _ _ _ _ _ _ nil) in AC; [ | exact MV].
     eapply settled_return; eauto. eapply accounted_imp; [exact AC | auto | ].
     intros h b X. left. eapply no_debts; eauto.
-  + exfalso; eapply proceeds_switch_inv; eauto.
-  + exfalso; eapply proceeds_switch_inv; eauto.
-  + exfalso; eapply proceeds_switch_inv; eauto.
+  + (* switch *)
+    apply MORE. simpl in GS. unfold bind, ret in GS.
+    destruct (use_places _ _ L) as [[u L1] | ] eqn:U; inv GS.
+    apply meet_after_fine in WK. destruct WK as (q' & K' & WK & BR).
+    assert (PR': proceeds (setting_of f e0 own) (Kswitch k) K' K' Kc)
+      by (eapply proceeds_switch, proceeds_meet; eauto).
+    eapply settled_body with (d := d) (K := K') (Kb := K');
+      [ .. | eapply walk_entries_fine; exact WK | ]; eauto.
+    eapply accounted_imp; [eapply accounted_uses; eauto | auto | auto].
+  + (* end of the switch *)
+    apply MORE. inv GS. apply proceeds_switch_inv in PR. destruct PR as (Kb' & PR & BR).
+    destruct (BR _ WK) as (D' & WK' & MV). eapply settled_body with (d := d); eauto using accounted_moves.
+  + (* break out of the switch *)
+    apply MORE. inv GS. apply proceeds_switch_inv in PR. destruct PR as (Kb' & PR & BR).
+    eapply settled_body with (d := d); eauto.
+  + (* continue in a switch *)
+    apply MORE. inv GS. apply proceeds_switch_inv in PR. destruct PR as (Kb' & PR & BR).
+    eapply settled_body with (d := d); eauto.
 - (* at a loop head, in the invariant *)
   apply MORE. inv_loose STEP; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end).
   inv GS. eapply settled_body; eauto. econstructor; eauto.

@@ -144,7 +144,6 @@ let reason names either err = match err.why with
         (ident names f)
   | Unsupported ->
       (match err.at_stmt with
-       | Some (Sswitch _) -> "`switch` is not supported"
        | Some (Sgoto _ | Slabel _) -> "`goto` and labels are not supported"
        | _ -> "this statement is not supported")
   | NoInvariant -> "no invariant was found for a loop"

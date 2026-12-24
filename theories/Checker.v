@@ -135,8 +135,11 @@ Fixpoint mark_in (sp cl: spec) (e: env) (s: statement) (F: marks) : marks :=
       if undescribed sp cl e a then (PTree.set id tt (fst F), snd F) else F
   | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 =>
       mark_in sp cl e s2 (mark_in sp cl e s1 F)
+  | Sswitch _ sl => mark_cases sp cl e sl F
   | _ => F
-  end.
+  end
+with mark_cases (sp cl: spec) (e: env) (sl: labeled_statements) (F: marks) : marks :=
+  match sl with LSnil => F | LScons _ s sl => mark_cases sp cl e sl (mark_in sp cl e s F) end.
 
 (** Several rounds, for loops. *)
 
@@ -176,7 +179,13 @@ Fixpoint strange_return (e: env) (F: marks) (s: statement) : option statement :=
   | Sreturn (Some a) => if unknown e F a then Some s else None
   | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 =>
       match strange_return e F s1 with Some s => Some s | None => strange_return e F s2 end
+  | Sswitch _ sl => strange_case e F sl
   | _ => None
+  end
+with strange_case (e: env) (F: marks) (sl: labeled_statements) : option statement :=
+  match sl with
+  | LSnil => None
+  | LScons _ s sl => match strange_return e F s with Some s => Some s | None => strange_case e F sl end
   end.
 
 Definition strange_result (sp cl: spec) (f: function) (r: rmode) (lp: list (option handle))
@@ -307,8 +316,11 @@ Fixpoint shown_in (sp: spec) (e: env) (s: statement) (t: PTree.t unit) : PTree.t
   match s with
   | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 =>
       shown_in sp e s1 (shown_in sp e s2 t)
+  | Sswitch _ sl => shown_cases sp e sl t
   | _ => t
-  end.
+  end
+with shown_cases (sp: spec) (e: env) (sl: labeled_statements) (t: PTree.t unit) : PTree.t unit :=
+  match sl with LSnil => t | LScons _ s sl => shown_in sp e s (shown_cases sp e sl t) end.
 
 (** The variables that may hold tracked pointers. Nothing is proved about this set, as
   the checker verifies at each statement that it is respected. *)
@@ -823,7 +835,7 @@ Definition why_not_contained (ce: composite_env) (e: env) (E: penv) (L: ledger) 
   and [Kc] check what follows its normal end, [break] and [continue]. [q] says that [K] takes
   no time: see [join]. *)
 
-Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) : check_cont :=
+Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) {struct s} : check_cont :=
   fun E L =>
   let e := local_env J in
   let ce := structures (by_pointer J) in
@@ -903,7 +915,41 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) :
       guard (plain ce E false a && single E a) (bad (why_not_expr ce E a))
       (check_after (use_places E (uses false a) L) s E L
                    (fun _ L' => located s (on_return J (handle_of E a) L')))
+  | Sswitch a sl =>
+      guard (plain ce E false a) (bad LoadsPointer)
+      (check_after (use_places E (uses false a) L) s E L
+                   (fun _ L' => join (pinned_res J) q (fun q' K => exec_entries J d q' sl false K K Kc E L') K))
   | _ => Fail (bad Unsupported)
+  end
+
+(** The cases [sl], from the first one on: the same as for the sequence of their statements. *)
+
+with exec_cases (J: job) (d: nat) (q: bool) (sl: labeled_statements) (K Kb Kc: check_cont) {struct sl} : check_cont :=
+  match sl with
+  | LSnil => fun E L =>
+      guard (contained (structures (by_pointer J)) (trusted J) (local_env J) (hidden J) E L Sskip || passes_place J E L Sskip)
+            (mk_error (why_not_contained (structures (by_pointer J)) (local_env J) E L Sskip) (Some Sskip) E L) (K E L)
+  | LScons _ s sl => fun E L =>
+      let s' := Ssequence s (seq_of_labeled_statement sl) in
+      guard (contained (structures (by_pointer J)) (trusted J) (local_env J) (hidden J) E L s' || passes_place J E L s')
+            (mk_error (why_not_contained (structures (by_pointer J)) (local_env J) E L s') (Some s') E L)
+            (exec J d false s (exec_cases J d q sl K Kb Kc) Kb Kc E L)
+  end
+
+(** The same from every case on, as any of them may be chosen. Without a [default], which [dflt] tells, it may also be none.
+  Nothing is lost by leaving out a case without statements, as in [case 1: case 2: ...], if another one follows. *)
+
+with exec_entries (J: job) (d: nat) (q: bool) (sl: labeled_statements) (dflt: bool) (K Kb Kc: check_cont) {struct sl} : check_cont :=
+  fun E L =>
+  match sl with
+  | LSnil => if dflt then Pass else K E L
+  | LScons o s sl =>
+      let dflt := match o with None => true | Some _ => dflt end in
+      let rest := exec_entries J d q sl dflt K Kb Kc E L in
+      match s, sl with
+      | Sskip, LScons _ _ _ => rest
+      | _, _ => both (exec J d false s (exec_cases J d q sl K Kb Kc) Kb Kc E L) rest
+      end
   end.
 
 (** Check a function's body, given its parameters [lp] and what must hold on
@@ -1118,6 +1164,9 @@ Inductive follows (J: job) : cont -> check_cont -> check_cont -> check_cont -> P
   | follows_loop2: forall d s1 s2 k K Kb Kc I,
       follows J k K Kb Kc -> loop_accepted J d s1 s2 K I ->
       follows J (Kloop2 s1 s2 k) (back (pinned_res J) d I) K fail_cont
+  | follows_switch: forall k K Kb Kc,
+      follows J k K Kb Kc ->
+      follows J (Kswitch k) K K Kc
   | follows_join: forall k K' K Kb Kc,
       follows J k K Kb Kc -> leads J K' K -> follows J k K' Kb Kc.
 
@@ -1297,8 +1346,62 @@ Proof.
   exists d, Kb', Kc', I. eauto 6 using leads_trans.
 Qed.
 
-Lemma follows_switch_inv: forall J k K Kb Kc, ~ follows J (Kswitch k) K Kb Kc.
-Proof. intros * F. remember (Kswitch k) as k0. induction F; inv Heqk0; auto. Qed.
+Lemma follows_switch_inv: forall J k K Kb Kc, follows J (Kswitch k) K Kb Kc ->
+  exists Kb', follows J k Kb Kb' Kc /\ leads J K Kb.
+Proof.
+  intros * F. remember (Kswitch k) as k0. revert k Heqk0. induction F; intros k0 EQ; inv EQ.
+- contradiction.
+- exists Kb. auto using leads_refl.
+- destruct (IHF _ eq_refl) as (Kb' & X & Y). exists Kb'. eauto using leads_trans.
+Qed.
+
+(** The cases are checked like the statement that [switch] continues with. *)
+
+Lemma exec_cases_is: forall J d q sl K Kb Kc,
+  exec_cases J d q sl K Kb Kc = exec J d q (seq_of_labeled_statement sl) K Kb Kc.
+Proof. induction sl; intros; [reflexivity | ]. simpl. rewrite IHsl. reflexivity. Qed.
+
+Lemma exec_seq_pass: forall J d q s sl K Kb Kc E L,
+  exec J d false s (exec_cases J d q sl K Kb Kc) Kb Kc E L = Pass ->
+  exec J d q (Ssequence s (seq_of_labeled_statement sl)) K Kb Kc E L = Pass.
+Proof. intros * X. rewrite exec_cases_is in X. exact X. Qed.
+
+Lemma exec_entries_first: forall J d q o s sl dflt K Kb Kc E L,
+  exec_entries J d q (LScons o s sl) dflt K Kb Kc E L = Pass ->
+  exec J d q (Ssequence s (seq_of_labeled_statement sl)) K Kb Kc E L = Pass
+  /\ exec_entries J d q sl (match o with None => true | Some _ => dflt end) K Kb Kc E L = Pass.
+Proof.
+  intros J d q. assert (SK: forall sl K Kb Kc E L,
+    exec J d q (seq_of_labeled_statement sl) K Kb Kc E L = Pass ->
+    exec J d false Sskip (exec_cases J d q sl K Kb Kc) Kb Kc E L = Pass).
+  { intros * X. rewrite exec_cases_is. exact X. }
+  intros o s sl. revert o s. induction sl as [ | o1 s1 sl IH]; intros o s dflt K Kb Kc E L X.
+- assert (Y: both (exec J d false s (exec_cases J d q LSnil K Kb Kc) Kb Kc E L)
+                  (exec_entries J d q LSnil (match o with None => true | Some _ => dflt end) K Kb Kc E L) = Pass)
+    by (destruct s; exact X).
+  apply both_pass in Y. destruct Y. split; [apply exec_seq_pass | ]; auto.
+- assert (Y: (s = Sskip /\ exec_entries J d q (LScons o1 s1 sl) (match o with None => true | Some _ => dflt end) K Kb Kc E L = Pass)
+             \/ both (exec J d false s (exec_cases J d q (LScons o1 s1 sl) K Kb Kc) Kb Kc E L)
+                  (exec_entries J d q (LScons o1 s1 sl) (match o with None => true | Some _ => dflt end) K Kb Kc E L) = Pass)
+    by (destruct s; auto).
+  destruct Y as [[-> Y] | Y].
+  + split; [ | exact Y]. apply exec_seq_pass, SK. exact (proj1 (IH _ _ _ _ _ _ _ _ Y)).
+  + apply both_pass in Y. destruct Y. split; [apply exec_seq_pass | ]; auto.
+Qed.
+
+Lemma exec_entries_pass: forall J d q sl K Kb Kc E L, exec_entries J d q sl false K Kb Kc E L = Pass ->
+  forall z, exec J d q (seq_of_labeled_statement (select_switch z sl)) K Kb Kc E L = Pass.
+Proof.
+  intros * X z. unfold select_switch.
+  assert (A: forall sl dflt sl', exec_entries J d q sl dflt K Kb Kc E L = Pass -> select_switch_case z sl = Some sl' ->
+            exec J d q (seq_of_labeled_statement sl') K Kb Kc E L = Pass).
+  { induction sl0 as [ | o s sl0 IH]; simpl select_switch_case; intros dflt sl' Y F; [discriminate | ].
+    apply exec_entries_first in Y. destruct Y as [Y1 Y2].
+    destruct o; [destruct (zeq _ _); [inv F; exact Y1 | ] | ]; eauto. }
+  destruct (select_switch_case z sl) eqn:F; [eauto | ].
+  clear A F. induction sl as [ | o s sl IH]; [exact X | ].
+  apply exec_entries_first in X. destruct X as [Y1 Y2]. destruct o; simpl; auto.
+Qed.
 
 Lemma follows_end_inv: forall J k K Kb Kc, follows J k K Kb Kc -> is_call_cont k ->
   leads J K (fun _ => on_return J None) /\ Kb = fail_cont /\ Kc = fail_cont.
@@ -1531,6 +1634,8 @@ Proof.
 - destruct o; simpl; [ | discriminate].
   split_checks. destruct (uses_ok _ _ _ _ _ _ _ _ SF ABS) as (L' & rh & rr & U & _).
   unfold bind, ret. rewrite U. discriminate.
+- split_checks. destruct (uses_ok _ _ _ _ _ _ _ _ SF ABS) as (L' & rh & rr & U & _).
+  simpl. unfold bind, ret. rewrite U. discriminate.
 Qed.
 
 (** ** Good states are preserved *)
@@ -1719,9 +1824,27 @@ Proof.
     destruct (LD _ _ _ _ _ eq_refl SF CK) as (Ea' & A' & SF' & CK').
     rewrite (call_cont_id _ IC) in SK. destruct SF' as (rh & rr & R1 & X).
     eapply good_return with (oa := None); eauto. reflexivity.
-  + (* switch *) exfalso; eapply follows_switch_inv; eauto.
-  + exfalso; eapply follows_switch_inv; eauto.
-  + exfalso; eapply follows_switch_inv; eauto.
+  + (* switch *)
+    split_checks. destruct (uses_ok _ _ _ _ _ _ _ _ SF ABS) as (L1 & rh & rr & U & R1 & X & RS).
+    simpl in GS. unfold bind, ret in GS. rewrite U in GS. inv GS.
+    match goal with X: join _ _ _ _ = Pass |- _ => rename X into JP end.
+    change (pin_of C) with (pinned_res (job_of i f e0 C R Fm)) in JP.
+    apply join_pass in JP. destruct JP as (q' & K' & JP & LD).
+    eapply good_body with (d := d) (K := K') (Kb := K');
+      [ .. | eapply exec_entries_pass; exact JP]; eauto.
+    * eapply stack_respects; eauto; apply R1.
+    * eapply follows_switch, follows_join; eauto.
+    * exists rh, rr; auto.
+  + (* end of the switch *)
+    inv GS. apply follows_switch_inv in F. destruct F as (Kb' & F & LD).
+    destruct (LD _ _ _ _ _ eq_refl SF CK) as (Ea' & A' & SF' & CK').
+    eapply good_body with (d := d); eauto.
+  + (* break out of the switch *)
+    inv GS. apply follows_switch_inv in F. destruct F as (Kb' & F & LD).
+    eapply good_body with (d := d); eauto.
+  + (* continue in a switch *)
+    inv GS. apply follows_switch_inv in F. destruct F as (Kb' & F & LD).
+    eapply good_body with (d := d); eauto.
 - (* at a loop head, in the invariant *)
   inv_loose ST; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end).
   inv GS. eapply good_body with (Ea := fst I) (A := snd I); eauto.

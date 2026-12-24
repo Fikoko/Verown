@@ -311,7 +311,10 @@ Fixpoint repeat_until (n: nat) (turn: know -> option (option know * option know)
       else match n with O => None | S n => repeat_until n turn (meet I again) end
   end.
 
-Fixpoint exec (s: statement) (st: know) : option ending :=
+Definition joined (r1 r2: ending) : ending :=
+  ends (omeet (nrm r1) (nrm r2)) (omeet (brk r1) (brk r2)) (omeet (cnt r1) (cnt r2)).
+
+Fixpoint exec (s: statement) (st: know) {struct s} : option ending :=
   let next st := Some (ends (Some st) None None) in
   match s with
   | Sskip => next st
@@ -360,8 +363,59 @@ Fixpoint exec (s: statement) (st: know) : option ending :=
                         | None => None end
             end
         end) st
+  | Sswitch _ sl =>
+      match exec_entries sl false st with
+      | Some r => Some (ends (omeet (nrm r) (brk r)) None (cnt r))
+      | None => None end
   | _ => None
+  end
+(* like a sequence *)
+with exec_cases (sl: labeled_statements) (st: know) {struct sl} : option ending :=
+  match sl with
+  | LSnil => Some (ends (Some st) None None)
+  | LScons _ s sl =>
+      match exec s st with
+      | Some r1 =>
+          match nrm r1 with
+          | None => Some r1
+          | Some st1 => match exec_cases sl st1 with
+                        | Some r2 => Some (ends (nrm r2) (omeet (brk r1) (brk r2)) (omeet (cnt r1) (cnt r2)))
+                        | None => None end
+          end
+      | None => None
+      end
+  end
+(* from each case on, and from the end if there is no [default] *)
+with exec_entries (sl: labeled_statements) (dflt: bool) (st: know) {struct sl} : option ending :=
+  match sl with
+  | LSnil => Some (ends (if dflt then None else Some st) None None)
+  | LScons o s sl =>
+      match match exec s st with
+            | Some r1 =>
+                match nrm r1 with
+                | None => Some r1
+                | Some st1 => match exec_cases sl st1 with
+                              | Some r2 => Some (ends (nrm r2) (omeet (brk r1) (brk r2)) (omeet (cnt r1) (cnt r2)))
+                              | None => None end
+                end
+            | None => None
+            end, exec_entries sl (match o with None => true | Some _ => dflt end) st with
+      | Some a, Some b => Some (joined a b)
+      | _, _ => None end
   end.
+
+Lemma exec_cases_is: forall sl st, exec_cases sl st = exec (seq_of_labeled_statement sl) st.
+Proof using.
+  induction sl; simpl; intros; auto. destruct (exec s st) as [r | ]; auto. destruct (nrm r); auto. rewrite IHsl. auto.
+Qed.
+
+Lemma entries_ok: forall sl st r, exec_entries sl false st = Some r -> forall z,
+  exists r1, exec (seq_of_labeled_statement (select_switch z sl)) st = Some r1 /\ part_of joined r1 r.
+Proof using.
+  intros sl st r E z.
+  apply (chosen_entry _ (fun sl => exec (seq_of_labeled_statement sl) st) (fun d sl => exec_entries sl d st) joined); auto.
+  intros. simpl. destruct (exec s st) as [r1 | ]; auto. destruct (nrm r1); auto. rewrite exec_cases_is. auto.
+Qed.
 
 (** *** Parameters *)
 
@@ -1117,31 +1171,14 @@ Ltac first_step R :=
   try match goal with X: _ = Sskip \/ _ |- _ => destruct X; try discriminate end;
   try match goal with X: _ = Sbreak \/ _ |- _ => destruct X; try discriminate end.
 
-Theorem exec_ok: forall s n k st r, (n <= N)%nat -> exec s st = Some r ->
+Definition fine (s: statement) : Prop := forall n k st r, (n <= N)%nat -> exec s st = Some r ->
   over K k -> call_cont k = K ->
   good n (nrm r) Sskip k -> good n (brk r) Sbreak k -> good n (cnt r) Scontinue k ->
   good n (Some st) s k.
+
+Lemma fine_seq: forall s1 s2, fine s1 -> fine s2 -> fine (Ssequence s1 s2).
 Proof.
-  induction s; intros n k st r LN EX OV CC G1 G2 G3; simpl in EX; try discriminate.
-- (* skip *) inv EX. exact G1.
-- (* assignment *)
-  inv EX. intros j le m v m' LJ T R. first_step R. eapply G1; [ | | eassumption]; [lia | ].
-  simpl. eapply store_ok; eauto.
-- (* set *)
-  inv EX. intros j le m v m' LJ T R. first_step R. eapply G1; [ | | eassumption]; [lia | ].
-  simpl in T |- *. destruct (proj1 (look_ok _ _ _ T) _ _ ltac:(eassumption)) as [V _].
-  destruct T. constructor; auto. intros x w. unfold get; simpl. rewrite !PTree.gsspec.
-  destruct (peq x i); [ | apply t_tmp0]. intros X; inv X. exact V.
-- (* call *)
-  destruct (classify_fun (typeof e0)) as [tys tres cc | ] eqn:CF; inv EX.
-  intros j le m v m' LJ T R. first_step R.
-  match goal with X: classify_fun _ = fun_case_f _ _ _ |- _ => rewrite CF in X; inv X end.
-  match goal with X: runs _ _ _ _ _ |- _ => rename X into R end.
-  destruct (runs_split ge K _ _ _ _ R o0 f e le k OV) as (n1 & n2 & v1 & m1 & R1 & R2 & LEN).
-  { constructor. }
-  destruct (runs_return _ _ _ _ _ _ _ _ _ _ _ _ R2 OV) as (n3 & -> & R3).
-  eapply G1; [ | | exact R3]; [lia | ]. simpl. eapply call_ok with (n := n1) (k := Kcall o0 f e le k); eauto; [lia | exact I].
-- (* sequence *)
+  unfold fine; intros s1 s2 IHs1 IHs2 n k st r LN EX OV CC G1 G2 G3; simpl in EX.
   destruct (exec s1 st) as [r1 | ] eqn:E1; [ | discriminate].
   intros j le m v m' LJ T R. first_step R.
   destruct (nrm r1) as [st1 | ] eqn:N1.
@@ -1160,6 +1197,43 @@ Proof.
     * rewrite N1. intros ? ? ? ? ? ? [].
     * intros j1 le1 m1 v1 m2 L1 T1 R1. first_step R1. eapply G2; [ | exact T1 | eassumption]. lia.
     * intros j1 le1 m1 v1 m2 L1 T1 R1. first_step R1. eapply G3; [ | exact T1 | eassumption]. lia.
+Qed.
+
+Lemma fine_chosen: forall z sl, every fine sl -> fine (seq_of_labeled_statement (select_switch z sl)).
+Proof.
+  intros. apply select_switch_all; auto using fine_seq.
+  unfold fine; intros n k st r LN EX OV CC G1 G2 G3. inv EX. exact G1.
+Qed.
+
+Lemma may_part: forall r1 r, part_of joined r1 r -> forall le m,
+  (may (nrm r1) le m -> may (nrm r) le m) /\ (may (brk r1) le m -> may (brk r) le m) /\ (may (cnt r1) le m -> may (cnt r) le m).
+Proof.
+  induction 1; intros le m; [auto | | ]; destruct (IHpart_of le m) as (A & B & C); unfold joined; simpl;
+  auto 6 using may_l, may_r.
+Qed.
+
+Theorem exec_ok: forall s, fine s.
+Proof.
+  induction s using statement_deep_ind;
+  try (apply fine_seq; assumption); unfold fine in *; intros n k st r LN EX OV CC G1 G2 G3; simpl in EX; try discriminate.
+- (* skip *) inv EX. exact G1.
+- (* assignment *)
+  inv EX. intros j le m v m' LJ T R. first_step R. eapply G1; [ | | eassumption]; [lia | ].
+  simpl. eapply store_ok; eauto.
+- (* set *)
+  inv EX. intros j le m v m' LJ T R. first_step R. eapply G1; [ | | eassumption]; [lia | ].
+  simpl in T |- *. destruct (proj1 (look_ok _ _ _ T) _ _ ltac:(eassumption)) as [V _].
+  destruct T. constructor; auto. intros x w. unfold get; simpl. rewrite !PTree.gsspec.
+  destruct (peq x i); [ | apply t_tmp0]. intros X; inv X. exact V.
+- (* call *)
+  destruct (classify_fun (typeof e0)) as [tys tres cc | ] eqn:CF; inv EX.
+  intros j le m v m' LJ T R. first_step R.
+  match goal with X: classify_fun _ = fun_case_f _ _ _ |- _ => rewrite CF in X; inv X end.
+  match goal with X: runs _ _ _ _ _ |- _ => rename X into R end.
+  destruct (runs_split ge K _ _ _ _ R o0 f e le k OV) as (n1 & n2 & v1 & m1 & R1 & R2 & LEN).
+  { constructor. }
+  destruct (runs_return _ _ _ _ _ _ _ _ _ _ _ _ R2 OV) as (n3 & -> & R3).
+  eapply G1; [ | | exact R3]; [lia | ]. simpl. eapply call_ok with (n := n1) (k := Kcall o0 f e le k); eauto; [lia | exact I].
 - (* if *)
   intros j le m v m' LJ T R. first_step R. simpl in T.
   assert (B1: truth st e0 = None \/ truth st e0 = Some b0).
@@ -1221,6 +1295,20 @@ Proof.
     match goal with X: sem_cast _ _ _ _ = _ |- _ => rewrite (plain_cast_same _ _ _ _ _ PC X) end.
     simpl in T. apply (proj1 (look_ok _ _ _ T)); auto.
   + destruct (fulfilled _ _ _) eqn:FU in EX; inv EX. eapply at_return; [exact T | | exact FU | eassumption]. exact I.
+- (* switch *)
+  destruct (Promises.exec_entries (prog_comp_env p) facts pr (fn_return f) (declared f) sl false st) as [r1 | ] eqn:EE; inv EX. simpl in *.
+  intros j le m v m' LJ T R. first_step R.
+  match goal with X: sem_switch_arg _ _ = Some ?y |- _ => set (z := y) in *; clearbody z end.
+  edestruct entries_ok with (z := z) as (r2 & E2 & PO); [exact EE | ].
+  pose proof (fine_chosen z _ H) as FS.
+  pose proof (may_part _ _ PO) as MP.
+  eapply (FS n) with (k := Kswitch k); [auto | exact E2 | constructor; auto | auto | | | | | exact T | eassumption]; [ | | | lia].
+  + intros j1 le1 m1 v1 m2 L1 T1 R1. first_step R1.
+    eapply G1; [ | | eassumption]; [lia | apply may_l; apply (MP le1 m1); exact T1].
+  + intros j1 le1 m1 v1 m2 L1 T1 R1. first_step R1.
+    eapply G1; [ | | eassumption]; [lia | apply may_r; apply (MP le1 m1); exact T1].
+  + intros j1 le1 m1 v1 m2 L1 T1 R1. first_step R1.
+    eapply G3; [ | | eassumption]; [lia | apply (MP le1 m1); exact T1].
 Qed.
 
 End RUN.
@@ -1481,8 +1569,11 @@ Fixpoint passed (t: PTree.t (list promise)) (g: ident) (xs: list nat) (s: statem
       else nil
   | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 => passed t g xs s1 ++ passed t g xs s2
   | Slabel _ s => passed t g xs s
+  | Sswitch _ sl => passed_cases t g xs sl
   | _ => nil
-  end.
+  end
+with passed_cases (t: PTree.t (list promise)) (g: ident) (xs: list nat) (sl: labeled_statements) : list (option ident * bool) :=
+  match sl with LSnil => nil | LScons _ s sl => passed t g xs s ++ passed_cases t g xs sl end.
 
 Definition passed_in (p: program) (g: ident) (xs: list nat) : list (option ident * bool) :=
   let t := promises p in

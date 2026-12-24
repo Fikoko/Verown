@@ -102,6 +102,17 @@ for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' $c/str.c); d
   run --guess --verbose --entry $f $c/str.v $std $c/str.sig
 done
 
+# Functions with [switch].
+w="tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig"
+for f in $(sed -n 's/^int \(\(ok\|bad\|leak\)_[a-z_]*\)(void).*/\1/p' tests/cli/switches.c); do
+  case $f in
+    ok_trusted) run --verbose --entry $f $w tests/cli/switches-trust.sig ;;
+    bad_trusted) run --entry $f $w tests/cli/switches-wrong.sig ;;
+    *) run --guess --entry $f $w ;;
+  esac
+done
+run --guess --verbose --functions-only $w
+
 # Input that cannot be checked.
 t=build/bad-input; rm -rf $t; mkdir -p $t
 good=tests/cli/reasons.v

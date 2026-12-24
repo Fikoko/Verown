@@ -191,8 +191,11 @@ Fixpoint fill_ok (s: statement) : bool :=
       | _, _ => false end
   | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 => fill_ok s1 && fill_ok s2
   | Sreturn (Some a) => gives_new sg ret || old false a
+  | Sswitch _ sl => cases_fill sl
   | _ => false
-  end.
+  end
+with cases_fill (sl: labeled_statements) : bool :=
+  match sl with LSnil => true | LScons _ s sl => fill_ok s && cases_fill sl end.
 
 End CHECK.
 
@@ -688,7 +691,8 @@ Inductive cont_fill : cont -> Prop :=
   | fill_loop1: forall s1 s2 k, ok (Sloop s1 s2) = true -> filled_ok (Sloop s1 s2) = true -> cont_fill k ->
       cont_fill (Kloop1 s1 s2 k)
   | fill_loop2: forall s1 s2 k, ok (Sloop s1 s2) = true -> filled_ok (Sloop s1 s2) = true -> cont_fill k ->
-      cont_fill (Kloop2 s1 s2 k).
+      cont_fill (Kloop2 s1 s2 k)
+  | fill_switch: forall k, cont_fill k -> cont_fill (Kswitch k).
 
 Lemma fill_over: forall k, cont_fill k -> Runs.over K k.
 Proof using. induction 1; constructor; auto. Qed.
@@ -700,7 +704,7 @@ Lemma fill_inside: forall k, cont_fill k ->
   match k with
   | Kseq s k => ok s = true /\ filled_ok s = true /\ cont_fill k
   | Kloop1 s1 s2 k | Kloop2 s1 s2 k => ok (Sloop s1 s2) = true /\ filled_ok (Sloop s1 s2) = true /\ cont_fill k
-  | Kswitch _ => False
+  | Kswitch k => cont_fill k
   | _ => True
   end.
 Proof using KC. destruct 1; auto. destruct K; auto; contradiction. Qed.
@@ -810,8 +814,16 @@ Proof.
   eapply (proj1 (old_ok _ _ MO TO FO)); eauto.
 - assert (k = K) by (pose proof (fill_call_cont _ CK) as X; rewrite call_cont_id in X; auto). subst k.
   eapply END; eauto. intros; discriminate.
-- apply fill_inside in CK. contradiction.
-- apply fill_inside in CK. contradiction.
+- (* switch *)
+  eapply GO; eauto; [ | | constructor; auto].
+  + apply (select_switch_all (fun s => ok s = true)); auto.
+    * intros s1 s3 X Y. simpl. rewrite X; auto.
+    * simpl in OK. revert OK. clear. induction sl; simpl; intros OK; auto. apply andb_true_iff in OK. destruct OK; auto.
+  + apply (select_switch_all (fun s => filled_ok s = true)); auto.
+    * intros s1 s3 X Y. simpl. rewrite X; auto.
+    * simpl in FI. revert FI. clear. induction sl; simpl; intros OK; auto. apply andb_true_iff in OK. destruct OK; auto.
+- apply fill_inside in CK. eapply GO; eauto.
+- apply fill_inside in CK. eapply GO; eauto.
 Qed.
 
 End RUN.
@@ -891,8 +903,11 @@ Fixpoint dirtied (dirty: PTree.t unit) (s: statement) : PTree.t unit :=
           | None => dirty end
       | _, _ => dirty end
   | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 => dirtied (dirtied dirty s1) s2
+  | Sswitch _ sl => dirtied_cases dirty sl
   | _ => dirty
-  end.
+  end
+with dirtied_cases (dirty: PTree.t unit) (sl: labeled_statements) : PTree.t unit :=
+  match sl with LSnil => dirty | LScons _ s sl => dirtied_cases (dirtied dirty s) sl end.
 
 Fixpoint find_dirty (n: nat) (s: statement) (dirty: PTree.t unit) : PTree.t unit :=
   match n with

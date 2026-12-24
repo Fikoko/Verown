@@ -615,7 +615,7 @@ Definition ends_loop (I: know) (r1 r2: outcome) : option outcome :=
 Definition middle (r: outcome) : know :=
   match omax (nrm r) (cnt r) with Some m => m | None => start end.
 
-Fixpoint flow (s: statement) (M: know) : option outcome :=
+Fixpoint flow (s: statement) (M: know) {struct s} : option outcome :=
   let on (b: bool) (r: outcome) := if b then Some r else None in
   match s with
   | Sskip => Some (ends (Some M) None None)
@@ -672,8 +672,67 @@ Fixpoint flow (s: statement) (M: know) : option outcome :=
       | Some r => Some r
       | None => try (mk_know Gone nil nil None nil) end end end end
       end
+  | Sswitch a sl =>
+      if reads_ok M false a
+      then match flow_entries sl false M with
+           | Some r => Some (ends (omax (nrm r) (brk r)) None (cnt r)) | None => None end
+      else None
   | _ => None
+  end
+(* like a sequence *)
+with flow_cases (sl: labeled_statements) (M: know) {struct sl} : option outcome :=
+  match sl with
+  | LSnil => Some (ends (Some M) None None)
+  | LScons _ s sl =>
+      match flow s M with
+      | Some r1 =>
+          match nrm r1 with
+          | None => Some r1
+          | Some M1 => match flow_cases sl M1 with
+                       | Some r2 => Some (both (ends None (brk r1) (cnt r1)) r2)
+                       | None => None end
+          end
+      | None => None
+      end
+  end
+(* from each case on, and from the end if there is no [default] *)
+with flow_entries (sl: labeled_statements) (dflt: bool) (M: know) {struct sl} : option outcome :=
+  match sl with
+  | LSnil => Some (ends (if dflt then None else Some M) None None)
+  | LScons o s sl =>
+      match match flow s M with
+            | Some r1 =>
+                match nrm r1 with
+                | None => Some r1
+                | Some M1 => match flow_cases sl M1 with
+                             | Some r2 => Some (both (ends None (brk r1) (cnt r1)) r2)
+                             | None => None end
+                end
+            | None => None
+            end, flow_entries sl (match o with None => true | Some _ => dflt end) M with
+      | Some a, Some b => Some (both a b)
+      | _, _ => None end
   end.
+
+Lemma flow_switch: forall a sl M, flow (Sswitch a sl) M =
+  if reads_ok M false a
+  then match flow_entries sl false M with
+       | Some r => Some (ends (omax (nrm r) (brk r)) None (cnt r)) | None => None end
+  else None.
+Proof using. reflexivity. Qed.
+
+Lemma flow_cases_is: forall sl M, flow_cases sl M = flow (seq_of_labeled_statement sl) M.
+Proof using.
+  induction sl; simpl; intros; auto. destruct (flow s M) as [r | ]; auto. destruct (nrm r); auto. rewrite IHsl. auto.
+Qed.
+
+Lemma flow_entries_ok: forall sl M r, flow_entries sl false M = Some r -> forall z,
+  exists r1, flow (seq_of_labeled_statement (select_switch z sl)) M = Some r1 /\ part_of both r1 r.
+Proof using.
+  intros sl M r E z.
+  apply (chosen_entry _ (fun sl => flow (seq_of_labeled_statement sl) M) (fun d sl => flow_entries sl d M) both); auto.
+  intros. simpl. destruct (flow s M) as [r1 | ]; auto. destruct (nrm r1); auto. rewrite flow_cases_is. auto.
+Qed.
 
 (** What is known when the body starts: the parameters hold the arguments. *)
 

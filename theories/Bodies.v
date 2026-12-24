@@ -338,8 +338,11 @@ Fixpoint body_ok (s: statement) : bool :=
   | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 => body_ok s1 && body_ok s2
   | Sreturn (Some a) =>
       cle (class false a) (match sig_out sg with None => Source | Some _ => Clean end)
+  | Sswitch _ sl => cases_ok sl
   | _ => false
-  end.
+  end
+with cases_ok (sl: labeled_statements) : bool :=
+  match sl with LSnil => true | LScons _ s sl => body_ok s && cases_ok sl end.
 
 (** The variable that the result is written to must be written completely before the function returns:
   otherwise it could keep an old pointer. It is written as a whole or field by field, so what is
@@ -525,45 +528,91 @@ Definition fills_own (a: expr) (al: list expr) : bool :=
 
 (** What is written after [s], if [w] was before. A called function could write to the variable too,
   so parts do not count after a call. In a loop each iteration starts with what was written before
-  the loop. *)
+  the loop.
 
-Fixpoint writes (s: statement) (w: written_part) : option written_part :=
+  The end of a [switch] is reached from the end of its cases and with [break]. If the variable is written completely by then,
+  this is remembered: [all] says that each [break] must have that. Otherwise, what the cases write does not count. *)
+
+Definition enough (all: bool) (w: written_part) : bool :=
+  negb all || match w with All => true | _ => false end.
+
+Fixpoint writes (all: bool) (s: statement) (w: written_part) {struct s} : option written_part :=
   match s with
   | Sskip => Some w
   | Sset id a => if may_set id then Some (note_set id a w) else None
   | Sassign a1 _ => Some (add_store a1 w)
   | Scall optid a al => if match optid with Some id => may_set id | None => true end
                         then Some (if fills_own a al then All else base w) else None
-  | Ssequence s1 s2 => match writes s1 w with Some w1 => writes s2 w1 | None => None end
+  | Ssequence s1 s2 => match writes all s1 w with Some w1 => writes all s2 w1 | None => None end
   | Sifthenelse a s1 s2 =>
-      match writes s1 (match tested a with Some false => All | _ => refine true a w end),
-            writes s2 (match tested a with Some true => All | _ => refine false a w end) with
+      match writes all s1 (match tested a with Some false => All | _ => refine true a w end),
+            writes all s2 (match tested a with Some true => All | _ => refine false a w end) with
       | Some w1, Some w2 => Some (meet w1 w2)
       | _, _ => None end
   | Sloop s1 s2 =>
-      match writes s1 (base w), writes s2 (base w) with Some _, Some _ => Some (base w) | _, _ => None end
-  | Sbreak | Scontinue => Some All
+      match writes false s1 (base w), writes false s2 (base w) with Some _, Some _ => Some (base w) | _, _ => None end
+  | Sbreak => if all then match w with All => Some All | _ => None end else Some All
+  | Scontinue => Some All
   | Sreturn _ => match w with All => Some All | _ => None end
+  | Sswitch _ sl =>
+      if writes_entries true sl false w then Some All
+      else if writes_entries false sl false w then Some (base w) else None
   | _ => None
+  end
+with writes_cases (all: bool) (sl: labeled_statements) (w: written_part) {struct sl} : option written_part :=
+  match sl with
+  | LSnil => Some w
+  | LScons _ s sl => match writes all s w with Some w1 => writes_cases all sl w1 | None => None end
+  end
+(* from each of the cases on, and from the end if there is no [default] *)
+with writes_entries (all: bool) (sl: labeled_statements) (dflt: bool) (w: written_part) {struct sl} : bool :=
+  match sl with
+  | LSnil => dflt || enough all w
+  | LScons o s sl =>
+      match writes all s w with
+      | Some w1 => match writes_cases all sl w1 with Some w2 => enough all w2 | None => false end
+      | None => false end
+      && writes_entries all sl (match o with None => true | Some _ => dflt end) w
   end.
 
 Definition writes_all (s: statement) : bool :=
-  match writes s (match sig_out sg with Some _ => if renews sg || moving sg then All else Part nil None | None => All end) with Some All => true | _ => false end.
+  match writes false s (match sig_out sg with Some _ => if renews sg || moving sg then All else Part nil None | None => All end) with Some All => true | _ => false end.
 
 Lemma add_all: forall a, add_store a All = All.
 Proof using. reflexivity. Qed.
 
-Lemma writes_from_all: forall s w, writes s All = Some w -> w = All.
+Lemma writes_from_all: forall all s w, writes all s All = Some w -> w = All.
 Proof using.
-  induction s; simpl; intros w W; try discriminate; try (inv W; auto; fail).
+  intros all s; revert all. induction s; simpl; intros all w W; try discriminate; try (inv W; auto; fail).
 - destruct (may_set i); inv W; auto.
 - destruct o as [i | ]; [destruct (may_set i) | ]; inv W; destruct (fills_own _ _); auto.
-- destruct (writes s1 All) as [w1 | ]; [ | discriminate]. rewrite (IHs1 _ eq_refl) in W. auto.
+- destruct (writes all s1 All) as [w1 | ] eqn:W1; [ | discriminate]. rewrite (IHs1 _ _ W1) in W. eauto.
 - replace (match tested e with Some false => All | _ => All end) with All in W by (destruct (tested e) as [[] | ]; auto).
   replace (match tested e with Some true => All | _ => All end) with All in W by (destruct (tested e) as [[] | ]; auto).
-  destruct (writes s1 All) as [w1 | ]; [ | discriminate]. destruct (writes s2 All) as [w2 | ]; [ | discriminate].
-  rewrite (IHs1 _ eq_refl), (IHs2 _ eq_refl) in W. inv W. auto.
-- destruct (writes s1 All); [ | discriminate]. destruct (writes s2 All); inv W. auto.
+  destruct (writes all s1 All) as [w1 | ] eqn:W1; [ | discriminate]. destruct (writes all s2 All) as [w2 | ] eqn:W2; [ | discriminate].
+  rewrite (IHs1 _ _ W1), (IHs2 _ _ W2) in W. inv W. auto.
+- destruct (writes false s1 All); [ | discriminate]. destruct (writes false s2 All); inv W. auto.
+- destruct all; inv W; auto.
+- destruct (writes_entries true l false All); [inv W; auto | ]. destruct (writes_entries false l false All); inv W. auto.
+Qed.
+
+Lemma writes_cases_is: forall all sl w, writes_cases all sl w = writes all (seq_of_labeled_statement sl) w.
+Proof using. induction sl; simpl; intros; auto. destruct (writes all s w); auto. Qed.
+
+Lemma writes_chosen: forall all z sl w, writes_entries all sl false w = true ->
+  exists w1, writes all (seq_of_labeled_statement (select_switch z sl)) w = Some w1 /\ enough all w1 = true.
+Proof using.
+  intros all z sl w W.
+  assert (FST: forall o s sl d, writes_entries all (LScons o s sl) d w = true ->
+            (exists w1, writes all (seq_of_labeled_statement (LScons o s sl)) w = Some w1 /\ enough all w1 = true)
+            /\ writes_entries all sl (match o with None => true | Some _ => d end) w = true).
+  { clear. intros o s sl d W. simpl in W. apply andb_true_iff in W. destruct W as [W1 W2]. split; auto. simpl.
+    destruct (writes all s w) as [w1 | ]; [ | discriminate]. rewrite writes_cases_is in W1.
+    destruct (writes all _ w1); [eauto | discriminate]. }
+  unfold select_switch. destruct (select_switch_case z sl) eqn:F.
+- revert W F. generalize false as d. revert l. induction sl; simpl select_switch_case; intros l d W F; [discriminate | ].
+  apply FST in W. destruct W as [W1 W2]. destruct o; [destruct (zeq _ _); [inv F; exact W1 | ] | ]; eauto.
+- clear F. induction sl; [simpl; eauto | ]. apply FST in W. destruct W as [W1 W2]. destruct o; simpl; auto.
 Qed.
 
 End WRITTEN.
@@ -2015,7 +2064,8 @@ Inductive cont_ok : cont -> Prop :=
   | cont_end: cont_ok K
   | cont_seq: forall s k, ok s = true -> cont_ok k -> cont_ok (Kseq s k)
   | cont_loop1: forall s1 s2 k, ok s1 = true -> ok s2 = true -> cont_ok k -> cont_ok (Kloop1 s1 s2 k)
-  | cont_loop2: forall s1 s2 k, ok s1 = true -> ok s2 = true -> cont_ok k -> cont_ok (Kloop2 s1 s2 k).
+  | cont_loop2: forall s1 s2 k, ok s1 = true -> ok s2 = true -> cont_ok k -> cont_ok (Kloop2 s1 s2 k)
+  | cont_switch: forall k, cont_ok k -> cont_ok (Kswitch k).
 
 Lemma cont_over: forall k, cont_ok k -> over K k.
 Proof. induction 1; constructor; auto. Qed.
@@ -2030,7 +2080,7 @@ Lemma cont_inside: forall k, cont_ok k ->
   match k with
   | Kseq s k => ok s = true /\ cont_ok k
   | Kloop1 s1 s2 k | Kloop2 s1 s2 k => ok s1 = true /\ ok s2 = true /\ cont_ok k
-  | Kswitch _ => False
+  | Kswitch k => cont_ok k
   | _ => True
   end.
 Proof. destruct 1; auto. destruct K; auto; contradiction. Qed.
@@ -2040,26 +2090,30 @@ Proof. destruct 1; auto. destruct K; auto; contradiction. Qed.
 
 Definition le_base (j w: written_part) : Prop := w = All \/ j = Part nil None.
 
-Fixpoint due (j w: written_part) (k: cont) : Prop :=
+Fixpoint due (all: bool) (j w: written_part) (k: cont) : Prop :=
   match k with
-  | Kseq s k => exists w1 w2, wr s w = Some w1 /\ (forall m le, holds w1 m le -> holds w2 m le)
-                  /\ le_base j w2 /\ due j w2 k
+  | Kseq s k => exists w1 w2, wr all s w = Some w1 /\ (forall m le, holds w1 m le -> holds w2 m le)
+                  /\ le_base j w2 /\ due all j w2 k
   | Kloop1 s1 s2 k | Kloop2 s1 s2 k =>
-      wr s1 j <> None /\ wr s2 j <> None /\ base j = j
-      /\ exists j' w, le_base j' j /\ le_base j' w /\ (forall m le, holds j m le -> holds w m le) /\ due j' w k
-  | Kswitch _ => True
+      wr false s1 j <> None /\ wr false s2 j <> None /\ base j = j
+      /\ exists all' j' w, le_base j' j /\ le_base j' w /\ (forall m le, holds j m le -> holds w m le) /\ due all' j' w k
+  | Kswitch k => exists all' j' w', le_base j' j /\ le_base j' w'
+                 /\ (if all then w = All else forall m le, holds j m le -> holds w' m le) /\ due all' j' w' k
   | _ => w = All
   end.
 
 Definition jumps (s: statement) : bool := match s with Sbreak | Scontinue => true | _ => false end.
 
 Definition written_so_far (s: statement) (k: cont) (m: mem) (le: temp_env) : Prop :=
-  exists j w w1 w2, holds w m le /\ le_base j w
-    /\ (jumps s = false -> wr s w = Some w1) /\ (forall m le, holds w1 m le -> holds w2 m le)
-    /\ le_base j w2 /\ due j w2 k.
+  exists all j w w1 w2, holds w m le /\ le_base j w
+    /\ (jumps s = false -> wr all s w = Some w1) /\ (forall m le, holds w1 m le -> holds w2 m le)
+    /\ le_base j w2 /\ due all j w2 k /\ (s = Sbreak -> all = true -> w = All).
 
-Lemma le_base_writes: forall j w s w1, le_base j w -> wr s w = Some w1 -> le_base j w1.
-Proof. intros j w s w1 [-> | ->] W; [left; eapply writes_from_all; eauto | right; auto]. Qed.
+Lemma break_all: forall all s w w1, wr all s w = Some w1 -> s = Sbreak -> all = true -> w = All.
+Proof. intros * W -> ->. simpl in W. destruct w; [auto | discriminate]. Qed.
+
+Lemma le_base_writes: forall all j w s w1, le_base j w -> wr all s w = Some w1 -> le_base j w1.
+Proof. intros all j w s w1 [-> | ->] W; [left; eapply writes_from_all; eauto | right; auto]. Qed.
 
 Lemma le_base_holds: forall j w m le, le_base j w -> holds w m le -> holds j m le.
 Proof.
@@ -2069,26 +2123,30 @@ Qed.
 Lemma base_base: forall w, base (base w) = base w.
 Proof. destruct w; auto. Qed.
 
+Lemma base_low: forall w, le_base (base w) w.
+Proof. destruct w; [left | right]; auto. Qed.
+
 (** One normal step, from [s] to [s1]. *)
 
 Lemma written_next: forall s k m le s1 m1 le1, written_so_far s k m le -> jumps s = false ->
-  (forall w w1, wr s w = Some w1 -> holds w m le -> exists w0, holds w0 m1 le1 /\ (w = All -> w0 = All)
-     /\ exists w1', wr s1 w0 = Some w1' /\ (forall m le, holds w1' m le -> holds w1 m le)) ->
+  (forall all w w1, wr all s w = Some w1 -> holds w m le -> exists w0, holds w0 m1 le1 /\ (w = All -> w0 = All)
+     /\ exists w1', wr all s1 w0 = Some w1' /\ (forall m le, holds w1' m le -> holds w1 m le)) ->
   written_so_far s1 k m1 le1.
 Proof.
-  intros s k m le s1 m1 le1 (j & w & w1 & w2 & H & LB & W & IMP & LB2 & D) JU ST.
-  destruct (ST _ _ (W JU) H) as (w0 & H0 & A0 & w1' & W1 & IMP1).
-  exists j, w0, w1', w2. split; auto. split.
+  intros s k m le s1 m1 le1 (all & j & w & w1 & w2 & H & LB & W & IMP & LB2 & D & _) JU ST.
+  destruct (ST _ _ _ (W JU) H) as (w0 & H0 & A0 & w1' & W1 & IMP1).
+  exists all, j, w0, w1', w2. split; auto. split.
   { destruct LB as [-> | ->]; [left; auto | right; auto]. }
-  split; auto.
+  repeat (split; auto). eapply break_all; eauto.
 Qed.
 
 (** The normal end of a statement, before [s]. *)
 
 Lemma written_pop: forall s k m le, written_so_far Sskip (Kseq s k) m le -> written_so_far s k m le.
 Proof.
-  intros s k m le (j & w & w1 & w2 & H & LB & W & IMP & LB2 & w3 & w4 & D1 & D2 & D3 & D4). specialize (W eq_refl). inv W.
-  exists j, w2, w3, w4. auto 8.
+  intros s k m le (all & j & w & w1 & w2 & H & LB & W & IMP & LB2 & (w3 & w4 & D1 & D2 & D3 & D4) & _).
+  specialize (W eq_refl). inv W.
+  exists all, j, w2, w3, w4. repeat (split; auto). eapply break_all; eauto.
 Qed.
 
 Lemma written_skip_loop: forall s1 s2 k k' s m le, written_so_far s k' m le ->
@@ -2096,42 +2154,86 @@ Lemma written_skip_loop: forall s1 s2 k k' s m le, written_so_far s k' m le ->
   written_so_far s2 (Kloop2 s1 s2 k) m le /\ written_so_far Sskip k m le
   /\ written_so_far (Sloop s1 s2) k m le.
 Proof.
-  intros s1 s2 k k' s m le (j & w & w1 & w2 & H & LB & _ & _ & _ & D) KK.
-  assert (D': due j w2 (Kloop1 s1 s2 k)) by (destruct KK; subst; exact D). clear D. simpl in D'.
-  destruct D' as (N1 & N2 & BB & j' & w' & LJ' & LJ & IJ & D).
-  destruct (wr s1 j) as [x1 | ] eqn:W1; [ | congruence]. destruct (wr s2 j) as [x2 | ] eqn:W2; [ | congruence].
+  intros s1 s2 k k' s m le (all & j & w & w1 & w2 & H & LB & _ & _ & _ & D & _) KK.
+  assert (D': due all j w2 (Kloop1 s1 s2 k)) by (destruct KK; subst; exact D). clear D. simpl in D'.
+  destruct D' as (N1 & N2 & BB & all' & j' & w' & LJ' & LJ & IJ & D).
+  destruct (wr false s1 j) as [x1 | ] eqn:W1; [ | congruence]. destruct (wr false s2 j) as [x2 | ] eqn:W2; [ | congruence].
   assert (HJ: holds j m le) by (eapply le_base_holds; eauto).
   assert (RJ: le_base j j) by (destruct j as [ | l c]; [left; auto | right; auto]).
   split; [ | split].
-- exists j, j, x2, x2. split; auto. split; auto. split; auto. split; auto. split; [eapply le_base_writes; eauto | ].
-  simpl. rewrite W1, W2. split; [discriminate | ]. split; [discriminate | ]. eauto 8.
-- exists j', w', w', w'. simpl. auto 8.
-- exists j', j, j, w'. split; auto. split; [exact LJ' | ]. split; [ | auto]. intros _. simpl. rewrite BB, W1, W2. auto.
+- exists false, j, j, x2, x2. split; auto. split; auto. split; auto. split; auto. split; [eapply le_base_writes; eauto | ].
+  split; [ | discriminate].
+  simpl. rewrite W1, W2. split; [discriminate | ]. split; [discriminate | ]. split; auto. exists all', j', w'. auto.
+- exists all', j', w', w', w'. simpl. repeat (split; auto). discriminate.
+- exists all', j', j, j, w'. split; auto. split; [exact LJ' | ].
+  split. { intros _. simpl. rewrite BB, W1, W2. auto. } repeat (split; auto). discriminate.
 Qed.
 
 Lemma written_enter_loop: forall s1 s2 k m le, written_so_far (Sloop s1 s2) k m le ->
   written_so_far s1 (Kloop1 s1 s2 k) m le.
 Proof.
-  intros s1 s2 k m le (j & w & w1 & w2 & H & LB & W & IMP & LB2 & D). specialize (W eq_refl). simpl in W.
-  destruct (wr s1 (base w)) as [x1 | ] eqn:W1; [ | discriminate].
-  destruct (wr s2 (base w)) as [x2 | ] eqn:W2; inv W.
+  intros s1 s2 k m le (all & j & w & w1 & w2 & H & LB & W & IMP & LB2 & D & _). specialize (W eq_refl). simpl in W.
+  destruct (wr false s1 (base w)) as [x1 | ] eqn:W1; [ | discriminate].
+  destruct (wr false s2 (base w)) as [x2 | ] eqn:W2; inv W.
   assert (HB: holds (base w) m le) by (apply written_base; auto).
   assert (RB: le_base (base w) (base w)) by (destruct w; [left | right]; auto).
-  exists (base w), (base w), x1, x1. split; auto. split; auto. split; auto. split; auto.
-  split; [eapply le_base_writes; eauto | ].
+  exists false, (base w), (base w), x1, x1. split; auto. split; auto. split; auto. split; auto.
+  split; [eapply le_base_writes; eauto | ]. split; [ | discriminate].
   simpl. rewrite W1, W2, base_base. split; [discriminate | ]. split; [discriminate | ]. split; auto.
-  exists j, w2. split; auto. destruct LB as [-> | ->]; [left | right]; auto.
+  exists all, j, w2. split; auto. destruct LB as [-> | ->]; [left | right]; auto.
+Qed.
+
+Lemma written_enter_switch: forall a sl k m le z, written_so_far (Sswitch a sl) k m le ->
+  written_so_far (seq_of_labeled_statement (select_switch z sl)) (Kswitch k) m le.
+Proof.
+  intros a sl k m le z (all & j & w & w1 & w2 & H & LB & W & IMP & LB2 & D & _). specialize (W eq_refl). simpl in W.
+  assert (LJ: le_base j (base w)) by (destruct LB as [-> | ->]; [left | right]; auto).
+  assert (X: exists all1 x, wr all1 (seq_of_labeled_statement (select_switch z sl)) w = Some x
+            /\ (if all1 then x = All else forall m le, holds (base w) m le -> holds w2 m le)).
+  { match type of W with (if ?c then _ else _) = _ => destruct c eqn:WE end.
+    - inv W. destruct (writes_chosen _ _ _ _ _ _ _ true z _ _ WE) as (x & WX & EN). exists true, x. split; auto.
+      destruct x; [auto | discriminate].
+    - match type of W with (if ?c then _ else _) = _ => destruct c eqn:WE2 end; inv W.
+      destruct (writes_chosen _ _ _ _ _ _ _ false z _ _ WE2) as (x & WX & _). exists false, x. auto. }
+  destruct X as (all1 & x & WX & EN).
+  exists all1, (base w), w, x, x. split; auto. split; [apply base_low | ]. split; auto. split; auto.
+  split; [eapply le_base_writes; [apply base_low | eauto] | ]. split; [ | eapply break_all; eauto].
+  exists all, j, w2. auto.
+Qed.
+
+(** After the [switch], or in a loop around it. *)
+
+Lemma written_leave_switch: forall s k m le, written_so_far s (Kswitch k) m le -> s = Sskip \/ s = Sbreak ->
+  written_so_far Sskip k m le.
+Proof.
+  intros s k m le (all & j & w & w1 & w2 & H & LB & W & IMP & _ & (all' & j' & w' & LJ' & LJ & IJ & D) & BR) S.
+  exists all', j', w', w', w'. split.
+  { destruct all; [ | apply IJ; eapply le_base_holds; eauto].
+    apply written_ok_in. destruct S as [-> | ->].
+    - specialize (W eq_refl). inv W. exact (IMP _ _ H).
+    - rewrite (BR eq_refl eq_refl) in H. exact H. }
+  repeat (split; auto). discriminate.
+Qed.
+
+Lemma written_continue_switch: forall k m le, written_so_far Scontinue (Kswitch k) m le -> written_so_far Scontinue k m le.
+Proof.
+  intros k m le (all & j & w & w1 & w2 & H & LB & W & IMP & _ & (all' & j' & w' & LJ' & LJ & IJ & D) & BR).
+  assert (HJ: holds j m le) by (eapply le_base_holds; eauto).
+  assert (X: exists w0, holds w0 m le /\ le_base j' w0).
+  { destruct LJ' as [-> | ->]; [exists w'; split; [apply written_ok_in; exact HJ | auto] | ].
+    exists (Part nil None). split; [apply written_nothing | right; auto]. }
+  destruct X as (w0 & H0 & L0). exists all', j', w0, w', w'. repeat (split; auto); discriminate.
 Qed.
 
 Lemma written_jump: forall s0 s k m le, written_so_far s0 (Kseq s k) m le -> jumps s0 = true -> written_so_far s0 k m le.
 Proof.
-  intros s0 s k m le (j & w & w1 & w2 & H & LB & _ & _ & LB2 & w3 & w4 & D1 & D2 & D3 & D4) JU.
-  exists j, w, w4, w4. split; auto. split; auto. split; [congruence | ]. auto.
+  intros s0 s k m le (all & j & w & w1 & w2 & H & LB & _ & _ & LB2 & (w3 & w4 & D1 & D2 & D3 & D4) & BR) JU.
+  exists all, j, w, w4, w4. split; auto. split; auto. split; [congruence | ]. auto.
 Qed.
 
 Lemma written_return: forall a k m le, written_so_far (Sreturn a) k m le -> written_ok T P sg vargs m0 m.
 Proof.
-  intros a k m le (j & w & w1 & w2 & H & _ & W & _). specialize (W eq_refl). simpl in W.
+  intros a k m le (all & j & w & w1 & w2 & H & _ & W & _). specialize (W eq_refl). simpl in W.
   destruct w; [exact H | discriminate].
 Qed.
 
@@ -2171,7 +2273,7 @@ Proof.
   apply andb_true_iff in OK. destruct OK as [OK SPA].
   edestruct assign_keeps as (A & B & C);
     [exact VARS | exact WC | exact FRESH | exact APART | exact PARTS | exact SIMPLE | exact BODY | exact MO | exact TO | eauto .. | ].
-  eapply GO; eauto. eapply written_next; [exact WO | reflexivity | ]. simpl. intros w w1 W HW. inv W.
+  eapply GO; eauto. eapply written_next; [exact WO | reflexivity | ]. simpl. intros all w w1 W HW. inv W.
   exists (add_store sg (type_of_params (fn_params f)) vars temps ge a1 w). split.
   { eapply store_written; [exact VARS | exact WC | exact FRESH | exact APART | exact PARTS | exact SIMPLE | exact BODY | exact MO | exact TO | eauto ..]. }
   split; [intros ->; reflexivity | ]. eauto.
@@ -2181,10 +2283,10 @@ Proof.
     inv X. match goal with X: eval_expr _ _ _ _ _ _ |- _ =>
       destruct (proj1 (class_ok ge T P sg vargs m0 vars temps e VARS Nu fd WC FRESH APART PARTS m le MO TO) _ _ X _ _ eq_refl) end.
     split; auto. eapply cle_fits; eauto.
-  + destruct WO as (j & w & w1 & w2 & _ & _ & W & _). specialize (W eq_refl). simpl in W.
+  + destruct WO as (all & j & w & w1 & w2 & _ & _ & W & _). specialize (W eq_refl). simpl in W.
     destruct (may_set vp id) eqn:MS; [ | discriminate]. intros x E. rewrite PTree.gso; auto.
     unfold may_set in MS. rewrite E in MS. intros <-. rewrite Pos.eqb_refl in MS. discriminate.
-  + eapply written_next; [exact WO | reflexivity | ]. simpl. intros w w1 W HW.
+  + eapply written_next; [exact WO | reflexivity | ]. simpl. intros all w w1 W HW.
     destruct (may_set vp id); inv W. eexists. split; [eapply note_set_ok; eauto | ].
     split; [intros ->; reflexivity | eauto].
 - (* call *)
@@ -2209,11 +2311,11 @@ Proof.
   edestruct (call_keeps ge T P sg vargs m0 vars temps e) with (m := m) (le := le) as (A & B & C & D); eauto.
   destruct (runs_return _ _ _ _ _ _ _ _ _ _ _ _ R2 (cont_over _ CK)) as (n3 & -> & X3).
   eapply IH; [ | | exact X3 | | | | | | | ]; eauto; try lia.
-  + destruct WO as (j & w & w1 & w2 & _ & _ & W & _). specialize (W eq_refl). simpl in W.
+  + destruct WO as (all & j & w & w1 & w2 & _ & _ & W & _). specialize (W eq_refl). simpl in W.
     destruct optid as [i | ]; auto. destruct (may_set vp i) eqn:MS; [ | discriminate].
     intros x E. simpl. rewrite PTree.gso; auto.
     unfold may_set in MS. rewrite E in MS. intros <-. rewrite Pos.eqb_refl in MS. discriminate.
-  + eapply written_next; [exact WO | reflexivity | ]. simpl. intros w w1 W HW.
+  + eapply written_next; [exact WO | reflexivity | ]. simpl. intros all w w1 W HW.
     destruct (match optid with Some id => may_set vp id | None => true end); inv W.
     exists (if fills_own callees vp a al then All else base w). split.
     { destruct (fills_own callees vp a al) eqn:FO; [ | destruct w; [apply C; exact HW | apply written_nothing]].
@@ -2237,10 +2339,10 @@ Proof.
 - (* sequence *)
   apply andb_true_iff in OK. destruct OK as [O1 O2].
   eapply GO; eauto. constructor; auto.
-  destruct WO as (j & w & w1 & w2 & H1 & H2 & W & H4 & H5 & H6). specialize (W eq_refl). simpl in W.
-  destruct (wr s1 w) as [w3 | ] eqn:W1; [ | discriminate].
-  exists j, w, w3, w3. split; auto. split; auto. split; auto. split; auto.
-  split; [eapply le_base_writes; [exact H2 | exact W1] | ].
+  destruct WO as (all & j & w & w1 & w2 & H1 & H2 & W & H4 & H5 & H6 & _). specialize (W eq_refl). simpl in W.
+  destruct (wr all s1 w) as [w3 | ] eqn:W1; [ | discriminate].
+  exists all, j, w, w3, w3. split; auto. split; auto. split; auto. split; auto.
+  split; [eapply le_base_writes; [exact H2 | exact W1] | ]. split; [ | eapply break_all; eauto].
   exists w1, w2. auto.
 - apply cont_inside in CK; decompose [and] CK; clear CK. eapply GO; eauto. apply written_pop; auto.
 - apply cont_inside in CK; decompose [and] CK; clear CK. eapply GO; eauto. eapply written_jump; eauto.
@@ -2248,9 +2350,9 @@ Proof.
 - (* if *)
   apply andb_true_iff in OK. destruct OK as [O1 O2].
   eapply GO; eauto. destruct b; auto.
-  eapply written_next; [exact WO | reflexivity | ]. simpl. intros w w1 W HW.
-  destruct (wr s1 _) as [x1 | ] eqn:W1; [ | discriminate].
-  destruct (wr s0 _) as [x2 | ] eqn:W2; inv W.
+  eapply written_next; [exact WO | reflexivity | ]. simpl. intros all w w1 W HW.
+  destruct (wr all s1 _) as [x1 | ] eqn:W1; [ | discriminate].
+  destruct (wr all s0 _) as [x2 | ] eqn:W2; inv W.
   assert (NO: forall c, tested vp a = Some c -> c <> b -> written_ok T P sg vargs m0 m).
   { intros c TE NE b' b0 TG. exfalso. apply NE. symmetry.
     eapply tested_ok; eauto. }
@@ -2287,10 +2389,15 @@ Proof.
 - (* the end of the body *)
   assert (k = K) by (apply cont_is_call; auto). subst k.
   eapply END; eauto; [ | intros; discriminate].
-  destruct WO as (j & w & w1 & w2 & H1 & H2 & W & H4 & H5 & H6). specialize (W eq_refl). inv W.
+  destruct WO as (all & j & w & w1 & w2 & H1 & H2 & W & H4 & H5 & H6 & _). specialize (W eq_refl). inv W.
   assert (w2 = All) by (destruct K; try contradiction; exact H6). subst w2. apply (H4 _ _ H1).
-- apply cont_inside in CK. contradiction.
-- apply cont_inside in CK. contradiction.
+- (* switch *)
+  eapply GO; eauto; [ | constructor; auto | eapply written_enter_switch; eauto].
+  apply (select_switch_all (fun s => ok s = true)); auto.
+  + intros s1 s3 X Y. simpl. rewrite X; auto.
+  + revert OK. clear. induction sl; simpl; intros OK; auto. apply andb_true_iff in OK. destruct OK; auto.
+- apply cont_inside in CK. eapply GO; eauto. eapply written_leave_switch; eauto.
+- apply cont_inside in CK. eapply GO; eauto. apply written_continue_switch; auto.
 Qed.
 
 End RUN.
@@ -2352,8 +2459,11 @@ Fixpoint returns_new (s: statement) : bool :=
       | Some l, fun_case_f tys _ _ => forallb (fun x => new_call optid tys al (fst x)) l
       | _, _ => false end
   | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 => returns_new s1 && returns_new s2
+  | Sswitch _ sl => cases_new sl
   | _ => false
-  end.
+  end
+with cases_new (sl: labeled_statements) : bool :=
+  match sl with LSnil => true | LScons _ s sl => returns_new s && cases_new sl end.
 
 Variable ge: genv.
 Variables (m0: mem) (e: env) (f: function) (K: cont) (N: nat).
@@ -2424,7 +2534,8 @@ Inductive cont_new : cont -> Prop :=
   | new_end: cont_new K
   | new_seq: forall s k, returns_new s = true -> cont_new k -> cont_new (Kseq s k)
   | new_loop1: forall s1 s2 k, returns_new s1 = true -> returns_new s2 = true -> cont_new k -> cont_new (Kloop1 s1 s2 k)
-  | new_loop2: forall s1 s2 k, returns_new s1 = true -> returns_new s2 = true -> cont_new k -> cont_new (Kloop2 s1 s2 k).
+  | new_loop2: forall s1 s2 k, returns_new s1 = true -> returns_new s2 = true -> cont_new k -> cont_new (Kloop2 s1 s2 k)
+  | new_switch: forall k, cont_new k -> cont_new (Kswitch k).
 
 Lemma new_over: forall k, cont_new k -> over K k.
 Proof using. induction 1; constructor; auto. Qed.
@@ -2436,7 +2547,7 @@ Lemma new_inside: forall k, cont_new k ->
   match k with
   | Kseq s k => returns_new s = true /\ cont_new k
   | Kloop1 s1 s2 k | Kloop2 s1 s2 k => returns_new s1 = true /\ returns_new s2 = true /\ cont_new k
-  | Kswitch _ => False
+  | Kswitch k => cont_new k
   | _ => True
   end.
 Proof using KC. destruct 1; auto. destruct K; auto; contradiction. Qed.
@@ -2590,8 +2701,12 @@ Proof using KC FRESH GLOB CALLEES.
   match goal with X: sem_cast _ _ _ _ = _ |- _ => apply cast_ptr in X; subst end. eapply only_new_ok; eauto.
 - assert (k = K) by (pose proof (new_call_cont _ CK) as X; rewrite call_cont_id in X; auto). subst k.
   eapply END; eauto. intros; discriminate.
-- apply new_inside in CK. contradiction.
-- apply new_inside in CK. contradiction.
+- eapply GO with (F1 := F); eauto; [ | constructor; auto].
+  apply (select_switch_all (fun s => returns_new s = true)); auto.
+  + intros s1 s3 X Y. simpl. rewrite X; auto.
+  + revert RN. clear. induction sl; simpl; intros RN; auto. apply andb_true_iff in RN. destruct RN; auto.
+- apply new_inside in CK. eapply GO with (F1 := F); eauto.
+- apply new_inside in CK. eapply GO with (F1 := F); eauto.
 Qed.
 
 End NEWMEM.
@@ -2607,8 +2722,11 @@ Fixpoint find_new (s: statement) (t: PTree.t unit) : PTree.t unit :=
   | Sreturn (Some a) => add a t
   | Sset x a => match t!x with Some _ => add a t | None => t end
   | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 => find_new s1 (find_new s2 t)
+  | Sswitch _ sl => find_cases sl t
   | _ => t
-  end.
+  end
+with find_cases (sl: labeled_statements) (t: PTree.t unit) : PTree.t unit :=
+  match sl with LSnil => t | LScons _ s sl => find_new s (find_cases sl t) end.
 
 Definition new_temps (f: function) : ident -> bool :=
   let t := Nat.iter 3 (find_new (fn_body f)) (PTree.empty unit) in
@@ -2697,8 +2815,11 @@ Fixpoint infer (s: statement) (st: classes * classes) : classes * classes :=
       match callees (get_vars st) a with
       | Some l => fold_left (infer_call optid al) l st | None => st end
   | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 => infer s2 (infer s1 st)
+  | Sswitch _ sl => infer_cases sl st
   | _ => st
-  end.
+  end
+with infer_cases (sl: labeled_statements) (st: classes * classes) : classes * classes :=
+  match sl with LSnil => st | LScons _ s sl => infer_cases sl (infer s st) end.
 
 Fixpoint infer_params (j: nat) (l: list (ident * type)) (t: classes) : classes :=
   match l with
@@ -3039,8 +3160,8 @@ Proof.
   unfold out_param in E. rewrite SO in E. destruct (nth_error _ n0) as [[y ty] | ] eqn:NP; inv E.
   exists o. match goal with X: bind_parameter_temps _ _ _ = _ |- _ => rewrite (bind_param _ _ _ _ _ _ _ X ltac:(auto) NP); auto end.
 - unfold writes_all in W. set (w := match sig_out sg with Some _ => if renews sg || moving sg then All else Part nil None | None => All end) in *.
-  destruct (writes _ _ _ _ _ _ _ _ w) as [[ | l c] | ] eqn:WR; try discriminate.
-  exists (Part nil None), w, All, All. split.
+  destruct (writes _ _ _ _ _ _ _ _ _ w) as [[ | l c] | ] eqn:WR; try discriminate.
+  exists false, (Part nil None), w, All, All. split.
   { unfold w. destruct (sig_out sg) as [n0 | ] eqn:SO; [destruct (renews sg || moving sg) eqn:RN; [ | apply written_nothing] | ].
     { intros b' b TG I TB. pose proof (target_private _ _ _ _ _ _ _ _ WC _ TG) as PB.
       destruct TG as (n2 & o & Y3 & Y4). exists n2, b', o. split; [ | auto].
@@ -3048,7 +3169,7 @@ Proof.
       [destruct (renews_out _ RN) as (n1 & Y1 & RO & Y2) | destruct (moving_out _ RN) as (n1 & Y1 & RO & Y2)];
       assert (n1 = n2) by congruence; subst n1; rewrite RO, Y2; exact RN. }
     intros b' b (n0 & o & X & _). congruence. }
-  split; [right; auto | ]. split; auto. split; auto. split; [left; auto | ].
+  split; [right; auto | ]. split; auto. split; auto. split; [left; auto | ]. split; [ | discriminate].
   destruct k; try contradiction; simpl; auto.
 - intros SO RO. rewrite RO, SO in O4. unfold new_result in O4. apply andb_true_iff in O4. destruct O4 as [O4 O7].
   eapply new_runs with (n := n) (N := N) (F := nothing); eauto; try lia.

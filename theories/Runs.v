@@ -9,6 +9,82 @@ From compcert Require Import Smallstep Ctypes Cop Clight.
 From Verown Require Import Loose.
 From Verown Require Import ClightMonitor Simulation Checker Frames.
 
+(** What holds of every case of a [switch], and of statements in sequence, holds of what is executed. *)
+
+Fixpoint every (P: statement -> Prop) (sl: labeled_statements) : Prop :=
+  match sl with LSnil => True | LScons _ s sl => P s /\ every P sl end.
+
+Lemma select_switch_all: forall P n sl, P Sskip -> (forall s1 s2, P s1 -> P s2 -> P (Ssequence s1 s2)) ->
+  every P sl -> P (seq_of_labeled_statement (select_switch n sl)).
+Proof.
+  intros P n sl SK SQ EV.
+  assert (A: forall sl, every P sl -> P (seq_of_labeled_statement sl)) by (induction sl0; simpl; intuition).
+  apply A. unfold select_switch. destruct (select_switch_case n sl) eqn:F.
+- revert l EV F. induction sl; simpl; intros l EV F; [discriminate | ].
+  destruct o; [destruct (zeq _ _); [inv F; exact EV | ] | ]; apply IHsl; tauto.
+- clear F. induction sl; simpl; auto. destruct o; simpl; auto. apply IHsl, EV.
+Qed.
+
+(** An analysis of what is executed from each case on, [ent], joins the results of [run]. *)
+
+Inductive part_of {O: Type} (join: O -> O -> O) (a: O) : O -> Prop :=
+  | part_same: part_of join a a
+  | part_l: forall b c, part_of join a b -> part_of join a (join b c)
+  | part_r: forall b c, part_of join a c -> part_of join a (join b c).
+
+Lemma chosen_entry: forall (O: Type) (run: labeled_statements -> option O) (ent: bool -> labeled_statements -> option O)
+    (join: O -> O -> O),
+  ent false LSnil = run LSnil ->
+  (forall d o s sl, ent d (LScons o s sl) =
+     match run (LScons o s sl), ent (match o with None => true | Some _ => d end) sl with
+     | Some a, Some b => Some (join a b) | _, _ => None end) ->
+  forall z sl r, ent false sl = Some r -> exists r1, run (select_switch z sl) = Some r1 /\ part_of join r1 r.
+Proof.
+  intros O run ent join EN EC z sl r E. unfold select_switch.
+  assert (A: forall sl d r sl', ent d sl = Some r -> select_switch_case z sl = Some sl' ->
+            exists r1, run sl' = Some r1 /\ part_of join r1 r).
+  { induction sl0 as [ | o s sl0 IH]; simpl; intros d r0 sl' X F; [discriminate | ]. rewrite EC in X.
+    destruct (run (LScons o s sl0)) as [a | ] eqn:RU; [ | discriminate].
+    destruct (ent _ sl0) as [b | ] eqn:EB; inv X.
+    assert (REST: select_switch_case z sl0 = Some sl' -> exists r1, run sl' = Some r1 /\ part_of join r1 (join a b)).
+    { intros F'. destruct (IH _ _ _ EB F') as (r1 & X & Y). eauto using part_same, part_l, part_r. }
+    destruct o; [destruct (zeq _ _); [inv F; eauto using part_same, part_l, part_r | ] | ]; auto. }
+  destruct (select_switch_case z sl) eqn:F; [eauto | ].
+  clear A F. revert r E. induction sl as [ | o s sl IH]; simpl; intros r E.
+- rewrite EN in E. eauto using part_same, part_l, part_r.
+- rewrite EC in E. destruct (run (LScons o s sl)) as [a | ] eqn:RU; [ | discriminate].
+  destruct o as [c | ].
+  + destruct (ent false sl) as [b | ]; [ | discriminate]. injection E as <-.
+    destruct (IH _ eq_refl) as (r1 & X & Y). exists r1. split; [exact X | apply part_r; exact Y].
+  + destruct (ent true sl) as [b | ]; [ | discriminate]. injection E as <-.
+    exists a. split; [exact RU | apply part_l, part_same].
+Qed.
+
+(** Induction on statements, with the statements in a [switch]. *)
+
+Definition statement_deep_ind (P: statement -> Prop)
+    (H1: P Sskip) (H2: forall e e0, P (Sassign e e0)) (H3: forall i e, P (Sset i e)) (H4: forall o e l, P (Scall o e l))
+    (H5: forall o ef tys l, P (Sbuiltin o ef tys l))
+    (H6: forall s1, P s1 -> forall s2, P s2 -> P (Ssequence s1 s2))
+    (H7: forall e s1, P s1 -> forall s2, P s2 -> P (Sifthenelse e s1 s2))
+    (H8: forall s1, P s1 -> forall s2, P s2 -> P (Sloop s1 s2)) (H9: P Sbreak) (H10: P Scontinue)
+    (H11: forall o, P (Sreturn o)) (H12: forall e sl, every P sl -> P (Sswitch e sl))
+    (H13: forall lbl s, P s -> P (Slabel lbl s)) (H14: forall lbl, P (Sgoto lbl)) : forall s, P s :=
+  fix go (s: statement) : P s :=
+  match s with
+  | Sskip => H1 | Sassign a b => H2 a b | Sset i a => H3 i a | Scall o a al => H4 o a al
+  | Sbuiltin o ef tys al => H5 o ef tys al
+  | Ssequence s1 s2 => H6 s1 (go s1) s2 (go s2)
+  | Sifthenelse a s1 s2 => H7 a s1 (go s1) s2 (go s2)
+  | Sloop s1 s2 => H8 s1 (go s1) s2 (go s2)
+  | Sbreak => H9 | Scontinue => H10 | Sreturn o => H11 o
+  | Sswitch a sl => H12 a sl (go_cases sl)
+  | Slabel l s => H13 l s (go s) | Sgoto l => H14 l
+  end
+  with go_cases (sl: labeled_statements) : every P sl :=
+  match sl with LSnil => I | LScons _ s sl => conj (go s) (go_cases sl) end
+  for go.
+
 Section RUNS.
 
 Variable ge: genv.

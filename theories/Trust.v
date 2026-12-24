@@ -25,8 +25,11 @@ Fixpoint called (p: program) (s: statement) : list ident :=
              | _ => nil end
       end
   | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 => called p s1 ++ called p s2
+  | Sswitch _ sl => called_cases p sl
   | _ => nil
-  end.
+  end
+with called_cases (p: program) (sl: labeled_statements) : list ident :=
+  match sl with LSnil => nil | LScons _ s sl => called p s ++ called_cases p sl end.
 
 Fixpoint reach (n: nat) (p: program) (todo: list ident) (seen: ids) : ids :=
   match n, todo with
@@ -81,8 +84,11 @@ Fixpoint occurs (id: ident) (s: statement) : bool :=
   | Ssequence s1 s2 | Sloop s1 s2 => occurs id s1 || occurs id s2
   | Sifthenelse a s1 s2 => occurs_in id a || occurs id s1 || occurs id s2
   | Sskip | Sbreak | Scontinue | Sreturn None => false
+  | Sswitch a sl => occurs_in id a || occurs_cases id sl
   | _ => true
-  end.
+  end
+with occurs_cases (id: ident) (sl: labeled_statements) : bool :=
+  match sl with LSnil => false | LScons _ s sl => occurs id s || occurs_cases id sl end.
 
 Definition uses (fd: fundef) (tys: list type) : list bool :=
   match fd with
@@ -204,7 +210,13 @@ Fixpoint first_bad (ok: statement -> bool) (s: statement) : option statement :=
   match s with
   | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 =>
       match first_bad ok s1 with Some r => Some r | None => first_bad ok s2 end
+  | Sswitch _ sl => bad_case ok sl
   | _ => if ok s then None else Some s
+  end
+with bad_case (ok: statement -> bool) (sl: labeled_statements) : option statement :=
+  match sl with
+  | LSnil => None
+  | LScons _ s sl => match first_bad ok s with Some r => Some r | None => bad_case ok sl end
   end.
 
 (** The first statement that is not allowed. If there is none, whether the variable for the result
@@ -291,7 +303,18 @@ Fixpoint blame (s: statement) (M: know) : option statement :=
                                      | Some r => blame s2 (middle r) | None => None end
                            end in
       match try M with Some r => Some r | None => try (mk_know Gone nil nil None nil) end
+  | Sswitch a sl =>
+      if reads_ok sg parms vars temps ce M false a
+      then match blame_cases sl M with
+           | Some r => Some r
+           | None => match flow sg parms vars temps ce callees vp s M with Some _ => None | None => Some s end end
+      else Some (Sswitch a LSnil)
   | _ => match flow sg parms vars temps ce callees vp s M with Some _ => None | None => Some s end
+  end
+with blame_cases (sl: labeled_statements) (M: know) : option statement :=
+  match sl with
+  | LSnil => None
+  | LScons _ s sl => match blame s M with Some r => Some r | None => blame_cases sl M end
   end.
 
 End BLAME.

@@ -580,6 +580,7 @@ Proof.
   + destruct IA as [<- | []]. destruct (reads_ok _ _ _ _ _ _ _ _) eqn:C; [ | discriminate]. eauto.
   + destruct o0; simpl in IA; [ | contradiction]. destruct IA as [<- | []].
     destruct (reads_ok _ _ _ _ _ _ _ _) eqn:C; [ | discriminate]. eauto.
+  + destruct IA as [<- | []]. destruct (reads_ok _ _ _ _ _ _ _ _) eqn:C; [ | discriminate]. eauto.
 - cbn [flow] in FL. match type of FL with (if ?c then _ else _) = _ => destruct c eqn:C; [ | discriminate] end.
   rewrite !andb_true_iff in C. eapply RD; eauto. tauto.
 - cbn [flow] in FL. match type of FL with (if ?c then _ else _) = _ => destruct c eqn:C; [ | discriminate] end.
@@ -1408,6 +1409,7 @@ Fixpoint enters (k: cont) : entries :=
   | Kloop2 s1 s2 k =>
       (fun M => exists I m1 r1 r2, kle M I = true /\ looping (fst (fst (enters k))) s1 s2 I m1 r1 r2,
        fst (fst (enters k)), fun _ => True)
+  | Kswitch k => (fst (fst (enters k)), fst (fst (enters k)), snd (enters k))
   | _ => (fun M => done sg ps ge M = true, fun _ => True, fun _ => True)
   end.
 
@@ -1447,6 +1449,9 @@ Proof.
                   eapply enters_down; eauto
   end.
 Qed.
+
+Lemma accept_part: forall k r1 r, part_of both r1 r -> accept (enters k) r -> accept (enters k) r1.
+Proof. induction 1; intros AC; auto; apply accept_both in AC; tauto. Qed.
 
 Lemma flow_loop: forall s1 s2 M r k, flw (Sloop s1 s2) M = Some r -> accept (enters k) r ->
   exists I m1 r1 r2, kle M I = true /\ looping (fst (fst (enters k))) s1 s2 I m1 r1 r2.
@@ -1714,8 +1719,29 @@ Proof.
   eapply END; eauto. rewrite (cont_call_cont _ _ _ _ _ _ KC _ CK). reflexivity.
 - assert (k = K) by (eapply cont_is_call; eauto). subst k. inv FL. destruct AC as (A & _). specialize (A _ eq_refl).
   eapply END; eauto. destruct K; try contradiction; exact A.
-- apply cont_inside in CK; auto. contradiction.
-- apply cont_inside in CK; auto. contradiction.
+- (* switch *)
+  rewrite flow_switch in FL. destruct (reads_ok _ _ _ _ _ _ _ _); [ | discriminate].
+  destruct (flow_entries sg ps vars temps ge callees vp sl false M) as [r1 | ] eqn:FE; [injection FL as <- | discriminate].
+  match goal with X: sem_switch_arg _ _ = Some ?z |- _ =>
+    destruct (flow_entries_ok sg ps vars temps ge callees vp _ _ _ FE z) as (r2 & F2 & PO) end.
+  eapply GO; [reflexivity | | constructor; auto | exact MO | exact TO | exact MD | exact NK | exact LK | exact ST | exact PK | exact F2 | ].
+  + apply (select_switch_all (fun s => ok s = true)); auto.
+    * intros s1 s3 X Y. simpl. rewrite X; auto.
+    * revert OK. clear. induction sl; simpl; intros OK; auto. apply andb_true_iff in OK. destruct OK; auto.
+  + apply (accept_part _ _ _ PO). destruct AC as (A1 & _ & A3).
+    split; [ | split]; cbn [enters fst snd]; intros M1 X.
+    * destruct (omax_some (nrm r1) (brk r1) M1 (or_introl X)) as (M2 & Y & L). exact (proj1 (enters_down k _ _ L) (A1 _ Y)).
+    * destruct (omax_some (nrm r1) (brk r1) M1 (or_intror X)) as (M2 & Y & L). exact (proj1 (enters_down k _ _ L) (A1 _ Y)).
+    * exact (A3 _ X).
+- (* the end of a switch *)
+  apply cont_inside in CK; auto.
+  assert (A: fst (fst (enters k0)) M).
+  { destruct AC as (A1 & A2 & _).
+    match goal with X: _ = Sskip \/ _ |- _ => destruct X; subst end; inv FL; [exact (A1 _ eq_refl) | exact (A2 _ eq_refl)]. }
+  eapply SKIP; eauto.
+- (* continue in a switch *)
+  apply cont_inside in CK; auto. inv FL. destruct AC as (_ & _ & A). specialize (A _ eq_refl). simpl in A.
+  eapply GO; eauto. reflexivity. repeat split; simpl; intros M2 X; inv X; auto.
 Qed.
 
 End RUN.

@@ -62,8 +62,18 @@ Fixpoint mind (s: statement) : bool :=
   | Sreturn (Some a) => negb (hot X V false a)
   | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 => mind s1 && mind s2
   | Slabel _ s => mind s
-  | Sswitch _ _ | Sgoto _ => false
-  end.
+  | Sswitch _ sl => mind_cases sl
+  | Sgoto _ => false
+  end
+with mind_cases (sl: labeled_statements) : bool :=
+  match sl with LSnil => true | LScons _ s sl => mind s && mind_cases sl end.
+
+Lemma mind_chosen: forall n sl, mind_cases sl = true -> mind (seq_of_labeled_statement (select_switch n sl)) = true.
+Proof.
+  intros n sl M. apply (select_switch_all (fun s => mind s = true)); auto.
+  - intros s1 s2 M1 M2. simpl. rewrite M1; auto.
+  - revert M. induction sl; simpl; intros M; auto. apply andb_true_iff in M. destruct M; auto.
+Qed.
 
 Fixpoint mind_cont (k: cont) : bool :=
   match k with
@@ -684,7 +694,8 @@ Proof.
     * constructor; [eapply world_after; eauto | intros ? ? Z; discriminate | eapply above_grows; eauto].
     * intros _ b c o w BB _ LD. apply F3; auto. intros lo hi I. eapply env_blocks_cold; eauto.
   + (* switch *)
-    econstructor; eauto; [ | constructor; auto]. destruct M as [M | (_ & M & _)]; [left; auto | discriminate].
+    econstructor; eauto; [ | constructor; auto]. destruct M as [M | (L & M & MK)]; [left; auto | ].
+    right. split; [exact L | ]. split; [apply mind_chosen; exact M | exact MK].
   + under AB. econstructor; eauto; part M.
   + under AB. econstructor; eauto; part M.
   + econstructor; eauto; part M.

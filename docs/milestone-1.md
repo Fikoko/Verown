@@ -288,7 +288,7 @@ one that was wrapped is a matter of the whole program: see [Leaks in memory](#le
 
 The check knows little about memory. After an assignment, it only remembers what was written there, so
 a wrapper that first stores the pointer in its result and then changes something else
-cannot be proved. Nor can one with `switch` or `goto`.
+cannot be proved. Nor can one with `goto`.
 
 #### Updates
 
@@ -354,9 +354,9 @@ this for a pointer in a local variable.
 each function, and finds an invariant for each loop. It can do so because the ghost state never
 depends on memory.
 
-- **Accepted:** assignments, `if`, loops with `break` and `continue`, `return`, and
+- **Accepted:** assignments, `if`, [`switch`](#switch), loops with `break` and `continue`, `return`, and
   direct calls to functions that have a signature.
-- **Rejected:** `switch`, `goto`, and calls to functions without a signature.
+- **Rejected:** `goto`, and calls to functions without a signature.
 - **Rejected because the monitor cannot follow it:** storing a tracked pointer
   anywhere but in a local variable, storing it in a local variable whose address leaks, loading a pointer
   from the memory of a tracked resource, and keeping two resources in one structure.
@@ -364,10 +364,24 @@ depends on memory.
   stand for that resource, so it may be used for longer. That is right because the memory of a resource never holds a tracked
   pointer, as `Escape.v` proves. The checker also requires that the structure has no pointers, as others might not outlive the resource.
 
+### Switch
+
+The checker does not look at the value that a `switch` tests, so any of its cases can be chosen. It checks the code from each
+`case` on, through the ones after it until a `break`, as C does. If there is no `default`, it also checks what
+happens when no case is chosen. Then it goes on after the `switch` from each state in which it can end,
+[joined](#many-paths) where possible. A `continue` in a `switch` goes to the loop around it.
+
+The other checks do the same: for [leaks](#leaks), and those for trusted functions. `exec_entries_pass` in
+[`Checker.v`](../theories/Checker.v) proves that no case is missed, and all theorems cover `switch`.
+
+There is one limit. A trusted function with an `out` parameter must write all of the variable, so that no old pointer is left in it. If a
+`switch` does that, each way through it has to do so. If only some cases do, the function cannot be proved, unless
+all of the variable was written before the `switch`, or is after it. [`switches.c`](../tests/cli/switches.c) has examples.
+
 ### Many paths
 
 A function with 40 `if`s, one after another, has 2<sup>40</sup> paths. So the checker does not follow each to the
-end. After an `if`, a loop, or a call through a function pointer:
+end. After an `if`, a `switch`, a loop, or a call through a function pointer:
 
 1. It takes the first state in which the statement ends.
 2. It checks that the other states in which it ends are instances of this one, as for [loops](#loops).
@@ -442,7 +456,7 @@ What limits it:
 - The pointer must be in a variable, or at the start of a structure in a local variable. A new block that a
   function returns inside a structure is not followed, nor one that is stored on the heap.
 - After an assignment to a field of a structure, the check no longer knows what is in that structure.
-- `switch`, `goto` and CompCert's builtins are not supported.
+- `goto` and CompCert's builtins are not supported.
 
 ### Functions
 

@@ -97,7 +97,10 @@ Fixpoint settle (n: nat) (turn: flow -> option (flow * flow)) (I: flow) : option
       else match n with O => None | S n => settle n turn (join again I) end
   end.
 
-Fixpoint follow (s: statement) (l: flow) : option ways :=
+Definition joined (r1 r2: ways) : ways :=
+  ways_out (join (wn r1) (wn r2)) (join (wb r1) (wb r2)) (join (wc r1) (wc r2)).
+
+Fixpoint follow (s: statement) (l: flow) {struct s} : option ways :=
   let next l := Some (ways_out l nil nil) in
   match s with
   | Sskip => next l
@@ -129,8 +132,47 @@ Fixpoint follow (s: statement) (l: flow) : option ways :=
                      | Some r2 => Some (join (wb r1) (wb r2), wn r2)
                      | None => None end
         | None => None end) l
+  | Sswitch _ sl =>
+      match follow_entries sl false l with
+      | Some r => Some (ways_out (join (wn r) (wb r)) nil (wc r)) | None => None end
   | _ => None
+  end
+(* like a sequence *)
+with follow_cases (sl: labeled_statements) (l: flow) {struct sl} : option ways :=
+  match sl with
+  | LSnil => Some (ways_out l nil nil)
+  | LScons _ s sl =>
+      match follow s l with
+      | Some r1 => match follow_cases sl (wn r1) with
+                   | Some r2 => Some (ways_out (wn r2) (join (wb r1) (wb r2)) (join (wc r1) (wc r2)))
+                   | None => None end
+      | None => None end
+  end
+(* from each case on, and from the end if there is no [default] *)
+with follow_entries (sl: labeled_statements) (dflt: bool) (l: flow) {struct sl} : option ways :=
+  match sl with
+  | LSnil => Some (ways_out (if dflt then nil else l) nil nil)
+  | LScons o s sl =>
+      match match follow s l with
+            | Some r1 => match follow_cases sl (wn r1) with
+                         | Some r2 => Some (ways_out (wn r2) (join (wb r1) (wb r2)) (join (wc r1) (wc r2)))
+                         | None => None end
+            | None => None end,
+            follow_entries sl (match o with None => true | Some _ => dflt end) l with
+      | Some a, Some b => Some (joined a b)
+      | _, _ => None end
   end.
+
+Lemma follow_cases_is: forall sl l, follow_cases sl l = follow (seq_of_labeled_statement sl) l.
+Proof using. induction sl; simpl; intros; auto. destruct (follow s l) as [r | ]; auto. rewrite IHsl. auto. Qed.
+
+Lemma follow_entries_ok: forall sl l r, follow_entries sl false l = Some r -> forall z,
+  exists r1, follow (seq_of_labeled_statement (select_switch z sl)) l = Some r1 /\ part_of joined r1 r.
+Proof using.
+  intros sl l r E z.
+  apply (chosen_entry _ (fun sl => follow (seq_of_labeled_statement sl) l) (fun d sl => follow_entries sl d l) joined); auto.
+  intros. simpl. destruct (follow s l) as [r1 | ]; auto. rewrite follow_cases_is. auto.
+Qed.
 
 End CHECK.
 
@@ -595,12 +637,46 @@ Ltac first G :=
   try match goal with X: _ = Sskip \/ _ |- _ => destruct X; try discriminate end;
   try match goal with X: _ = Sbreak \/ _ |- _ => destruct X; try discriminate end.
 
-Theorem follow_ok: forall s n k l r, (n <= N)%nat -> follow s l = Some r -> careful s = true ->
+Definition fine (s: statement) : Prop := forall n k l r, (n <= N)%nat -> follow s l = Some r -> careful s = true ->
   over K k -> call_cont k = K ->
   good n (wn r) Sskip k -> good n (wb r) Sbreak k -> good n (wc r) Scontinue k ->
   good n l s k.
+
+Lemma fine_seq: forall s1 s2, fine s1 -> fine s2 -> fine (Ssequence s1 s2).
 Proof.
-  induction s; intros n k fl r LN EX CM OV CC G1 G2 G3; simpl in EX; try discriminate.
+  unfold fine; intros s1 s2 IHs1 IHs2 n k fl r LN EX CM OV CC G1 G2 G3; simpl in EX.
+  simpl in CM. apply andb_true_iff in CM. destruct CM as [CM1 CM2].
+  destruct (follow s1 fl) as [r1 | ] eqn:E1; [ | discriminate].
+  destruct (follow s2 (wn r1)) as [r2 | ] eqn:E2; inv EX. simpl in *.
+  intros seen j J le m v m' LJ SA M G. first G.
+  eapply (IHs1 n) with (k := Kseq s2 k); [auto | exact E1 | exact CM1 | constructor; auto | auto | | | | | exact SA | exact M | exact G]; [ | | | lia].
+  + intros seen1 j1 J1 le1 m1 v1 m2 L1 SA1 M1 H1. first H1.
+    eapply (IHs2 n) with (k := k); [auto | exact E2 | exact CM2 | auto | auto | exact G1 | | | | exact SA1 | exact M1 | exact H1]; [ | | lia].
+    eapply good_some; [exact G2 | intros; apply join_r; auto].
+    eapply good_some; [exact G3 | intros; apply join_r; auto].
+  + intros seen1 j1 J1 le1 m1 v1 m2 L1 SA1 M1 H1. first H1.
+    eapply G2; [ | exact SA1 | intros S; apply join_l; exact (M1 S) | exact H1]. lia.
+  + intros seen1 j1 J1 le1 m1 v1 m2 L1 SA1 M1 H1. first H1.
+    eapply G3; [ | exact SA1 | intros S; apply join_l; exact (M1 S) | exact H1]. lia.
+Qed.
+
+Lemma fine_chosen: forall z sl, every fine sl -> fine (seq_of_labeled_statement (select_switch z sl)).
+Proof.
+  intros. apply select_switch_all; auto using fine_seq.
+  unfold fine; intros n k fl r LN EX CM OV CC G1 G2 G3. inv EX. exact G1.
+Qed.
+
+Lemma some_part: forall r1 r, part_of joined r1 r -> forall le m,
+  (some (wn r1) le m -> some (wn r) le m) /\ (some (wb r1) le m -> some (wb r) le m) /\ (some (wc r1) le m -> some (wc r) le m).
+Proof.
+  induction 1; intros le m; [auto | | ]; destruct (IHpart_of le m) as (A & B & C); unfold joined; simpl;
+  auto 6 using join_l, join_r.
+Qed.
+
+Theorem follow_ok: forall s, fine s.
+Proof.
+  induction s using statement_deep_ind;
+  try (apply fine_seq; assumption); unfold fine in *; intros n k fl r LN EX CM OV CC G1 G2 G3; simpl in EX; try discriminate.
 - (* skip *) inv EX. exact G1.
 - (* assignment *)
   inv EX. intros seen j J le m v m' LJ SA M G. first G.
@@ -662,20 +738,6 @@ Proof.
     * destruct (call_sane _ _ _ o0 _ _ _ _ _ _ _ _ _ _ SA EF EL FF KK R1 CM) as (J' & SA').
       destruct (makes_return _ _ _ _ _ _ _ _ _ _ _ _ _ R2) as (n3 & -> & R3).
       eapply (G1 false) with (J := J'); [ | exact SA' | | exact R3]; [lia | discriminate].
-- (* sequence *)
-  simpl in CM. apply andb_true_iff in CM. destruct CM as [CM1 CM2].
-  destruct (follow s1 fl) as [r1 | ] eqn:E1; [ | discriminate].
-  destruct (follow s2 (wn r1)) as [r2 | ] eqn:E2; inv EX. simpl in *.
-  intros seen j J le m v m' LJ SA M G. first G.
-  eapply (IHs1 n) with (k := Kseq s2 k); [auto | exact E1 | exact CM1 | constructor; auto | auto | | | | | exact SA | exact M | exact G]; [ | | | lia].
-  + intros seen1 j1 J1 le1 m1 v1 m2 L1 SA1 M1 H1. first H1.
-    eapply (IHs2 n) with (k := k); [auto | exact E2 | exact CM2 | auto | auto | exact G1 | | | | exact SA1 | exact M1 | exact H1]; [ | | lia].
-    eapply good_some; [exact G2 | intros; apply join_r; auto].
-    eapply good_some; [exact G3 | intros; apply join_r; auto].
-  + intros seen1 j1 J1 le1 m1 v1 m2 L1 SA1 M1 H1. first H1.
-    eapply G2; [ | exact SA1 | intros S; apply join_l; exact (M1 S) | exact H1]. lia.
-  + intros seen1 j1 J1 le1 m1 v1 m2 L1 SA1 M1 H1. first H1.
-    eapply G3; [ | exact SA1 | intros S; apply join_l; exact (M1 S) | exact H1]. lia.
 - (* if *)
   simpl in CM. apply andb_true_iff in CM. destruct CM as [CM1 CM2].
   destruct (follow s1 _) as [r1 | ] eqn:E1; [ | discriminate].
@@ -726,6 +788,21 @@ Proof.
       destruct (proj1 (look_ok p frees f nil m b o e N NAMES (no_known m) no_needs _ _ _ T) _ _ X) as [V _] end.
     rewrite F3 in V. exact V.
   + destruct fl; [contradiction | discriminate].
+- (* switch *)
+  destruct (follow_entries (prog_comp_env p) facts left (calm_in p left) one (fn_return f) (declared f) priv sl false fl) as [r1 | ] eqn:EE; inv EX. simpl in *.
+  intros seen j J le m v m' LJ SA M G. first G.
+  match goal with X: sem_switch_arg _ _ = Some ?y |- _ => set (z := y) in *; clearbody z end.
+  edestruct follow_entries_ok with (z := z) as (r2 & E2 & PO); [exact EE | ].
+  pose proof (fine_chosen z _ H) as FS.
+  assert (CM': careful (seq_of_labeled_statement (select_switch z sl)) = true) by (apply mind_chosen; exact CM).
+  pose proof (some_part _ _ PO) as MP.
+  eapply (FS n) with (k := Kswitch k); [auto | exact E2 | exact CM' | constructor; auto | auto | | | | | exact SA | exact M | exact G]; [ | | | lia].
+  + intros seen1 j1 J1 le1 m1 v1 m2 L1 SA1 M1 H1. first H1.
+    eapply G1; [ | exact SA1 | intros S; apply join_l; apply (MP le1 m1); exact (M1 S) | exact H1]. lia.
+  + intros seen1 j1 J1 le1 m1 v1 m2 L1 SA1 M1 H1. first H1.
+    eapply G1; [ | exact SA1 | intros S; apply join_r; apply (MP le1 m1); exact (M1 S) | exact H1]. lia.
+  + intros seen1 j1 J1 le1 m1 v1 m2 L1 SA1 M1 H1. first H1.
+    eapply G3; [ | exact SA1 | intros S; apply (MP le1 m1); exact (M1 S) | exact H1]. lia.
 Qed.
 
 End BODY.
