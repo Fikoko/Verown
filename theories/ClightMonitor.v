@@ -288,6 +288,24 @@ Definition handle_of (E: penv) (a: expr) : option handle :=
 Definition use_places (E: penv) (l: list place) : M unit :=
   use_all (map (lookup E) l).
 
+(** ** Copies of structures
+
+  [a1 = a2] can copy a structure from a variable, or from an address, as in [p = v.items[0]]. In the
+  second case the memory there is used, and the copy does not stand for the resource that
+  this memory belongs to: such memory holds no tracked pointers, as [Escape] proves. *)
+
+Definition copied (ty: type) : bool :=
+  match access_mode ty with By_copy => true | _ => false end.
+
+Definition by_address (a1 a2: expr) : bool :=
+  copied (typeof a1) && match var_base a2 with Some _ => false | None => true end.
+
+Definition copied_from (a1 a2: expr) : list place :=
+  if by_address a1 a2 then roots false a2 else nil.
+
+Definition stored_handle (E: penv) (a1 a2: expr) : option handle :=
+  if by_address a1 a2 then None else handle_of E a2.
+
 (** ** Calls to primitives *)
 
 (** Apply the parameter modes. The result gives, for each argument, the handle
@@ -356,9 +374,9 @@ Fixpoint bind_params (params: list (ident * type)) (hl: list (option handle))
 Definition assign_place (E: penv) (e: env) (a1 a2: expr) : penv :=
   match a1, var_base a1 with
   | Evar id _, _ =>
-      match e!id with Some _ => set_var id (handle_of E a2) E | None => E end
+      match e!id with Some _ => set_var id (stored_handle E a1 a2) E | None => E end
   | _, Some (PVar id) =>
-      match e!id, handle_of E a2 with
+      match e!id, stored_handle E a1 a2 with
       | Some _, Some h => set_var id (Some h) E
       | _, _ => E
       end
@@ -371,7 +389,7 @@ Definition followed_step (sp: spec) (g: ghost) (E: penv) (s: state) : M ghost :=
       let* _ := use_places E (uses false a) in
       ret (stay g (set_temp id (handle_of E a) E))
   | State f (Sassign a1 a2) k e le m =>
-      let* _ := use_places E (accessed a1 ++ uses true a1 ++ uses false a2) in
+      let* _ := use_places E (accessed a1 ++ uses true a1 ++ uses false a2 ++ copied_from a1 a2) in
       ret (stay g (assign_place E e a1 a2))
   | State f (Scall optid a al) k e le m =>
       let* _ := use_places E (uses false a ++ flat_map (uses false) al) in

@@ -86,6 +86,10 @@ Definition __res : ident := $"_res".
 Definition __res__1 : ident := $"_res__1".
 Definition __res__2 : ident := $"_res__2".
 Definition _at : ident := $"at".
+Definition _bad_argument : ident := $"bad_argument".
+Definition _bad_copy : ident := $"bad_copy".
+Definition _bad_copy_field : ident := $"bad_copy_field".
+Definition _bad_copy_into : ident := $"bad_copy_into".
 Definition _bad_hide_array : ident := $"bad_hide_array".
 Definition _bad_keep : ident := $"bad_keep".
 Definition _bad_put : ident := $"bad_put".
@@ -96,6 +100,7 @@ Definition _bad_untracked : ident := $"bad_untracked".
 Definition _by : ident := $"by".
 Definition _cap : ident := $"cap".
 Definition _corners : ident := $"corners".
+Definition _first : ident := $"first".
 Definition _free : ident := $"free".
 Definition _i : ident := $"i".
 Definition _id : ident := $"id".
@@ -107,9 +112,13 @@ Definition _len : ident := $"len".
 Definition _m : ident := $"m".
 Definition _main : ident := $"main".
 Definition _malloc : ident := $"malloc".
+Definition _n : ident := $"n".
 Definition _name : ident := $"name".
 Definition _number : ident := $"number".
+Definition _ok_arguments : ident := $"ok_arguments".
+Definition _ok_copy : ident := $"ok_copy".
 Definition _ok_main : ident := $"ok_main".
+Definition _ok_outlives : ident := $"ok_outlives".
 Definition _owner : ident := $"owner".
 Definition _p : ident := $"p".
 Definition _pointer : ident := $"pointer".
@@ -117,10 +126,13 @@ Definition _r : ident := $"r".
 Definition _s : ident := $"s".
 Definition _shape_moved : ident := $"shape_moved".
 Definition _some : ident := $"some".
-Definition _strict_copy : ident := $"strict_copy".
+Definition _strict_copy_pointer : ident := $"strict_copy_pointer".
+Definition _strict_copy_union : ident := $"strict_copy_union".
+Definition _sum : ident := $"sum".
 Definition _t : ident := $"t".
 Definition _tag : ident := $"tag".
 Definition _to : ident := $"to".
+Definition _u : ident := $"u".
 Definition _v : ident := $"v".
 Definition _value : ident := $"value".
 Definition _vec_free : ident := $"vec_free".
@@ -783,13 +795,14 @@ Definition f_ok_main := {|
                                                   (Sreturn (Some (Etempvar _t'1 tint))))))))))))))))))))))))))))
 |}.
 
-Definition f_strict_copy := {|
+Definition f_ok_copy := {|
   fn_return := tint;
   fn_callconv := cc_default;
   fn_params := nil;
   fn_vars := ((_v, (Tstruct __220 noattr)) :: (_s, (Tstruct __216 noattr)) ::
+              (_p, (Tstruct __214 noattr)) ::
               (__res, (Tstruct __220 noattr)) :: nil);
-  fn_temps := nil;
+  fn_temps := ((_first, (tptr (Tstruct __216 noattr))) :: nil);
   fn_body :=
 (Ssequence
   (Ssequence
@@ -803,33 +816,489 @@ Definition f_strict_copy := {|
     (Sassign (Evar _v (Tstruct __220 noattr))
       (Evar __res (Tstruct __220 noattr))))
   (Ssequence
-    (Sifthenelse (Ebinop Ogt
-                   (Efield (Evar _v (Tstruct __220 noattr)) _cap tint)
-                   (Econst_int (Int.repr 0) tint) tint)
+    (Sassign (Efield (Evar _p (Tstruct __214 noattr)) _x tint)
+      (Econst_int (Int.repr 0) tint))
+    (Ssequence
+      (Sassign (Efield (Evar _p (Tstruct __214 noattr)) _y tint)
+        (Econst_int (Int.repr 0) tint))
       (Ssequence
-        (Sassign
-          (Efield
-            (Ederef
-              (Ebinop Oadd
-                (Efield (Evar _v (Tstruct __220 noattr)) _items
-                  (tptr (Tstruct __216 noattr)))
-                (Econst_int (Int.repr 0) tint) (tptr (Tstruct __216 noattr)))
-              (Tstruct __216 noattr)) _id tlong)
-          (Econst_int (Int.repr 1) tint))
-        (Sassign (Evar _s (Tstruct __216 noattr))
-          (Ederef
-            (Ebinop Oadd
-              (Efield (Evar _v (Tstruct __220 noattr)) _items
-                (tptr (Tstruct __216 noattr))) (Econst_int (Int.repr 0) tint)
-              (tptr (Tstruct __216 noattr))) (Tstruct __216 noattr))))
+        (Sifthenelse (Ebinop Ogt
+                       (Efield (Evar _v (Tstruct __220 noattr)) _cap tint)
+                       (Econst_int (Int.repr 1) tint) tint)
+          (Ssequence
+            (Sassign
+              (Efield
+                (Ederef
+                  (Ebinop Oadd
+                    (Efield (Evar _v (Tstruct __220 noattr)) _items
+                      (tptr (Tstruct __216 noattr)))
+                    (Econst_int (Int.repr 0) tint)
+                    (tptr (Tstruct __216 noattr))) (Tstruct __216 noattr))
+                _id tlong) (Econst_int (Int.repr 1) tint))
+            (Ssequence
+              (Sassign (Evar _s (Tstruct __216 noattr))
+                (Ederef
+                  (Ebinop Oadd
+                    (Efield (Evar _v (Tstruct __220 noattr)) _items
+                      (tptr (Tstruct __216 noattr)))
+                    (Econst_int (Int.repr 0) tint)
+                    (tptr (Tstruct __216 noattr))) (Tstruct __216 noattr)))
+              (Ssequence
+                (Sassign
+                  (Ederef
+                    (Ebinop Oadd
+                      (Efield (Evar _v (Tstruct __220 noattr)) _items
+                        (tptr (Tstruct __216 noattr)))
+                      (Econst_int (Int.repr 1) tint)
+                      (tptr (Tstruct __216 noattr))) (Tstruct __216 noattr))
+                  (Ederef
+                    (Ebinop Oadd
+                      (Efield (Evar _v (Tstruct __220 noattr)) _items
+                        (tptr (Tstruct __216 noattr)))
+                      (Econst_int (Int.repr 0) tint)
+                      (tptr (Tstruct __216 noattr))) (Tstruct __216 noattr)))
+                (Ssequence
+                  (Sset _first
+                    (Efield (Evar _v (Tstruct __220 noattr)) _items
+                      (tptr (Tstruct __216 noattr))))
+                  (Ssequence
+                    (Sassign (Evar _p (Tstruct __214 noattr))
+                      (Ederef
+                        (Ebinop Oadd
+                          (Efield
+                            (Ederef
+                              (Etempvar _first (tptr (Tstruct __216 noattr)))
+                              (Tstruct __216 noattr)) _corners
+                            (tarray (Tstruct __214 noattr) 4))
+                          (Econst_int (Int.repr 2) tint)
+                          (tptr (Tstruct __214 noattr)))
+                        (Tstruct __214 noattr)))
+                    (Sassign
+                      (Ederef
+                        (Ebinop Oadd
+                          (Efield (Evar _s (Tstruct __216 noattr)) _corners
+                            (tarray (Tstruct __214 noattr) 4))
+                          (Econst_int (Int.repr 1) tint)
+                          (tptr (Tstruct __214 noattr)))
+                        (Tstruct __214 noattr))
+                      (Ederef
+                        (Ebinop Oadd
+                          (Efield
+                            (Ederef
+                              (Ebinop Oadd
+                                (Efield (Evar _v (Tstruct __220 noattr))
+                                  _items (tptr (Tstruct __216 noattr)))
+                                (Econst_int (Int.repr 1) tint)
+                                (tptr (Tstruct __216 noattr)))
+                              (Tstruct __216 noattr)) _corners
+                            (tarray (Tstruct __214 noattr) 4))
+                          (Econst_int (Int.repr 0) tint)
+                          (tptr (Tstruct __214 noattr)))
+                        (Tstruct __214 noattr))))))))
+          Sskip)
+        (Ssequence
+          (Scall None
+            (Evar _vec_free (Tfunction ((tptr (Tstruct __220 noattr)) :: nil)
+                              tvoid cc_default))
+            ((Eaddrof (Evar _v (Tstruct __220 noattr))
+               (tptr (Tstruct __220 noattr))) :: nil))
+          (Sreturn (Some (Efield (Evar _p (Tstruct __214 noattr)) _x tint))))))))
+|}.
+
+Definition f_ok_outlives := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_r, (Tstruct __216 noattr)) :: nil);
+  fn_temps := ((_s, (tptr (Tstruct __216 noattr))) :: (_t'1, (tptr tvoid)) ::
+               nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Esizeof (Tstruct __216 noattr) tulong) :: nil))
+    (Sset _s (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Sifthenelse (Eunop Onotbool (Etempvar _s (tptr (Tstruct __216 noattr)))
+                   tint)
+      (Sreturn (Some (Econst_int (Int.repr 1) tint)))
       Sskip)
     (Ssequence
-      (Scall None
-        (Evar _vec_free (Tfunction ((tptr (Tstruct __220 noattr)) :: nil)
-                          tvoid cc_default))
-        ((Eaddrof (Evar _v (Tstruct __220 noattr))
-           (tptr (Tstruct __220 noattr))) :: nil))
-      (Sreturn (Some (Econst_int (Int.repr 0) tint))))))
+      (Sassign
+        (Efield
+          (Ederef (Etempvar _s (tptr (Tstruct __216 noattr)))
+            (Tstruct __216 noattr)) _id tlong)
+        (Econst_int (Int.repr 1) tint))
+      (Ssequence
+        (Sassign (Evar _r (Tstruct __216 noattr))
+          (Ederef (Etempvar _s (tptr (Tstruct __216 noattr)))
+            (Tstruct __216 noattr)))
+        (Ssequence
+          (Scall None
+            (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+            ((Etempvar _s (tptr (Tstruct __216 noattr))) :: nil))
+          (Sreturn (Some (Ecast
+                           (Efield (Evar _r (Tstruct __216 noattr)) _id
+                             tlong) tint))))))))
+|}.
+
+Definition f_sum := {|
+  fn_return := tlong;
+  fn_callconv := cc_default;
+  fn_params := ((_s, (Tstruct __216 noattr)) ::
+                (_p, (Tstruct __214 noattr)) :: nil);
+  fn_vars := ((_s, (Tstruct __216 noattr)) :: (_p, (Tstruct __214 noattr)) ::
+              nil);
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Sassign (Evar _s (Tstruct __216 noattr))
+    (Etempvar _s (Tstruct __216 noattr)))
+  (Ssequence
+    (Sassign (Evar _p (Tstruct __214 noattr))
+      (Etempvar _p (Tstruct __214 noattr)))
+    (Ssequence
+      (Sassign (Efield (Evar _s (Tstruct __216 noattr)) _id tlong)
+        (Ebinop Oadd (Efield (Evar _s (Tstruct __216 noattr)) _id tlong)
+          (Efield (Evar _p (Tstruct __214 noattr)) _x tint) tlong))
+      (Sreturn (Some (Ebinop Oadd
+                       (Efield (Evar _s (Tstruct __216 noattr)) _id tlong)
+                       (Efield (Evar _p (Tstruct __214 noattr)) _y tint)
+                       tlong))))))
+|}.
+
+Definition f_ok_arguments := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_v, (Tstruct __220 noattr)) ::
+              (__res, (Tstruct __220 noattr)) :: nil);
+  fn_temps := ((_n, tlong) :: (_t'1, tlong) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall None
+      (Evar _vec_with (Tfunction
+                        ((tptr (Tstruct __220 noattr)) :: tint :: nil) tvoid
+                        {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+      ((Eaddrof (Evar __res (Tstruct __220 noattr))
+         (tptr (Tstruct __220 noattr))) :: (Econst_int (Int.repr 2) tint) ::
+       nil))
+    (Sassign (Evar _v (Tstruct __220 noattr))
+      (Evar __res (Tstruct __220 noattr))))
+  (Ssequence
+    (Sset _n (Ecast (Econst_int (Int.repr 0) tint) tlong))
+    (Ssequence
+      (Sifthenelse (Ebinop Ogt
+                     (Efield (Evar _v (Tstruct __220 noattr)) _cap tint)
+                     (Econst_int (Int.repr 1) tint) tint)
+        (Ssequence
+          (Sassign
+            (Efield
+              (Ederef
+                (Ebinop Oadd
+                  (Efield (Evar _v (Tstruct __220 noattr)) _items
+                    (tptr (Tstruct __216 noattr)))
+                  (Econst_int (Int.repr 0) tint)
+                  (tptr (Tstruct __216 noattr))) (Tstruct __216 noattr)) _id
+              tlong) (Econst_int (Int.repr 1) tint))
+          (Ssequence
+            (Sassign (Efield (Evar _v (Tstruct __220 noattr)) _len tint)
+              (Econst_int (Int.repr 1) tint))
+            (Ssequence
+              (Ssequence
+                (Scall (Some _t'1)
+                  (Evar _sum (Tfunction
+                               ((Tstruct __216 noattr) ::
+                                (Tstruct __214 noattr) :: nil) tlong
+                               cc_default))
+                  ((Ederef
+                     (Ebinop Oadd
+                       (Efield (Evar _v (Tstruct __220 noattr)) _items
+                         (tptr (Tstruct __216 noattr)))
+                       (Econst_int (Int.repr 0) tint)
+                       (tptr (Tstruct __216 noattr))) (Tstruct __216 noattr)) ::
+                   (Ederef
+                     (Ebinop Oadd
+                       (Efield
+                         (Ederef
+                           (Ebinop Oadd
+                             (Efield (Evar _v (Tstruct __220 noattr)) _items
+                               (tptr (Tstruct __216 noattr)))
+                             (Econst_int (Int.repr 0) tint)
+                             (tptr (Tstruct __216 noattr)))
+                           (Tstruct __216 noattr)) _corners
+                         (tarray (Tstruct __214 noattr) 4))
+                       (Econst_int (Int.repr 1) tint)
+                       (tptr (Tstruct __214 noattr))) (Tstruct __214 noattr)) ::
+                   nil))
+                (Sset _n (Etempvar _t'1 tlong)))
+              (Scall None
+                (Evar _vec_push (Tfunction
+                                  ((tptr (Tstruct __220 noattr)) ::
+                                   (Tstruct __216 noattr) :: nil) tint
+                                  cc_default))
+                ((Eaddrof (Evar _v (Tstruct __220 noattr))
+                   (tptr (Tstruct __220 noattr))) ::
+                 (Ederef
+                   (Ebinop Oadd
+                     (Efield (Evar _v (Tstruct __220 noattr)) _items
+                       (tptr (Tstruct __216 noattr)))
+                     (Econst_int (Int.repr 0) tint)
+                     (tptr (Tstruct __216 noattr))) (Tstruct __216 noattr)) ::
+                 nil)))))
+        Sskip)
+      (Ssequence
+        (Scall None
+          (Evar _vec_free (Tfunction ((tptr (Tstruct __220 noattr)) :: nil)
+                            tvoid cc_default))
+          ((Eaddrof (Evar _v (Tstruct __220 noattr))
+             (tptr (Tstruct __220 noattr))) :: nil))
+        (Sreturn (Some (Ecast (Etempvar _n tlong) tint)))))))
+|}.
+
+Definition f_bad_copy := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_r, (Tstruct __216 noattr)) :: nil);
+  fn_temps := ((_s, (tptr (Tstruct __216 noattr))) :: (_t'1, (tptr tvoid)) ::
+               nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Esizeof (Tstruct __216 noattr) tulong) :: nil))
+    (Sset _s (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Sifthenelse (Eunop Onotbool (Etempvar _s (tptr (Tstruct __216 noattr)))
+                   tint)
+      (Sreturn (Some (Econst_int (Int.repr 1) tint)))
+      Sskip)
+    (Ssequence
+      (Sassign
+        (Efield
+          (Ederef (Etempvar _s (tptr (Tstruct __216 noattr)))
+            (Tstruct __216 noattr)) _id tlong)
+        (Econst_int (Int.repr 1) tint))
+      (Ssequence
+        (Scall None
+          (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+          ((Etempvar _s (tptr (Tstruct __216 noattr))) :: nil))
+        (Ssequence
+          (Sassign (Evar _r (Tstruct __216 noattr))
+            (Ederef (Etempvar _s (tptr (Tstruct __216 noattr)))
+              (Tstruct __216 noattr)))
+          (Sreturn (Some (Ecast
+                           (Efield (Evar _r (Tstruct __216 noattr)) _id
+                             tlong) tint))))))))
+|}.
+
+Definition f_bad_copy_field := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_v, (Tstruct __220 noattr)) :: (_p, (Tstruct __214 noattr)) ::
+              (__res, (Tstruct __220 noattr)) :: nil);
+  fn_temps := ((_first, (tptr (Tstruct __216 noattr))) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall None
+      (Evar _vec_with (Tfunction
+                        ((tptr (Tstruct __220 noattr)) :: tint :: nil) tvoid
+                        {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+      ((Eaddrof (Evar __res (Tstruct __220 noattr))
+         (tptr (Tstruct __220 noattr))) :: (Econst_int (Int.repr 2) tint) ::
+       nil))
+    (Sassign (Evar _v (Tstruct __220 noattr))
+      (Evar __res (Tstruct __220 noattr))))
+  (Ssequence
+    (Sifthenelse (Ebinop Oeq
+                   (Efield (Evar _v (Tstruct __220 noattr)) _cap tint)
+                   (Econst_int (Int.repr 0) tint) tint)
+      (Sreturn (Some (Econst_int (Int.repr 1) tint)))
+      Sskip)
+    (Ssequence
+      (Sset _first
+        (Efield (Evar _v (Tstruct __220 noattr)) _items
+          (tptr (Tstruct __216 noattr))))
+      (Ssequence
+        (Scall None
+          (Evar _vec_free (Tfunction ((tptr (Tstruct __220 noattr)) :: nil)
+                            tvoid cc_default))
+          ((Eaddrof (Evar _v (Tstruct __220 noattr))
+             (tptr (Tstruct __220 noattr))) :: nil))
+        (Ssequence
+          (Sassign (Evar _p (Tstruct __214 noattr))
+            (Ederef
+              (Ebinop Oadd
+                (Efield
+                  (Ederef (Etempvar _first (tptr (Tstruct __216 noattr)))
+                    (Tstruct __216 noattr)) _corners
+                  (tarray (Tstruct __214 noattr) 4))
+                (Econst_int (Int.repr 2) tint) (tptr (Tstruct __214 noattr)))
+              (Tstruct __214 noattr)))
+          (Sreturn (Some (Efield (Evar _p (Tstruct __214 noattr)) _x tint))))))))
+|}.
+
+Definition f_bad_copy_into := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_r, (Tstruct __216 noattr)) :: nil);
+  fn_temps := ((_s, (tptr (Tstruct __216 noattr))) :: (_t'1, (tptr tvoid)) ::
+               nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Esizeof (Tstruct __216 noattr) tulong) :: nil))
+    (Sset _s (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Sifthenelse (Eunop Onotbool (Etempvar _s (tptr (Tstruct __216 noattr)))
+                   tint)
+      (Sreturn (Some (Econst_int (Int.repr 1) tint)))
+      Sskip)
+    (Ssequence
+      (Sassign (Efield (Evar _r (Tstruct __216 noattr)) _id tlong)
+        (Econst_int (Int.repr 1) tint))
+      (Ssequence
+        (Scall None
+          (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+          ((Etempvar _s (tptr (Tstruct __216 noattr))) :: nil))
+        (Ssequence
+          (Sassign
+            (Ederef (Etempvar _s (tptr (Tstruct __216 noattr)))
+              (Tstruct __216 noattr)) (Evar _r (Tstruct __216 noattr)))
+          (Sreturn (Some (Econst_int (Int.repr 0) tint))))))))
+|}.
+
+Definition f_bad_argument := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_p, (Tstruct __214 noattr)) :: nil);
+  fn_temps := ((_s, (tptr (Tstruct __216 noattr))) :: (_t'2, tlong) ::
+               (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Esizeof (Tstruct __216 noattr) tulong) :: nil))
+    (Sset _s (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Sassign (Efield (Evar _p (Tstruct __214 noattr)) _x tint)
+      (Econst_int (Int.repr 3) tint))
+    (Ssequence
+      (Sassign (Efield (Evar _p (Tstruct __214 noattr)) _y tint)
+        (Econst_int (Int.repr 4) tint))
+      (Ssequence
+        (Sifthenelse (Eunop Onotbool
+                       (Etempvar _s (tptr (Tstruct __216 noattr))) tint)
+          (Sreturn (Some (Econst_int (Int.repr 1) tint)))
+          Sskip)
+        (Ssequence
+          (Sassign
+            (Efield
+              (Ederef (Etempvar _s (tptr (Tstruct __216 noattr)))
+                (Tstruct __216 noattr)) _id tlong)
+            (Econst_int (Int.repr 1) tint))
+          (Ssequence
+            (Scall None
+              (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+              ((Etempvar _s (tptr (Tstruct __216 noattr))) :: nil))
+            (Ssequence
+              (Scall (Some _t'2)
+                (Evar _sum (Tfunction
+                             ((Tstruct __216 noattr) ::
+                              (Tstruct __214 noattr) :: nil) tlong
+                             cc_default))
+                ((Ederef (Etempvar _s (tptr (Tstruct __216 noattr)))
+                   (Tstruct __216 noattr)) ::
+                 (Evar _p (Tstruct __214 noattr)) :: nil))
+              (Sreturn (Some (Ecast (Etempvar _t'2 tlong) tint))))))))))
+|}.
+
+Definition f_strict_copy_pointer := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_m, (Tstruct __222 noattr)) :: nil);
+  fn_temps := ((_l, (tptr (Tstruct __222 noattr))) :: (_t'1, (tptr tvoid)) ::
+               nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Esizeof (Tstruct __222 noattr) tulong) :: nil))
+    (Sset _l (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Sifthenelse (Eunop Onotbool (Etempvar _l (tptr (Tstruct __222 noattr)))
+                   tint)
+      (Sreturn (Some (Econst_int (Int.repr 1) tint)))
+      Sskip)
+    (Ssequence
+      (Sassign
+        (Efield
+          (Ederef (Etempvar _l (tptr (Tstruct __222 noattr)))
+            (Tstruct __222 noattr)) _owner (tptr tint))
+        (Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid)))
+      (Ssequence
+        (Sassign (Evar _m (Tstruct __222 noattr))
+          (Ederef (Etempvar _l (tptr (Tstruct __222 noattr)))
+            (Tstruct __222 noattr)))
+        (Ssequence
+          (Scall None
+            (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+            ((Etempvar _l (tptr (Tstruct __222 noattr))) :: nil))
+          (Sreturn (Some (Ebinop Oeq
+                           (Efield (Evar _m (Tstruct __222 noattr)) _owner
+                             (tptr tint))
+                           (Ecast (Econst_int (Int.repr 0) tint)
+                             (tptr tvoid)) tint))))))))
+|}.
+
+Definition f_strict_copy_union := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_u, (Tstruct __226 noattr)) :: nil);
+  fn_temps := ((_t, (tptr (Tstruct __226 noattr))) :: (_t'1, (tptr tvoid)) ::
+               nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Esizeof (Tstruct __226 noattr) tulong) :: nil))
+    (Sset _t (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Sifthenelse (Eunop Onotbool (Etempvar _t (tptr (Tstruct __226 noattr)))
+                   tint)
+      (Sreturn (Some (Econst_int (Int.repr 1) tint)))
+      Sskip)
+    (Ssequence
+      (Sassign
+        (Efield
+          (Ederef (Etempvar _t (tptr (Tstruct __226 noattr)))
+            (Tstruct __226 noattr)) _tag tschar)
+        (Econst_int (Int.repr 1) tint))
+      (Ssequence
+        (Sassign (Evar _u (Tstruct __226 noattr))
+          (Ederef (Etempvar _t (tptr (Tstruct __226 noattr)))
+            (Tstruct __226 noattr)))
+        (Ssequence
+          (Scall None
+            (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+            ((Etempvar _t (tptr (Tstruct __226 noattr))) :: nil))
+          (Sreturn (Some (Efield (Evar _u (Tstruct __226 noattr)) _tag
+                           tschar))))))))
 |}.
 
 Definition f_bad_released := {|
@@ -1244,35 +1713,46 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_bad_put_cast, Gfun(Internal f_bad_put_cast)) ::
  (_bad_hide_array, Gfun(Internal f_bad_hide_array)) ::
  (_ok_main, Gfun(Internal f_ok_main)) ::
- (_strict_copy, Gfun(Internal f_strict_copy)) ::
+ (_ok_copy, Gfun(Internal f_ok_copy)) ::
+ (_ok_outlives, Gfun(Internal f_ok_outlives)) ::
+ (_sum, Gfun(Internal f_sum)) ::
+ (_ok_arguments, Gfun(Internal f_ok_arguments)) ::
+ (_bad_copy, Gfun(Internal f_bad_copy)) ::
+ (_bad_copy_field, Gfun(Internal f_bad_copy_field)) ::
+ (_bad_copy_into, Gfun(Internal f_bad_copy_into)) ::
+ (_bad_argument, Gfun(Internal f_bad_argument)) ::
+ (_strict_copy_pointer, Gfun(Internal f_strict_copy_pointer)) ::
+ (_strict_copy_union, Gfun(Internal f_strict_copy_union)) ::
  (_bad_released, Gfun(Internal f_bad_released)) ::
  (_ignores, Gfun(Internal f_ignores)) ::
  (_bad_untracked, Gfun(Internal f_bad_untracked)) ::
  (_main, Gfun(Internal f_main)) :: nil).
 
 Definition public_idents : list ident :=
-(_main :: _bad_untracked :: _ignores :: _bad_released :: _strict_copy ::
- _ok_main :: _bad_hide_array :: _bad_put_cast :: _bad_put_union ::
- _bad_put :: _bad_keep :: _kept :: _vec_free :: _shape_moved :: _vec_pop ::
- _vec_push :: _vec_with :: _free :: _malloc :: ___builtin_debug ::
- ___builtin_write32_reversed :: ___builtin_write16_reversed ::
- ___builtin_read32_reversed :: ___builtin_read16_reversed ::
- ___builtin_fnmsub :: ___builtin_fnmadd :: ___builtin_fmsub ::
- ___builtin_fmadd :: ___builtin_fmin :: ___builtin_fmax ::
- ___builtin_expect :: ___builtin_unreachable :: ___builtin_va_end ::
- ___builtin_va_copy :: ___builtin_va_arg :: ___builtin_va_start ::
- ___builtin_membar :: ___builtin_annot_intval :: ___builtin_annot ::
- ___builtin_sel :: ___builtin_memcpy_aligned :: ___builtin_sqrt ::
- ___builtin_fsqrt :: ___builtin_fabsf :: ___builtin_fabs ::
- ___builtin_ctzll :: ___builtin_ctzl :: ___builtin_ctz :: ___builtin_clzll ::
- ___builtin_clzl :: ___builtin_clz :: ___builtin_bswap16 ::
- ___builtin_bswap32 :: ___builtin_bswap :: ___builtin_bswap64 ::
- ___builtin_ais_annot :: ___compcert_i64_umulh :: ___compcert_i64_smulh ::
- ___compcert_i64_sar :: ___compcert_i64_shr :: ___compcert_i64_shl ::
- ___compcert_i64_umod :: ___compcert_i64_smod :: ___compcert_i64_udiv ::
- ___compcert_i64_sdiv :: ___compcert_i64_utof :: ___compcert_i64_stof ::
- ___compcert_i64_utod :: ___compcert_i64_stod :: ___compcert_i64_dtou ::
- ___compcert_i64_dtos :: ___compcert_va_composite ::
+(_main :: _bad_untracked :: _ignores :: _bad_released ::
+ _strict_copy_union :: _strict_copy_pointer :: _bad_argument ::
+ _bad_copy_into :: _bad_copy_field :: _bad_copy :: _ok_arguments ::
+ _ok_outlives :: _ok_copy :: _ok_main :: _bad_hide_array :: _bad_put_cast ::
+ _bad_put_union :: _bad_put :: _bad_keep :: _kept :: _vec_free ::
+ _shape_moved :: _vec_pop :: _vec_push :: _vec_with :: _free :: _malloc ::
+ ___builtin_debug :: ___builtin_write32_reversed ::
+ ___builtin_write16_reversed :: ___builtin_read32_reversed ::
+ ___builtin_read16_reversed :: ___builtin_fnmsub :: ___builtin_fnmadd ::
+ ___builtin_fmsub :: ___builtin_fmadd :: ___builtin_fmin ::
+ ___builtin_fmax :: ___builtin_expect :: ___builtin_unreachable ::
+ ___builtin_va_end :: ___builtin_va_copy :: ___builtin_va_arg ::
+ ___builtin_va_start :: ___builtin_membar :: ___builtin_annot_intval ::
+ ___builtin_annot :: ___builtin_sel :: ___builtin_memcpy_aligned ::
+ ___builtin_sqrt :: ___builtin_fsqrt :: ___builtin_fabsf ::
+ ___builtin_fabs :: ___builtin_ctzll :: ___builtin_ctzl :: ___builtin_ctz ::
+ ___builtin_clzll :: ___builtin_clzl :: ___builtin_clz ::
+ ___builtin_bswap16 :: ___builtin_bswap32 :: ___builtin_bswap ::
+ ___builtin_bswap64 :: ___builtin_ais_annot :: ___compcert_i64_umulh ::
+ ___compcert_i64_smulh :: ___compcert_i64_sar :: ___compcert_i64_shr ::
+ ___compcert_i64_shl :: ___compcert_i64_umod :: ___compcert_i64_smod ::
+ ___compcert_i64_udiv :: ___compcert_i64_sdiv :: ___compcert_i64_utof ::
+ ___compcert_i64_stof :: ___compcert_i64_utod :: ___compcert_i64_stod ::
+ ___compcert_i64_dtou :: ___compcert_i64_dtos :: ___compcert_va_composite ::
  ___compcert_va_float64 :: ___compcert_va_int64 :: ___compcert_va_int32 ::
  nil).
 

@@ -1,5 +1,6 @@
 /* Structures that are copied: as elements of a vector, as arguments and as results. A copy of a structure
-   without pointers brings none. The functions that start with bad_ copy more than that, or too late. */
+   without pointers brings none. The functions that start with bad_ copy more than that, or too late.
+   Those that start with strict_ are correct, but rejected. */
 
 #include <stdlib.h>
 
@@ -77,14 +78,114 @@ int ok_main(void)
   return m.some ? (int) m.value.id : 0;
 }
 
-/* Nothing is wrong here, but programs may not copy a whole structure from memory that they own. */
-int strict_copy(void)
+/* Programs may copy a whole structure from memory that they own, or a part of one. */
+int ok_copy(void)
 {
   vec v = vec_with(2);
-  shape s;
-  if (v.cap > 0) { v.items[0].id = 1; s = v.items[0]; }
+  shape s, *first;
+  point p = { 0, 0 };
+  if (v.cap > 1) {
+    v.items[0].id = 1;
+    s = v.items[0];
+    v.items[1] = v.items[0];
+    first = v.items;
+    p = first->corners[2];
+    s.corners[1] = v.items[1].corners[0];
+  }
   vec_free(&v);
+  return p.x;
+}
+
+/* The copy is still there when the memory is not. */
+int ok_outlives(void)
+{
+  shape *s = malloc(sizeof(shape)), r;
+  if (!s) return 1;
+  s->id = 1;
+  r = *s;
+  free(s);
+  return (int) r.id;
+}
+
+/* The same for arguments. This function has no signature. */
+static long sum(shape s, point p) { s.id += p.x; return s.id + p.y; }
+int ok_arguments(void)
+{
+  vec v = vec_with(2);
+  long n = 0;
+  if (v.cap > 1) {
+    v.items[0].id = 1;
+    v.len = 1;
+    n = sum(v.items[0], v.items[0].corners[1]);
+    vec_push(&v, v.items[0]);
+  }
+  vec_free(&v);
+  return (int) n;
+}
+
+/* These copy too late: from memory that is released, or into it. */
+int bad_copy(void)
+{
+  shape *s = malloc(sizeof(shape)), r;
+  if (!s) return 1;
+  s->id = 1;
+  free(s);
+  r = *s;
+  return (int) r.id;
+}
+
+int bad_copy_field(void)
+{
+  vec v = vec_with(2);
+  shape *first;
+  point p;
+  if (v.cap == 0) return 1;
+  first = v.items;
+  vec_free(&v);
+  p = first->corners[2];
+  return p.x;
+}
+
+int bad_copy_into(void)
+{
+  shape *s = malloc(sizeof(shape)), r;
+  if (!s) return 1;
+  r.id = 1;
+  free(s);
+  *s = r;
   return 0;
+}
+
+int bad_argument(void)
+{
+  shape *s = malloc(sizeof(shape));
+  point p = { 3, 4 };
+  if (!s) return 1;
+  s->id = 1;
+  free(s);
+  return (int) sum(*s, p);
+}
+
+/* Nothing is wrong here, but the structure has a pointer in it, or could have one. Programs may not load
+   pointers from memory that they own. */
+int strict_copy_pointer(void)
+{
+  linked *l = malloc(sizeof(linked)), m;
+  if (!l) return 1;
+  l->owner = NULL;
+  m = *l;
+  free(l);
+  return m.owner == NULL;
+}
+
+int strict_copy_union(void)
+{
+  tagged *t = malloc(sizeof(tagged)), u;
+  if (!t) return 1;
+  t->tag = 1;
+  u = *t;
+  free(t);
+  return u.tag;
 }
 
 /* The structure is read when the function is called. That is too late here. */

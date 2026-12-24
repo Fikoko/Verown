@@ -225,6 +225,9 @@ depends on memory.
 - **Rejected because the monitor cannot follow it:** storing a tracked pointer
   anywhere but in a local variable, storing it in a local variable whose address leaks, loading a pointer
   from the memory of a tracked resource, and keeping two resources in one structure.
+- **Copies of structures:** in `r = *s` and `r = v.items[0]`, the monitor sees a use of the memory that is read. The copy does not
+  stand for that resource, so it may be used for longer. That is right because the memory of a resource never holds a tracked
+  pointer, as `Escape.v` proves. The checker also requires that the structure has no pointers, as others might not outlive the resource.
 
 ### Many paths
 

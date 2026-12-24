@@ -999,39 +999,45 @@ Proof.
   apply andb_true_iff in S; destruct S; auto using vrel_handle_of.
 Qed.
 
+Lemma vrel_stored: forall rh A Ea E a1 a2,
+  erel rh A Ea E -> single Ea a2 = true -> vrel rh A (stored_handle Ea a1 a2) (stored_handle E a1 a2).
+Proof.
+  intros. unfold stored_handle. destruct (by_address a1 a2); [reflexivity | apply vrel_handle_of; auto].
+Qed.
+
 (** Storing into a field leaves the handle of the structure alone if the stored
   value is not tracked. So the abstract handles must already agree. *)
 
 Lemma erel_assign_place: forall rh A Ea E e a1 a2,
   erel rh A Ea E -> single Ea a2 = true ->
-  (forall h id, handle_of Ea a2 = Some h -> var_base a1 = Some (PVar id) ->
+  (forall h id, stored_handle Ea a1 a2 = Some h -> var_base a1 = Some (PVar id) ->
      (exists ty, a1 = Evar id ty)
      \/ lookup Ea (PVar id) = None \/ lookup Ea (PVar id) = Some h) ->
   erel rh A (assign_place Ea e a1 a2) (assign_place E e a1 a2).
 Proof.
-  intros * X S OK. pose proof (vrel_handle_of _ _ _ _ _ X S) as V.
+  intros * X S OK. pose proof (vrel_stored _ _ _ _ a1 _ X S) as V.
   unfold assign_place.
-  assert (FIELD: forall id, (forall h, handle_of Ea a2 = Some h ->
+  assert (FIELD: forall id, (forall h, stored_handle Ea a1 a2 = Some h ->
        lookup Ea (PVar id) = None \/ lookup Ea (PVar id) = Some h) ->
      erel rh A
-     match handle_of Ea a2 with Some h => set_var id (Some h) Ea | None => Ea end
-     match handle_of E a2 with Some h => set_var id (Some h) E | None => E end).
-  { intros id F. destruct (handle_of Ea a2) as [ha | ]; [ | rewrite V; auto].
-    destruct (handle_of E a2) as [h | ] eqn:HE. apply erel_set_var; auto.
+     match stored_handle Ea a1 a2 with Some h => set_var id (Some h) Ea | None => Ea end
+     match stored_handle E a1 a2 with Some h => set_var id (Some h) E | None => E end).
+  { intros id F. destruct (stored_handle Ea a1 a2) as [ha | ]; [ | rewrite V; auto].
+    destruct (stored_handle E a1 a2) as [h | ] eqn:HE. apply erel_set_var; auto.
     destruct V as [K U]. intros [i | i]; simpl. apply (X (PTemp i)).
     rewrite PTree.gsspec. destruct peq. 2: apply (X (PVar i)).
     subst i. pose proof (X (PVar id)) as W. simpl in W. split; auto. intros US.
     destruct (F _ eq_refl) as [Q | Q]; simpl in Q; rewrite Q in W.
     rewrite W; auto. apply W; auto. }
-  destruct a1; simpl; auto.
-- destruct (e!i); auto using erel_set_var.
+  destruct a1 as [ | | | | id0 ty0 | | | | | | | a1 i t | | ]; simpl; auto.
+- destruct (e!id0); auto using erel_set_var.
 - destruct (var_base a1) as [[ | id] | ] eqn:B; auto.
   destruct (e!id); auto. specialize (FIELD id).
-  assert (Y: forall h, handle_of Ea a2 = Some h ->
+  assert (Y: forall h, stored_handle Ea (Efield a1 i t) a2 = Some h ->
        lookup Ea (PVar id) = None \/ lookup Ea (PVar id) = Some h).
   { intros h Q. destruct (OK h id Q) as [[ty Z] | Z]; auto. discriminate. }
   specialize (FIELD Y).
-  destruct (handle_of Ea a2), (handle_of E a2); auto.
+  destruct (stored_handle Ea (Efield a1 i t) a2), (stored_handle E (Efield a1 i t) a2); auto.
 Qed.
 
 Lemma erel_deliver: forall rh A sg Ea E e al oa o,

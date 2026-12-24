@@ -10,3 +10,5 @@ trust bad_put(borrow to, borrow l)
 trust bad_put_union(borrow to, borrow t)
 trust bad_put_cast(borrow to, borrow l)
 trust bad_hide_array(borrow s, borrow v)
+# This one is checked, not trusted.
+claim sum(borrow s, borrow p)

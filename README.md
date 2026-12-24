@@ -101,7 +101,8 @@ not carry over to compiled code.
 - [x] Proof that functions that move the memory of a container, such as `push`, use only live memory
 - [x] Proof that functions that return or store a length never handle a pointer that way
 - [x] The same for functions that copy structures, such as the elements of a vector
-- [ ] The functions of `dynstring` that remain, and copies of structures in programs
+- [x] Programs that copy structures out of the memory they own, as in `p = v.items[0]`
+- [ ] The functions of `dynstring` that remain
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs

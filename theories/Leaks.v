@@ -106,17 +106,21 @@ Definition set_debts (id: ident) (a: expr) (D: debts) : debts :=
 Definition held_in (oq: option place) (l: list place) : bool :=
   match oq with Some q => among q l | None => false end.
 
+(** What the assignment copies, unless it is a structure at an address. *)
+
+Definition stored_root (a1 a2: expr) : option place := if by_address a1 a2 then None else root a2.
+
 Definition assign_debts (e: env) (a1 a2: expr) (D: debts) : debts :=
   match a1, var_base a1 with
   | Evar id _, _ =>
       if is_local e id
       then map_names (fun l =>
              let l' := remove place_eq (PVar id) l in
-             if held_in (root a2) l then PVar id :: l' else l') D
+             if held_in (stored_root a1 a2) l then PVar id :: l' else l') D
       else D
   | _, Some (PVar id) =>
       if is_local e id
-      then map_names (fun l => if held_in (root a2) l then PVar id :: remove place_eq (PVar id) l
+      then map_names (fun l => if held_in (stored_root a1 a2) l then PVar id :: remove place_eq (PVar id) l
                                else l) D
       else D
   | _, _ => D
@@ -818,8 +822,15 @@ Proof. split; simpl; auto. apply PTree.gss. Qed.
 Lemma local_some: forall e id, is_local e id = true <-> e!id <> None.
 Proof. unfold is_local; intros. destruct (e!id); split; auto; congruence. Qed.
 
+Lemma stored_in_handle: forall E le h b a1 a2 l, held_in (stored_root a1 a2) l = true ->
+  (forall q, In q l -> held_by E le h b q) -> stored_handle E a1 a2 = Some h.
+Proof.
+  unfold stored_root, stored_handle; intros * HI X.
+  destruct (by_address a1 a2); [discriminate | eapply held_in_handle; eauto].
+Qed.
+
 Lemma meets_assign: forall E e le D h b a1 a2,
-  (forall h', handle_of E a2 = Some h' -> exists id, var_base a1 = Some (PVar id)
+  (forall h', stored_handle E a1 a2 = Some h' -> exists id, var_base a1 = Some (PVar id)
      /\ ((exists ty, a1 = Evar id ty) \/ lookup E (PVar id) = None \/ lookup E (PVar id) = Some h')) ->
   meets E le D h b ->
   meets (assign_place E e a1 a2) le (assign_debts e a1 a2 D) h b.
@@ -827,16 +838,16 @@ Proof.
   intros * ST M.
   assert (FIELD: forall id, var_base a1 = Some (PVar id) -> (forall ty, a1 <> Evar id ty) ->
     assign_place E e a1 a2 =
-      (match e!id, handle_of E a2 with Some _, Some h => set_var id (Some h) E | _, _ => E end) ->
+      (match e!id, stored_handle E a1 a2 with Some _, Some h => set_var id (Some h) E | _, _ => E end) ->
     meets (assign_place E e a1 a2) le
       (if is_local e id
-       then map_names (fun l => if held_in (root a2) l then PVar id :: remove place_eq (PVar id) l
+       then map_names (fun l => if held_in (stored_root a1 a2) l then PVar id :: remove place_eq (PVar id) l
                                 else l) D else D) h b).
   { intros id VB NV ->. unfold is_local. destruct (e!id); auto. eapply meets_map; eauto.
-    intros l X q I. destruct (held_in (root a2) l) eqn:HI.
-    - rewrite (held_in_handle _ _ _ _ _ _ HI X). destruct I as [<- | I]; [apply held_var_new | ].
+    intros l X q I. destruct (held_in (stored_root a1 a2) l) eqn:HI.
+    - rewrite (stored_in_handle _ _ _ _ _ _ _ HI X). destruct I as [<- | I]; [apply held_var_new | ].
       apply in_remove in I. destruct I. apply held_var; auto.
-    - specialize (X _ I). destruct (handle_of E a2) as [h' | ] eqn:HO; auto.
+    - specialize (X _ I). destruct (stored_handle E a1 a2) as [h' | ] eqn:HO; auto.
       destruct (place_eq q (PVar id)); [ | apply held_var; auto]. subst q.
       destruct (ST _ eq_refl) as (id' & VB' & [(ty & Y) | Y]).
       + rewrite VB in VB'. inv VB'. exfalso; eapply NV; eauto.
@@ -845,10 +856,10 @@ Proof.
   unfold assign_debts. destruct a1; try (simpl; exact M); try (apply M; fail).
 - (* a variable *)
   simpl. unfold is_local. destruct (e!i); auto. eapply meets_map; eauto. intros l X q I.
-  assert (OLD: In q (remove place_eq (PVar i) l) -> held_by (set_var i (handle_of E a2) E) le h b q).
+  assert (OLD: In q (remove place_eq (PVar i) l) -> held_by (set_var i (stored_handle E (Evar i t) a2) E) le h b q).
   { intros J. apply in_remove in J. destruct J. apply held_var; auto. }
-  destruct (held_in (root a2) l) eqn:HI; auto. destruct I as [<- | I]; auto.
-  rewrite (held_in_handle _ _ _ _ _ _ HI X). apply held_var_new.
+  destruct (held_in (stored_root (Evar i t) a2) l) eqn:HI; auto. destruct I as [<- | I]; auto.
+  rewrite (stored_in_handle _ _ _ _ _ _ _ HI X). apply held_var_new.
 - (* a field *)
   destruct (var_base (Efield a1 i t)) as [[id | id] | ] eqn:VB.
   + unfold assign_place. rewrite VB. auto.

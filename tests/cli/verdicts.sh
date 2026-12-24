@@ -62,9 +62,10 @@ done
 for f in ok_main bad_store bad_argument; do
   run --entry $f tests/cli/lengths.v signatures/libc.sig tests/cli/lengths.sig
 done
-for f in ok_main strict_copy bad_released bad_untracked; do
+for f in $(sed -n "s/^int \(ok_[a-z_]*\|bad_[a-z_]*\|strict_[a-z_]*\)(void)$/\1/p" tests/cli/copies.c); do
   run --entry $f tests/cli/copies.v signatures/libc.sig tests/cli/copies.sig
 done
+run --guess --verbose --entry bad_argument tests/cli/copies.v signatures/libc.sig
 
 # Calls through function pointers.
 for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/pointers.c); do

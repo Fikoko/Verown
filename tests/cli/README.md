@@ -14,7 +14,7 @@ Run them with `make test`.
 | `containers.c` | The code of a vector, right and wrong: which functions are proved to do what their signatures say |
 | `growing.c` | The code of a vector that grows, right and wrong, and programs that use it |
 | `lengths.c` | Functions that return or store the length of a vector, and some that use a pointer as a number |
-| `copies.c` | Functions that copy structures, with and without pointers in them |
+| `copies.c` | Functions and programs that copy structures, with and without pointers in them, some of them too late |
 | `unfreed.c` | Functions that release everything, and functions that leak |
 | `*.sig` | Signatures, some of them wrong on purpose |
 | `verdicts.sh` | Runs the tool on the tests here and in `../canon-c`, and on invalid input |

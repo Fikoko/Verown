@@ -46,25 +46,25 @@ Definition converts (ty: type) (a: expr) : bool :=
   || match typeof a with Tpointer _ _ | Tarray _ _ _ | Tfunction _ _ _ => true | _ => false end
   || match a with Econst_int _ _ | Econst_long _ _ => true | _ => false end.
 
-(** [plain E lv a]: evaluating [a] loads no pointer from the memory of a tracked resource.
+(** [plain ce E lv a]: evaluating [a] loads no pointer from the memory of a tracked resource.
   Such a pointer may lead to memory that goes away with the resource, and the monitor would
   not see that. Pointers found in other memory do not point to a tracked resource: see
-  [Provenance]. *)
+  [Provenance]. A structure may be read there if [numbers_only] says that it has no pointers. *)
 
 Definition untracked (E: penv) (l: list place) : bool :=
   forallb (fun q => match lookup E q with Some _ => false | None => true end) l.
 
-Fixpoint plain (E: penv) (lv: bool) (a: expr) : bool :=
+Fixpoint plain (ce: composite_env) (E: penv) (lv: bool) (a: expr) : bool :=
   match a with
   | Ederef a ty =>
-      (lv || negb (holds_pointer ty) || untracked E (roots false a)) && plain E false a
+      (lv || negb (holds_pointer ty) || numbers_only ce 20 ty || untracked E (roots false a)) && plain ce E false a
   | Efield a _ ty =>
-      (lv || negb (holds_pointer ty)
+      (lv || negb (holds_pointer ty) || numbers_only ce 20 ty
        || match var_base a with Some _ => true | None => untracked E (roots true a) end)
-      && plain E true a
-  | Eaddrof a _ => plain E true a
-  | Eunop _ a _ | Ecast a _ => plain E false a
-  | Ebinop _ a b _ => plain E false a && plain E false b
+      && plain ce E true a
+  | Eaddrof a _ => plain ce E true a
+  | Eunop _ a _ | Ecast a _ => plain ce E false a
+  | Ebinop _ a b _ => plain ce E false a && plain ce E false b
   | _ => true
   end.
 
@@ -190,7 +190,7 @@ Definition strange_result (sp cl: spec) (f: function) (r: rmode) (lp: list (opti
   tracked pointer in the same structure. *)
 
 Definition store_ok (E: penv) (e: env) (a1 a2: expr) : bool :=
-  match handle_of E a2 with
+  match stored_handle E a1 a2 with
   | None => true
   | oh =>
       local_base e a1 &&
@@ -273,9 +273,6 @@ Definition exprs_of (s: statement) : list expr :=
   | _ => nil
   end.
 
-Definition copied (ty: type) : bool :=
-  match access_mode ty with By_copy => true | _ => false end.
-
 (** The argument whose resource the result has. *)
 
 Definition source (r: rmode) : option nat :=
@@ -349,7 +346,7 @@ Definition fits_result (sg: fsig) : bool :=
 (** Whether a tracked pointer stored by [a1 = a2] stays in sight. *)
 
 Definition store_hidden (hidden: ident -> bool) (E: penv) (L: ledger) (a1 a2: expr) : bool :=
-  match handle_of E a2 with
+  match stored_handle E a1 a2 with
   | None => true
   | Some h =>
       match var_base a1 with
@@ -422,15 +419,18 @@ Definition no_variable (al: list expr) (n: nat) : bool :=
 Definition none_hidden (hidden: ident -> bool) (l: list ident) : bool :=
   forallb (fun id => negb (hidden id)) l.
 
-(** A structure is copied from a variable, or through a pointer that is not tracked and not the
-  address of a hidden variable. Copying from a tracked resource would be an access that the
-  monitor does not see. *)
+(** A structure is copied from a variable, or from an address that is not the one of a hidden
+  variable. If the address belongs to a tracked resource, the structure must have no pointers in it, as
+  they may not outlive the resource. The proofs do not need that. *)
 
-Definition copy_ok (hidden: ident -> bool) (E: penv) (a: expr) : bool :=
-  match var_base a, handle_of E a with
-  | Some _, _ => true
-  | None, None => none_hidden hidden (addrs false a)
-  | None, Some _ => false
+Definition pointer_free (ce: composite_env) (ty: type) : bool := numbers_only ce 20 ty.
+
+Definition copy_ok (ce: composite_env) (hidden: ident -> bool) (E: penv) (a: expr) : bool :=
+  match var_base a with
+  | Some _ => true
+  | None =>
+      none_hidden hidden (addrs false a)
+      && match handle_of E a with None => true | Some _ => pointer_free ce (typeof a) end
   end.
 
 (** The 64-bit integer fields of a local structure never hold a tracked pointer: see [Numbers].
@@ -493,8 +493,8 @@ Definition contained (ce: composite_env) (sp: spec) (e: env) (hidden: ident -> b
   | Sset _ a | Sreturn (Some a) => sure E L a
   | Sassign a1 a2 =>
       sure E L a2 && store_hidden hidden E L a1 a2 &&
-      (negb (copied (typeof a1)) || copy_ok hidden E a2) &&
-      match handle_of E a2 with None => true
+      (negb (copied (typeof a1)) || copy_ok ce hidden E a2) &&
+      match stored_handle E a1 a2 with None => true
       | Some _ => spares_numbers ce a1 a2 || negb (copied (typeof a1)) && number_value ce hidden E a2 end
   | Scall _ a al =>
       forallb (sure E L) al &&
@@ -746,28 +746,30 @@ Record job : Type := mk_job {
 
 (** The reason why the conditions on an assignment or a call do not hold. *)
 
-Definition why_not_expr (E: penv) (a: expr) : reason :=
-  if plain E false a then SeveralPointers else LoadsPointer.
+Definition why_not_expr (ce: composite_env) (E: penv) (a: expr) : reason :=
+  if plain ce E false a then SeveralPointers else LoadsPointer.
 
-Definition why_not_assign (E: penv) (a1 a2: expr) : reason :=
-  if plain E true a1 && plain E false a2
+Definition why_not_assign (ce: composite_env) (E: penv) (a1 a2: expr) : reason :=
+  if plain ce E true a1 && plain ce E false a2
   then if single E a2 then StoresPointer else SeveralPointers
   else LoadsPointer.
 
-Definition why_not_call (E: penv) (sg: fsig) (al: list expr) : reason :=
+Definition why_not_call (ce: composite_env) (E: penv) (sg: fsig) (al: list expr) : reason :=
   if negb (none_ignored sg E al) then Violation Malformed else
   if Nat.leb (length (sig_params sg)) (length al)
-  then if forallb (plain E false) al
+  then if forallb (plain ce E false) al
        then if forallb (single E) al then WrongArguments else SeveralPointers
        else LoadsPointer
   else WrongArguments.
 
-Definition why_not_contained (e: env) (E: penv) (L: ledger) (s: statement) : reason :=
+Definition why_not_contained (ce: composite_env) (e: env) (E: penv) (L: ledger) (s: statement) : reason :=
   let several al := if forallb (sure E L) al then Leaks else SeveralPointers in
   match s with
   | Sset _ a | Sreturn (Some a) => several (a :: nil)
   | Sassign a1 a2 =>
-      if match handle_of E a2 with None => copied (typeof a1) | Some _ => local_base e a1 end
+      if by_address a1 a2 && match handle_of E a2 with None => false | Some _ => negb (pointer_free ce (typeof a2)) end
+      then LoadsPointer else
+      if match stored_handle E a1 a2 with None => copied (typeof a1) | Some _ => local_base e a1 end
       then several (a2 :: nil) else StoresPointer
   | Scall _ _ al => several al
   | _ => Leaks
@@ -780,29 +782,30 @@ Definition why_not_contained (e: env) (E: penv) (L: ledger) (s: statement) : rea
 Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) : check_cont :=
   fun E L =>
   let e := local_env J in
+  let ce := structures (by_pointer J) in
   let bad w := mk_error w (Some s) E L in
-  guard (contained (structures (by_pointer J)) (trusted J) e (hidden J) E L s) (bad (why_not_contained e E L s))
+  guard (contained (structures (by_pointer J)) (trusted J) e (hidden J) E L s) (bad (why_not_contained ce e E L s))
   match s with
   | Sskip => K E L
   | Sset id a =>
-      guard (plain E false a && single E a) (bad (why_not_expr E a))
+      guard (plain ce E false a && single E a) (bad (why_not_expr ce E a))
       (check_after (use_places E (uses false a) L) s E L
                    (fun _ => K (set_temp id (handle_of E a) E)))
   | Sassign a1 a2 =>
-      guard (plain E true a1 && plain E false a2
-             && single E a2 && store_ok E e a1 a2) (bad (why_not_assign E a1 a2))
-      (check_after (use_places E (accessed a1 ++ uses true a1 ++ uses false a2) L) s E L
+      guard (plain ce E true a1 && plain ce E false a2
+             && single E a2 && store_ok E e a1 a2) (bad (why_not_assign ce E a1 a2))
+      (check_after (use_places E (accessed a1 ++ uses true a1 ++ uses false a2 ++ copied_from a1 a2) L) s E L
                    (fun _ => K (assign_place E e a1 a2)))
   | Scall optid a al =>
       match callee (trusted J) e a with
       | Some sg =>
           guard (enough_args sg a E al && none_ignored sg E al
-                 && forallb (plain E false) al && forallb (single E) al
+                 && forallb (plain ce E false) al && forallb (single E) al
                  && match sig_out sg with
                     | None => true
                     | Some i => no_variable al i
                                 || match out_var e al i with Some _ => true | None => false end
-                    end) (bad (why_not_call E sg al))
+                    end) (bad (why_not_call ce E sg al))
           (guard (typed_addresses E a al) (bad Leaks)
           (guard (gives_known e (strangers J) E (sig_params sg) al) (bad UnknownPointer)
           (check_after (strict_effect E sg a al L) s E L
@@ -813,8 +816,8 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) :
       | Some sg =>
           guard (is_function a
                  && Nat.eqb (length (sig_params sg)) (length al)
-                 && forallb (plain E false) al && forallb (single E) al)
-                (bad (why_not_call E sg al))
+                 && forallb (plain ce E false) al && forallb (single E) al)
+                (bad (why_not_call ce E sg al))
           (guard (gives_known e (strangers J) E (sig_params sg) al) (bad UnknownPointer)
           (check_after (claim_effect E sg a al L) s E L (fun res => K (set_opt optid res E))))
       | None =>
@@ -825,8 +828,8 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) :
       | MayReach id => Fail (bad (MayCall id))
       | Reaches l =>
           guard (forallb (fun sg => Nat.eqb (length (sig_params sg)) (length al)) l
-                 && forallb (plain E false) al && forallb (single E) al)
-                (bad (why_not_call E (hd (mk_fsig nil RNone) l) al))
+                 && forallb (plain ce E false) al && forallb (single E) al)
+                (bad (why_not_call ce E (hd (mk_fsig nil RNone) l) al))
           (guard (forallb (fun sg => gives_known e (strangers J) E (sig_params sg) al) l)
                  (bad UnknownPointer)
           (join (pinned_res J) q (fun _ K =>
@@ -838,7 +841,7 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) :
       end
   | Ssequence s1 s2 => exec J d false s1 (exec J d q s2 K Kb Kc) Kb Kc E L
   | Sifthenelse a s1 s2 =>
-      guard (plain E false a) (bad LoadsPointer)
+      guard (plain ce E false a) (bad LoadsPointer)
       (check_after (use_places E (tested a ++ uses false a) L) s E L
                    (fun _ L' => join (pinned_res J) q (fun q' K =>
                       both (exec J d q' s1 K Kb Kc E L') (exec J d q' s2 K Kb Kc E L')) K))
@@ -852,7 +855,7 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) :
   | Scontinue => Kc E L
   | Sreturn None => located s (on_return J None L)
   | Sreturn (Some a) =>
-      guard (plain E false a && single E a) (bad (why_not_expr E a))
+      guard (plain ce E false a && single E a) (bad (why_not_expr ce E a))
       (check_after (use_places E (uses false a) L) s E L
                    (fun _ L' => located s (on_return J (handle_of E a) L')))
   | _ => Fail (bad Unsupported)
@@ -1291,7 +1294,7 @@ Proof.
 Qed.
 
 Lemma store_ok_fields: forall E e a1 a2 h id,
-  store_ok E e a1 a2 = true -> handle_of E a2 = Some h -> var_base a1 = Some (PVar id) ->
+  store_ok E e a1 a2 = true -> stored_handle E a1 a2 = Some h -> var_base a1 = Some (PVar id) ->
   (exists ty, a1 = Evar id ty) \/ lookup E (PVar id) = None \/ lookup E (PVar id) = Some h.
 Proof.
   unfold store_ok; intros * S H B. rewrite H in S. apply andb_true_iff in S. destruct S as [_ S].

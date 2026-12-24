@@ -30,10 +30,12 @@ Definition _t : ident := 14.
 Definition _x : ident := 15.
 Definition _pp : ident := 16.
 
+(** As [clightgen] does, a structure is returned through an extra first argument. *)
+
 Definition specs : spec :=
   PTree.set _mem_alloc (mk_fsig (PIgnore :: nil) ROwned)
   (PTree.set _mem_free (mk_fsig (PDrop :: nil) RNone)
-  (PTree.set _wrap (mk_fsig (PMove :: nil) (RMoveOf 0))
+  (PTree.set _wrap (mk_fsig_out (PIgnore :: PMove :: nil) (RMoveOf 1) (Some 0%nat))
   (PTree.set _unwrap (mk_fsig (PMove :: nil) (RMoveOf 0))
   (PTree.set _borrow (mk_fsig (PBorrow :: nil) (RBorrowOf 0))
   (PTree.set _drop (mk_fsig (PDrop :: PIgnore :: nil) RNone)
@@ -86,9 +88,7 @@ Definition verdict_of (l: list (list state)) : verdict :=
 (** Fragments of C. *)
 
 Definition alloc_p := call (Some _p) _mem_alloc (num 4 :: nil).    (* p = mem_alloc(4); *)
-Definition wrap_p :=                                               (* o = wrap(p); *)
-  call (Some _t) _wrap (temp _p :: nil)
-  ++ stmt (Sassign (Evar _o owned_t) (Etempvar _t owned_t)).
+Definition wrap_p := call None _wrap (addr_o :: temp _p :: nil).   (* wrap(&o, p); *)
 Definition borrow_o := call (Some _b) _borrow (addr_o :: nil).     (* b = borrow(&o); *)
 Definition unwrap_o := call (Some _q) _unwrap (addr_o :: nil).     (* q = unwrap(&o); *)
 Definition drop_o := call None _drop (addr_o :: fn _mem_free :: nil). (* drop(&o, mem_free); *)

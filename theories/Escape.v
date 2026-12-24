@@ -38,11 +38,11 @@ Lemma ptemps_assign: forall E e a1 a2, ptemps (assign_place E e a1 a2) = ptemps 
 Proof.
   intros. unfold assign_place.
   destruct a1; auto; try (destruct (e!i); auto; fail);
-  destruct (var_base _) as [[] | ]; auto; destruct (e!_); auto; destruct (handle_of _ _); auto.
+  destruct (var_base _) as [[] | ]; auto; destruct (e!_); auto; destruct (stored_handle _ _ _); auto.
 Qed.
 
 Lemma assign_place_some: forall E e a1 a2 id h,
-  handle_of E a2 = Some h -> var_base a1 = Some (PVar id) -> e!id <> None ->
+  stored_handle E a1 a2 = Some h -> var_base a1 = Some (PVar id) -> e!id <> None ->
   assign_place E e a1 a2 = set_var id (Some h) E.
 Proof.
   intros * HO VB NE. unfold assign_place. rewrite HO.
@@ -52,7 +52,7 @@ Proof.
 Qed.
 
 Lemma assign_place_none: forall E e a1 a2,
-  handle_of E a2 = None ->
+  stored_handle E a1 a2 = None ->
   assign_place E e a1 a2 = E
   \/ exists id ty, a1 = Evar id ty /\ e!id <> None /\ assign_place E e a1 a2 = set_var id None E.
 Proof.
@@ -220,7 +220,7 @@ Qed.
 
 Lemma brought_ok: forall b, brings ge m (typeof a1) v b ->
   Mem.valid_block m b /\ ~ private H b
-  /\ forall r, B b = Some r -> exists h, handle_of E a2 = Some h /\ res L h r.
+  /\ forall r, B b = Some r -> exists h, stored_handle E a1 a2 = Some h /\ res L h r.
 Proof.
   destruct TI as (O & _ & U & _ & CB & _). simpl in O.
   apply open_app in O. destruct O as [_ O]. apply open_app in O. destruct O as [O2 OA].
@@ -232,13 +232,18 @@ Proof.
   intros r X. assert (P2: private H b2) by (apply TP; unfold tracked; congruence).
   destruct (proj1 (origin sp ge L B H m K d f e le E W F) _ _ RV O2 _ _ CV) as (_ & AD & BA).
   destruct (var_base a2) as [q | ] eqn:VB;
-    [ | exfalso; destruct (CB eq_refl) as [Z | [_ Z]]; [congruence | ];
+    [assert (SH: stored_handle E a1 a2 = handle_of E a2)
+       by (unfold stored_handle, by_address; rewrite VB, andb_false_r; reflexivity)
+    | exfalso; destruct (CB eq_refl) as [Z | Z]; [congruence | ];
         eapply open_not_hidden; eauto using vars_private].
   destruct (BA LD _ VB) as (id & -> & [(ty & Y) | (_ & _ & Y)]); [ | contradiction].
   apply var_base_root in VB. rewrite <- roots_lv in VB by auto.
   destruct (f_vars _ _ _ _ _ _ _ _ _ _ _ F _ _ _ Y) as (_ & _ & Z).
-  destruct (Z _ _ P X) as (h & Z1 & Z2). exists h; split; auto. eapply U; eauto.
-- destruct BR as (o & VE). rewrite VE in CV. apply cast_ptr in CV.
+  destruct (Z _ _ P X) as (h & Z1 & Z2). exists h; split; auto.
+  rewrite SH. eapply U; eauto.
+- replace (stored_handle E a1 a2) with (handle_of E a2)
+    by (unfold stored_handle, by_address; rewrite C; reflexivity).
+  destruct BR as (o & VE). rewrite VE in CV. apply cast_ptr in CV.
   eapply eval_value; eauto.
 Qed.
 
@@ -247,7 +252,7 @@ Proof. intros. eapply assign_ptr; eauto. Qed.
 
 (** A tracked pointer is stored in a variable that may hold it. *)
 
-Lemma target_var: forall h, handle_of E a2 = Some h -> exists id ty,
+Lemma target_var: forall h, stored_handle E a1 a2 = Some h -> exists id ty,
   var_base a1 = Some (PVar id) /\ e!id = Some (loc, ty) /\ hidden_of sp f id = true
   /\ ((exists ty, a1 = Evar id ty) \/ lookup E (PVar id) = None \/ lookup E (PVar id) = Some h).
 Proof.
@@ -260,7 +265,7 @@ Proof.
 Qed.
 
 Lemma stored_tracked: forall b' b r, ptr_in m' b' b -> B b = Some r ->
-  ptr_in m b' b \/ exists h, b' = loc /\ handle_of E a2 = Some h /\ res L h r.
+  ptr_in m b' b \/ exists h, b' = loc /\ stored_handle E a1 a2 = Some h /\ res L h r.
 Proof.
   intros * P X. destruct (stored_in _ _ P) as [ | [-> BR]]; auto. right.
   apply brought_ok in BR. destruct BR as (_ & _ & Y). destruct (Y _ X) as (h & Z). eauto.
@@ -355,7 +360,7 @@ Proof.
     eapply w_homes; eauto. congruence. }
   intros b r P BB.
   (* a variable assigned as a whole *)
-  assert (WH: forall ty, a1 = Evar id0 ty -> b0 = loc /\ exists h, handle_of E a2 = Some h /\ res L h r).
+  assert (WH: forall ty, a1 = Evar id0 ty -> b0 = loc /\ exists h, stored_handle E a1 a2 = Some h /\ res L h r).
   { intros ty EA.
     assert (Y: e!id0 = Some (loc, ty) /\ ofs = Ptrofs.zero /\ bf = Full).
     { pose proof LV as LV'. rewrite EA in LV'. clear - LV' X. inv LV'; auto. congruence. }
@@ -365,7 +370,7 @@ Proof.
     pose proof AL as AL'. rewrite Y2, Y3 in AL'.
     pose proof (assign_whole _ _ _ _ _ _ AL' F2 _ P) as BR.
     destruct (brought_ok _ BR) as (_ & _ & Y); auto. }
-  destruct (handle_of E a2) as [h | ] eqn:HO.
+  destruct (stored_handle E a1 a2) as [h | ] eqn:HO.
   + destruct (target_var _ HO) as (id & ty & VB & Q & HI & C).
     rewrite (assign_place_some _ _ _ _ _ _ HO VB) by congruence. simpl.
     destruct (peq id0 id).
@@ -1866,20 +1871,20 @@ Proof.
   match goal with Y3: eval_lvalue _ _ _ _ _ _ _ _ |- _ =>
     destruct (AT _ _ _ OP (proj1 RG) Y3) as (q & h & Q1 & Q2 & Q3) end.
   eapply USE; [exact GS | ]. exists q, h. rewrite !in_app_iff. auto.
-- (* copying a structure: not from a resource *)
-  exfalso. destruct TS as (UQ & _ & CB).
+- (* copying a structure *)
+  destruct TS as (_ & _ & CB & _).
   match goal with Y1: copied _ = true, Y2: eval_expr _ _ _ _ _ _, Y3: sem_cast _ _ _ _ = _ |- _ =>
     rename Y1 into CP, Y2 into EV, Y3 into CV end.
-  destruct CB as [CB _]. specialize (CB CP). pose proof (cast_copied _ _ _ _ _ CV CP) as NL. apply cast_ptr in CV.
+  pose proof (cast_copied _ _ _ _ _ CV CP) as NL. apply cast_ptr in CV.
   simpl in OP. apply open_app in OP. destruct OP as [_ OP]. apply open_app in OP. destruct OP as [OP _].
   destruct (proj1 (origin sp (globalenv p) L B H m _ _ f e le E W F) _ _ EV OP _ _ CV) as (RO & _ & BA).
-  destruct (var_base a2) as [q | ] eqn:VB;
-    [ | destruct CB as [Z | [Z _]]; [congruence | ];
-        destruct (RO T) as (q & Q1 & Q2);
-        destruct (holds_handle sp _ _ _ _ _ _ _ _ _ _ F _ _ _ Q2 X) as (h & Q3 & _);
-        rewrite (UQ _ _ Q1 Q3) in Z; discriminate].
-  destruct (BA NL _ VB) as (id & _ & [(ty & Y) | (_ & Y & _)]); [ | contradiction].
-  apply (vars_private sp (globalenv p) L B H m _ _ f e le E W F) in Y. tauto.
+  destruct (var_base a2) as [q | ] eqn:VB.
+  + exfalso. destruct (BA NL _ VB) as (id & _ & [(ty & Y) | (_ & Y & _)]); [ | contradiction].
+    apply (vars_private sp (globalenv p) L B H m _ _ f e le E W F) in Y. tauto.
+  + destruct (RO T) as (q & Q1 & Q2).
+    destruct (holds_handle sp _ _ _ _ _ _ _ _ _ _ F _ _ _ Q2 X) as (h & Q3 & Q4).
+    eapply USE; [exact GS | ]. exists q, h. split; auto. rewrite !in_app_iff.
+    unfold copied_from, by_address. rewrite CP, VB. simpl. auto.
 Qed.
 
 End ACCEPTED.

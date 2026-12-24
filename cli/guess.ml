@@ -23,6 +23,9 @@ let rec nat k = if k = 0 then O else S (nat (k - 1))
 
 let pointer = function Tpointer _ -> true | _ -> false
 
+(* A structure that is passed as a whole can be in memory that belongs to a resource. *)
+let tracks = function Tstruct _ | Tunion _ -> true | ty -> pointer ty
+
 (* The functions that [s] calls by name, and the types of those that it calls through a pointer. *)
 let rec calls s acc = match s with
   | Scall (_, Evar (f, Tfunction _), _) -> Either.Left f :: acc
@@ -39,7 +42,7 @@ and cases l acc = match l with
    before it. A parameter is only called untracked if there is no other way, as callers cannot
    pass a tracked pointer there. *)
 let candidates (f : function0) =
-  let params = List.map (fun (_, ty) -> pointer ty) f.fn_params in
+  let params = List.map (fun (_, ty) -> tracks ty) f.fn_params in
   let pointers = List.length (List.filter Fun.id params) in
   (* [modes n k]: with [n] pointers untracked, and [k] released or given away *)
   let rec modes params n k = match params with

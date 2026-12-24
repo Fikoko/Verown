@@ -202,6 +202,8 @@ a double free. Functions without a claim lead to a rejection only if the entry p
 A search that takes more than a second for one function is given up. So on a slow computer, the tool can
 reject what it accepts elsewhere.
 
+A structure that is passed as a whole is treated like a pointer here: its parameter is `borrow`, if that fits.
+
 ## What a verdict means
 
 **Accepted** means that `report_sound`, in [`Tool.v`](../theories/Tool.v), applies: no
@@ -214,8 +216,10 @@ right. [The design](milestone-1.md) explains what that covers. In particular:
 - Pointers that are **read from memory** are not tracked. A program may use them, but not release them or
   give them away: nothing is known about who owns them. The same holds for pointers made from integers,
   for `untracked` parameters, and for what a function returns if its signature does not say what it is.
-  Reading a pointer from the memory of a tracked resource is rejected, as it might not outlive it. So is copying
-  a whole structure from there, as in `p = v.items[0]`, even if it has no pointers. Its fields can be read one by one.
+  Reading a pointer from the memory of a tracked resource is rejected, as it might not outlive it.
+- A **whole structure** can be copied from the memory of a tracked resource, as in `p = v.items[0]`, if it has no pointers or
+  unions in it. That is a use of the resource, so it is rejected after the release, but the copy can be used for longer.
+  The same holds for structures that are passed to a function. A structure with a pointer in it is rejected like the pointer.
 - Null pointers and array bounds are not checked. [Leaks](#leaks) are reported, but do not change
   the verdict.
 

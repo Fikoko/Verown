@@ -543,13 +543,13 @@ Definition tight (ce: composite_env) (sp: spec) (hid: ident -> bool) (e: env) (E
      | Sset _ a | Sreturn (Some a) => unique E a
      | Sassign a1 a2 =>
          unique E a2
-         /\ (forall h, handle_of E a2 = Some h -> exists id,
+         /\ (forall h, stored_handle E a1 a2 = Some h -> exists id,
                var_base a1 = Some (PVar id) /\ hid id = true /\ e!id <> None
                /\ ((exists ty, a1 = Evar id ty)
                    \/ lookup E (PVar id) = None \/ lookup E (PVar id) = Some h))
          /\ (copied (typeof a1) = true ->
-               var_base a2 <> None \/ handle_of E a2 = None /\ open hid (addrs false a2))
-         /\ (handle_of E a2 <> None ->
+               var_base a2 <> None \/ open hid (addrs false a2))
+         /\ (stored_handle E a1 a2 <> None ->
                spares_numbers ce a1 a2 || negb (copied (typeof a1)) && number_value ce hid E a2 = true)
      | Scall _ a al =>
          Forall (unique E) al
@@ -714,8 +714,8 @@ Proof.
   + eapply sure_unique; eauto.
   + intros h HO.
     match goal with Y: single _ _ = true |- _ =>
-      pose proof (vrel_handle_of _ _ _ _ _ X Y) as V end.
-    destruct (handle_of Ea e1) as [ha | ] eqn:HA; [ | simpl in V; congruence].
+      pose proof (vrel_stored _ _ _ _ e0 _ X Y) as V end.
+    destruct (stored_handle Ea e0 e1) as [ha | ] eqn:HA; [ | simpl in V; congruence].
     pose proof SO as SO'. unfold store_ok in SO'. rewrite HA in SO'.
     apply andb_true_iff in SO'. destruct SO' as [LB _]. unfold local_base in LB.
     unfold store_hidden in SH. rewrite HA in SH.
@@ -736,17 +736,13 @@ Proof.
     destruct W as [_ W]. destruct V as [_ V]. rewrite (W US), <- (V US). auto.
   + intros CP. match goal with Z: negb _ || _ = true |- _ => rewrite CP in Z; simpl in Z; rename Z into Y end.
     unfold copy_ok in Y. destruct (var_base e1); [left; congruence | right].
-    destruct (handle_of Ea e1) eqn:HA; [discriminate | ].
-    split; [ | apply none_hidden_open; auto].
-    match goal with Z: single _ _ = true |- _ =>
-      pose proof (vrel_handle_of _ _ _ _ _ X Z) as V end.
-    rewrite HA in V. exact V.
-  + intros HE. destruct (handle_of Ea e1) eqn:HA.
+    apply andb_true_iff in Y. apply none_hidden_open. tauto.
+  + intros HE. destruct (stored_handle Ea e0 e1) eqn:HA.
     { match goal with Y: spares_numbers _ _ _ || _ = true |- _ => apply orb_true_iff in Y; apply orb_true_iff;
         destruct Y as [Y | Y]; [left; exact Y | right]; apply andb_true_iff in Y; apply andb_true_iff;
         destruct Y; split; auto; eapply number_value_known; eauto end. }
     match goal with Z: single _ _ = true |- _ =>
-      pose proof (vrel_handle_of _ _ _ _ _ X Z) as V end.
+      pose proof (vrel_stored _ _ _ _ e0 _ X Z) as V end.
     rewrite HA in V. simpl in V. congruence.
 - (* set *)
   split_checks. eapply sure_unique; eauto.

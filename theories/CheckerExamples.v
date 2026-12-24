@@ -19,11 +19,6 @@ Definition _other : ident := 24.
 Fixpoint seq (l: list statement) : statement :=
   match l with nil => Sskip | s :: l' => Ssequence s (seq l') end.
 
-(** As [clightgen] does, a structure is returned through an extra first argument. *)
-
-Definition specs : spec :=
-  PTree.set _wrap (mk_fsig_out (PIgnore :: PMove :: nil) (RMoveOf 1) (Some 0%nat)) Examples.specs.
-
 Definition main_fn (l: list statement) : function :=
   mkfunction int_t cc_default nil ((_o, owned_t) :: (_v, ptr_t) :: nil) nil (seq l).
 
