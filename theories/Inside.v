@@ -1887,51 +1887,6 @@ End TABLE.
   memory of a resource that is live when the call begins, and that has not been released
   since. *)
 
-Lemma used_was_live: forall m0 oh L oh' L' h r,
-  match m0 with
-  | PIgnore => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
-  | PDrop => bind (drop oh) (fun _ => ret None) end L = Ok (oh', L') ->
-  m0 <> PIgnore -> oh = Some h -> res L h r -> is_live (own L) r = true.
-Proof.
-  intros * U NI -> (s & A & B).
-  destruct m0; try congruence; unfold bind, move, derive in U; simpl in U; rewrite A in U;
-  unfold emit in U; destruct (ostep _ _) eqn:S; simpl in U; try discriminate;
-  step_inv S; simpl in *;
-  repeat match goal with
-  | X: negb _ = false |- _ => apply negb_false_iff in X
-  | X: _ && _ = true |- _ => apply andb_true_iff in X; destruct X
-  | X: proj_sumbool _ = true |- _ => apply proj_sumbool_true in X
-  end; subst; simpl in *; congruence.
-Qed.
-
-Lemma pass_was_live: forall ml hl L hl' L' j md h r, inv L ->
-  pass ml hl L = Ok (hl', L') -> nth_error ml j = Some md -> md <> PIgnore ->
-  nth_error hl j = Some (Some h) -> res L h r -> is_live (own L) r = true.
-Proof.
-  induction ml as [ | m ml]; intros * I PS MD NI N R; [destruct j; discriminate | ].
-  destruct hl as [ | oh hl]; [destruct j; discriminate | ].
-  simpl in PS. unfold bind at 1 in PS.
-  match type of PS with match ?x with _ => _ end = _ =>
-    destruct x as [[oh' L1] | ] eqn:X; try discriminate end.
-  unfold bind at 1 in PS. destruct (pass ml hl L1) as [[rest L2] | ] eqn:Y; try discriminate.
-  destruct j; simpl in MD, N.
-- inv MD. inv N. eapply used_was_live; eauto.
-- assert (KN: (live (own L))!r <> None) by (eapply res_known; eauto).
-  destruct (fading_mode _ _ _ _ _ X _ KN) as (_ & Z). apply Z.
-  eapply IHml; [ | exact Y | exact MD | exact NI | exact N | ].
-  + assert (Q: ClightMonitor.safe (match m with
-      | PIgnore => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
-      | PDrop => bind (drop oh) (fun _ => ret None) end)).
-    { destruct m; auto using safe_ret, safe_bind, safe_use, safe_drop, safe_move. }
-    specialize (Q L I). rewrite X in Q. exact Q.
-  + assert (Q: steady (match m with
-      | PIgnore => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
-      | PDrop => bind (drop oh) (fun _ => ret None) end)).
-    { destruct m; try apply steady_ret; try apply steady_derive;
-      apply steady_bind; auto using steady_use, steady_drop, steady_ret. }
-    eapply Q; eauto.
-Qed.
-
 (** What a call releases through one argument, it does not use through a later one. *)
 
 Lemma dropped_dead: forall h L oh' L' r, drop (Some h) L = Ok (oh', L') -> res L h r -> is_live (own L') r = false.
@@ -1977,12 +1932,14 @@ Section ACCEPTED.
 Variables (cl sp: spec) (p: program) (tab: table).
 Hypothesis CK: check cl sp p = true.
 Hypothesis HN: honest sp p.
+Variable pk: ident -> bool.
+Hypothesis PK: packs pk sp p.
 Hypothesis CARE: forall id fd sg, sp!id = Some sg -> In (id, Gfun fd) (prog_defs p) ->
   careful_function tab p fd (sg, false).
 
 Theorem touches_only_live: forall f optid a al k e le m E fl al0 rs L B sg t fd vargs s b r,
   let k' := Kcall optid f e le k in
-  observed sp p (State f (Scall optid a al) k e le m, mk_ghost (Followed E) fl al0 rs, L) B ->
+  observed pk sp p (State f (Scall optid a al) k e le m, mk_ghost (Followed E) fl al0 rs, L) B ->
   callee sp e a = Some sg ->
   loose_step (globalenv p) (State f (Scall optid a al) k e le m) t (Callstate fd vargs k' m) ->
   run_to (globalenv p) k' (Callstate fd vargs k' m) s ->
@@ -1990,8 +1947,8 @@ Theorem touches_only_live: forall f optid a al k e le m E fl al0 rs L B sg t fd 
   is_live (own L) r = true /\ kept m (mem_of s) b.
 Proof.
   intros * O CE ST RUN TT X.
-  destruct (observed_body _ _ _ CK HN _ _ _ _ _ _ _ _ _ _ _ _ O) as (H & W & FS & TI).
-  destruct (observed_safe _ _ _ CK HN _ _ O) as [G SF].
+  destruct (observed_body _ _ _ CK HN _ PK _ _ _ _ _ _ _ _ _ _ _ _ O) as (H & W & FS & TI).
+  destruct (observed_safe _ _ _ CK HN _ PK _ _ O) as [G SF].
   assert (I0: inv L) by (inv SF; auto).
   inv FS. match goal with Z: Frames.frame_ok _ _ _ _ _ _ _ _ _ _ _ |- _ => rename Z into F end.
   set (g := mk_ghost (Followed E) fl al0 rs) in *.
@@ -2026,6 +1983,7 @@ Proof.
   assert (I1: inv L1).
   { pose proof (safe_use_all (map (lookup E) (uses false a ++ flat_map (uses false) al)) L I0) as Q.
     unfold use_places in UP. rewrite UP in Q. exact Q. }
+  assert (MV: moves L L1) by (split; [eapply steady_use_all | eapply fading_use_all]; eauto).
   assert (DJ: parted (tracked B) (private H) sg vargs m).
   { intros i j b1 o1 b2 o2 b0 LT M1 V1 R1 M2 V2 R2 TB0. unfold tracked in TB0.
     destruct (B b0) as [r0 | ] eqn:B0; [ | congruence].
@@ -2034,18 +1992,25 @@ Proof.
     edestruct (arg_handle) with (j := j) (b := b0) as (h2 & N2 & RS2);
       [exact W | exact F | exact EL | exact OD | exact UN | exact V2 | | exact B0 | ].
     { destruct R2 as [R2 | (Q1 & _ & Q2)]; auto. }
-    eapply pass_apart; [exact I1 | exact PS | exact LT | exact M1 | exact M2 | exact N1 | exact N2 | |];
-      eapply steady_use_all; eauto. }
+    eapply pass_apart; [exact I1 | exact PS | exact LT | exact M1 | exact M2 | exact N1 | exact N2 | |].
+    - eapply pass_has; [exact I1 | exact PS | exact M1 | discriminate | exact N1 | eapply has_moves; [ | exact RS1]].
+      exact MV.
+    - eapply pass_has; [exact I1 | exact PS | exact M2 | discriminate | exact N2 | eapply has_moves; [ | exact RS2]].
+      exact MV. }
   destruct (CA n (tracked B) (private H) (places H) k' _ _ n _ b (le_n _) I RUN WC PA DJ TT T) as [LE KE].
   split; auto. destruct LE as (j & md & b1 & o & N1 & NI & N2 & R).
   edestruct arg_handle as (h & N3 & RS);
     [exact W | exact F | exact EL | exact OD | exact UN | exact N2 | exact R | exact X | ].
-  assert (KN: (live (own L))!r <> None) by (eapply res_known; eauto).
-  destruct (fading_use_all _ _ _ _ UP _ KN) as (_ & Z). apply Z.
-  eapply pass_was_live; [ | exact PS | exact N1 | exact NI | exact N3 | ].
-- pose proof (safe_use_all (map (lookup E) (uses false a ++ flat_map (uses false) al)) L I0) as Q.
-  unfold use_places in UP. rewrite UP in Q. exact Q.
-- eapply steady_use_all; eauto.
+  assert (R1: res L1 h r)
+    by (eapply pass_has; [exact I1 | exact PS | exact N1 | exact NI | exact N3 | eapply has_moves; eauto]).
+  assert (LV: is_live (own L1) r = true)
+    by (eapply pass_was_live; [exact I1 | exact PS | exact N1 | exact NI | exact N3 | exact R1]).
+  assert (KN: (live (own L))!r <> None).
+  { destruct RS as [RS | (r' & Y1 & Y2 & _)]; [eapply res_known; eauto | ].
+    assert (Y3: res L1 h r') by (eapply steady_use_all; eauto).
+    destruct R1 as (s1 & Z1 & <-). destruct Y3 as (s2 & Z2 & <-).
+    replace s1 with s2 by congruence. exact Y2. }
+  destruct (fading_use_all _ _ _ _ UP _ KN) as (_ & Z). exact (Z LV).
 Qed.
 
 End ACCEPTED.

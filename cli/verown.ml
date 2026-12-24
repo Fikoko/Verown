@@ -271,11 +271,28 @@ let () =
       if assumed <> [] then
         Printf.printf "Assumed to %s: %s.\n" what (list (List.map name assumed))
     end;
-    let packing = packing sp p in
-    if packing <> [] then begin
-      Printf.printf "New memory inside a structure is not followed by the proofs: %s.\n"
-        (list (List.map name packing));
-      print_endline "          That it is never accessed after its release relies on the signatures."
+    (* Whether the proofs above also follow what they leave in structures. *)
+    let filling = packing sp p in
+    if filling <> [] then begin
+      let what = "leave new memory only where their signatures say" in
+      let assumed_to = fill_assumptions sp cl p in
+      let (followed, lost) = List.partition (followed_in sp cl p) filling in
+      let proved = List.filter (fun id -> not (List.mem id assumed_to)) followed in
+      if proved <> [] then
+        Printf.printf "Proved to %s%s: %s.\n" what
+          (if assumed_to = [] then "" else ", if the next ones do") (list (List.map name proved));
+      if assumed_to <> [] then
+        Printf.printf "Assumed to %s: %s.\n" what (list (List.map name assumed_to));
+      if lost <> [] then begin
+        Printf.printf "Could not be proved to %s, so the proofs do not follow this memory:\n" what;
+        lost |> List.map (fun id -> (name id,
+            if List.mem id assumed then ", not checked because of the failure above" else
+            match explain_filling sp cl p id with
+            | Some s -> ", because of: " ^ Show.stmt file.names s
+            | None -> "")) |> List.sort compare
+        |> List.iter (fun (x, why) -> Printf.printf "          %s%s\n" x why);
+        print_endline "          That it is never accessed after its release relies on the signatures."
+      end
     end in
   (* Whether they do what they promise. Some only do if a function that they are given
      releases its argument: [good] and [bad] are those that they are given in this file. *)

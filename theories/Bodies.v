@@ -2389,7 +2389,6 @@ Lemma new_inside: forall k, cont_new k ->
   end.
 Proof using KC. destruct 1; auto. destruct K; auto; contradiction. Qed.
 
-Definition nothing (b: block) : Prop := False.
 Definition nowhere (b: block) (x: Z) : Prop := False.
 
 (** A call. *)

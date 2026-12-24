@@ -117,6 +117,39 @@ Definition fades (L L': ledger) : Prop := forall r, (live (own L))!r <> None ->
 
 Definition fading {A} (m: M A) : Prop := forall L a L', m L = Ok (a, L') -> fades L L'.
 
+(** *** Handles of released resources
+
+  A function that updates a variable may leave the same memory there, for a new resource. Old copies of
+  the pointer then have a handle of a resource that has been released. They cannot be used, so
+  they do no harm. *)
+
+Definition stale (L: ledger) (h: handle) : Prop :=
+  exists r, res L h r /\ (live (own L))!r <> None /\ is_live (own L) r = false.
+
+Definition has (L: ledger) (h: handle) (r: resource) : Prop := res L h r \/ stale L h.
+
+Definition moves (L L': ledger) : Prop := keeps L L' /\ fades L L'.
+
+Lemma moves_refl: forall L, moves L L.
+Proof. split; [apply keeps_refl | unfold fades; auto]. Qed.
+
+Lemma stale_moves: forall L L' h, moves L L' -> stale L h -> stale L' h.
+Proof.
+  intros L L' h [K F] (r & R & N & D). destruct (F _ N) as (N' & D'). exists r. split; auto. split; auto.
+  destruct (is_live (own L') r); auto. rewrite D' in D; auto.
+Qed.
+
+Lemma has_moves: forall L L' h r, moves L L' -> has L h r -> has L' h r.
+Proof. intros L L' h r M [R | T]; [left; apply M; auto | right; eapply stale_moves; eauto]. Qed.
+
+(** A usable handle of a block is one of its resource. *)
+
+Lemma has_live: forall L h r r', has L h r -> res L h r' -> is_live (own L) r' = true -> res L h r.
+Proof.
+  intros L h r r' [R | (r2 & R & _ & D)] R' LV; auto.
+  rewrite (res_fun _ _ _ _ R R') in D. congruence.
+Qed.
+
 Lemma fades_refl: forall L, fades L L.
 Proof. unfold fades; auto. Qed.
 
@@ -345,6 +378,12 @@ Proof.
 - rewrite N in P. eapply derive_res; eauto. apply borrow_makes.
 Qed.
 
+Lemma acquire_res: forall L oh L', acquire L = Ok (oh, L') -> exists h, oh = Some h /\ res L' h h.
+Proof.
+  unfold acquire, emit; intros L oh L' A. destruct (ostep _ _) eqn:S; inv A. exists (next L). split; auto.
+  unfold res; simpl. step_inv S; simpl; rewrite PTree.gss; eexists; split; eauto.
+Qed.
+
 (** The result is a handle that acquired its resource only if the signature says so. *)
 
 Definition acquired (L: ledger) (h: handle) : bool :=
@@ -544,6 +583,42 @@ Definition honest_function (ge: genv) (fd: fundef) (sg: fsig) : Prop :=
   forall T P Nu k vargs m v m', is_call_cont k ->
     run_to ge k (Callstate fd vargs k m) (Returnstate v k m') ->
     well_called ge T P Nu fd sg vargs m -> respects_pointers T P Nu sg vargs m v m'.
+
+(** What a function must do for the memory that it leaves in a variable to be followed. New memory is pointed to
+  from that variable only: not from elsewhere in memory, not from a number in it, and not
+  from the returned value. This is about all functions that fill or update a variable, but only [Escape] uses it.
+  [Filling] proves it. *)
+
+Definition nothing (b: block) : Prop := False.
+
+Definition fills_only (ge: genv) (fd: fundef) (sg: fsig) : Prop :=
+  forall P Nu k vargs m v m', is_call_cont k ->
+    run_to ge k (Callstate fd vargs k m) (Returnstate v k m') ->
+    well_called ge nothing P Nu fd sg vargs m ->
+    (forall b' b, ptr_in m' b' b -> Mem.valid_block m b \/ target sg vargs b')
+    /\ (forall b o, v = Vptr b o -> Mem.valid_block m b)
+    /\ (forall b' b x, Nu b' x -> ptr_at m' b' b x -> Mem.valid_block m b).
+
+Lemma called_nothing: forall ge T P Nu fd sg vargs m,
+  well_called ge T P Nu fd sg vargs m -> well_called ge nothing P Nu fd sg vargs m.
+Proof.
+  intros * W. constructor; try (apply W; fail).
+- intros b' b I. destruct (co_memory _ _ _ _ _ _ _ _ W _ _ I) as (X & Y & _).
+  split; [auto | split; [auto | intros []]].
+- intros b [].
+- intros id b X. destruct (co_globals _ _ _ _ _ _ _ _ W _ _ X) as (Y & _ & Z).
+  split; [auto | split; [intros [] | auto]].
+- intros b' b x _ _ [].
+- intros. split; [intros [] | eapply (co_number _ _ _ _ _ _ _ _ W); eauto].
+Qed.
+
+(** The functions [pk] of the program that do. *)
+
+Definition packs (pk: ident -> bool) (sp: spec) (p: program) : Prop :=
+  forall id sg b fd, pk id = true -> sp!id = Some sg ->
+    Genv.find_symbol (globalenv p) id = Some b ->
+    Genv.find_funct_ptr (globalenv p) b = Some fd ->
+    fills_only (globalenv p) fd sg.
 
 (** The primitives of [p] respect their signatures as far as pointers go. *)
 
@@ -841,7 +916,7 @@ Definition value_ok (L: ledger) (B: block -> option resource) (H: homes) (m: mem
                     (v: val) (oh: option handle) : Prop :=
   forall b o, v = Vptr b o ->
     Mem.valid_block m b /\ ~ private H b
-    /\ forall r, B b = Some r -> exists h, oh = Some h /\ res L h r.
+    /\ forall r, B b = Some r -> exists h, oh = Some h /\ has L h r.
 
 (** The same for the variables of a function at depth [d]. *)
 
@@ -852,7 +927,7 @@ Record frame_ok (L: ledger) (B: block -> option resource) (H: homes) (m: mem)
     H b = Some (d, id, hidden_of sp f id)
     /\ (forall x, Mem.perm m b x Max Nonempty -> 0 <= x < sizeof ge ty)
     /\ forall b' r, ptr_in m b b' -> B b' = Some r ->
-        exists h, (pvars E)!id = Some h /\ res L h r;
+        exists h, (pvars E)!id = Some h /\ has L h r;
   f_places: forall id b ty x, e!id = Some (b, ty) ->
     (places H b x <-> hidden_of sp f id = true /\ numeric ge ty x)
 }.
@@ -877,18 +952,18 @@ Record unchanged (B: block -> option resource) (H: homes) (m: mem)
 }.
 
 Lemma value_moves: forall L B H m L' B' H' m' v oh,
-  value_ok L B H m v oh -> keeps L L' -> unchanged B H m B' H' m' ->
+  value_ok L B H m v oh -> moves L L' -> unchanged B H m B' H' m' ->
   value_ok L' B' H' m' v oh.
 Proof.
   intros * V KP U b o E. destruct (V b o E) as (V1 & V2 & V3).
   destruct (u_valid _ _ _ _ _ _ U b V1) as (U1 & U2 & U3).
   split; auto. split.
 - intros (d & id & X). apply V2. exists d, id. congruence.
-- intros r X. rewrite U2 in X. destruct (V3 r X) as (h & Y & Z). eauto.
+- intros r X. rewrite U2 in X. destruct (V3 r X) as (h & Y & Z). eauto using has_moves.
 Qed.
 
 Lemma frame_moves: forall K L B H m L' B' H' m' d f e le E,
-  world B H m K -> frame_ok L B H m d f e le E -> keeps L L' -> unchanged B H m B' H' m' ->
+  world B H m K -> frame_ok L B H m d f e le E -> moves L L' -> unchanged B H m B' H' m' ->
   (forall id b ty b' r, e!id = Some (b, ty) -> ptr_in m' b b' -> B' b' = Some r -> ptr_in m b b') ->
   frame_ok L' B' H' m' d f e le E.
 Proof.
@@ -902,14 +977,14 @@ Proof.
   + intros b' r P T. pose proof (S _ _ _ _ _ X P T) as P0.
     destruct (w_memory _ _ _ _ W _ _ P0) as (V' & _).
     destruct (u_valid _ _ _ _ _ _ U b' V') as (_ & U2' & _). rewrite U2' in T.
-    destruct (F3 _ _ P0 T) as (h & Y & Z). eauto.
+    destruct (F3 _ _ P0 T) as (h & Y & Z). eauto using has_moves.
 - intros id b ty x X. destruct (f_vars _ _ _ _ _ _ _ _ _ F _ _ _ X) as (F1 & _).
   rewrite (u_places _ _ _ _ _ _ U) by (eapply w_homes; eauto; congruence). eapply f_places; eauto.
 Qed.
 
 Lemma frames_move: forall K0 L B H m L' B' H' m' K fl,
   frames L B H m K fl ->
-  world B H m K0 -> keeps L L' -> unchanged B H m B' H' m' ->
+  world B H m K0 -> moves L L' -> unchanged B H m B' H' m' ->
   (forall b d id h b' r, H b = Some (d, id, h) -> (d < length fl)%nat ->
      ptr_in m' b b' -> B' b' = Some r -> ptr_in m b b') ->
   frames L' B' H' m' K fl.
@@ -981,7 +1056,7 @@ Qed.
 (** What a variable holds has a handle. *)
 
 Lemma holds_handle: forall q b r, holds e le m q b -> B b = Some r ->
-  exists h, lookup E q = Some h /\ res L h r.
+  exists h, lookup E q = Some h /\ has L h r.
 Proof.
   intros [id | id] b r HB X; simpl in *.
 - destruct HB as (o & Y). eapply f_temps in Y; eauto. destruct (Y _ _ eq_refl) as (_ & _ & Z); auto.
@@ -989,7 +1064,7 @@ Proof.
 Qed.
 
 Lemma roots_handle: forall a b r, unique E a -> from_roots e le m T (roots false a) b ->
-  B b = Some r -> exists h, handle_of E a = Some h /\ res L h r.
+  B b = Some r -> exists h, handle_of E a = Some h /\ has L h r.
 Proof.
   intros a b r U R X. destruct R as (q & I & HB). unfold T, tracked; congruence.
   destruct (holds_handle _ _ _ HB X) as (h & LK & RS). eauto.

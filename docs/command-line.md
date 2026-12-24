@@ -133,8 +133,8 @@ other copy. The limits:
 
 - Whether the function releases what it replaces is [proved separately](#updates), if the structure has one pointer, at its start,
   and otherwise only numbers. The tool lists the functions for which it is assumed.
-- After an `update`, `report_no_access` and `report_live_not_released` say nothing more about the memory that the
-  variable held before or holds now. That a pointer to an old item is not used follows from the signatures only.
+- After an `update`, `report_no_access` and `report_live_not_released` cover the memory that the
+  variable holds only if the function is [proved to leave no other pointer to it](#new-memory-in-structures).
 - The function may leave the release of the old memory to its own caller, as in `if (!grow(v, n, &old)) return 0; ... free(old);`.
   But `old` must be a local variable, whose address is passed, and `grow` must not leave the old pointer in `v`.
 - A function that uses the items after a call that may have moved them, as `vec_push` does, can be proved to use only
@@ -256,11 +256,32 @@ Assumed to keep no copies of pointers and release only what their signatures say
 - A structure that is passed as a whole, as in `push(&v, point)`, is read by the function. So its parameter is
   `borrow`, not `untracked`. If it is called `untracked`, the function is not proved to use only live memory, and a program that passes a structure
   with a tracked pointer in it is rejected.
-- **New memory inside a structure is not followed by the proofs**: the theorems learn where a new resource is from the pointer
-  that a function returns, and `vec_alloc` returns a structure. `vec_push` puts new memory in one. So `report_no_access` and `report_live_not_released` say
-  nothing about the items of that vector. That they are used correctly follows from the signatures only.
 
-Nothing else is assumed, says `report_no_access_assuming`.
+Nothing else is assumed, says `report_no_access_assuming`, except what the next section describes.
+
+#### New memory in structures
+
+A function like `vec_alloc` returns new memory inside a structure, and `vec_push` puts new memory in one. The proofs can follow
+this memory if nothing else points to it. The tool tries to prove that:
+
+```
+Proved to leave new memory only where their signatures say, if the next ones do: vec_reserve, vec_two, vec_with.
+Assumed to leave new memory only where their signatures say: realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          bad_global, because of: last = v.data;
+          bad_number, because of: v.len = v.data;
+          That it is never accessed after its release relies on the signatures.
+```
+
+- For the functions in the first line, `report_no_access`, `report_live_not_released`, `report_touches_only_live` and `report_no_leaks`
+  cover the memory that they leave in the structure, as they do for a pointer from `malloc`.
+- The **assumed** functions have no body in the file. If they allocate memory, the program may get a pointer to it only as their
+  signatures say. That includes `move`, since `realloc` may return new memory.
+- Functions that **could not be proved** are listed with a statement, if one is to blame. The verdict stays the same. Look at them: a second pointer
+  to the memory is one that the tool knows nothing about. Some are listed that do nothing wrong, such as
+  those that link several new blocks together. [How it is proved](milestone-1.md#new-memory-in-structures).
+
+#### How trusted functions use memory
 
 That is about what trusted functions do to the rest of the program. The tool also looks at how
 they use memory themselves:
@@ -352,7 +373,7 @@ nothing, so `if (p == NULL) return 1;` is not a leak. In detail:
 - A program that stops in another way, such as by calling `exit`, has promised nothing. Nor has one
   that runs forever.
 - A resource that a trusted function writes through `out` and calls `owned` is followed too, but
-  `report_no_leaks` does not mention it.
+  `report_no_leaks` mentions it only if the function is [proved to leave no other pointer to it](#new-memory-in-structures).
 - With `--functions-only`, there is no theorem, as for the verdicts.
 
 #### Leaks without trusting signatures

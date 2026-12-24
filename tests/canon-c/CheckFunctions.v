@@ -71,7 +71,7 @@ Qed.
 
 Definition releases_everything (p: program) : Prop :=
   forall s0 t v m, initial_state p s0 -> star loose_step (globalenv p) s0 t (Returnstate v Kstop m) ->
-  exists g L B, observed trusted p (Returnstate v Kstop m, g, L) B
+  exists g L B, observed returned_only trusted p (Returnstate v Kstop m, g, L) B
     /\ forall b r, B b = Some r -> released L r.
 
 Definition no_leaks_with (cl: list (ident * fsig)) (main: ident) : bool :=
@@ -82,15 +82,15 @@ Proof. vm_compute. reflexivity. Qed.
 
 Lemma no_leaks_releases: forall cl main,
   accepts_with cl main && no_leaks_with cl main = true ->
-  gives_back trusted (starting_at main prog) -> releases_everything (starting_at main prog).
+  gives_back returned_only trusted (starting_at main prog) -> releases_everything (starting_at main prog).
 Proof.
   intros cl main C GB s0 t v m I ST. apply andb_true_iff in C. destruct C as [C N].
-  destruct (runs_without_leaks _ _ _ C N GB _ _ _ _ I ST) as (g & L & B & G & O & _ & R).
+  destruct (runs_without_leaks _ _ _ _ C N GB _ _ _ _ I ST) as (g & L & B & G & O & _ & R).
   exists g, L, B. split; [eapply giving_observed; eauto | exact (R none_kept)].
 Qed.
 
 Theorem ok_functions_release_everything:
-  Forall (fun main => gives_back trusted (starting_at main prog) ->
+  Forall (fun main => gives_back returned_only trusted (starting_at main prog) ->
                       releases_everything (starting_at main prog))
     [ _ok_functions; _ok_wrap_borrow_drop; _ok_wrap_unwrap_free; _ok_borrowed_wrapper;
       _ok_write_in_loop; _ok_wrap_and_drop_in_loop ].

@@ -22,6 +22,33 @@ Definition ptr_in (m: mem) (b' b: block) : Prop :=
   exists o ofs q n, Mem.perm m b' o Cur Readable
     /\ ZMap.get o (Mem.mem_contents m)!!b' = Fragment (Vptr b ofs) q n.
 
+(** Memory holds finitely many pointers, so whether a block contains a pointer to another is decidable. *)
+
+Definition unindex (p: positive) : Z :=
+  match p with xH => Z0 | xO p => Zpos p | xI p => Zneg p end.
+
+Lemma unindex_index: forall x, unindex (ZIndexed.index x) = x.
+Proof. destruct x; auto. Qed.
+
+Lemma ptr_in_dec: forall m b' b, {ptr_in m b' b} + {~ ptr_in m b' b}.
+Proof.
+  intros m b' b. set (c := (Mem.mem_contents m) !! b').
+  set (here := fun o => Mem.perm m b' o Cur Readable /\ exists ofs q n, ZMap.get o c = Fragment (Vptr b ofs) q n).
+  assert (D: forall o, {here o} + {~ here o}).
+  { intros o. unfold here. destruct (Mem.perm_dec m b' o Cur Readable); [ | right; tauto].
+    destruct (ZMap.get o c) as [ | | [ | | | | | b1 o1] q n] eqn:G;
+    try (right; intros (_ & ? & ? & ? & X); discriminate).
+    destruct (eq_block b1 b); [left; subst; eauto | right; intros (_ & ? & ? & ? & X); congruence]. }
+  destruct (Exists_dec here (map (fun x => unindex (fst x)) (PTree.elements (snd c))) D) as [X | X].
+- left. apply Exists_exists in X. destruct X as (o & _ & P & ofs & q & n & G). exists o, ofs, q, n. auto.
+- right. intros (o & ofs & q & n & P & G). apply X. apply Exists_exists. exists o. split; [ | red; eauto].
+  apply in_map_iff.
+  assert (DF: fst c = Undef) by (apply Mem.contents_default).
+  fold c in G. unfold ZMap.get, PMap.get in G.
+  destruct ((snd c)!(ZIndexed.index o)) as [w | ] eqn:Q; [ | congruence].
+  exists (ZIndexed.index o, w). split; [apply unindex_index | apply PTree.elements_correct; auto].
+Defined.
+
 Definition confined (T P: block -> Prop) (m: mem) : Prop :=
   forall b' b, ptr_in m b' b -> Mem.valid_block m b /\ ~ P b /\ (T b -> P b').
 

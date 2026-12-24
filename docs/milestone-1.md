@@ -106,12 +106,13 @@ described next can prove it.
 
 Limits:
 
-- **A new resource is related to a block only if it is the primitive's return value.** If it is
-  delivered in a structure, as `trust f(out) -> owned` says, the theorems do not cover its
-  memory. Theorem A still does cover its handles.
-- **After a function that changes what a variable owns,** such as `vec_push`, the theorems say nothing more about the memory
-  that the variable held before or holds now. For the ledger, the function releases the old resource and puts a new one into
-  the variable. If the memory did not move, the new resource has the old memory. The theorems still apply to all other resources, and
+- **A new resource that is delivered in a structure,** as `trust f(out) -> owned` says, is related to its block only if
+  nothing else points to it: see [New memory in structures](#new-memory-in-structures). For other functions, the theorems do not cover
+  its memory. Theorem A still does cover its handles.
+- **After a function that changes what a variable owns,** such as `vec_push`, the same condition applies. For the ledger, the function releases
+  the old resource and puts a new one into the variable. If the memory did not move, the new resource has the old memory. If the function
+  meets the condition, the theorems follow the new resource in both cases. If not, they say nothing more about the memory
+  that the variable held before or holds now. They still apply to all other resources, and
   the soundness theorem and the one about leaks apply as before.
 - **An allocator that hands out the same memory again is not honest,** because blocks of
   memory have to be new. This concerns pools and arenas.
@@ -166,8 +167,8 @@ This pass is strict. After a release it lets a function access only its own vari
 ones, and the variable that held what was released, as in `free(o->ptr); o->ptr = NULL;`.
 
 The check cannot prove a function that returns a pointer to a new resource: that has to be
-a claim, checked by the first checker. It can prove a constructor that returns a structure, but only that it is honest: the
-theorems about memory do not follow the new resource, because no pointer is returned from which its block could be learned.
+a claim, checked by the first checker. It can prove that a constructor that returns a structure is honest. Whether the
+theorems about memory follow the new resource is the subject of [New memory in structures](#new-memory-in-structures).
 
 **Containers.** [`containers.c`](../tests/cli/containers.c) has the functions of a small vector, right and wrong. What they needed:
 
@@ -186,8 +187,8 @@ theorems about memory do not follow the new resource, because no pointer is retu
   assume nothing about the arguments, so `&local` can be passed.
 
 - *Moving the memory.* After a function with `update`, the variable may hold new memory, or what it held before if nothing had
-  to move. Which one it is depends on the run, so the proofs do not say: `Escape.v` _forgets_ the resource at the call, and
-  the theorems say nothing more about its block. What is proved is that the old block is nowhere else. `realloc` has no body, so that it returns its
+  to move. Which one it is depends on the run, so this pass does not say: unless the function is
+  [followed](#new-memory-in-structures), `Escape.v` _forgets_ the resource at the call. What is proved is that the old block is nowhere else. `realloc` has no body, so that it returns its
   argument or releases it is an assumption.
 
   The second pass must show that the function itself uses only the new items. After such a call, it remembers
@@ -215,6 +216,42 @@ theorems about memory do not follow the new resource, because no pointer is retu
   as after `*old = NULL`, or that the fields of `t` have been overwritten by a new pointer. Memory from `malloc` that the function
   has just allocated is not tracked by its callers.
   [`detached.c`](../tests/cli/detached.c) has such functions, right and wrong.
+
+#### New memory in structures
+
+When `malloc` returns, `Escape.v` learns the block of the new resource from the returned pointer. A constructor like `vec_with(8)` returns
+a structure instead, and `push` leaves new memory in one. `Escape.v` can then learn the block from the variable: whatever new block it
+points to belongs to the new resource. That is right only if nothing else points to such a block. In
+
+```c
+vec bad(size_t n) { vec v = { 0 }; v.data = malloc(n); last = v.data; return v; }
+```
+
+the global variable `last` does, and that could be used after the vector was freed.
+
+[`Filling.v`](../theories/Filling.v) proves the condition from the body, with a check that runs next to the first one. When the
+function returns, memory that is new since it was called may be pointed to
+
+- from the variables that its signature lets it fill, but not from a number in them;
+- by the returned pointer, if the signature says `owned` or `move`, or says nothing about a pointer that is returned, as for helpers;
+- from nowhere else.
+
+For each variable of the function, the check says whether it may hold such a pointer, and refuses to store one anywhere else.
+`fills_packs` puts this together with the first pass. `Escape.v`, `Leaks.v` and `Inside.v`
+take the set of functions for which it holds as a parameter, and their theorems follow what these leave behind.
+After `push`, the new resource gets the new blocks that the variable points to, and the block of the
+old resource if the variable still points to that.
+
+What limits it:
+
+- *Functions without a body are assumed to do the same,* `realloc` for example. Here, `realloc` may return
+  new memory or its argument. For `fprintf`, the assumption says that it leaves no pointer to new memory in the program's memory. A buffer that a C library allocates for
+  a stream counts as part of the library, not of the memory of the program.
+- *New memory that points to other new memory,* as in a linked list, is refused: storing a new pointer
+  on the heap is one of the stores that the check does not allow.
+- *A function that only a claim describes* needs none of this: the monitor sees what it allocates.
+
+[`filling.c`](../tests/cli/filling.c) has functions that meet the condition, and some that do not.
 
 #### Promises
 

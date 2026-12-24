@@ -6,7 +6,7 @@
 
 From compcert Require Import Coqlib Maps Errors AST Values Globalenvs Smallstep Ctypes Clight.
 From Verown Require Import Loose.
-From Verown Require Import Ownership ClightMonitor Contract Checker Frames Escape Bodies Inside Trust Leaks.
+From Verown Require Import Ownership ClightMonitor Contract Checker Frames Escape Bodies Filling Inside Trust Leaks.
 From Verown Require Promises.
 
 Inductive verdict : Type :=
@@ -121,26 +121,30 @@ Proof. intros. apply (check_sound cl). apply report_checks; auto. Qed.
 (** With [honest] primitives, an accepted program does not access the memory of a
   released resource: see [Escape]. *)
 
-Theorem report_no_access: forall sp cl p f s k e le m E fl al rs L B b r,
-  accepted (report sp cl p) = true -> honest sp p ->
-  observed sp p (State f s k e le m, mk_ghost (Followed E) fl al rs, L) B ->
+Theorem report_no_access: forall pk sp cl p f s k e le m E fl al rs L B b r,
+  accepted (report sp cl p) = true -> honest sp p -> packs pk sp p ->
+  observed pk sp p (State f s k e le m, mk_ghost (Followed E) fl al rs, L) B ->
   accesses (globalenv p) (State f s k e le m) b ->
   B b = Some r ->
   is_live (own L) r = true.
 Proof. intros. eapply no_access_after_release with (cl := cl); eauto using report_checks. Qed.
 
 (** What the tool prints about trusted functions: it lists [assumptions], and nothing else is
-  assumed about what these functions do with pointers. *)
+  assumed about what these functions do with pointers. Resources that the functions of [followed_in] leave in a
+  variable are included. For this the tool also lists [fill_assumptions]: functions without a definition, whose
+  new memory is assumed to be pointed to only from where their signatures say. *)
 
 Theorem report_no_access_assuming: forall sp cl p f s k e le m E fl al rs L B b r,
   accepted (report sp cl p) = true ->
   (forall id fd sg, In (id, sg) (assumptions sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
      honest_function (globalenv p) fd sg) ->
-  observed sp p (State f s k e le m, mk_ghost (Followed E) fl al rs, L) B ->
+  (forall id fd x, In id (fill_assumptions sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
+     trust_table sp cl p id = Some x -> filling_function (globalenv p) fd x) ->
+  observed (followed_in sp cl p) sp p (State f s k e le m, mk_ghost (Followed E) fl al rs, L) B ->
   accesses (globalenv p) (State f s k e le m) b ->
   B b = Some r ->
   is_live (own L) r = true.
-Proof. intros. eapply report_no_access; eauto. eapply trust_sound; eauto. Qed.
+Proof. intros. eapply report_no_access; eauto using followed_packs. eapply trust_sound; eauto. Qed.
 
 (** In between, a resource that is live in the ledger is not released, by any function. *)
 
@@ -148,14 +152,16 @@ Theorem report_live_not_released: forall sp cl p,
   accepted (report sp cl p) = true ->
   (forall id fd sg, In (id, sg) (assumptions sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
      honest_function (globalenv p) fd sg) ->
+  (forall id fd x, In id (fill_assumptions sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
+     trust_table sp cl p id = Some x -> filling_function (globalenv p) fd x) ->
   forall f s k e le m E fl al rs L B f' s' k' e' le' m' E' fl' al' rs' L' B' b r,
   let ms := (State f s k e le m, mk_ghost (Followed E) fl al rs, L) in
   let ms' := (State f' s' k' e' le' m', mk_ghost (Followed E') fl' al' rs', L') in
-  observed sp p ms B -> later sp p ms B ms' B' ->
+  observed (followed_in sp cl p) sp p ms B -> later (followed_in sp cl p) sp p ms B ms' B' ->
   B b = Some r -> is_live (own L') r = true ->
   forall x kd q, Memory.Mem.perm m b x kd q -> Memory.Mem.perm m' b x kd q.
 Proof.
-  intros sp cl p A H. intros. eapply live_not_released with (cl := cl); eauto using report_checks.
+  intros sp cl p A H F. intros. eapply live_not_released with (cl := cl); eauto using report_checks, followed_packs.
   eapply trust_sound; eauto.
 Qed.
 
@@ -172,16 +178,19 @@ Theorem report_touches_only_live: forall sp cl p,
      trust_table sp cl p id = Some x -> careful_function (trust_table sp cl p) p fd x) ->
   (forall id fd x, In id (unsettled_in sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
      trust_table sp cl p id = Some x -> settled_function p fd x) ->
+  (forall id fd x, In id (fill_assumptions sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
+     trust_table sp cl p id = Some x -> filling_function (globalenv p) fd x) ->
   forall f optid a al k e le m E fl al0 rs L B sg t fd vargs s b r,
   let k' := Kcall optid f e le k in
-  observed sp p (State f (Scall optid a al) k e le m, mk_ghost (Followed E) fl al0 rs, L) B ->
+  observed (followed_in sp cl p) sp p (State f (Scall optid a al) k e le m, mk_ghost (Followed E) fl al0 rs, L) B ->
   callee sp e a = Some sg ->
   loose_step (globalenv p) (State f (Scall optid a al) k e le m) t (Callstate fd vargs k' m) ->
   run_to (globalenv p) k' (Callstate fd vargs k' m) s ->
   touches (trust_table sp cl p) p s b -> B b = Some r ->
   is_live (own L) r = true /\ kept m (mem_of s) b.
 Proof.
-  intros sp cl p A H C SE. intros. eapply touches_only_live with (cl := cl); eauto using report_checks.
+  intros sp cl p A H C SE F. intros.
+  eapply touches_only_live with (cl := cl); eauto using report_checks, followed_packs.
   - eapply trust_sound; eauto.
   - eapply trust_careful; eauto.
 Qed.
@@ -232,9 +241,9 @@ Definition updating (sp: spec) (p: program) : list ident :=
                   (PTree.elements sp)).
 
 (** The trusted functions of the program that leave something new inside a structure. The theorems
-  learn where a new resource is from the pointer that is returned, and here there is none. So
-  [report_no_access], [report_live_not_released] and [report_touches_only_live] say nothing about
-  these resources. *)
+  learn where a new resource is from the pointer that is returned, or, for the functions of [followed_in], from the
+  variable that they fill. For the others, [report_no_access], [report_live_not_released] and
+  [report_touches_only_live] say nothing about these resources. *)
 
 Definition packing (sp: spec) (p: program) : list ident :=
   map fst (filter (fun x => match sig_result (snd x), sig_out (snd x), (prog_defmap p)!(fst x) with
@@ -271,13 +280,14 @@ Proof.
 Qed.
 
 (** An accepted program in which the tool finds no leak: whenever [main] returns, the
-  resource of every block that a trusted function returned as a new resource has been
-  released, or given to a trusted function whose signature does not say that it comes back. *)
+  resource of every block that a trusted function returned as a new resource, or that one of [followed_in]
+  left in a variable, has been released, or given to a trusted function whose signature does not say that it comes back. *)
 
 Theorem report_no_leaks: forall sp cl p,
-  accepted (report sp cl p) = true -> leak_free (find_leaks sp cl p) = true -> gives_back sp p ->
+  accepted (report sp cl p) = true -> leak_free (find_leaks sp cl p) = true ->
+  gives_back (followed_in sp cl p) sp p ->
   forall s0 t v m, initial_state p s0 -> star loose_step (globalenv p) s0 t (Returnstate v Kstop m) ->
-  exists g L B G, observed_giving sp p (Returnstate v Kstop m, g, L) B G
+  exists g L B G, observed_giving (followed_in sp cl p) sp p (Returnstate v Kstop m, g, L) B G
     /\ (forall b r, B b = Some r -> released L r \/ G r)
     /\ (keepers sp = nil -> forall b r, B b = Some r -> released L r).
 Proof.

@@ -76,6 +76,9 @@ done
 for f in ok_copy bad_order bad_even bad_failed ok_failed; do
   run --entry $f tests/cli/comparing.v $std tests/cli/comparing.sig
 done
+for f in ok_main bad_after_free bad_after_reserve; do
+  run --entry $f tests/cli/filling.v $std tests/cli/filling.sig
+done
 
 # Calls through function pointers.
 for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/pointers.c); do

@@ -20,7 +20,7 @@ Set Extraction Output Directory "build".
 Extraction "core.ml"
   (* the tool *)
   report judge_claims all_good accepted program_of assumptions explain careless_in explain_inside
-  unsettled_in either_in
+  unsettled_in either_in followed_in fill_assumptions explain_filling
   find_leaks leak_free promising keepers delivery passed_in
   all_freed other_sources updating renewed_in movers_in packing fits_result judge_claim is_good leaks_of_claim mk_fsig through
   (* constants *)

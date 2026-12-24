@@ -106,7 +106,8 @@ not carry over to compiled code.
 - [x] Proof that functions like `push` and `append` release the old memory of a container that they replace
 - [x] The same for functions that append from a pointer, such as `dynvec_int_extend`
 - [x] Proofs that cover code that compares pointers as numbers, which CompCert's semantics gives no meaning
-- [ ] The same for code that turns a number that it computed from an address back into a pointer
+- [x] Proofs that follow new memory that a function puts inside a structure, as constructors and `push` do
+- [ ] Proofs that cover code that turns a number that it computed from an address back into a pointer
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs
@@ -129,12 +130,13 @@ This is expected to take years, not months.
 | [`Escape.v`](theories/Escape.v) | Proof that no pointer to a tracked resource escapes, so that no accepted program accesses the memory of a released one |
 | [`Primitives.v`](theories/Primitives.v) | Proof that `malloc` and `free` meet the assumption that `Escape.v` makes |
 | [`Runs.v`](theories/Runs.v), [`Bodies.v`](theories/Bodies.v) | A check of the bodies of trusted functions, and the proof that those it accepts keep no copies of tracked pointers and release only what their signatures say |
+| [`Filling.v`](theories/Filling.v) | A check of the functions that leave new memory in a structure, and the proof that for those it accepts, nothing else points to it |
 | [`Known.v`](theories/Known.v), [`Inside.v`](theories/Inside.v) | A second check of these bodies, that follows the order of statements, and the proof that those it accepts access a resource only if it is given to them to use, and not after releasing it |
 | [`Promises.v`](theories/Promises.v) | A third check of these bodies, for what they must do, and the proof that those it accepts release, return or store the pointer they take, as promised |
 | [`Reach.v`](theories/Reach.v) | Proof that a call does not change a variable whose address it was not given |
 | [`Freed.v`](theories/Freed.v) | A check that follows memory instead of signatures, and the proof that when an accepted program returns, `free` has taken back everything that `malloc` returned |
 | [`Updates.v`](theories/Updates.v), [`Renewals.v`](theories/Renewals.v) | A check of the functions that replace the memory of a structure, and the proof that those it accepts release the old memory or leave it in the structure |
-| [`Trust.v`](theories/Trust.v) | Runs both checks for a whole program, and lists what is still assumed |
+| [`Trust.v`](theories/Trust.v) | Runs these checks for a whole program, and lists what is still assumed |
 | [`Leaks.v`](theories/Leaks.v) | A separate check for resources that are never released, and the proof that an accepted program without a report has released everything when `main` returns |
 | [`Tool.v`](theories/Tool.v) | What the command-line tool computes, and the proof that its verdict is sound |
 | [`cli/`](cli) | The extraction to OCaml, and the file readers and printer around the checker |

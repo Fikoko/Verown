@@ -70,6 +70,10 @@ tool reports it. It also reports the leak when `fclose` is removed.
   functions of `dynstring`, and for all 10 of `dynvec`. A `vec`
   never moves its items. For `realloc` it is assumed that, if the result is not `NULL`, it is the old pointer or the old memory has been released.
   [More about this](command-line.md#updates).
+- New memory that a container function puts into the container is followed by the proofs if the function keeps no other pointer to it. This is
+  proved for all of them that do so: 2 of `vec`, 14 of `dynvec` and 9 of `dynstring`. So for these containers, too, the theorems say that the items
+  are never accessed after their memory was released. For `realloc`, `fprintf` and other functions without a body, it is assumed that they keep no pointer
+  to new memory, either. [More about this](command-line.md#new-memory-in-structures).
 - **Comparing pointers as numbers.** CompCert's semantics gives no meaning to
   `(uintptr_t)a <= (uintptr_t)b`, and its runs end there. Canon-C does this in `mem_regions_overlap`, which
   `mem_copy` calls to check its arguments, and in `dynvec_int_extend`. The theorems are about runs that go on, with

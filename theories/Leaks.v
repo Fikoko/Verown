@@ -533,6 +533,12 @@ Proof.
   step_inv S. simpl. apply PTree.gss.
 Qed.
 
+Lemma acquire_owner: forall L oh L', acquire L = Ok (oh, L') -> exists h, oh = Some h /\ owner L' h h.
+Proof.
+  unfold acquire, emit; intros L oh L' A. destruct (ostep _ _) eqn:S; inv A. exists (next L). split; auto.
+  unfold owner; simpl. step_inv S; simpl; apply PTree.gss.
+Qed.
+
 (** ** Resources given to trusted functions for good *)
 
 (** In the state [ms], a call gives [r] to a primitive whose signature does not say that it
@@ -549,31 +555,31 @@ Inductive handed (sp: spec) : mstate -> resource -> Prop :=
 
 (** Like [observed], where [G] collects these resources. *)
 
-Inductive observed_giving (sp: spec) (p: program) :
-    mstate -> (block -> option resource) -> (resource -> Prop) -> Prop :=
+Inductive observed_giving (pk: ident -> bool) (sp: spec) (p: program) :
+    mstate -> seen -> (resource -> Prop) -> Prop :=
   | giving_start: forall s, initial_state p s ->
-      observed_giving sp p (s, ghost_init, ledger_init) (fun _ => None) (fun _ => False)
+      observed_giving pk sp p (s, ghost_init, ledger_init) unseen (fun _ => False)
   | giving_step: forall ms B G t ms',
-      observed_giving sp p ms B G -> mstep sp (globalenv p) ms t ms' ->
-      observed_giving sp p ms' (learn sp ms B) (fun r => G r \/ handed sp ms r).
+      observed_giving pk sp p ms B G -> mstep sp (globalenv p) ms t ms' ->
+      observed_giving pk sp p ms' (learn pk sp ms B) (fun r => G r \/ handed sp ms r).
 
-Lemma observed_gives: forall sp p ms B, observed sp p ms B ->
-  exists G, observed_giving sp p ms B G.
+Lemma observed_gives: forall pk sp p ms B, observed pk sp p ms B ->
+  exists G, observed_giving pk sp p ms B G.
 Proof.
   induction 1. eexists; constructor; auto.
   destruct IHobserved as (G & O). eexists; econstructor; eauto.
 Qed.
 
-Lemma giving_observed: forall sp p ms B G, observed_giving sp p ms B G -> observed sp p ms B.
+Lemma giving_observed: forall pk sp p ms B G, observed_giving pk sp p ms B G -> observed pk sp p ms B.
 Proof. induction 1; econstructor; eauto. Qed.
 
 (** What is assumed of trusted functions: one that returns a pointer that owns a resource
   returns the pointer of that resource, and not, say, [NULL]. For a new resource there is
   nothing to assume, since its pointer is whatever is returned. *)
 
-Definition gives_back (sp: spec) (p: program) : Prop :=
+Definition gives_back (pk: ident -> bool) (sp: spec) (p: program) : Prop :=
   forall v k m h E fl al rs L B b r,
-    observed sp p (Returnstate v k m, mk_ghost (Primitive (Some h)) (Followed E :: fl) al rs, L) B ->
+    observed pk sp p (Returnstate v k m, mk_ghost (Primitive (Some h)) (Followed E :: fl) al rs, L) B ->
     owner L h r -> B b = Some r -> exists o, v = Vptr b o.
 
 Lemma call_owner: forall E sg a al L y L' h r,
@@ -1046,7 +1052,8 @@ Section SOUNDNESS.
 Variables (sp cl: spec) (p: program).
 Hypothesis CK: check cl sp p = true.
 Hypothesis NL: no_leaks sp cl p = true.
-Hypothesis GB: gives_back sp p.
+Variable pk: ident -> bool.
+Hypothesis GB: gives_back pk sp p.
 
 Definition setting_of (f: function) (e: env) (own: bool) : setting :=
   mk_setting max_iterations sp cl (pointed cl p) e own (fn_return f).
@@ -1162,7 +1169,12 @@ Definition accounted (L: ledger) (B: block -> option resource) (G: resource -> P
                      (X: handle -> block -> Prop) : Prop :=
   forall b r, B b = Some r -> released L r \/ G r \/ exists h, owner L h r /\ X h b.
 
-Inductive in_primitive (L: ledger) (B: block -> option resource) (G: resource -> Prop) :
+(** While a variable is being filled, it already has what it will hold, whichever blocks that is. *)
+
+Definition arriving (L: ledger) (FL: option fill) (E: penv) (X: handle -> block -> Prop) : Prop :=
+  forall id b nb h, FL = Some (id, b, nb) -> (pvars E)!id = Some h -> owner L h h /\ forall c, X h c.
+
+Inductive in_primitive (L: ledger) (B: seen) (G: resource -> Prop) :
     cont -> list frame -> Prop :=
   | in_first: forall optid f e0 e le k r0 E fl own own' W K Kb Kc s D,
       agree e0 e -> callers_owe own' (call_cont k) fl W ->
@@ -1170,12 +1182,13 @@ Inductive in_primitive (L: ledger) (B: block -> option resource) (G: resource ->
       receive optid own s D K = Fine ->
       (forall h r, r0 = Some h -> owner L h r -> own = true) ->
       accounted L B G (fun h b => somewhere ((E, le, D) :: W) h b \/ r0 = Some h) ->
+      arriving L (filling B) E (somewhere ((E, le, D) :: W)) ->
       in_primitive L B G (Kcall optid f e le k) (Primitive r0 :: Followed E :: fl)
   | in_nested: forall optid f e le k r fl,
       in_primitive L B G (call_cont k) (Primitive r :: fl) ->
       in_primitive L B G (Kcall optid f e le k) (Primitive None :: Primitive r :: fl).
 
-Inductive settled (B: block -> option resource) (G: resource -> Prop) : mstate -> Prop :=
+Inductive settled (B: seen) (G: resource -> Prop) : mstate -> Prop :=
   | settled_body: forall f s k e0 e le m E fl al rs L own W d qk K Kb Kc D,
       agree e0 e -> callers_owe own (call_cont k) fl W ->
       proceeds (setting_of f e0 own) k K Kb Kc ->
@@ -1327,7 +1340,7 @@ Qed.
 
 (** The result of a call arrives in the calling function. *)
 
-Lemma settled_after_call: forall B G f e0 e optid le k m E fl al rs L own own' W K Kb Kc s D oh v,
+Lemma settled_after_call: forall (B: seen) G f e0 e optid le k m E fl al rs L own own' W K Kb Kc s D oh v,
   agree e0 e -> callers_owe own' (call_cont k) fl W ->
   proceeds (setting_of f e0 own') k K Kb Kc ->
   receive optid own s D K = Fine ->
@@ -1345,9 +1358,9 @@ Unshelve. all: exact true.
 Qed.
 
 Lemma settled_step: forall B G ms t ms',
-  observed sp p ms B -> good max_iterations sp cl p ms ->
+  observed pk sp p ms B -> good max_iterations sp cl p ms ->
   settled B G ms -> mstep sp (globalenv p) ms t ms' ->
-  settled (learn sp ms B) (fun r => G r \/ handed sp ms r) ms'.
+  settled (learn pk sp ms B) (fun r => G r \/ handed sp ms r) ms'.
 Proof.
   intros * OB GD ST S. inv S.
   match goal with X: loose_step _ _ _ _ |- _ => rename X into STEP end.
@@ -1386,8 +1399,11 @@ Proof.
     destruct (callee sp e0 a) as [sg | ] eqn:CE.
     * (* to a primitive *)
       rewrite (agree_callee _ _ _ _ AG) in CE. rewrite CE.
-      set (B1 := forget sg E al0 L B). assert (FL: forall b r, B1 b = Some r -> B b = Some r)
-        by (intros b r; apply forget_less).
+      set (B1 := match filled_var pk sg e a al0 with
+                 | Some (id, b) => mk_seen B (Some (id, b, Memory.Mem.nextblock m))
+                 | None => mk_seen (forget sg E al0 L B) None end).
+      assert (FL: forall b r, B1 b = Some r -> B b = Some r).
+      { intros b r. unfold B1. destruct (filled_var _ _ _ _ _) as [[] | ]; [auto | apply forget_less]. }
       destruct (call_effect E sg a al0 L) as [[y L1] | v0] eqn:CF.
       2: { exfalso. simpl in GS. rewrite CE in GS. unfold call_effect, bind in *.
            destruct (use_places _ _ L) as [[? ?] | ]; try discriminate.
@@ -1419,12 +1435,24 @@ Proof.
              assert (WK': receive optid false (Scall optid a al0) (pay (sig_params sg) al0 D) K = Fine
                           /\ forall n, sig_result sg <> RMoveOf n)
                by (destruct (sig_result sg); [ | | discriminate | ]; split; auto; intros; discriminate).
-             destruct WK' as [WK' NM]. eapply in_first; eauto. discriminate.
+             assert (NF: filling B1 = None).
+             { unfold B1, filled_var. destruct a; auto. rewrite SO. destruct (sig_result sg); auto.
+               destruct (pk i0); auto. rewrite OV. auto. }
+             destruct WK' as [WK' NM]. eapply in_first; eauto; [discriminate | | unfold arriving; intros; congruence].
              eapply accounted_imp; [exact AC' | auto | ]. intros h b [X | (GN & NO & _)]; [left; exact X | ].
              exfalso. unfold gains in GN. destruct (sig_result sg); try discriminate; congruence. }
         rewrite (agree_out_var _ _ _ _ AG) in OV.
         apply held_after_fine in WK. unfold deliver. rewrite SO, OV. simpl.
-        eapply in_first; eauto. discriminate.
+        eapply in_first; eauto; [discriminate | | ].
+        2: { intros id0 b nb h X Y. unfold B1, filled_var in X.
+             destruct a; try discriminate X. rewrite SO in X. destruct (sig_result sg) eqn:SR; try discriminate X.
+             destruct (pk i0); [ | discriminate X]. rewrite OV in X. destruct (e!id) as [[b1 ty1] | ]; [ | discriminate X].
+             inv X. unfold call_effect, bind in CF.
+             destruct (use_places _ _ L) as [[? ?] | ]; try discriminate CF.
+             destruct (pass _ _ _) as [[? L3] | ]; try discriminate CF. rewrite SR in CF. simpl in CF.
+             destruct (acquire_owner _ _ _ CF) as (h1 & -> & OW). simpl in Y. rewrite PTree.gss in Y. inv Y.
+             split; auto. intros c. unfold gains. rewrite SR. apply somewhere_head. eexists; split; [left; reflexivity | ].
+             intros q [<- | []]. apply held_var_new. }
         eapply accounted_imp; [exact AC' | auto | ]. intros h b [X | (GN & _ & ->)]; left.
         - eapply somewhere_here; [ | exact X]. intros M.
           assert (M': meets (set_var id y E) le (without (PVar id) (pay (sig_params sg) al0 D)) h b).
@@ -1435,7 +1463,9 @@ Proof.
           intros q [<- | []]. apply held_var_new. }
       { unfold deliver. rewrite SO. simpl. eapply in_first; eauto.
         - intros h r -> O. eapply result_owner; eauto.
-        - eapply accounted_imp; [exact AC' | auto | ]. intros h b [X | (_ & _ & X)]; auto. }
+        - eapply accounted_imp; [exact AC' | auto | ]. intros h b [X | (_ & _ & X)]; auto.
+        - intros id0 b nb h X. exfalso. unfold B1, filled_var in X.
+          destruct a; try discriminate X. rewrite SO in X. discriminate X. }
     * (* to a function with a claim *)
       rewrite (agree_callee _ _ _ _ AG) in CE. rewrite CE.
       assert (CALL: exists fc sg, fd = Internal fc
@@ -1575,7 +1605,7 @@ Proof.
 - (* inside a primitive *)
   match goal with X: in_primitive _ _ _ _ _ |- _ => rename X into N end.
   assert (SAME: L' = L) by (inv GS; auto). subst L'.
-  assert (NOT: (forall v k m, s <> Returnstate v k m) -> learn sp (s, mk_ghost (Primitive r) fl al rs, L) B = B).
+  assert (NOT: (forall v k m, s <> Returnstate v k m) -> learn pk sp (s, mk_ghost (Primitive r) fl al rs, L) B = B).
   { intros X. destruct s as [f0 s0 k0 e0 le0 m0 | | ]; [destruct s0; auto | auto | exfalso; eapply X; reflexivity]. }
   pose proof STEP as STEP'.
   inv_loose STEP; try (match goal with X: _ \/ _ |- _ => destruct X; subst end);
@@ -1604,6 +1634,15 @@ Proof.
              \/ (own = true /\ r = Some h /\ exists o, v = Vptr b o))).
       { intros b r0 X. destruct (AC _ _ X) as [Y | [Y | (h & Y1 & [Y2 | ->])]]; eauto 6.
         right; right. exists h; split; auto. right. split; eauto. }
+      match goal with X: arriving _ _ _ _ |- _ => rename X into ARV end.
+      destruct (filling B) as [[[id1 b1] nb1] | ] eqn:FB.
+      { simpl. destruct ((pvars E)!id1) as [h1 | ] eqn:PV; [ | exact OLD].
+        destruct (ARV _ _ _ _ eq_refl PV) as [OW1 SW1].
+        assert (NEW: forall c, exists h, owner L h h1 /\ (somewhere ((E, le, D) :: W) h c
+             \/ (own = true /\ r = Some h /\ exists o, v = Vptr c o))) by (intros c; exists h1; auto).
+        intros c r0 X. simpl in X. unfold relabel in X.
+        destruct (ptr_in_dec _ _ _); [ | apply OLD; exact X].
+        destruct (plt _ _); [destruct (B c); [ | discriminate X] | ]; inv X; right; right; auto. }
       intros b r0 X. simpl in X. unfold learned in X.
       destruct v; try (apply OLD; exact X). destruct r as [h | ]; try (apply OLD; exact X).
       destruct (acquired L h) eqn:AQ; try (apply OLD; exact X).
@@ -1612,12 +1651,11 @@ Proof.
       apply proj_sumbool_true in AQ. subst r1.
       right; right. exists r0; split; auto. right. split; [ | eauto].
       eapply OW; [reflexivity | exact H0].
-    * replace (learned L None v B) with B by (destruct v; auto).
-      apply settled_primitive; simpl. eapply in_primitive_more; eauto.
+    * apply settled_primitive; simpl. eapply in_primitive_more; eauto.
 Unshelve. all: exact true.
 Qed.
 
-Lemma giving_settled: forall ms B G, observed_giving sp p ms B G ->
+Lemma giving_settled: forall ms B G, observed_giving pk sp p ms B G ->
   good max_iterations sp cl p ms /\ settled B G ms.
 Proof.
   pose proof CK as CK'. unfold check in CK'. apply andb_true_iff in CK'. destruct CK' as [CL CM].
@@ -1646,7 +1684,7 @@ Qed.
   resource has been released, or given to a primitive that keeps it. *)
 
 Theorem nothing_leaks: forall v m g L B G b r,
-  observed_giving sp p (Returnstate v Kstop m, g, L) B G -> B b = Some r ->
+  observed_giving pk sp p (Returnstate v Kstop m, g, L) B G -> B b = Some r ->
   released L r \/ G r.
 Proof.
   intros * O X. destruct (giving_settled _ _ _ O) as [_ ST]. inv ST.
@@ -1693,7 +1731,7 @@ Proof.
   intros Z. rewrite Z in Y. contradiction.
 Qed.
 
-Lemma nothing_given: forall sp p ms B G, observed_giving sp p ms B G -> keepers sp = nil ->
+Lemma nothing_given: forall pk sp p ms B G, observed_giving pk sp p ms B G -> keepers sp = nil ->
   forall r, ~ G r.
 Proof.
   induction 1; intros K r; auto. intros [X | X]; [eapply IHobserved_giving; eauto | ].
@@ -1703,16 +1741,16 @@ Qed.
 (** The same for the program's own executions: each one that returns from [main] is observed,
   and has released everything if there are no such trusted functions. *)
 
-Theorem runs_without_leaks: forall sp cl p,
-  check cl sp p = true -> no_leaks sp cl p = true -> gives_back sp p ->
+Theorem runs_without_leaks: forall pk sp cl p,
+  check cl sp p = true -> no_leaks sp cl p = true -> gives_back pk sp p ->
   forall s0 t v m, initial_state p s0 -> star loose_step (globalenv p) s0 t (Returnstate v Kstop m) ->
-  exists g L B G, observed_giving sp p (Returnstate v Kstop m, g, L) B G
+  exists g L B G, observed_giving pk sp p (Returnstate v Kstop m, g, L) B G
     /\ (forall b r, B b = Some r -> released L r \/ G r)
     /\ (keepers sp = nil -> forall b r, B b = Some r -> released L r).
 Proof.
   intros * CK NL GB * I ST.
   destruct (obeys_all_monitored _ _ _ _ _ (check_sound cl _ _ CK) I ST) as (g & L & R).
-  destruct (reachable_observed _ _ _ _ R) as (B & O). destruct (observed_gives _ _ _ _ O) as (G & OG).
+  destruct (reachable_observed pk _ _ _ _ R) as (B & O). destruct (observed_gives _ _ _ _ _ O) as (G & OG).
   exists g, L, B, G; split; auto.
   assert (N: forall b r, B b = Some r -> released L r \/ G r) by (intros; eapply nothing_leaks; eauto).
   split; auto. intros K b r X. destruct (N _ _ X); auto. exfalso; eapply nothing_given; eauto.

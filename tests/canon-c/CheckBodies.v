@@ -58,25 +58,25 @@ Qed.
 
 Definition never_accesses_released (sp: spec) (p: program) : Prop :=
   forall f s k e le m E fl al rs L B b r,
-    observed sp p (State f s k e le m, mk_ghost (Followed E) fl al rs, L) B ->
+    observed returned_only sp p (State f s k e le m, mk_ghost (Followed E) fl al rs, L) B ->
     accesses (globalenv p) (State f s k e le m) b -> B b = Some r ->
     is_live (own L) r = true.
 
 Lemma checked_programs_safe: forall cl sp p,
   check cl sp p = true -> honest sp p -> never_accesses_released sp p.
-Proof. intros cl sp p C H. red. intros. eapply no_access_after_release; eauto. Qed.
+Proof. intros cl sp p C H. red. intros. eapply no_access_after_release; eauto using returned_only_packs. Qed.
 
 Definition never_releases_live (sp: spec) (p: program) : Prop :=
   forall f s k e le m E fl al rs L B f' s' k' e' le' m' E' fl' al' rs' L' B' b r,
     let ms := (State f s k e le m, mk_ghost (Followed E) fl al rs, L) in
     let ms' := (State f' s' k' e' le' m', mk_ghost (Followed E') fl' al' rs', L') in
-    observed sp p ms B -> later sp p ms B ms' B' ->
+    observed returned_only sp p ms B -> later returned_only sp p ms B ms' B' ->
     B b = Some r -> is_live (own L') r = true ->
     forall x kd q, Mem.perm m b x kd q -> Mem.perm m' b x kd q.
 
 Lemma checked_programs_keep_live: forall cl sp p,
   check cl sp p = true -> honest sp p -> never_releases_live sp p.
-Proof. intros cl sp p C H. red. intros. eapply live_not_released; eauto. Qed.
+Proof. intros cl sp p C H. red. intros. eapply live_not_released; eauto using returned_only_packs. Qed.
 
 Lemma accepted_checks: forall cl main, accepts_with cl main = true ->
   check (PTree_Properties.of_list cl) trusted (starting_at main prog) = true.
@@ -132,7 +132,7 @@ Qed.
 Definition touches_only_live_resources (sp: spec) (tab: table) (p: program) : Prop :=
   forall f optid a al k e le m E fl al0 rs L B sg t fd vargs s b r,
     let k' := Kcall optid f e le k in
-    observed sp p (State f (Scall optid a al) k e le m, mk_ghost (Followed E) fl al0 rs, L) B ->
+    observed returned_only sp p (State f (Scall optid a al) k e le m, mk_ghost (Followed E) fl al0 rs, L) B ->
     callee sp e a = Some sg ->
     loose_step (globalenv p) (State f (Scall optid a al) k e le m) t (Callstate fd vargs k' m) ->
     run_to (globalenv p) k' (Callstate fd vargs k' m) s ->
@@ -145,7 +145,7 @@ Lemma checked_programs_careful: forall cl sp helpers p,
   careless (fun _ => false) tab p = [] -> touches_only_live_resources sp tab p.
 Proof.
   intros cl sp helpers p tab CK OK LIB SE NC. red. intros.
-  eapply touches_only_live with (cl := cl); eauto.
+  eapply touches_only_live with (cl := cl); eauto using returned_only_packs.
 - apply (bodies_honest sp helpers); auto.
 - apply table_all_careful; auto.
 Qed.

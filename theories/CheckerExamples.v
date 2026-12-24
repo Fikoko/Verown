@@ -291,7 +291,7 @@ Qed.
 Example whole_program_safe:
   exists p, whole good_body = OK p /\
   forall f s k e le m E fl al rs L B b r,
-    observed specs p (State f s k e le m, mk_ghost (Followed E) fl al rs, L) B ->
+    observed returned_only specs p (State f s k e le m, mk_ghost (Followed E) fl al rs, L) B ->
     accesses (globalenv p) (State f s k e le m) b ->
     B b = Some r ->
     is_live (own L) r = true.
@@ -302,7 +302,7 @@ Proof.
              | OK p => check no_claims specs p && only_malloc_free specs p
              | Error _ => false end = true) by (vm_compute; reflexivity).
   rewrite W in C. apply andb_true_iff in C. destruct C as [C1 C2].
-  intros. eapply no_access_after_release with (cl := no_claims); eauto.
+  intros. eapply no_access_after_release with (cl := no_claims); eauto using returned_only_packs.
   apply only_malloc_free_honest; auto.
 Qed.
 

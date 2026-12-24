@@ -7,7 +7,7 @@
 
 From compcert Require Import Coqlib Maps AST Globalenvs Ctypes Cop Clight.
 From Verown Require Import Loose.
-From Verown Require Import ClightMonitor Checker Provenance Frames Primitives Bodies Inside.
+From Verown Require Import ClightMonitor Checker Provenance Frames Primitives Bodies Filling Inside.
 
 Definition ids : Type := PTree.t unit.
 Definition is_in (id: ident) (s: ids) : bool := match s!id with Some _ => true | None => false end.
@@ -410,4 +410,99 @@ Proof.
     - congruence.
     - simpl. eapply keys_in; eauto. }
   rewrite K. left; auto.
+Qed.
+
+(** ** New memory inside structures
+
+  The functions for which [Filling] proves where new memory goes. Again the search is not verified, and
+  [fills_ok] checks its result. It starts from all functions of the table and drops those that fail. Those
+  that are assumed to be honest are not considered, unless they have no definition. *)
+
+Fixpoint fill_prune (n: nat) (tab: table) (p: program) (fol: ids) : ids :=
+  match n with
+  | O => PTree.empty unit
+  | S n =>
+      let bad := filter (fun x => match snd x, tab (fst x) with
+        | Gfun (Internal f), Some e => is_in (fst x) fol && negb (fill_statement (fun id => is_in id fol) tab p e f (fn_body f))
+        | _, _ => false end) (prog_defs p) in
+      match bad with
+      | nil => fol
+      | _ => fill_prune n tab p (fold_left (fun s x => PTree.remove (fst x) s) bad fol)
+      end
+  end.
+
+Definition can_fill (sp cl: spec) (p: program) : ids :=
+  let (assumed, helpers) := trust sp cl p in
+  let tab := with_helpers sp helpers in
+  let start := ids_of (flat_map (fun x => match snd x, tab (fst x) with
+    | Gfun fd, Some _ => if is_in (fst x) assumed && negb (is_library fd) then nil else fst x :: nil
+    | _, _ => nil end) (prog_defs p)) in
+  fill_prune (S (length (prog_defs p))) tab p start.
+
+(** Of those, the ones that the program calls to fill a variable, and what they call. *)
+
+Definition filling (sp cl: spec) (p: program) : ids :=
+  let all := can_fill sp cl p in
+  let first := filter (followed (fun id => is_in id all) sp) (map fst (prog_defs p)) in
+  let needed := reach (S (length (prog_defs p))) p first (PTree.empty unit) in
+  let fol := ids_of (filter (fun id => is_in id needed) (map fst (PTree.elements all))) in
+  if fills_ok (fun id => is_in id fol) (trust_table sp cl p) p then fol else PTree.empty unit.
+
+(** The functions of the program whose new memory the theorems follow, and those that this assumes something of. *)
+
+Definition followed_in (sp cl: spec) (p: program) : ident -> bool :=
+  let fol := filling sp cl p in followed (fun id => is_in id fol) sp.
+
+Definition fill_assumptions (sp cl: spec) (p: program) : list ident :=
+  let fol := filling sp cl p in
+  flat_map (fun x => match snd x with
+                     | Gfun fd => if is_in (fst x) fol && is_library fd then fst x :: nil else nil
+                     | _ => nil end) (prog_defs p).
+
+(** To explain a failure: a statement of the function, or of one that it calls. *)
+
+Definition explain_filling (sp cl: spec) (p: program) (id: ident) : option statement :=
+  let all := can_fill sp cl p in
+  match trust_table sp cl p id, (prog_defmap p)!id with
+  | Some e, Some (Gfun (Internal f)) =>
+      first_bad (fill_statement (fun id => is_in id all) (trust_table sp cl p) p e f) (fn_body f)
+  | _, _ => None
+  end.
+
+Lemma trust_ok: forall sp cl p,
+  ok_except (fun id => is_in id (fst (trust sp cl p))) (trust_table sp cl p) p = true.
+Proof.
+  intros. unfold trust_table, trust. cbv zeta.
+  destruct (ok_except (fun id => is_in id (fst (search sp cl p))) (with_helpers sp (snd (search sp cl p))) p) eqn:OK;
+    [exact OK | ].
+  unfold ok_except. apply forallb_forall. intros [id d] _. cbn [fst snd].
+  unfold definition_ok, with_helpers. cbn [fst snd]. destruct (sp!id) as [sg | ] eqn:SP.
+- rewrite (keys_in _ _ _ SP). auto.
+- rewrite PTree.gempty. destruct d; rewrite orb_true_r; auto.
+Qed.
+
+Lemma filling_ok: forall sp cl p, fills_ok (fun id => is_in id (filling sp cl p)) (trust_table sp cl p) p = true.
+Proof.
+  intros. unfold filling. cbv zeta. set (fol := ids_of (filter _ _)).
+  destruct (fills_ok (fun id => is_in id fol) (trust_table sp cl p) p) eqn:OK; [exact OK | ].
+  apply forallb_forall. intros. unfold is_in. rewrite PTree.gempty. auto.
+Qed.
+
+(** If the functions of [fill_assumptions] leave new memory only where their signatures say, those of
+  [followed_in] do too. *)
+
+Theorem followed_packs: forall sp cl p,
+  (forall id fd sg, In (id, sg) (assumptions sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
+     honest_function (globalenv p) fd sg) ->
+  (forall id fd x, In id (fill_assumptions sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
+     trust_table sp cl p id = Some x -> filling_function (globalenv p) fd x) ->
+  packs (followed_in sp cl p) sp p.
+Proof.
+  intros sp cl p A F.
+  eapply fills_packs with (helpers := snd (trust sp cl p)) (assumed := fun id => is_in id (fst (trust sp cl p))).
+- apply trust_ok.
+- apply trust_library. exact A.
+- apply filling_ok.
+- intros id fd x IN FO TB LB. apply (F id); auto. unfold fill_assumptions. apply in_flat_map.
+  exists (id, Gfun fd). split; auto. cbn [fst snd]. rewrite FO, LB. left; auto.
 Qed.
