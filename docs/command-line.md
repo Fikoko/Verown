@@ -131,7 +131,8 @@ that for `vec_free`, `vec_at` and `vec_push`, for example. For a function with `
 new memory afterwards, or memory that it held before, or that of another `drop` argument, and that the function kept no
 other copy. The limits:
 
-- It does not prove that the function releases what it replaces. The tool lists that as an assumption.
+- Whether the function releases what it replaces is [proved separately](#updates), if the structure has one pointer, at its start,
+  and otherwise only numbers. The tool lists the functions for which it is assumed.
 - After an `update`, `report_no_access` and `report_live_not_released` say nothing more about the memory that the
   variable held before or holds now. That a pointer to an old item is not used follows from the signatures only.
 - The function may leave the release of the old memory to its own caller, as in `if (!grow(v, n, &old)) return 0; ... free(old);`.
@@ -295,6 +296,27 @@ other signature. It does rely on CompCert's
 [axioms about functions without a body](milestone-1.md#promises). It holds for calls that return. For a function that calls another one that it gets as an
 argument, the tool also looks at what the calls in the file pass to it. A signature that says
 `move` without giving anything back promises nothing, so it is not in the list.
+
+#### Updates
+
+A function with `update`, such as `push`, may move the items to new memory. Then it must release the old memory, or
+nothing ever will. The tool tries to prove that:
+
+```
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: push, push_all, replace, reserve.
+Assumed to return NULL or their argument, or to release it: realloc.
+Assumed to release what they replace in the variable that they update: bad_push_leaks, bad_realloc, ...
+```
+
+When a call of a function in the first line returns, the pointer that was in the structure is still there, or its memory
+has been released. This is `renewals_sound`, in [`Renewals.v`](../theories/Renewals.v). It finds, for example, that
+`v->data = realloc(v->data, n)` loses the old memory if `realloc` fails.
+
+- It relies on the functions without a body keeping no copies, as listed, and on what the second line says of `realloc`.
+- It needs a call where no other argument points to the structure. The checker rejects the others that we tried, such as
+  `append(&s, &s)`, but that it rejects all of them is not a theorem yet.
+- Functions that cannot be proved are not wrong for that reason. One example is a function that uses the same variable first for a
+  pointer from its caller, and then for one into the structure.
 
 ### Leaks
 

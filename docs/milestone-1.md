@@ -216,6 +216,32 @@ The check knows little about memory. After an assignment, it only remembers what
 a wrapper that first stores the pointer in its result and then changes something else
 cannot be proved. Nor can one with `switch` or `goto`.
 
+#### Updates
+
+`push` promises nothing about the pointer in the structure: it may leave it there, or put a new one there and release the
+old. Which one depends on the run. [`Updates.v`](../theories/Updates.v) proves that it is one of the two. Its check
+follows the old pointer like the one for promises, but keeps a list of possible states. A call of `grow` gives two:
+one where the pointer is still in the structure, and one where its memory has been released. A return must be right in
+every state. It knows four kinds of helpers, for the structure `v`:
+
+- those that leave the pointer in `v`;
+- those that leave it there or release it, such as `push` itself;
+- those that leave it there, or store it where another argument points and return 1, as in
+  `if (!grow(v, n, &old)) return 0; ... free(old);`
+- those that return `NULL` or the pointer that they were given, or have released it. For `realloc`, which has no body, this is
+  assumed. For a function of the program it is proved.
+
+To know that the pointer is still in `v`, the check must know that nothing overwrites it. An assignment or a call can only do so
+if it has a pointer to `v`, and the [classes](#trusted-bodies) of the first pass say where pointers can come from. So
+the file also proves, for each function, that it changes no variable of its callers that no argument points to. For functions
+without a body, `external_framed` derives this from CompCert's `external_functions_properties`: a call does the
+same if there is a block that it cannot reach, and does not change that block. Nothing new is assumed.
+
+[`Renewals.v`](../theories/Renewals.v) checks all functions of a program together, trusted ones and helpers. It starts
+with everything that they could do, from the types of their parameters, and drops what fails until the rest holds.
+`renewals_sound` is the result. [`renewing.c`](../tests/cli/renewing.c) has functions that release the old memory, and
+some that lose it, always or only in some runs.
+
 [`Trust.v`](../theories/Trust.v) runs the first check for any program, as the
 [command-line tool](command-line.md#what-a-verdict-means) does, and then the second pass. It finds the functions that the
 primitives may call and gives them signatures, and gives up on what fails. `trust_sound` says that

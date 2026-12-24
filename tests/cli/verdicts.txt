@@ -1614,7 +1614,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
 Assumed to leave only valid pointers behind: first.
-Assumed to release what they replace in the variable that they update: vec_push.
+Proved to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
@@ -1634,7 +1634,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
 Assumed to leave only valid pointers behind: first.
-Assumed to release what they replace in the variable that they update: vec_push.
+Proved to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
@@ -1654,7 +1654,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
 Assumed to leave only valid pointers behind: first.
-Assumed to release what they replace in the variable that they update: vec_push.
+Proved to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
@@ -1674,7 +1674,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
 Assumed to leave only valid pointers behind: first.
-Assumed to release what they replace in the variable that they update: vec_push.
+Proved to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
@@ -1694,7 +1694,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
 Assumed to leave only valid pointers behind: first.
-Assumed to release what they replace in the variable that they update: vec_push.
+Proved to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
@@ -1716,7 +1716,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
 Assumed to leave only valid pointers behind: first.
-Assumed to release what they replace in the variable that they update: vec_push.
+Proved to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
@@ -1735,7 +1735,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
 Assumed to leave only valid pointers behind: first.
-Assumed to release what they replace in the variable that they update: vec_push.
+Proved to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
@@ -1754,7 +1754,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
 Assumed to leave only valid pointers behind: first.
-Assumed to release what they replace in the variable that they update: vec_push.
+Proved to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
@@ -1773,7 +1773,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
 Assumed to leave only valid pointers behind: first.
-Assumed to release what they replace in the variable that they update: vec_push.
+Proved to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
@@ -1792,7 +1792,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
 Assumed to leave only valid pointers behind: first.
-Assumed to release what they replace in the variable that they update: vec_push.
+Proved to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
@@ -1809,7 +1809,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
 Assumed to leave only valid pointers behind: first.
-Assumed to release what they replace in the variable that they update: vec_push.
+Proved to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
@@ -1831,7 +1831,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
 Assumed to leave only valid pointers behind: first.
-Assumed to release what they replace in the variable that they update: vec_push.
+Proved to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
@@ -1850,7 +1850,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
 Assumed to leave only valid pointers behind: first.
-Assumed to release what they replace in the variable that they update: vec_push.
+Proved to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
@@ -1869,7 +1869,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
 Assumed to leave only valid pointers behind: first.
-Assumed to release what they replace in the variable that they update: vec_push.
+Proved to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
@@ -1889,7 +1889,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
 Assumed to leave only valid pointers behind: first.
-Assumed to release what they replace in the variable that they update: vec_push.
+Proved to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
@@ -1910,7 +1910,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
 Assumed to leave only valid pointers behind: first.
-Assumed to release what they replace in the variable that they update: vec_push.
+Proved to release what they replace in the variable that they update: vec_push.
 New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
@@ -1978,7 +1978,9 @@ Could not be proved to access a resource only if it is given to them to use, and
           push_twice, because of: t'3 = push(v, x);
 Assumed to leave only valid pointers behind: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, push_twice, realloc.
 Assumed to release nothing if they return NULL: realloc.
-Assumed to release what they replace in the variable that they update: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, push, push_copy, push_twice, shrink.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: bad_push_old, bad_shrink_forgets, bad_shrink_reads, push, push_copy, push_twice, shrink.
+Assumed to return NULL or their argument, or to release it: realloc.
+Assumed to release what they replace in the variable that they update: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_share.
 New memory inside a structure is not followed by the proofs: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, empty, push, push_copy, push_twice, shrink.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, release.
@@ -2016,7 +2018,9 @@ Could not be proved to access a resource only if it is given to them to use, and
           push_twice, because of: t'3 = push(v, x);
 Assumed to leave only valid pointers behind: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, push_twice, realloc.
 Assumed to release nothing if they return NULL: realloc.
-Assumed to release what they replace in the variable that they update: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, push, push_copy, push_twice, shrink.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: bad_push_old, bad_shrink_forgets, bad_shrink_reads, push, push_copy, push_twice, shrink.
+Assumed to return NULL or their argument, or to release it: realloc.
+Assumed to release what they replace in the variable that they update: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_share.
 New memory inside a structure is not followed by the proofs: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, empty, push, push_copy, push_twice, shrink.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, release.
@@ -2051,7 +2055,9 @@ Could not be proved to access a resource only if it is given to them to use, and
           push_twice, because of: t'3 = push(v, x);
 Assumed to leave only valid pointers behind: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, push_twice, realloc.
 Assumed to release nothing if they return NULL: realloc.
-Assumed to release what they replace in the variable that they update: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, push, push_copy, push_twice, shrink.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: bad_push_old, bad_shrink_forgets, bad_shrink_reads, push, push_copy, push_twice, shrink.
+Assumed to return NULL or their argument, or to release it: realloc.
+Assumed to release what they replace in the variable that they update: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_share.
 New memory inside a structure is not followed by the proofs: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, empty, push, push_copy, push_twice, shrink.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, release.
@@ -2557,7 +2563,8 @@ Could not be proved to access a resource only if it is given to them to use, and
           bad_free, not checked because of the failure above
           bad_grow, because of: return 1;
 Assumed to leave only valid pointers behind: __builtin_va_start, bad_append_early, bad_append_late, bad_append_wrong, bad_copy, bad_free, bad_grow, memcpy, strlen, vsnprintf.
-Assumed to release what they replace in the variable that they update: bad_append_dangling, bad_append_early, bad_append_late, bad_append_shared, bad_append_wrong, text_append, text_append_format.
+Proved to release what they replace in the variable that they update: bad_append_dangling, bad_append_early, bad_append_late, bad_append_shared, text_append, text_append_format.
+Assumed to release what they replace in the variable that they update: bad_append_wrong.
 New memory inside a structure is not followed by the proofs: bad_append_dangling, bad_append_early, bad_append_late, bad_append_shared, bad_append_wrong, text_append, text_append_format, text_init.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, text_free.
@@ -2591,7 +2598,8 @@ Could not be proved to access a resource only if it is given to them to use, and
           bad_free, not checked because of the failure above
           bad_grow, because of: return 1;
 Assumed to leave only valid pointers behind: __builtin_va_start, bad_append_early, bad_append_late, bad_append_wrong, bad_copy, bad_free, bad_grow, memcpy, strlen, vsnprintf.
-Assumed to release what they replace in the variable that they update: bad_append_dangling, bad_append_early, bad_append_late, bad_append_shared, bad_append_wrong, text_append, text_append_format.
+Proved to release what they replace in the variable that they update: bad_append_dangling, bad_append_early, bad_append_late, bad_append_shared, text_append, text_append_format.
+Assumed to release what they replace in the variable that they update: bad_append_wrong.
 New memory inside a structure is not followed by the proofs: bad_append_dangling, bad_append_early, bad_append_late, bad_append_shared, bad_append_wrong, text_append, text_append_format, text_init.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, text_free.
@@ -2622,7 +2630,8 @@ Could not be proved to access a resource only if it is given to them to use, and
           bad_free, not checked because of the failure above
           bad_grow, because of: return 1;
 Assumed to leave only valid pointers behind: __builtin_va_start, bad_append_early, bad_append_late, bad_append_wrong, bad_copy, bad_free, bad_grow, memcpy, strlen, vsnprintf.
-Assumed to release what they replace in the variable that they update: bad_append_dangling, bad_append_early, bad_append_late, bad_append_shared, bad_append_wrong, text_append, text_append_format.
+Proved to release what they replace in the variable that they update: bad_append_dangling, bad_append_early, bad_append_late, bad_append_shared, text_append, text_append_format.
+Assumed to release what they replace in the variable that they update: bad_append_wrong.
 New memory inside a structure is not followed by the proofs: bad_append_dangling, bad_append_early, bad_append_late, bad_append_shared, bad_append_wrong, text_append, text_append_format, text_init.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, text_free.
@@ -2631,6 +2640,32 @@ Could not be proved to release, return or store the resource as their signatures
 Not examined: 5 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
+
+$ verown --entry ok_main tests/cli/renewing.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/renewing.sig
+ok        ok_main (entry point)
+
+Trusted signatures: bad_loop, bad_push_leaks, bad_push_sometimes, bad_realloc, bad_replace_forgets, bad_replace_misled, bad_replace_returns, free, malloc, memcpy, push, push_all, realloc, replace, reserve, vec_free, vec_init.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_loop, bad_push_leaks, bad_push_sometimes, bad_realloc, bad_replace_forgets, bad_replace_misled, bad_replace_returns, free, malloc, push, push_all, replace, reserve, vec_free, vec_init.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: bad_push_leaks, bad_push_sometimes, bad_realloc, bad_replace_forgets, bad_replace_misled, bad_replace_returns, push, replace, vec_free, vec_init.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_loop, because of: return 0;
+          push_all, because of: t'1 = push(v, items[i]);
+          reserve, because of: return 0;
+Assumed to leave only valid pointers behind: bad_loop, memcpy, push_all, realloc, reserve.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: push, push_all, replace, reserve.
+Assumed to return NULL or their argument, or to release it: realloc.
+Assumed to release what they replace in the variable that they update: bad_loop, bad_push_leaks, bad_push_sometimes, bad_realloc, bad_replace_forgets, bad_replace_misled, bad_replace_returns.
+New memory inside a structure is not followed by the proofs: bad_loop, bad_push_leaks, bad_push_sometimes, bad_realloc, bad_replace_forgets, bad_replace_misled, bad_replace_returns, push, push_all, replace, reserve, vec_init.
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Not examined: 4 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_main returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+For this, structures given to these are assumed to still hold the pointer that was stored there: vec_free.
+exit 0
 
 $ verown --guess --verbose --entry ok_apply tests/cli/pointers.v signatures/libc.sig
 guessed   3 claims

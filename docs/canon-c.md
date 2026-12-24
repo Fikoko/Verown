@@ -66,6 +66,10 @@ tool reports it. It also reports the leak when `fclose` is removed.
   also proved to use the items only while these are live. `dynvec_int_extend` copies from a pointer that its caller
   gives it. The tool cannot prove that this does not point to the old items.
   [More about this](command-line.md#structures-that-own-memory).
+- Functions that can move the memory of a container must also release the old memory. This is proved for all six such
+  functions of `dynstring`, and for 8 of the 10 of `dynvec`: not for `dynvec_int_extend` and `dynvec_Point_extend`. A `vec`
+  never moves its items. For `realloc` it is assumed that, if the result is not `NULL`, it is the old pointer or the old memory has been released.
+  [More about this](command-line.md#updates).
 - The element types are `int` and `Point`, a structure of two numbers. An element with a pointer in it could not be
   copied like that: the check would refuse `v->items[i] = value`.
 - All functions of `dynstring` are also proved to use the text only while it is live. `dynstring_append` can append a part of

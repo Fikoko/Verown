@@ -257,9 +257,20 @@ let () =
       if either <> [] then
         Printf.printf "Assumed to release nothing if they return NULL: %s.\n" (list (List.map name either))
     end;
-    if updating <> [] then
-      Printf.printf "Assumed to release what they replace in the variable that they update: %s.\n"
-        (list (List.map name updating));
+    if updating <> [] then begin
+      let what = "release what they replace in the variable that they update" in
+      let renewed = renewed_in sp cl p in
+      let (proved, assumed) = List.partition (fun id -> List.mem id renewed) updating in
+      if proved <> [] then begin
+        let movers = List.sort_uniq compare (List.map (fun (id, _) -> name id) (movers_in sp cl p)) in
+        Printf.printf "Proved to %s%s: %s.\n" what
+          (if movers = [] then "" else ", if the next ones do as assumed") (list (List.map name proved));
+        if movers <> [] then
+          Printf.printf "Assumed to return NULL or their argument, or to release it: %s.\n" (list movers)
+      end;
+      if assumed <> [] then
+        Printf.printf "Assumed to %s: %s.\n" what (list (List.map name assumed))
+    end;
     let packing = packing sp p in
     if packing <> [] then begin
       Printf.printf "New memory inside a structure is not followed by the proofs: %s.\n"

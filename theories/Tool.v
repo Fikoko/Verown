@@ -222,8 +222,8 @@ Definition promising (sp: spec) (p: program) : list ident :=
                             | _, _, _ => false
                             end) (PTree.elements sp)).
 
-(** The trusted functions of the program that change what a variable owns. That they release what
-  they replace is not proved: see [Promises]. *)
+(** The trusted functions of the program that change what a variable owns. [renewed_in] lists those that are proved to
+  release what they replace: see [Renewals]. For the others this is assumed. *)
 
 Definition updating (sp: spec) (p: program) : list ident :=
   map fst (filter (fun x => renews (snd x)
