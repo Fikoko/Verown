@@ -4685,6 +4685,164 @@ Not examined: 16 functions without a signature: area, bad_after_free, bad_extra,
 Rejected.
 exit 1
 
+$ verown --guess --verbose --entry ok_end tests/cli/numbers.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/time.sig
+guessed   0 claims
+ok        ok_end (entry point)
+
+Trusted signatures: __errno_location, clock_gettime, free, localtime_r, malloc, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: __errno_location, clock_gettime, localtime_r, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 12 functions without a signature: bad_end_after_free, bad_free_end, bad_global_end, bad_leak, bad_time_after_free, count, main, ok_date, ok_loop, ok_no_end, ok_not_tracked, ok_time.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_end returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_end returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_no_end tests/cli/numbers.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/time.sig
+guessed   0 claims
+ok        ok_no_end (entry point)
+
+Trusted signatures: __errno_location, clock_gettime, free, localtime_r, malloc, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: __errno_location, clock_gettime, localtime_r, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 12 functions without a signature: bad_end_after_free, bad_free_end, bad_global_end, bad_leak, bad_time_after_free, count, main, ok_date, ok_end, ok_loop, ok_not_tracked, ok_time.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_no_end returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_no_end returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_not_tracked tests/cli/numbers.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/time.sig
+guessed   0 claims
+ok        ok_not_tracked (entry point)
+
+Trusted signatures: __errno_location, clock_gettime, free, localtime_r, malloc, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: __errno_location, clock_gettime, localtime_r, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 12 functions without a signature: bad_end_after_free, bad_free_end, bad_global_end, bad_leak, bad_time_after_free, count, main, ok_date, ok_end, ok_loop, ok_no_end, ok_time.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_not_tracked returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_not_tracked returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_loop tests/cli/numbers.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/time.sig
+guessed   1 claim
+          claim count(borrow text)
+ok        ok_loop (entry point)
+
+Trusted signatures: __errno_location, clock_gettime, free, localtime_r, malloc, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: __errno_location, clock_gettime, localtime_r, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 11 functions without a signature: bad_end_after_free, bad_free_end, bad_global_end, bad_leak, bad_time_after_free, main, ok_date, ok_end, ok_no_end, ok_not_tracked, ok_time.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_loop returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_loop returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_time tests/cli/numbers.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/time.sig
+guessed   0 claims
+ok        ok_time (entry point)
+
+Trusted signatures: __errno_location, clock_gettime, free, localtime_r, malloc, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: __errno_location, clock_gettime, localtime_r, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 12 functions without a signature: bad_end_after_free, bad_free_end, bad_global_end, bad_leak, bad_time_after_free, count, main, ok_date, ok_end, ok_loop, ok_no_end, ok_not_tracked.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_time returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_time returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_date tests/cli/numbers.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/time.sig
+guessed   0 claims
+ok        ok_date (entry point)
+
+Trusted signatures: __errno_location, clock_gettime, free, localtime_r, malloc, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: __errno_location, clock_gettime, localtime_r, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 12 functions without a signature: bad_end_after_free, bad_free_end, bad_global_end, bad_leak, bad_time_after_free, count, main, ok_end, ok_loop, ok_no_end, ok_not_tracked, ok_time.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_date returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_date returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry bad_end_after_free tests/cli/numbers.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/time.sig
+guessed   0 claims
+rejected  bad_end_after_free (entry point)
+          `end` is used, but what it was borrowed from has been released or given away
+          at: t'3 = *end == 32;
+
+Trusted signatures: __errno_location, clock_gettime, free, localtime_r, malloc, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: __errno_location, clock_gettime, localtime_r, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 12 functions without a signature: bad_free_end, bad_global_end, bad_leak, bad_time_after_free, count, main, ok_date, ok_end, ok_loop, ok_no_end, ok_not_tracked, ok_time.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_free_end tests/cli/numbers.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/time.sig
+guessed   0 claims
+rejected  bad_free_end (entry point)
+          `end` is only borrowed, and cannot be released or given away
+          at: free(end);
+
+Trusted signatures: __errno_location, clock_gettime, free, localtime_r, malloc, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: __errno_location, clock_gettime, localtime_r, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 12 functions without a signature: bad_end_after_free, bad_global_end, bad_leak, bad_time_after_free, count, main, ok_date, ok_end, ok_loop, ok_no_end, ok_not_tracked, ok_time.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_leak tests/cli/numbers.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/time.sig
+guessed   0 claims
+ok        bad_leak (entry point)
+leak      bad_leak (entry point)
+          the resource from `strdup(__stringlit_6)` may never be released
+          at: return 1;
+
+Trusted signatures: __errno_location, clock_gettime, free, localtime_r, malloc, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: __errno_location, clock_gettime, localtime_r, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 12 functions without a signature: bad_end_after_free, bad_free_end, bad_global_end, bad_time_after_free, count, main, ok_date, ok_end, ok_loop, ok_no_end, ok_not_tracked, ok_time.
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+Proved without trusting any signature: when bad_leak returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry bad_global_end tests/cli/numbers.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/time.sig
+guessed   0 claims
+rejected  bad_global_end (entry point)
+          a tracked pointer could be reached without being seen, for example because the address of its variable leaks
+          at: strtol(text, &last, 10);
+
+Trusted signatures: __errno_location, clock_gettime, free, localtime_r, malloc, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: __errno_location, clock_gettime, localtime_r, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 12 functions without a signature: bad_end_after_free, bad_free_end, bad_leak, bad_time_after_free, count, main, ok_date, ok_end, ok_loop, ok_no_end, ok_not_tracked, ok_time.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_time_after_free tests/cli/numbers.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/time.sig
+guessed   0 claims
+rejected  bad_time_after_free (entry point)
+          `start` is used after it was released or given away
+          at: t'2 = clock_gettime(1, start);
+
+Trusted signatures: __errno_location, clock_gettime, free, localtime_r, malloc, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: __errno_location, clock_gettime, localtime_r, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 12 functions without a signature: bad_end_after_free, bad_free_end, bad_global_end, bad_leak, count, main, ok_date, ok_end, ok_loop, ok_no_end, ok_not_tracked, ok_time.
+Rejected.
+exit 1
+
 $ verown --guess --verbose tests/cli/named.v signatures/libc.sig
 guessed   4 claims
           claim count(borrow data)

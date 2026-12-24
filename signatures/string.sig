@@ -1,6 +1,5 @@
 # <string.h>, <strings.h> and a few functions of <stdlib.h> that work on strings.
 # `borrow` also fits memory that is not tracked, such as arrays.
-# strtol and its relatives are missing: they store a pointer to the string in *end.
 
 trust memcpy(borrow dst, borrow, untracked) -> borrow dst
 trust memmove(borrow dst, borrow, untracked) -> borrow dst
@@ -23,3 +22,12 @@ trust strdup(borrow) -> owned
 trust atoi(borrow)
 trust atol(borrow)
 trust atoll(borrow)
+
+# These store a pointer into the string in *end, so `end` borrows from `s`. The argument must be the address of a local
+# variable, or NULL. The base must be 0 or 2 to 36, as C requires: some libraries store nothing if it is not.
+trust strtol(borrow s, out end, untracked) -> borrow s
+trust strtoul(borrow s, out end, untracked) -> borrow s
+trust strtoll(borrow s, out end, untracked) -> borrow s
+trust strtoull(borrow s, out end, untracked) -> borrow s
+trust strtod(borrow s, out end) -> borrow s
+trust strtof(borrow s, out end) -> borrow s

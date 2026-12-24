@@ -184,13 +184,22 @@ it returns `NULL`. **This is false for `realloc(p, 0)`** in some C libraries, su
 `NULL`. The tool does not check that the size is not 0.
 
 [`signatures/libc.sig`](../signatures/libc.sig) has `malloc`, `calloc`, `realloc` and `free`,
-[`string.sig`](../signatures/string.sig) has `memcpy`, `strlen` and so on, and
+[`string.sig`](../signatures/string.sig) has `memcpy`, `strlen`, `strtol` and so on, [`time.sig`](../signatures/time.sig) has
+`clock_gettime`, `strftime` and others of `<time.h>`, and
 [`stdio.sig`](../signatures/stdio.sig) has files and `printf`, and [`stdarg.sig`](../signatures/stdarg.sig) has
 `va_start`, `va_copy` and what `va_arg` needs. [`builtins.sig`](../signatures/builtins.sig) has the compiler's builtins that only compute with numbers, such as
 `__builtin_clz` and `__builtin_fabs`. Nothing is trusted unless a file says so.
 
 `clightgen` declares all these builtins in every file, so the last file adds many trusted signatures. The tool only prints how many, unless
 it gets `--verbose`. Add the file only if the program uses them.
+
+`strtol(s, &end, 10)` stores a pointer to a part of the text in `end`. Its signature says so: `trust strtol(borrow s, out end, untracked) -> borrow s`. So
+`end` is good until the text is released, and using it later is reported. `end` must be a local variable, or the argument `NULL`:
+`strtol(s, &p->end, 10)` is rejected, also if `s` is not tracked. The signature is right only if the base is one that C allows: 0, or 2 to 36. For others, some libraries, such as glibc,
+leave `end` as it was. The tool does not check that.
+
+If you write signatures for such functions yourself, do not call a pointer `untracked` that the function stores somewhere. The theorems assume that
+no function without a body does this, whatever its arguments are.
 
 For a function with a variable number of arguments, such as `printf`, the signature lists the
 fixed ones. A call may have more, but they must not be tracked pointers. So `printf("%s", s)` is

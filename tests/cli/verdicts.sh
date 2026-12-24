@@ -129,6 +129,11 @@ for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/va
   run --guess --verbose --entry $f tests/cli/variadic.v $std signatures/stdarg.sig
 done
 
+# Numbers in texts, and the time.
+for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/numbers.c); do
+  run --guess --verbose --entry $f tests/cli/numbers.v $std signatures/time.sig
+done
+
 # Calls through pointers of the type of [free], when its address is not taken and when it is.
 run --guess --verbose tests/cli/named.v signatures/libc.sig
 run --guess --verbose tests/cli/taken.v signatures/libc.sig
