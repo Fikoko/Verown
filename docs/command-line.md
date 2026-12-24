@@ -139,8 +139,10 @@ other copy. The limits:
   But `old` must be a local variable, whose address is passed, and `grow` must not leave the old pointer in `v`.
 - A function that uses the items after a call that may have moved them, as `vec_push` does, can be proved to use only
   live memory. But after one `update`, the tool cannot prove a second one of the same variable in the same function, as in
-  `push(v, x) && push(v, y)`. It also cannot prove that an argument is not a pointer to an old item, as in
-  `vec_extend(v, src, n)`.
+  `push(v, x) && push(v, y)`.
+- In `vec_extend(v, src, n)`, the function may use `src` after the items have moved. The first checker rejects a program that
+  passes a pointer to the old items there, so the proof takes for granted that it is not one. This needs the `update` to come
+  before the `borrow` in the list of parameters.
 
 `realloc` itself returns either new memory or the old, so its signature is `trust realloc(drop p, untracked) -> move p`, in
 `libc.sig`. This form, with `drop` and `move` for the same parameter, means **released or given back**. Only
@@ -271,6 +273,9 @@ Proved to access a resource only if it is given to them to use, and not after re
 listed with a statement, and the verdict stays the same. The list can contain functions that a
 trusted function calls.
 
+It is about calls in programs that the first checker accepts. There, a function that may release what one argument gives access to never
+gets a pointer to the same resource in a later `borrow` argument. So a function that would go wrong only in a call like `append(&t, t.data)` is in this list, too.
+
 This proof relies on what called functions leave behind. The tool proves that too, except for functions without a
 definition and those that it could not prove. It lists these:
 
@@ -315,8 +320,7 @@ has been released. This is `renewals_sound`, in [`Renewals.v`](../theories/Renew
 - It relies on the functions without a body keeping no copies, as listed, and on what the second line says of `realloc`.
 - It needs a call where no other argument points to the structure. The checker rejects the others that we tried, such as
   `append(&s, &s)`, but that it rejects all of them is not a theorem yet.
-- Functions that cannot be proved are not wrong for that reason. One example is a function that uses the same variable first for a
-  pointer from its caller, and then for one into the structure.
+- Functions that cannot be proved are not wrong for that reason.
 
 ### Leaks
 

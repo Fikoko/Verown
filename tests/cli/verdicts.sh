@@ -70,6 +70,9 @@ for f in ok_main bad_leak bad_stale; do
   run --entry $f tests/cli/detached.v $std signatures/stdarg.sig tests/cli/detached.sig
 done
 run --entry ok_main tests/cli/renewing.v $std tests/cli/renewing.sig
+for f in ok_main bad_main_self bad_main_freed; do
+  run --entry $f tests/cli/extending.v $std tests/cli/extending.sig
+done
 
 # Calls through function pointers.
 for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/pointers.c); do

@@ -104,6 +104,8 @@ not carry over to compiled code.
 - [x] Programs that copy structures out of the memory they own, as in `p = v.items[0]`
 - [x] Proof for all functions of `dynstring`, which hands its old memory to the caller to free it later
 - [x] Proof that functions like `push` and `append` release the old memory of a container that they replace
+- [x] The same for functions that append from a pointer, such as `dynvec_int_extend`
+- [ ] Proofs that cover code that compares pointers as numbers, which CompCert's semantics gives no meaning
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs

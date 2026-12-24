@@ -62,14 +62,19 @@ tool reports it. It also reports the leak when `fclose` is removed.
   `vec_int_free`, `dynvec_int_free` and `dynstring_free` are among the proved ones, and also proved to release the memory.
 - Among the proved functions of `dynvec` are the ones that can move the items: `dynvec_int_push`, `dynvec_int_insert`,
   `dynvec_int_extend` and `dynvec_int_shrink_to_fit`. This relies on an assumption about `realloc`, which has no body: that it
-  releases its argument or gives it back, and has released nothing if it returns `NULL`. All but `dynvec_int_extend` are
-  also proved to use the items only while these are live. `dynvec_int_extend` copies from a pointer that its caller
-  gives it. The tool cannot prove that this does not point to the old items.
+  releases its argument or gives it back, and has released nothing if it returns `NULL`. All are
+  also proved to use the items only while these are live. For `dynvec_int_extend`, which copies from a pointer that its caller
+  gives it, this holds in programs that the first checker accepts. These never pass a pointer to the vector's own items, although Canon-C allows it.
   [More about this](command-line.md#structures-that-own-memory).
 - Functions that can move the memory of a container must also release the old memory. This is proved for all six such
-  functions of `dynstring`, and for 8 of the 10 of `dynvec`: not for `dynvec_int_extend` and `dynvec_Point_extend`. A `vec`
+  functions of `dynstring`, and for all 10 of `dynvec`. A `vec`
   never moves its items. For `realloc` it is assumed that, if the result is not `NULL`, it is the old pointer or the old memory has been released.
   [More about this](command-line.md#updates).
+- **The proofs do not cover all runs of functions that compare pointers as numbers.** CompCert's semantics gives no meaning to
+  `(uintptr_t)a <= (uintptr_t)b`, so a run ends there, and the theorems say nothing about what comes after. Canon-C does this in `mem_regions_overlap`, which
+  `mem_copy` calls to check its arguments, and in `dynvec_int_extend`. So for functions that call `mem_copy`, such as `dynstring_append` and
+  `dynvec_int_extend`, what is proved stops at the first copy of at least one byte. The tool does check the statements
+  after that, in the same way as all others, and does not use the gap to accept anything. But no theorem says yet that this is enough.
 - The element types are `int` and `Point`, a structure of two numbers. An element with a pointer in it could not be
   copied like that: the check would refuse `v->items[i] = value`.
 - All functions of `dynstring` are also proved to use the text only while it is live. `dynstring_append` can append a part of

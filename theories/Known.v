@@ -37,15 +37,20 @@ Lemma mmax_r: forall a b, mle b (mmax a b) = true. Proof. destruct a, b; auto. Q
 
   A function can also move the memory out of a container with a helper that writes the old pointer to a
   variable of the function. The function then releases what that variable holds. Three facts say that
-  this does not release anything that the container still holds. *)
+  this does not release anything that the container still holds.
+
+  A function may be given a pointer to use, along with a container that it updates. The first checker rejects a
+  call where that pointer refers to the memory that is replaced. So the function may use it at any time,
+  as long as it knows that a variable holds this pointer and not another. *)
 
 Inductive fact : Type :=
   | Bare                (**r the variable for the result holds no tracked pointer *)
   | Emptied             (**r in a helper: neither does the structure that the pointers were moved from *)
-  | Split (x: ident).   (**r the variable [x] of this function or that for the result holds none *)
+  | Split (x: ident)    (**r the variable [x] of this function or that for the result holds none *)
+  | Lasts (x: ident).   (**r the temporary [x] holds a pointer to memory that the function does not release *)
 
 Definition fact_eq: forall a b: fact, {a = b} + {a <> b}.
-Proof. decide equality. apply peq. Defined.
+Proof. decide equality; apply peq. Defined.
 
 Record know : Type := mk_know {
   rel : mode;                  (**r how much may have been released *)
@@ -272,6 +277,15 @@ Variable callees: expr -> option (list entry).
 (** The parameter that points to the variable for the result, if the body never assigns it. *)
 Variable vp: option ident.
 
+(** Argument [j] is given to be used, and a call would be rejected if an argument that the function may release
+  gave access to the same resource. The monitor looks at the arguments from left to right, so that one comes first. *)
+
+Definition untaken (j: nat) : bool :=
+  match nth_error (sig_params sg) j with
+  | Some PBorrow => forallb (fun i => match nth_error (sig_params sg) i with Some PDrop => Nat.ltb i j | _ => true end)
+                      (seq 0 (length (sig_params sg)))
+  | _ => false end.
+
 Definition usable (j: nat) : bool :=
   match nth_error (sig_params sg) j with Some (PBorrow | PMove | PDrop) => true | _ => false end.
 
@@ -283,7 +297,7 @@ Definition source_usable : bool :=
 Fixpoint alive (K: know) (lv: bool) (a: expr) : bool :=
   cle (class sg vars temps lv a) Clean ||
   match a with
-  | Etempvar x _ => id_in (valid K) x
+  | Etempvar x _ => id_in (valid K) x || has (notes K) (Lasts x)
   | Ederef b ty => (lv || negb (loads ty)) && alive K false b
   | Efield b _ ty =>
       if lv || negb (loads ty) then alive K false b
@@ -300,10 +314,11 @@ Definition access_ok (M: mode) (c: cls) : bool :=
   match c with
   | Clean | Local _ => true
   | At j | Within j =>
-      is_out sg j || match M with
+      is_out sg j || untaken j || match M with
                      | Whole => usable j | InnerGone => usable j && sole sg j | Gone => false end
   | Inner | Drop | Lent => match M with Whole => true | _ => false end
   | Source => match M with Whole => source_usable | _ => false end
+  | Mixed j => match M with Whole => usable j && source_usable | _ => false end
   | Any | Top => false
   end.
 
@@ -316,13 +331,57 @@ Definition reads_ok (K: know) (lv: bool) (a: expr) : bool := forallb (allowed K 
 
 Definition gives (a: expr) : cls := through sg vars (class sg vars temps false a).
 
+(** All pointers in the variable for the result are valid. *)
+
+Definition firm (K: know) : bool :=
+  match sig_out sg with
+  | Some n => match nth_error parms n with Some (Tpointer ty _) => full ce (sound K) ty | _ => false end
+  | None => true end.
+
+(** What [a] gives access to can be used at any time. *)
+
+Definition lent_still (K: know) (a: expr) : bool :=
+  access_ok Whole (gives a) && firm K &&
+  match class sg vars temps false a with
+  | At j | Within j => untaken j
+  | Mixed j => untaken j && alive K false a
+  | _ => false end.
+
 Definition hands_ok (K: know) (al: list expr) (sg': fsig) : bool :=
   forallb (fun x => match fst x with
                     | PIgnore => true
                     | _ => access_ok (rel K) (gives (snd x))
                            || (access_ok Whole (gives (snd x)) && cle (class sg vars temps false (snd x)) Any
-                               && alive K false (snd x)) end)
+                               && alive K false (snd x))
+                           || lent_still K (snd x) end)
     (combine (sig_params sg') al).
+
+(** If the callee may release what an argument gives access to, a later argument that it may use gives no access to that. *)
+
+Definition drops_before (sg': fsig) (j: nat) : bool :=
+  existsb (fun i => match nth_error (sig_params sg') i with Some PDrop => true | _ => false end) (seq 0 j).
+
+(** The callee gets the variable for the result to write to. *)
+
+Definition passes_on (a: expr) (al: list expr) (sg': fsig) : bool :=
+  match sig_out sg', typeof a with
+  | Some n, Tfunction targs _ _ =>
+      match nth_error al n, nth_error targs n, vp with
+      | Some (Etempvar x (Tpointer _ _)), Some (Tpointer _ _), Some y => Pos.eqb x y
+      | _, _, _ => false end
+  | _, _ => false end.
+
+Definition parts_ok (a: expr) (al: list expr) (sg': fsig) : bool :=
+  forallb (fun x => match nth_error (sig_params sg') (fst x) with
+                    | Some PBorrow =>
+                        negb (drops_before sg' (fst x)) || cle (gives (snd x)) Clean
+                        || match class sg vars temps false (snd x) with
+                           | At k | Within k =>
+                               untaken k && match sig_out sg with
+                                            | None => true
+                                            | Some _ => passes_on a al sg' end
+                           | _ => false end
+                    | _ => true end) (combine (seq 0 (length al)) al).
 
 (** Only what the caller lets this function use is given to the callee to use. *)
 
@@ -330,7 +389,7 @@ Definition passes_ok (al: list expr) (sg': fsig) : bool :=
   forallb (fun x => match nth_error (sig_params sg') (fst x) with
                     | Some PIgnore => true
                     | _ => match class sg vars temps false (snd x) with
-                           | At k | Within k => usable k || is_out sg k
+                           | At k | Within k | Mixed k => usable k || is_out sg k
                            | Top => false
                            | _ => true end end) (combine (seq 0 (length al)) al).
 
@@ -352,7 +411,7 @@ Definition calm (al: list expr) (sg': fsig) : bool :=
                         | Some PIgnore, Some n => negb (Nat.eqb n (fst x))
                         | Some PIgnore, None => true
                         | _, _ => false end
-                    | Top => false
+                    | Mixed _ | Top => false
                     | _ => true end) (combine (seq 0 (length al)) al).
 
 Definition releases_none (sg': fsig) : bool :=
@@ -373,7 +432,7 @@ Definition renewed_slots (a: expr) (al: list expr) (sg': fsig) : list (Z * Z) :=
 
 (** Whether the callee leaves a fact as it is. *)
 
-Definition stays (al: list expr) (sg': fsig) (c: fact) : bool :=
+Definition stays (optid: option ident) (al: list expr) (sg': fsig) (c: fact) : bool :=
   let far (ok: ident -> bool) := match sig_out sg' with
     | None => true
     | Some n => match nth_error al n with
@@ -383,6 +442,7 @@ Definition stays (al: list expr) (sg': fsig) (c: fact) : bool :=
   | Bare => far (fun _ => true)
   | Split x => far (fun y => negb (Pos.eqb x y))
   | Emptied => calm al sg'
+  | Lasts x => not_set optid x
   end.
 
 (** The callee moved pointers from the variable for the result of this function to one of its own. *)
@@ -400,9 +460,9 @@ Definition splits (a: expr) (al: list expr) (sg': fsig) : list fact :=
       | _, _, _ => nil end
   | _, _, _ => nil end.
 
-Definition notes_call (a: expr) (al: list expr) (l: list entry) (K: know) : list fact :=
+Definition notes_call (optid: option ident) (a: expr) (al: list expr) (l: list entry) (K: know) : list fact :=
   match l with (sg', _) :: nil => splits a al sg' | _ => nil end
-  ++ filter (fun c => forallb (fun x => stays al (fst x) c) l) (notes K).
+  ++ filter (fun c => forallb (fun x => stays optid al (fst x) c) l) (notes K).
 
 (** All that the callee releases is what the variable [x] holds. *)
 
@@ -424,11 +484,21 @@ Definition own_slots : list (Z * Z) :=
   | Some n => match nth_error parms n with Some (Tpointer ty _) => slots ce ty | _ => nil end
   | None => nil end.
 
+Definition lasting (l: list fact) : list ident := flat_map (fun c => match c with Lasts x => x :: nil | _ => nil end) l.
+
+Definition and_valid (l: list ident) (K: know) : know := mk_know (rel K) (l ++ valid K) (sound K) (spared K) (notes K).
+
+(** The callee gets no variable for its result, so it moves no pointers into that of this function. *)
+
+Definition no_out (sg': fsig) : bool := match sig_out sg' with None => true | Some _ => false end.
+
 Definition after_call (optid: option ident) (a: expr) (al: list expr) (l: list entry) (K: know) : know :=
   let M := freed_all (rel K) al l in
-  noted (notes_call a al l K)
+  let N := notes_call optid a al l K in
+  noted N (and_valid (lasting N)
   (if forallb (fun x => releases_none (fst x)) l then
-    mk_know M (filter (not_set optid) (valid K)) (if forallb (fun x => calm al (fst x)) l then sound K else nil)
+    mk_know M (filter (not_set optid) (valid K)) (if forallb (fun x => calm al (fst x)) l
+         || (match sig_out sg with Some _ => true | None => false end && firm K && forallb (fun x => no_out (fst x)) l) then sound K else nil)
       (match spared K with Some x => if not_set optid x then Some x else None | None => None end) nil
   else match l with
   | (sg', _) :: nil =>
@@ -439,7 +509,7 @@ Definition after_call (optid: option ident) (a: expr) (al: list expr) (l: list e
       else mk_know M nil (if renews sg' then renewed_slots a al sg'
                           else if unharmed al sg' K then own_slots else nil) None nil
   | _ => mk_know M nil nil None nil
-  end).
+  end)).
 
 Definition disjoint (i j: Z * Z) : bool := (snd i <=? fst j) || (snd j <=? fst i).
 
@@ -475,14 +545,14 @@ Definition notes_assign (a1 a2: expr) (K: know) : list fact :=
     ++ match a1 with Evar x _ => match vars x with Some _ => Split x :: nil | None => nil end | _ => nil end
     ++ notes K
   else filter (fun c => match class sg vars temps true a1 with
-                        | At _ | Within _ | Top => false
+                        | At _ | Within _ | Mixed _ | Top => match c with Lasts _ => true | _ => false end
                         | Local y => match c with Split x => negb (Pos.eqb x y) | _ => true end
                         | _ => true end) (notes K).
 
 Definition after_assign (a1 a2: expr) (K: know) : know :=
   noted (notes_assign a1 a2 K)
   match class sg vars temps true a1 with
-  | At _ | Within _ | Top =>
+  | At _ | Within _ | Mixed _ | Top =>
       let good := negb (copied (typeof a1)) && alive K false a2 in
       let bytes := match field sg parms vars temps ce a1 with
                    | Some (i, _) => if good then i :: sound K else filter (disjoint i) (sound K)
@@ -491,6 +561,19 @@ Definition after_assign (a1 a2: expr) (K: know) : know :=
   | _ => K
   end.
 
+(** The value of [a] is a pointer to memory that the function does not release. *)
+
+Fixpoint lasts (l: list fact) (a: expr) : bool :=
+  match a with
+  | Etempvar x _ => has l (Lasts x)
+  | Ecast b _ => lasts l b
+  | Ebinop op b c _ => summed op (typeof b) (typeof c) (lasts l b) (lasts l c) false
+  | _ => false end.
+
+Definition notes_set (id: ident) (a: expr) (l: list fact) : list fact :=
+  (if lasts l a then Lasts id :: nil else nil)
+  ++ filter (fun c => match c with Lasts x => negb (Pos.eqb x id) | _ => true end) l.
+
 Definition after_set (id: ident) (a: expr) (K: know) : know :=
   let old := filter (fun x => negb (Pos.eqb x id)) (valid K) in
   mk_know (rel K) (if alive K false a then id :: old else old) (sound K)
@@ -498,7 +581,7 @@ Definition after_set (id: ident) (a: expr) (K: know) : know :=
      | Some x => match Leaks.exact a with
                  | Some y => if Pos.eqb x y then Some id else if Pos.eqb x id then None else Some x
                  | None => if Pos.eqb x id then None else Some x end
-     | None => None end) (notes K).
+     | None => None end) (notes_set id a (notes K)).
 
 (** What the condition [a] says if it is [b]. *)
 
@@ -538,7 +621,7 @@ Fixpoint flow (s: statement) (M: know) : option outcome :=
   | Scall optid a al =>
       match callees a with
       | Some l => on (forallb (reads_ok M false) (a :: al)
-                      && forallb (fun x => hands_ok M al (fst x) && passes_ok al (fst x)) l
+                      && forallb (fun x => hands_ok M al (fst x) && passes_ok al (fst x) && parts_ok a al (fst x)) l
                       && match optid with Some id => may_set vp id | None => true end)
                      (ends (Some (after_call optid a al l M)) None None)
       | None => None
@@ -576,6 +659,13 @@ Fixpoint flow (s: statement) (M: know) : option outcome :=
       end
   | _ => None
   end.
+
+(** What is known when the body starts: the parameters hold the arguments. *)
+
+Definition first_notes (params: list (ident * type)) : list fact :=
+  flat_map (fun x => if untaken (fst x) then Lasts (fst (snd x)) :: nil else nil) (combine (seq 0 (length params)) params).
+
+Definition first_know (params: list (ident * type)) : know := noted (first_notes params) start.
 
 End FLOW.
 

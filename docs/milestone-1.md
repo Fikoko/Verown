@@ -176,6 +176,16 @@ theorems about memory do not follow the new resource, because no pointer is retu
   valid pointers in all pointer fields, or without having released anything. Its callers rely on that. What a function
   leaves behind is `settles`, in `Known.v`. For functions without a definition it is assumed.
 
+- *Appending from a pointer.* `extend(v, src, n)` copies from `src` after `v` may have moved. If `src` pointed to the old items, that
+  would be a use after release. But the monitor looks at the arguments from left to right. It sees that the
+  call may release what `v` holds, and then that `src` is used. So it stops if both are the same resource, and the first checker accepts no program in which
+  that can happen. `pass_apart`, in `Inside.v`, proves it, and the second pass relies on it (`parted`). Calls between trusted functions are not seen by the
+  monitor, so there the second pass checks it.
+
+  Canon-C's version also works if `src` points into the vector: it then changes `src` to point to the new items. So one variable
+  holds first the caller's pointer and then one into the structure. The class `Mixed`, in `Bodies.v`, stands for that.
+  [`extending.c`](../tests/cli/extending.c) has such functions, right and wrong.
+
 - *Handing out the old memory.* A helper like `grow(t, n, &old)` releases nothing. It puts new memory into `t`, and the old pointer
   into `old`, which the caller frees later. If `grow` left the pointer in `t` as well, `free(old)` would release
   what `t` still holds. So `settles` has a clause for such helpers: when one returns, `t` or `old` holds no

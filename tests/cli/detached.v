@@ -79,7 +79,6 @@ Definition ___compcert_va_int64 : ident := $"__compcert_va_int64".
 Definition ___stringlit_1 : ident := $"__stringlit_1".
 Definition _args : ident := $"args".
 Definition _bad_append_dangling : ident := $"bad_append_dangling".
-Definition _bad_append_early : ident := $"bad_append_early".
 Definition _bad_append_late : ident := $"bad_append_late".
 Definition _bad_append_shared : ident := $"bad_append_shared".
 Definition _bad_append_wrong : ident := $"bad_append_wrong".
@@ -105,6 +104,7 @@ Definition _s : ident := $"s".
 Definition _strlen : ident := $"strlen".
 Definition _t : ident := $"t".
 Definition _text_append : ident := $"text_append".
+Definition _text_append_early : ident := $"text_append_early".
 Definition _text_append_format : ident := $"text_append_format".
 Definition _text_copy : ident := $"text_copy".
 Definition _text_free : ident := $"text_free".
@@ -597,7 +597,7 @@ Definition f_bad_append_late := {|
           (Sreturn (Some (Econst_int (Int.repr 1) tint))))))))
 |}.
 
-Definition f_bad_append_early := {|
+Definition f_text_append_early := {|
   fn_return := tint;
   fn_callconv := cc_default;
   fn_params := ((_t, (tptr (Tstruct __538 noattr))) :: (_s, (tptr tschar)) ::
@@ -1245,7 +1245,7 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_bad_append_shared, Gfun(Internal f_bad_append_shared)) ::
  (_bad_append_dangling, Gfun(Internal f_bad_append_dangling)) ::
  (_bad_append_late, Gfun(Internal f_bad_append_late)) ::
- (_bad_append_early, Gfun(Internal f_bad_append_early)) ::
+ (_text_append_early, Gfun(Internal f_text_append_early)) ::
  (_bad_append_wrong, Gfun(Internal f_bad_append_wrong)) ::
  (_bad_free, Gfun(Internal f_bad_free)) ::
  (_bad_copy, Gfun(Internal f_bad_copy)) ::
@@ -1257,7 +1257,7 @@ Definition global_definitions : list (ident * globdef fundef type) :=
 
 Definition public_idents : list ident :=
 (_main :: _bad_stale :: _bad_leak :: _ok_main :: _text_init :: _bad_copy ::
- _bad_free :: _bad_append_wrong :: _bad_append_early :: _bad_append_late ::
+ _bad_free :: _bad_append_wrong :: _text_append_early :: _bad_append_late ::
  _bad_append_dangling :: _bad_append_shared :: _text_copy :: _text_free ::
  _text_append_format :: _text_append :: _strlen :: _memcpy :: _free ::
  _malloc :: _vsnprintf :: ___builtin_debug :: ___builtin_write32_reversed ::

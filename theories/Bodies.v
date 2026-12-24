@@ -29,6 +29,8 @@ Inductive cls : Type :=
   | Any                 (**r perhaps to a tracked block *)
   | At (j: nat)         (**r equal to argument [j], which may point to a caller's variable *)
   | Within (j: nat)     (**r into the block of argument [j] *)
+  | Mixed (j: nat)      (**r into the block of argument [j], or to a tracked block only if the result
+                             may come from it, or it was given to be used *)
   | Local (x: ident)    (**r into the local variable [x] *)
   | Top.                (**r nothing *)
 
@@ -42,6 +44,8 @@ Definition cle (a b: cls) : bool :=
   | (Clean | Source), Source => true
   | Clean, Clean => true
   | (At i | Within i), Within j => Nat.eqb i j
+  | (At i | Within i | Mixed i), Mixed j => Nat.eqb i j
+  | (Clean | Source | Inner | Drop | Lent), Mixed _ => true
   | At i, At j => Nat.eqb i j
   | Local x, Local y => Pos.eqb x y
   | _, _ => false
@@ -51,8 +55,10 @@ Definition cle (a b: cls) : bool :=
 
 Definition blur (c: cls) : cls := match c with At j => Within j | _ => c end.
 
+Definition mix (c: cls) : cls := match c with At j | Within j => Mixed j | _ => c end.
+
 Definition join (a b: cls) : cls :=
-  match filter (fun c => cle a c && cle b c) (a :: b :: blur a :: Lent :: Any :: nil) with
+  match filter (fun c => cle a c && cle b c) (a :: b :: blur a :: Lent :: Any :: mix a :: mix b :: nil) with
   | c :: _ => c
   | nil => Top
   end.
@@ -142,12 +148,19 @@ Definition given (j: nat) : cls :=
 Definition passed (j: nat) : cls :=
   if is_source j then Source else if is_lent j then Lent else Any.
 
+(** The same, for a variable that first holds argument [j], and then may hold a pointer that the
+  function is to replace. *)
+
+Definition reused (j: nat) : cls :=
+  if is_lent j && (renews sg || moving sg) then Lent else Any.
+
 (** The class of what is read through a pointer. *)
 
 Definition contents (c: cls) : cls :=
   match c with
   | Local x => match vars x with Some c => flat c | None => Any end
   | At j | Within j => given j
+  | Mixed j => reused j
   | Top => Any
   | _ => Clean
   end.
@@ -248,6 +261,7 @@ Definition through (c: cls) : cls :=
   | Lent => Lent
   | Local x => match vars x with Some c => flat c | None => Any end
   | At j | Within j => passed j
+  | Mixed j => reused j
   | _ => Any
   end.
 
@@ -594,6 +608,8 @@ Definition fits (c: cls) (b: block) (o: ptrofs) : Prop :=
   | Clean | Source | Inner | Drop | Lent | Any => ~ P b /\ ~ own_var b /\ allows c b
   | At j => nth_error vargs j = Some (Vptr b o)
   | Within j => exists o', nth_error vargs j = Some (Vptr b o')
+  | Mixed j => (exists o', nth_error vargs j = Some (Vptr b o'))
+      \/ (~ P b /\ ~ own_var b /\ (T b -> may_return b \/ was_lent b))
   | Local x => exists ty, e!x = Some (b, ty)
   | Top => True
   end.
@@ -798,6 +814,16 @@ Proof using.
   exists j, md, b2, o. split; auto. split; auto. intros ->. discriminate.
 Qed.
 
+Lemma reused_lent: forall b, renews sg || moving sg = true -> may_return b -> was_lent b.
+Proof using.
+  intros b M R. destruct R as (j & b2 & o & C & N & X). apply comes_from_cases in C.
+  destruct C as [C | (_ & md & Q & HO)].
+- exfalso. apply orb_true_iff in M. destruct M as [M | M].
+  + destruct (renews_out _ M) as (n & _ & RO & _). rewrite RO in C. discriminate.
+  + destruct (moving_out _ M) as (n & _ & RO & _). rewrite RO in C. discriminate.
+- exists j, md, b2, o. split; auto. split; auto. intros ->. discriminate.
+Qed.
+
 (** What is read through a pointer. *)
 
 Lemma contents_ok: forall m c b o b1, memory_ok m -> fits c b o -> ptr_in m b b1 ->
@@ -827,6 +853,12 @@ Proof.
     try (intros; split; auto; split; auto; apply OUT; tauto).
 - eapply ARG; eauto.
 - destruct F as (o' & N). eapply ARG; eauto.
+- unfold reused. destruct (is_lent sg j && _) eqn:LN; intros o1; simpl; split; auto; split; auto.
+  intros TB. apply andb_true_iff in LN. destruct LN as [LN RM].
+  destruct F as [(o' & N) | (N1 & N2 & _)]; [ | exfalso; eapply OUT; eauto].
+  destruct (mo_outside _ MO _ _ I TB (arg_outside _ _ _ N)) as [O | [TG R]]; [ | apply reused_lent; auto].
+  apply is_lent_true in LN. destruct LN as [(md & A & B) _]. exists j, md, b, o'.
+  split; auto. split; auto. split; auto. right. split; auto. eapply co_memory; eauto.
 - destruct F as (ty & EX). destruct (vars x) as [d | ] eqn:VX.
   + apply Y. eapply mo_vars; eauto.
   + apply VARS in VX. congruence.
@@ -1598,6 +1630,13 @@ Proof.
     - destruct IA as [IA | [_ IA]]; auto. exists i, b1, o'. auto.
     - apply is_lent_true in DR. destruct DR as [(md & A & B) SO].
       destruct IA as [IA | [X Y]]; [ | eapply return_lent; eauto]. exists i, md, b1, o'; auto. }
+  assert (MX: forall i, fits (Mixed i) b1 o -> allows (reused sg i) b).
+  { intros i X. unfold reused. destruct (is_lent sg i && _) eqn:LN; simpl; auto. intros _.
+    apply andb_true_iff in LN. destruct LN as [LN RM]. simpl in X. destruct X as [(o' & N1) | (N1 & N2 & X)].
+    - destruct (arg_inside _ _ _ _ N1 R TB) as [IA | [_ Y]]; [ | apply reused_lent; auto].
+      apply is_lent_true in LN. destruct LN as [(md & A & B) _]. exists i, md, b1, o'; auto.
+    - destruct R as [-> | [PB _]]; [ | exfalso; unfold private_here in PB; tauto].
+      destruct (X TB); auto. apply reused_lent; auto. }
   assert (FA: forall d, fits d b Ptrofs.zero -> flat d = d -> allows d b).
   { intros d X Y. destruct d; try discriminate Y; simpl in *; tauto. }
   assert (CT: ptr_in m b1 b -> flat (contents sg vars c) = contents sg vars c ->
@@ -1609,11 +1648,11 @@ Proof.
   destruct F' as (o' & F'). destruct CA as [-> | ->]; simpl; eauto. }
   destruct R as [-> | [PB PI]].
 - destruct c; try (exfalso; first [eapply (proj1 (CA _)); reflexivity | eapply (proj2 (CA _)); reflexivity]);
-    simpl in F |- *; try tauto; eauto.
+    try (apply (MX _ F)); simpl in F |- *; try tauto; eauto.
   destruct F as (ty & X). exfalso. apply NO. exists x, ty; auto.
 - specialize (CT PI). unfold private_here in PB.
   destruct c; try (exfalso; first [eapply (proj1 (CA _)); reflexivity | eapply (proj2 (CA _)); reflexivity]);
-    simpl in F, CT |- *; try tauto.
+    try (apply (MX _ F)); simpl in F, CT |- *; try tauto.
   apply CT. destruct (vars x) as [[] | ]; auto.
 Qed.
 
@@ -1847,7 +1886,7 @@ Proof.
       destruct (source _); [ | induction (combine (sig_params sg') al); simpl; rewrite ?HN; auto].
       destruct (nth_error al n); auto.
       destruct (class _ _ _ _ _); simpl; auto; unfold passed;
-      try (destruct (is_source sg j), (is_lent sg j); auto).
+      try (destruct (is_source sg j), (is_lent sg j); auto); try (unfold reused; destruct (is_lent sg j && _); auto; fail).
       destruct (vars x) as [[] | ]; auto. }
     destruct (from_source sg vars temps sg' al); try discriminate C; simpl in *; tauto.
 - intros WO b' b TG I TB. destruct (rp_memory _ _ _ _ _ _ _ _ RP _ _ I) as (_ & _ & Z).

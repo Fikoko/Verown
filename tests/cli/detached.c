@@ -101,8 +101,8 @@ int bad_append_late(text *t, const char *s)
   return 1;
 }
 
-/* The text may contain what is appended. */
-int bad_append_early(text *t, const char *s)
+/* Frees the old text first. This is right, since no accepted program appends a part of the text to itself. */
+int text_append_early(text *t, const char *s)
 {
   unsigned long n = strlen(s);
   char *old = NULL;
