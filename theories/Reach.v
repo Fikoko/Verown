@@ -11,6 +11,7 @@
 From Stdlib Require Import Program.Equality.
 From compcert Require Import Coqlib Maps Errors AST Integers Values Memory Memdata Globalenvs Events.
 From compcert Require Import Smallstep Ctypes Cop Clight.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Checker Provenance Frames Runs Bodies Inside Promises.
 
 (** ** The check *)
@@ -128,7 +129,7 @@ Theorem eval_hot: forall X V e le, world -> temps_ok X le -> env_ok V e ->
        value_ok (hot X V true a) (Vptr b o)
        /\ (loads (typeof a) = false -> hot X V false a = hot X V true a)).
 Proof.
-  intros X V e le W T E. apply eval_expr_lvalue_ind; simpl; intros;
+  intros X V e le W T E. apply eval_expr_lvalue_ind; simpl; intros; no_answer;
   try (intros b1 o1 Z; discriminate).
 - eapply T; eauto.
 - tauto.
@@ -143,6 +144,7 @@ Proof.
   + rewrite L; auto. unfold loads. match goal with Z: access_mode _ = _ |- _ => rewrite Z; auto end.
   + rewrite L; auto. unfold loads. match goal with Z: access_mode _ = _ |- _ => rewrite Z; auto end.
   + match goal with Z: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv Z end.
+- intros b1 o1 ->. no_answer.
 - split; [ | intros ->; reflexivity]. intros b1 o1 Z. inv Z. eapply E; eauto.
 - split; [ | intros ->; reflexivity]. intros b1 o1 Z. inv Z. destruct (w_globals W _ _ H0) as (? & ? & ?).
   split; auto. split; auto. congruence.
@@ -595,7 +597,7 @@ Ltac part M := eapply minds_part; [exact M | simpl; rewrite ?andb_true_iff; intu
 
 (** One step. If nothing was lent, [B] does not change. *)
 
-Theorem fine_step: forall J s t s', fine J s -> ~ returned K s -> step2 ge s t s' ->
+Theorem fine_step: forall J s t s', fine J s -> ~ returned K s -> loose_step ge s t s' ->
   exists J', grows J (mem_of s) J' (mem_of s') /\ fine J' s'
     /\ (lent = false -> same B (mem_of s) (mem_of s')).
 Proof.
@@ -607,7 +609,7 @@ Proof.
 - (* statement *)
   rename H into W, H0 into NM, H1 into EO, H2 into TO, H3 into M, H4 into AB. simpl mem_of in *.
   destruct (eval_hot ge B J m X nobody e le W TO EO) as [EV LV].
-  unfold step2 in ST. inv ST; try (apply STAY; [reflexivity | ]).
+  inv_loose ST; try (apply STAY; [reflexivity | ]).
   + (* assign *)
     match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => destruct (LV _ _ _ _ Z) as [A _] end.
     destruct (A _ _ eq_refl) as (A1 & A2 & A3).
@@ -690,7 +692,7 @@ Proof.
     * destruct M as [M | (_ & M & _)]; [left; auto | discriminate].
     * apply above_uncall. rewrite FL, call_cont_idem. apply above_call_cont. auto.
 - (* entry *)
-  rename H into W, H0 into AR, H1 into HP, H2 into CC, H3 into AB. simpl mem_of in *. unfold step2 in ST. inv ST.
+  rename H into W, H0 into AR, H1 into HP, H2 into CC, H3 into AB. simpl mem_of in *. inv_loose ST.
   + match goal with Z: function_entry2 _ _ _ _ _ _ _ |- _ => inv Z end.
     match goal with Z: alloc_variables _ _ _ _ _ _ |- _ => rename Z into AL end.
     destruct (alloc_vars _ _ _ _ _ _ AL) as (A1 & A2 & A3 & A4). exists J.
@@ -718,7 +720,7 @@ Proof.
       destruct HP as [HP | (_ & f1 & E & _)]; [rewrite HP; auto | discriminate]. }
     exists J'. split; [exact G | split; auto]. constructor; eauto using above_grows.
 - (* return to a caller *)
-  rename H into W, H0 into V, H1 into AB. simpl mem_of in *. unfold step2 in ST. inv ST.
+  rename H into W, H0 into V, H1 into AB. simpl mem_of in *. inv_loose ST.
   apply STAY; [reflexivity | ]. inv AB; [exfalso; apply NR; exists v, m; congruence | ].
   econstructor; eauto. destruct optid; simpl; auto. apply set_temps; auto.
   eapply value_ok_more; [exact V | discriminate].

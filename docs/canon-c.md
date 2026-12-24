@@ -70,11 +70,12 @@ tool reports it. It also reports the leak when `fclose` is removed.
   functions of `dynstring`, and for all 10 of `dynvec`. A `vec`
   never moves its items. For `realloc` it is assumed that, if the result is not `NULL`, it is the old pointer or the old memory has been released.
   [More about this](command-line.md#updates).
-- **The proofs do not cover all runs of functions that compare pointers as numbers.** CompCert's semantics gives no meaning to
-  `(uintptr_t)a <= (uintptr_t)b`, so a run ends there, and the theorems say nothing about what comes after. Canon-C does this in `mem_regions_overlap`, which
-  `mem_copy` calls to check its arguments, and in `dynvec_int_extend`. So for functions that call `mem_copy`, such as `dynstring_append` and
-  `dynvec_int_extend`, what is proved stops at the first copy of at least one byte. The tool does check the statements
-  after that, in the same way as all others, and does not use the gap to accept anything. But no theorem says yet that this is enough.
+- **Comparing pointers as numbers.** CompCert's semantics gives no meaning to
+  `(uintptr_t)a <= (uintptr_t)b`, and its runs end there. Canon-C does this in `mem_regions_overlap`, which
+  `mem_copy` calls to check its arguments, and in `dynvec_int_extend`. The theorems are about runs that go on, with
+  every possible answer: see [_Addresses_](milestone-1.md#addresses). [`CheckLoose.v`](../tests/canon-c/CheckLoose.v) proves
+  that a run gets past the test in `mem_regions_overlap`. What is still not covered is code that turns a number that it computed
+  back into a pointer.
 - The element types are `int` and `Point`, a structure of two numbers. An element with a pointer in it could not be
   copied like that: the check would refuse `v->items[i] = value`.
 - All functions of `dynstring` are also proved to use the text only while it is live. `dynstring_append` can append a part of

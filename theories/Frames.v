@@ -7,6 +7,7 @@
 From Stdlib Require Import Program.Equality.
 From compcert Require Import Coqlib Maps AST Integers Values Memory Memdata Globalenvs Events.
 From compcert Require Import Smallstep Ctypes Cop Clight.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Simulation Invariant Contract Numbers Checker Provenance.
 
 (** ** Handles never change resources *)
@@ -437,7 +438,7 @@ Definition returned (k: cont) (s: state) : Prop := exists v m, s = Returnstate v
 Inductive run_to (ge: genv) (k: cont) : state -> state -> Prop :=
   | run_to_refl: forall s, run_to ge k s s
   | run_to_step: forall s1 s2 t s3,
-      run_to ge k s1 s2 -> ~ returned k s2 -> step2 ge s2 t s3 -> run_to ge k s1 s3.
+      run_to ge k s1 s2 -> ~ returned k s2 -> loose_step ge s2 t s3 -> run_to ge k s1 s3.
 
 Section CONTRACT.
 
@@ -963,7 +964,7 @@ Lemma eval_valid:
   (forall a v, eval_expr ge e le m a v -> forall b o, v = Vptr b o -> Mem.valid_block m b)
   /\ (forall a b o bf, eval_lvalue ge e le m a b o bf -> Mem.valid_block m b).
 Proof.
-  apply eval_expr_lvalue_ind; intros; try discriminate; subst; eauto.
+  apply eval_expr_lvalue_ind; intros; try discriminate; no_answer; subst; eauto.
 - eapply f_temps in H0; eauto. destruct (H0 _ _ eq_refl); auto.
 - inv H2; auto.
 - exfalso; eapply unary_ptr; eauto.

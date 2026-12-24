@@ -6,6 +6,7 @@
 
 From Stdlib Require Import List.
 From compcert Require Import Coqlib Maps AST Integers Values Memory Smallstep Ctypes Clight.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Promises Reach Freed.
 From VerownTests Require Import wrappers CheckWrappers.
 From VerownTests Require leaks.
@@ -16,10 +17,10 @@ Import ListNotations.
 Definition frees_everything (p: Clight.program) : Prop :=
   forall s0 t1 targs tres cc args k1 m1 t2 b o k2 m2 t3 v m,
   initial_state p s0 ->
-  star step2 (globalenv p) s0 t1 (Callstate (External EF_malloc targs tres cc) args k1 m1) ->
-  step2 (globalenv p) (Callstate (External EF_malloc targs tres cc) args k1 m1) t2
+  star loose_step (globalenv p) s0 t1 (Callstate (External EF_malloc targs tres cc) args k1 m1) ->
+  loose_step (globalenv p) (Callstate (External EF_malloc targs tres cc) args k1 m1) t2
     (Returnstate (Vptr b o) k2 m2) ->
-  star step2 (globalenv p) (Returnstate (Vptr b o) k2 m2) t3 (Returnstate v Kstop m) ->
+  star loose_step (globalenv p) (Returnstate (Vptr b o) k2 m2) t3 (Returnstate v Kstop m) ->
   freed m b o.
 
 Lemma all_freed_from: forall p l, forallb (fun main => all_freed (starting_at main p)) l = true ->

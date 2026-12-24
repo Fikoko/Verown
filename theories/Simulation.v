@@ -19,6 +19,7 @@
 
 From compcert Require Import Coqlib Maps AST.
 From compcert Require Import Ctypes Cop Clight.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor.
 
 Ltac positives := unfold Ple, Plt in *; lia.

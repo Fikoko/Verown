@@ -5,6 +5,7 @@
 
 From compcert Require Import Coqlib Maps AST Integers Values Memory Memdata Globalenvs Events.
 From compcert Require Import Smallstep Ctypes Cop Clight.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Simulation Invariant Contract Checker
   Provenance Frames Escape.
 
@@ -21,7 +22,7 @@ Proof.
              \/ exists t v m', external_call ef ge vargs m t v m' /\ s = Returnstate v k m').
   { clear R. intros s RS. remember (Callstate (External ef targs tres cc) vargs k m) as s0.
     induction RS; auto. destruct (IHRS Heqs0) as [-> | (t0 & v0 & m0 & _ & ->)].
-    - rewrite Heqs0 in H0. inv H0. right. eauto 6.
+    - rewrite Heqs0 in H0. inv_loose H0. right. eauto 6.
     - exfalso. apply H. exists v0, m0; auto. }
   destruct (X _ R) as [Y | (t & v0 & m0 & Y & Z)]; [discriminate | inv Z; eauto].
 Qed.

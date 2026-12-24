@@ -105,7 +105,8 @@ not carry over to compiled code.
 - [x] Proof for all functions of `dynstring`, which hands its old memory to the caller to free it later
 - [x] Proof that functions like `push` and `append` release the old memory of a container that they replace
 - [x] The same for functions that append from a pointer, such as `dynvec_int_extend`
-- [ ] Proofs that cover code that compares pointers as numbers, which CompCert's semantics gives no meaning
+- [x] Proofs that cover code that compares pointers as numbers, which CompCert's semantics gives no meaning
+- [ ] The same for code that turns a number that it computed from an address back into a pointer
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs
@@ -117,6 +118,7 @@ This is expected to take years, not months.
 | File | Contents |
 |---|---|
 | [`Ownership.v`](theories/Ownership.v) | The discipline as a monitor on ownership events, with proofs that an accepted sequence has no use after move, double drop or dead borrow |
+| [`Loose.v`](theories/Loose.v) | The runs that the theorems are about: those of CompCert's semantics, and those that go on after an operation on addresses that it gives no meaning |
 | [`ClightMonitor.v`](theories/ClightMonitor.v) | The monitor attached to Clight executions, proofs that it only observes them, and the statement of the soundness theorem |
 | [`Simulation.v`](theories/Simulation.v) | Abstract ghost states, and the proof that what succeeds on them succeeds on the real ones |
 | [`Invariant.v`](theories/Invariant.v) | Loop invariants: a check that is proved sound, and an unverified search |

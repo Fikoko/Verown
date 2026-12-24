@@ -11,6 +11,7 @@
 From Stdlib Require Import Program.Equality.
 From compcert Require Import Coqlib Maps AST Integers Values Memory Memdata Globalenvs Events.
 From compcert Require Import Ctypes Cop Clight.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Checker.
 
 (** ** Pointers in memory *)
@@ -590,7 +591,7 @@ Theorem eval_origin:
 Proof.
   assert (NB: forall a b, var_base a = None -> based a b)
     by (intros a b H q V; congruence).
-  apply eval_expr_lvalue_ind; intros; try discriminate.
+  apply eval_expr_lvalue_ind; intros; try discriminate; no_answer.
 - (* temporary *)
   subst. split; [ | split]; auto.
   + intros _. exists (PTemp id); simpl; eauto.

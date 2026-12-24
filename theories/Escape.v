@@ -18,6 +18,7 @@
 From Stdlib Require Import Program.Equality Classical.
 From compcert Require Import Coqlib Maps AST Integers Values Memory Memdata Globalenvs Events.
 From compcert Require Import Smallstep Ctypes Cop Clight.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Simulation Invariant Contract Checker
   Numbers Provenance Frames.
 
@@ -175,7 +176,7 @@ Proof.
   try (exfalso; eapply SMALL; [exact EV | exact N | exact I | reflexivity]).
 - (* binary *)
   apply andb_true_iff in N. destruct N as [N1 N2]. simpl in O. apply open_app in O. destruct O as [O1 O2].
-  inv EV; [ | match goal with X: eval_lvalue _ _ _ _ (Ebinop _ _ _ _) _ _ _ |- _ => inv X end].
+  inv EV; [ | match goal with X: eval_lvalue _ _ _ _ (Ebinop _ _ _ _) _ _ _ |- _ => inv X end | no_answer].
   match goal with X: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ =>
     apply (summed_ptr tt tt tt) in X; destruct X as [((o1 & ->) & _) | ((o2 & ->) & _)] end; eauto.
 - (* cast *)
@@ -1353,7 +1354,7 @@ Lemma safe_step: forall B ms t ms',
   safe (learn sp ms B) ms'.
 Proof.
   intros * SF G G' S. inv S.
-  match goal with X: step2 _ _ _ _ |- _ => rename X into ST end.
+  match goal with X: loose_step _ _ _ _ |- _ => rename X into ST end.
   match goal with X: ghost_step _ _ _ _ = _ |- _ => rename X into GS end.
   pose proof (steady_ghost_step sp g s _ _ _ GS) as KP.
   pose proof (fading_ghost_step sp g s _ _ _ GS) as FD.
@@ -1386,7 +1387,7 @@ Proof.
   { intros s2 k' CC. eapply safe_body with (H := H); eauto; [ | rewrite CC; auto].
     eapply world_cont; eauto. intros; eapply running_cont; eauto. }
   unfold ghost_step in GS; simpl current in GS; cbv iota beta in GS.
-  inv ST; try (match goal with X: _ \/ _ |- _ => destruct X; subst end);
+  inv_loose ST; try (match goal with X: _ \/ _ |- _ => destruct X; subst end);
   simpl learn;
   try (lazymatch goal with
        | |- context [Callstate] => idtac
@@ -1491,7 +1492,7 @@ Proof.
   match goal with X: Frames.frames _ _ _ _ _ _ _ _ |- _ => rename X into FS end.
   match goal with X: Forall2 _ _ _ |- _ => rename X into VA end.
   match goal with X: is_call_cont _ |- _ => rename X into IC end.
-  inv ST. inv GS. simpl learn.
+  inv_loose ST. inv GS. simpl learn.
   match goal with X: function_entry2 _ _ _ _ _ _ _ |- _ => inv X end.
   assert (EN: entered ge B H m (length fl) (hidden_of sp f) H empty_env m).
   { constructor; auto using unchanged_refl.
@@ -1532,7 +1533,7 @@ Proof.
   match goal with X: inv L |- _ => pose proof (IL X) as IL'; clear X end.
   match goal with X: Frames.world _ _ _ _ _ |- _ => rename X into W end.
   match goal with X: Frames.frames _ _ _ _ _ _ _ _ |- _ => rename X into FS end.
-  inv ST. inv GS. simpl learn. inv FS. unfold leave; simpl.
+  inv_loose ST. inv GS. simpl learn. inv FS. unfold leave; simpl.
   eapply safe_body with (H := H); eauto.
   + eapply world_cont; eauto. intros; eapply running_cont; eauto.
   + apply frame_set; auto.
@@ -1555,7 +1556,7 @@ Proof.
     by (intros * (? & ? & X); discriminate).
   assert (NRC: forall f0 s0 k0 e0, ~ returned (Kcall optid f e le k) (Callstate f0 s0 k0 e0))
     by (intros * (? & ? & X); discriminate).
-  pose proof ST as ST'. inv ST; try (match goal with X: _ \/ _ |- _ => destruct X; subst end);
+  pose proof ST as ST'. inv_loose ST; try (match goal with X: _ \/ _ |- _ => destruct X; subst end);
   simpl in IN;
   try (eapply GO; [auto | auto | auto | reflexivity | simpl; exact IN]).
   + (* call *)
@@ -1580,7 +1581,7 @@ Proof.
       destruct Y as (Y1 & Y2 & Y3 & Y4 & Y5).
       eapply safe_body with (H := H); eauto. constructor.
       { intros b r0 X. destruct (Y5 _ _ X); [eapply hd_known; eauto | eapply res_known; eauto]. }
-      { intros b r0 x k1 q X. destruct (hd_keep _ _ _ _ HD _ _ _ _ _ X) as (V & X1 & X2).
+      { intros b r0 x k2 q X. destruct (hd_keep _ _ _ _ HD _ _ _ _ _ X) as (V & X1 & X2).
         split; [eapply rp_valid; eauto | ]. split; auto. intros LV. destruct (X2 LV) as (X3 & X4).
         split; [rewrite <- X3; apply Y4; auto | ]. eapply rp_frees; eauto. unfold tracked; congruence. }
     * match goal with X: inside _ _ _ _ _ _ |- _ => rename X into IN end.

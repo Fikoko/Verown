@@ -19,6 +19,7 @@
 From Stdlib Require Import Program.Equality.
 From compcert Require Import Coqlib Maps Errors AST Integers Values Memory Memdata Globalenvs Events.
 From compcert Require Import Smallstep Ctypes Cop Clight.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Checker Provenance Frames Runs Primitives
   Inside Leaks.
 
@@ -482,9 +483,9 @@ Proof.
   split; intros. eapply external_call_valid_block; eauto. eapply external_call_max_perm; eauto.
 Qed.
 
-Lemma older_step: forall ge s t s', step2 ge s t s' -> older (mem_of s) (mem_of s').
+Lemma older_step: forall ge s t s', loose_step ge s t s' -> older (mem_of s) (mem_of s').
 Proof.
-  intros * ST. inv ST; simpl; try apply older_refl;
+  intros * ST. inv_loose ST; simpl; try apply older_refl;
   try (eapply older_assign; eauto; fail); try (eapply older_external; eauto; fail);
   try (eapply older_free_list; eauto; fail).
   match goal with X: function_entry2 _ _ _ _ _ _ _ |- _ => inv X end. eapply older_alloc; eauto.
@@ -681,8 +682,8 @@ Proof.
     change Mint64 with Mptr in *. congruence. }
   apply eval_expr_lvalue_ind; intros; simpl; auto;
   try (split; auto; destruct ty; auto; fail).
-- split; [ | destruct ty; auto]. destruct (Int.eq i Int.one) eqn:E; [apply Int.same_if_eq in E; subst; reflexivity | ].
-  destruct (Int.eq i Int.zero) eqn:E0; simpl; auto; apply Int.same_if_eq in E0; subst; reflexivity.
+- split; [ | destruct ty; auto]. destruct (Int.eq n Int.one) eqn:E; [apply Int.same_if_eq in E; subst; reflexivity | ].
+  destruct (Int.eq n Int.zero) eqn:E0; simpl; auto; apply Int.same_if_eq in E0; subst; reflexivity.
 - split; [eapply t_tmp; eauto | destruct ty; auto].
 - (* address of *) destruct H0 as [A _]. split; auto. destruct ty; auto.
 - (* not *)
@@ -774,9 +775,22 @@ Proof.
   { intros * T E1 E2 C. apply orb_true_iff in T. destruct T as [T | T];
     apply andb_true_iff in T; destruct T as [NN NU].
     - destruct (nonnull_ok _ _ E1 NN) as (PT & b1 & o1 & ->). eapply compare_null; eauto.
-      intros. eapply null_value; eauto.
+      intros. eapply null_not_ptr, null_value; eauto.
     - destruct (nonnull_ok _ _ E2 NN) as (PT & b1 & o1 & ->). eapply compare_null; eauto.
-      intros. eapply null_value; eauto. }
+      intros. eapply null_not_ptr, null_value; eauto. }
+  assert (ANSWER: forall op a1 a2 v1 v2 v,
+    (nonnull st a1 && is_null a2) || (nonnull st a2 && is_null a1) = true \/ none a1 && none a2 = true ->
+    eval_expr ge e le m a1 v1 -> eval_expr ge e le m a2 v2 -> any_answer op v1 v2 v ->
+    (op = Oeq -> v = Vfalse) /\ (op = One -> v = Vtrue)
+    /\ (none a1 && none a2 = true -> False)).
+  { intros * T E1 E2 [PV A].
+    assert (NB: none a1 && none a2 = true -> False).
+    { intros X. apply andb_true_iff in X. destruct X as [N1 N2].
+      destruct (NONE _ _ E1 N1) as [_ ->]. destruct (NONE _ _ E2 N2) as [_ ->]. destruct PV as [[] | []]. }
+    assert (Z: a_null v1 \/ a_null v2).
+    { destruct T as [T | T]; [ | tauto]. apply orb_true_iff in T.
+      destruct T as [T | T]; apply andb_true_iff in T; destruct T as [_ T]; [right | left]; eapply null_value; eauto. }
+    split; [ | split; auto]; intros ->; destruct A as [A | (_ & A1 & A2)]; auto; tauto. }
   induction a; intros w x y EV BV T; try (eapply PLAIN; eauto; fail).
 - destruct u; try (eapply PLAIN; eauto; fail). simpl in T.
   inv EV; [ | match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end].
@@ -786,7 +800,12 @@ Proof.
 - destruct b0; try (eapply PLAIN; eauto; fail); simpl in T;
   fold none in T; destruct (_ || _) eqn:TT in T;
   try (destruct (none a1 && none a2) eqn:NN; [ | discriminate]); inv T;
-  (inv EV; [ | match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end]);
+  (inv EV; [ | match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end
+             | match goal with A: any_answer _ _ _ _ |- _ =>
+                 first [ destruct (ANSWER _ _ _ _ _ _ (or_introl TT) ltac:(eassumption) ltac:(eassumption) A) as (A1 & A2 & _);
+                         first [rewrite (A1 eq_refl) in BV; apply (bool_of_bool _ false) in BV; exact BV
+                               | rewrite (A2 eq_refl) in BV; apply (bool_of_bool _ true) in BV; exact BV]
+                       | exfalso; destruct (ANSWER _ _ _ _ _ _ (or_intror NN) ltac:(eassumption) ltac:(eassumption) A) as (_ & _ & A3); auto ] end]);
   match goal with Z: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => simpl in Z;
     first [ destruct (TEST _ _ _ _ _ _ TT ltac:(eassumption) ltac:(eassumption) Z) as (z & -> & Z1);
             apply bool_of_bool in BV; subst; simpl in Z1; congruence
@@ -1093,7 +1112,7 @@ Qed.
 Local Arguments repeat_until : simpl never.
 
 Ltac first_step R :=
-  inv R; match goal with X: step2 _ _ _ _ |- _ => unfold step2 in X; inv X end;
+  inv R; match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end;
   try match goal with X: is_call_cont _ |- _ => exact (False_ind _ X) end;
   try match goal with X: _ = Sskip \/ _ |- _ => destruct X; try discriminate end;
   try match goal with X: _ = Sbreak \/ _ |- _ => destruct X; try discriminate end.
@@ -1235,7 +1254,7 @@ Proof.
   intros * FACTS KP i k vargs m v m' a b o LI KC R NA CA VB TO NEED. unfold keeps_promise in KP.
   destruct (exec _ _ _ _ _ _ _) as [r | ] eqn:EX; [ | discriminate].
   rewrite !andb_true_iff in KP. destruct KP as [[K1 K2] K3].
-  inv R. match goal with X: step2 _ _ _ _ |- _ => unfold step2 in X; inv X end.
+  inv R. match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end.
   match goal with X: function_entry2 _ _ _ _ _ _ _ |- _ => inv X end.
   match goal with X: alloc_variables _ _ _ _ _ _ |- _ => rename X into AL end.
   pose proof (older_alloc _ _ _ _ _ _ AL) as OL.
@@ -1264,7 +1283,7 @@ Proof.
   { intros s S st F1 F2 j le1 m2 v1 m3 LJ M R1.
     destruct st as [st | ]; [ | contradiction].
     assert (s = Sskip) as ->. { destruct S as [S | [S | S]]; auto; specialize (F2 ltac:(congruence)); discriminate. }
-    inv R1. match goal with X: step2 _ _ _ _ |- _ => unfold step2 in X; inv X end; try contradiction.
+    inv R1. match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end; try contradiction.
     match goal with X: runs _ _ _ _ _ |- _ => apply runs_returned in X; inv X end.
     eapply at_return with (rv := Unk); eauto. intros; eapply FRESH; eauto. exact I. }
   assert (NE: given_frees (globalenv p) N (needs pr) vargs).

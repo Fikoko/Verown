@@ -7,6 +7,7 @@
 
 From Stdlib Require Import String List.
 From compcert Require Import Coqlib Maps AST Globalenvs Smallstep Ctypes Clight Clightdefs.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Checker Escape Leaks.
 From VerownTests Require Import wrappers CheckWrappers.
 Import ListNotations.
@@ -69,7 +70,7 @@ Qed.
   that was wrapped: see [gives_back]. *)
 
 Definition releases_everything (p: program) : Prop :=
-  forall s0 t v m, initial_state p s0 -> star step2 (globalenv p) s0 t (Returnstate v Kstop m) ->
+  forall s0 t v m, initial_state p s0 -> star loose_step (globalenv p) s0 t (Returnstate v Kstop m) ->
   exists g L B, observed trusted p (Returnstate v Kstop m, g, L) B
     /\ forall b r, B b = Some r -> released L r.
 

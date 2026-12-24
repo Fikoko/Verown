@@ -21,6 +21,7 @@
 
 From compcert Require Import Coqlib Maps AST Integers Values Memory Events Globalenvs Smallstep.
 From compcert Require Import Ctypes Cop Clight.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Simulation Contract Checker Provenance Frames Escape.
 
 (** ** Debts *)
@@ -69,8 +70,9 @@ Fixpoint exact (a: expr) : option ident :=
 
 Fixpoint is_null (a: expr) : bool :=
   match a with
-  | Econst_int _ _ | Econst_long _ _ => true
-  | Ecast a _ => is_null a
+  | Econst_int n _ => Int.eq n Int.zero
+  | Econst_long n _ => Int64.eq n Int64.zero
+  | Ecast a (Tint _ _ _ | Tlong _ _ | Tpointer _ _) => is_null a
   | _ => false
   end.
 
@@ -639,14 +641,22 @@ Proof.
   eapply cast_pointer; eauto.
 Qed.
 
-Lemma null_value: forall a v b o, eval_expr ge e le m a v -> is_null a = true -> v <> Vptr b o.
+Lemma null_value: forall a v, eval_expr ge e le m a v -> is_null a = true -> a_null v.
 Proof.
-  induction a; simpl; intros v b0 o0 EV X; try discriminate;
-  try (inv EV; [discriminate | match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end]).
-  inv EV; [ | match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end].
-  intros ->. match goal with Z: sem_cast _ _ _ _ = _ |- _ => apply cast_ptr in Z; subst end.
-  eapply IHa; eauto.
+  induction a; simpl; intros v EV X; try discriminate;
+  (inv EV; [ | match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end]).
+- apply Int.same_if_eq in X. subst. left; auto.
+- apply Int64.same_if_eq in X. subst. right; auto.
+- assert (N: a_null v1) by (apply IHa; auto; destruct t; auto; discriminate). clear IHa.
+  destruct N as [-> | ->]; destruct t as [ | [] [] ? | [] ? | | | | | | ]; try discriminate X;
+  match goal with Z: sem_cast _ _ _ _ = _ |- _ => rename Z into SC end;
+  unfold sem_cast, classify_cast in SC; change Archi.ptr64 with true in SC; destruct (typeof a) as [ | [] ? ? | [] ? | [] ? | | | | | ]; simpl in SC;
+  try discriminate SC; inv SC; repeat match goal with x: signedness |- _ => destruct x end;
+  solve [left; reflexivity | right; reflexivity].
 Qed.
+
+Lemma null_not_ptr: forall v b o, a_null v -> v <> Vptr b o.
+Proof. intros * [-> | ->]; discriminate. Qed.
 
 Lemma bool_of_bool: forall x ty b, bool_val (Val.of_bool x) ty m = Some b -> b = x.
 Proof.
@@ -687,7 +697,7 @@ Proof.
   destruct (is_pointer (typeof a1)) eqn:PT; [ | discriminate].
   destruct (is_null a2) eqn:NU; [ | discriminate]. simpl in N.
   rewrite (exact_value _ _ _ _ _ E1 N LE) in C.
-  eapply compare_null; eauto. intros. eapply null_value; eauto.
+  eapply compare_null; eauto. intros. eapply null_not_ptr, null_value; eauto.
 Qed.
 
 Lemma null_test_absent: forall c a1 a2 v1 v2 v id b o,
@@ -699,6 +709,19 @@ Proof.
   unfold null_test; intros. destruct (null_side a1 a2) eqn:N.
 - inv H. eapply null_side_absent; eauto.
 - eapply null_side_absent with (a1 := a2); eauto.
+Qed.
+
+Lemma null_test_answer: forall op a1 a2 v1 v2 v id b o,
+  null_test a1 a2 = Some id -> eval_expr ge e le m a1 v1 -> eval_expr ge e le m a2 v2 ->
+  any_answer op v1 v2 v -> le!id = Some (Vptr b o) ->
+  (op = Oeq -> v = Vfalse) /\ (op = One -> v = Vtrue).
+Proof.
+  intros * N E1 E2 [_ A] _.
+  assert (Z: a_null v1 \/ a_null v2).
+  { unfold null_test, null_side in N. destruct (is_null a2) eqn:N2; [right; eapply null_value; eauto | ].
+    destruct (is_null a1) eqn:N1; [left; eapply null_value; eauto | ].
+    rewrite !andb_false_r in N. discriminate. }
+  split; intros ->; destruct A as [A | (_ & A1 & A2)]; auto; tauto.
 Qed.
 
 Lemma null_if_absent: forall a x id v b o,
@@ -719,7 +742,11 @@ Proof.
     destruct (bool_val v1 (typeof a) m) eqn:BV1; inv Z end.
   apply bool_of_bool in BV. subst x. rewrite negb_involutive in N. eauto.
 - destruct b; try (eapply PLAIN; eauto; fail); simpl in N; destruct x; try discriminate; intros LE;
-  (inv EV; [ | match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end]);
+  (inv EV; [ | match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end
+             | match goal with A: any_answer _ _ _ _ |- _ =>
+                 destruct (null_test_answer _ _ _ _ _ _ _ _ _ N ltac:(eassumption) ltac:(eassumption) A LE) as [A1 A2];
+                 first [rewrite (A1 eq_refl) in BV; apply (bool_of_bool false) in BV
+                       | rewrite (A2 eq_refl) in BV; apply (bool_of_bool true) in BV]; discriminate end]);
   match goal with Z: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => simpl in Z;
     destruct (null_test_absent _ _ _ _ _ _ _ _ _ N LE ltac:(eassumption) ltac:(eassumption) Z)
       as (y & -> & Y) end;
@@ -1323,7 +1350,7 @@ Lemma settled_step: forall B G ms t ms',
   settled (learn sp ms B) (fun r => G r \/ handed sp ms r) ms'.
 Proof.
   intros * OB GD ST S. inv S.
-  match goal with X: step2 _ _ _ _ |- _ => rename X into STEP end.
+  match goal with X: loose_step _ _ _ _ |- _ => rename X into STEP end.
   match goal with X: ghost_step _ _ _ _ = _ |- _ => rename X into GS end.
   assert (MORE: forall ms, settled B G ms ->
     settled B (fun r => G r \/ handed sp (s, g, L) r) ms) by (intros; eapply settled_more; eauto).
@@ -1337,7 +1364,7 @@ Proof.
   match goal with X: walk _ _ _ _ _ _ _ _ = Fine |- _ => rename X into WK end.
   match goal with X: accounted _ _ _ _ |- _ => rename X into AC end.
   simpl learn.
-  inv STEP; try (match goal with X: _ \/ _ |- _ => destruct X; subst end);
+  inv_loose STEP; try (match goal with X: _ \/ _ |- _ => destruct X; subst end);
   simpl in WK; try discriminate WK.
   + (* assign *)
     apply MORE. simpl in GS. unfold bind, ret in GS.
@@ -1529,10 +1556,10 @@ Proof.
   + exfalso; eapply proceeds_switch_inv; eauto.
   + exfalso; eapply proceeds_switch_inv; eauto.
 - (* at a loop head, in the invariant *)
-  apply MORE. inv STEP; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end).
+  apply MORE. inv_loose STEP; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end).
   inv GS. eapply settled_body; eauto. econstructor; eauto.
 - (* entering a function *)
-  apply MORE. inv STEP. inv GS.
+  apply MORE. inv_loose STEP. inv GS.
   match goal with X: function_entry2 _ _ _ _ _ _ _ |- _ => inv X end.
   match goal with X: is_call_cont _ |- _ => rename X into IC end.
   eapply settled_body with (e0 := locals (fn_vars f) empty_env); eauto.
@@ -1543,7 +1570,7 @@ Proof.
     * apply somewhere_tail; auto.
     * apply somewhere_head. eapply meets_inherited; eauto.
 - (* returning from a function *)
-  apply MORE. inv STEP. inv GS. match goal with X: callers_owe _ _ _ _ |- _ => inv X end.
+  apply MORE. inv_loose STEP. inv GS. match goal with X: callers_owe _ _ _ _ |- _ => inv X end.
   unfold leave; simpl. eapply settled_after_call; eauto.
 - (* inside a primitive *)
   match goal with X: in_primitive _ _ _ _ _ |- _ => rename X into N end.
@@ -1551,7 +1578,7 @@ Proof.
   assert (NOT: (forall v k m, s <> Returnstate v k m) -> learn sp (s, mk_ghost (Primitive r) fl al rs, L) B = B).
   { intros X. destruct s as [f0 s0 k0 e0 le0 m0 | | ]; [destruct s0; auto | auto | exfalso; eapply X; reflexivity]. }
   pose proof STEP as STEP'.
-  inv STEP; try (match goal with X: _ \/ _ |- _ => destruct X; subst end);
+  inv_loose STEP; try (match goal with X: _ \/ _ |- _ => destruct X; subst end);
   try (rewrite NOT by discriminate; apply MORE);
   simpl in GS; inv GS; simpl in N;
   try (apply settled_primitive; simpl; exact N).
@@ -1678,7 +1705,7 @@ Qed.
 
 Theorem runs_without_leaks: forall sp cl p,
   check cl sp p = true -> no_leaks sp cl p = true -> gives_back sp p ->
-  forall s0 t v m, initial_state p s0 -> star step2 (globalenv p) s0 t (Returnstate v Kstop m) ->
+  forall s0 t v m, initial_state p s0 -> star loose_step (globalenv p) s0 t (Returnstate v Kstop m) ->
   exists g L B G, observed_giving sp p (Returnstate v Kstop m, g, L) B G
     /\ (forall b r, B b = Some r -> released L r \/ G r)
     /\ (keepers sp = nil -> forall b r, B b = Some r -> released L r).

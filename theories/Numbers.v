@@ -14,6 +14,7 @@
 
 From compcert Require Import Coqlib Maps AST Integers Values Memory Memdata Globalenvs Events.
 From compcert Require Import Ctypes Cop Clight.
+From Verown Require Import Loose.
 From Stdlib Require Import Classical.
 
 Definition is_long (ty: type) : bool := match ty with Tlong _ _ => true | _ => false end.

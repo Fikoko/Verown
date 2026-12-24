@@ -6,6 +6,7 @@
   not verified, and need not be: [ok_except] checks what it finds. *)
 
 From compcert Require Import Coqlib Maps AST Globalenvs Ctypes Cop Clight.
+From Verown Require Import Loose.
 From Verown Require Import ClightMonitor Checker Provenance Frames Primitives Bodies Inside.
 
 Definition ids : Type := PTree.t unit.

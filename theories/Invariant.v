@@ -7,6 +7,7 @@
 
 From compcert Require Import Coqlib Maps AST.
 From compcert Require Import Ctypes Cop Clight.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Simulation.
 
 (** ** Checking that one state is an instance of another *)

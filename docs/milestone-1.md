@@ -9,6 +9,27 @@ Milestone 1 takes one small API and answers three questions about it: how its
 ownership annotations reach Clight, what the checker proves, and what survives
 compilation.
 
+## Addresses
+
+A theorem about all runs of a program says nothing about what comes after the point where a run stops. CompCert's semantics
+stops at `(uintptr_t) p <= (uintptr_t) q`, since the answer depends on where the blocks are. Real code has such comparisons, for
+example to test if two pieces of memory overlap.
+
+So the theorems are not about the steps of `Clight.step2`, but about those of `loose_step`, in [`Loose.v`](../theories/Loose.v). There, an operation
+on a pointer that has no meaning in CompCert has any answer: a comparison is true or false, and any other operation gives some
+64-bit number. All else is CompCert's own step. Every run of CompCert's semantics is one of these runs (`star_loose`),
+so nothing is lost.
+
+- *The answers are free.* Asking the same question twice may give two different answers, and `p < q` and `q < p` can both be true. No real
+  computer does that. The theorems hold for these runs as well.
+- *Null is special.* A pointer to a block is never equal to null, even after a release. It may be equal to another number, so
+  after `if (p == (char *) -1) return;` the leak check still expects a release.
+- *Numbers are not pointers.* A number that was computed from an address, as in `(char *) ((uintptr_t) p + 8)` or `(char *) ((uintptr_t) p & ~15)`,
+  does not become a pointer again. A run stops where the program accesses memory with it, and the theorems do not cover what comes after.
+  `(char *) (uintptr_t) p` is not a problem.
+- *Other places where a run stops* are the same as in CompCert, such as reading memory that is not there, `!p` for a released `p`,
+  or a conversion of a pointer to a 32-bit number.
+
 ## 1. Ownership errors are not all stuck states
 
 A tempting shortcut is to say that every ownership error is a stuck state in
@@ -19,9 +40,9 @@ false:
 |---|---|
 | Freeing a block twice | Yes. `extcall_free_sem` must load the block's size header, and that load fails after the first `free`. |
 | Reading or writing freed memory | Yes. The block has no permissions left. |
-| Comparing a dangling pointer, even with `NULL` | Yes. `Cop.v` requires the pointer to be (weakly) valid. |
+| Comparing a dangling pointer, even with `NULL` | Yes. `Cop.v` requires the pointer to be (weakly) valid. In the runs described above, a comparison goes on. |
 | Using a pointer after moving it, while the block is live | **No.** A move is an ordinary copy, and both copies work. |
-| Holding or copying a dangling borrow | **No.** Only accessing or comparing it is stuck. |
+| Holding or copying a dangling borrow | **No.** Only accessing it is stuck, and in CompCert also comparing it. |
 | Using a resource after returning it to a pool or arena | **No, in general.** The underlying block is still allocated. |
 | Dropping twice through an API that nulls its pointer | **No.** The second drop does nothing. |
 

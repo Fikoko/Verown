@@ -2740,6 +2740,85 @@ Not examined: 4 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
+$ verown --entry ok_copy tests/cli/comparing.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/comparing.sig
+ok        ok_copy (entry point)
+
+Trusted signatures: copy, free, malloc, memcpy, memset.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: copy, free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memset.
+Proved to access a resource only if it is given to them to use, and not after releasing it: copy.
+Assumed to leave only valid pointers behind: memcpy, memset.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 5 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_copy returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_copy returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --entry bad_order tests/cli/comparing.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/comparing.sig
+ok        bad_order (entry point)
+leak      bad_order (entry point)
+          the resource from `malloc(8)` may never be released
+          at: return 0;
+
+Trusted signatures: copy, free, malloc, memcpy, memset.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: copy, free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memset.
+Proved to access a resource only if it is given to them to use, and not after releasing it: copy.
+Assumed to leave only valid pointers behind: memcpy, memset.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 5 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --entry bad_even tests/cli/comparing.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/comparing.sig
+rejected  bad_even (entry point)
+          `p` is used after it was released or given away
+          at: *p = 0;
+
+Trusted signatures: copy, free, malloc, memcpy, memset.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: copy, free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memset.
+Proved to access a resource only if it is given to them to use, and not after releasing it: copy.
+Assumed to leave only valid pointers behind: memcpy, memset.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 5 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_failed tests/cli/comparing.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/comparing.sig
+ok        bad_failed (entry point)
+leak      bad_failed (entry point)
+          the resource from `malloc(8)` may never be released
+          at: return 1;
+
+Trusted signatures: copy, free, malloc, memcpy, memset.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: copy, free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memset.
+Proved to access a resource only if it is given to them to use, and not after releasing it: copy.
+Assumed to leave only valid pointers behind: memcpy, memset.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 5 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --entry ok_failed tests/cli/comparing.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/comparing.sig
+ok        ok_failed (entry point)
+
+Trusted signatures: copy, free, malloc, memcpy, memset.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: copy, free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memset.
+Proved to access a resource only if it is given to them to use, and not after releasing it: copy.
+Assumed to leave only valid pointers behind: memcpy, memset.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 5 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_failed returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_failed returns, free has taken back everything that malloc returned.
+exit 0
+
 $ verown --guess --verbose --entry ok_apply tests/cli/pointers.v signatures/libc.sig
 guessed   3 claims
           claim apply(borrow f, untracked x)

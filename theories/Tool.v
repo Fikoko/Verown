@@ -5,6 +5,7 @@
   function, extracted to OCaml, with a parser and a printer around it. *)
 
 From compcert Require Import Coqlib Maps Errors AST Values Globalenvs Smallstep Ctypes Clight.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Contract Checker Frames Escape Bodies Inside Trust Leaks.
 From Verown Require Promises.
 
@@ -175,7 +176,7 @@ Theorem report_touches_only_live: forall sp cl p,
   let k' := Kcall optid f e le k in
   observed sp p (State f (Scall optid a al) k e le m, mk_ghost (Followed E) fl al0 rs, L) B ->
   callee sp e a = Some sg ->
-  step2 (globalenv p) (State f (Scall optid a al) k e le m) t (Callstate fd vargs k' m) ->
+  loose_step (globalenv p) (State f (Scall optid a al) k e le m) t (Callstate fd vargs k' m) ->
   run_to (globalenv p) k' (Callstate fd vargs k' m) s ->
   touches (trust_table sp cl p) p s b -> B b = Some r ->
   is_live (own L) r = true /\ kept m (mem_of s) b.
@@ -275,7 +276,7 @@ Qed.
 
 Theorem report_no_leaks: forall sp cl p,
   accepted (report sp cl p) = true -> leak_free (find_leaks sp cl p) = true -> gives_back sp p ->
-  forall s0 t v m, initial_state p s0 -> star step2 (globalenv p) s0 t (Returnstate v Kstop m) ->
+  forall s0 t v m, initial_state p s0 -> star loose_step (globalenv p) s0 t (Returnstate v Kstop m) ->
   exists g L B G, observed_giving sp p (Returnstate v Kstop m, g, L) B G
     /\ (forall b r, B b = Some r -> released L r \/ G r)
     /\ (keepers sp = nil -> forall b r, B b = Some r -> released L r).

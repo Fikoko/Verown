@@ -12,6 +12,7 @@
 
 From Stdlib Require Import String List.
 From compcert Require Import Coqlib Maps AST Integers Values Memory Globalenvs Ctypes Clight Clightdefs.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Frames Promises.
 From VerownTests Require Import wrappers CheckWrappers CheckFunctions.
 From VerownTests Require leaks.

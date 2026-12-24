@@ -73,6 +73,9 @@ run --entry ok_main tests/cli/renewing.v $std tests/cli/renewing.sig
 for f in ok_main bad_main_self bad_main_freed; do
   run --entry $f tests/cli/extending.v $std tests/cli/extending.sig
 done
+for f in ok_copy bad_order bad_even bad_failed ok_failed; do
+  run --entry $f tests/cli/comparing.v $std tests/cli/comparing.sig
+done
 
 # Calls through function pointers.
 for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/pointers.c); do

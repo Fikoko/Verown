@@ -9,6 +9,7 @@
 From Stdlib Require Import Program.Equality Classical.
 From compcert Require Import Coqlib Maps AST Integers Values Memory Memdata Globalenvs Events.
 From compcert Require Import Smallstep Ctypes Cop Clight.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Simulation Invariant Contract Checker
   Provenance Frames Escape Primitives Runs Bodies.
 From Verown Require Leaks.

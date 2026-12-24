@@ -36,7 +36,7 @@ V
 pids=
 for x in canon-c:tests/canon-c/wrappers.v syntax:tests/cli/syntax.v reasons:tests/cli/reasons.v \
          leaks:tests/canon-c/leaks.v unfreed:tests/cli/unfreed.v \
-         reads:tests/cli/reads.v str:tests/canon-c/str.v pointers:tests/cli/pointers.v paths:tests/cli/paths.v fields:tests/cli/fields.v containers:tests/cli/containers.v growing:tests/cli/growing.v lengths:tests/cli/lengths.v copies:tests/cli/copies.v detached:tests/cli/detached.v renewing:tests/cli/renewing.v extending:tests/cli/extending.v \
+         reads:tests/cli/reads.v str:tests/canon-c/str.v pointers:tests/cli/pointers.v paths:tests/cli/paths.v fields:tests/cli/fields.v containers:tests/cli/containers.v growing:tests/cli/growing.v lengths:tests/cli/lengths.v copies:tests/cli/copies.v detached:tests/cli/detached.v renewing:tests/cli/renewing.v extending:tests/cli/extending.v comparing:tests/cli/comparing.v \
          canary:tests/cli/syntax.v; do
   n=${x%%:*}
   (if compare $n ${x#*:}; then echo "ok      reader: $n"; else echo "FAILED  reader: $n"; exit 1; fi) &

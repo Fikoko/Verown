@@ -13,6 +13,7 @@
 
 From compcert Require Import Coqlib Maps AST Values Events Globalenvs Smallstep.
 From compcert Require Import Ctypes Cop Clight.
+From Verown Require Import Loose.
 From Verown Require Import Ownership.
 
 (** ** Ownership signatures *)
@@ -442,7 +443,7 @@ Definition mstate : Type := (state * ghost * ledger)%type.
 
 Inductive mstep (sp: spec) (ge: genv) : mstate -> trace -> mstate -> Prop :=
   | mstep_intro: forall s g L t s' g' L',
-      step2 ge s t s' ->
+      loose_step ge s t s' ->
       ghost_step sp g s L = Ok (g', L') ->
       mstep sp ge (s, g, L) t (s', g', L').
 
@@ -469,20 +470,20 @@ Definition sound (check: spec -> program -> bool) : Prop :=
 
 (** ** The monitor only observes *)
 
-(** Forgetting the ghost state gives a Clight execution. *)
+(** Forgetting the ghost state gives an execution of the program, as [Loose] defines it. *)
 
 Theorem monitor_erasure: forall sp ge ms t ms',
   star (mstep sp) ge ms t ms' ->
-  star step2 ge (fst (fst ms)) t (fst (fst ms')).
+  star loose_step ge (fst (fst ms)) t (fst (fst ms')).
 Proof.
   induction 1. apply star_refl.
   inv H; simpl in *. eapply star_step; eauto.
 Qed.
 
-(** Every Clight execution is monitored, up to its first violation if any. *)
+(** Every execution is monitored, also those of CompCert's semantics ([star_loose]), up to its first violation if any. *)
 
 Theorem monitor_lifting: forall sp ge s t s',
-  star step2 ge s t s' -> forall g L,
+  star loose_step ge s t s' -> forall g L,
   (exists g' L', star (mstep sp) ge (s, g, L) t (s', g', L'))
   \/ (exists t1 s1 g1 L1 v,
         star (mstep sp) ge (s, g, L) t1 (s1, g1, L1)
@@ -501,7 +502,7 @@ Qed.
 (** So, for a program that obeys the discipline, monitoring loses nothing. *)
 
 Corollary obeys_all_monitored: forall sp p s0 t s,
-  obeys sp p -> initial_state p s0 -> star step2 (globalenv p) s0 t s ->
+  obeys sp p -> initial_state p s0 -> star loose_step (globalenv p) s0 t s ->
   exists g L, reachable sp p t (s, g, L).
 Proof.
   intros sp p s0 t s O I S.

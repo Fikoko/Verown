@@ -11,6 +11,7 @@
 From Stdlib Require Import Program.Equality Classical.
 From compcert Require Import Coqlib Maps AST Integers Values Memory Memdata Globalenvs Events.
 From compcert Require Import Smallstep Ctypes Cop Clight.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Simulation Invariant Contract Checker
   Numbers Provenance Frames Escape Primitives Runs.
 
@@ -954,7 +955,7 @@ Theorem class_ok:
   /\ (forall a b o bf, eval_lvalue ge e le m a b o bf ->
      Mem.valid_block m b /\ fits (class sg vars temps true a) b o).
 Proof.
-  apply eval_expr_lvalue_ind; intros; try discriminate.
+  apply eval_expr_lvalue_ind; intros; try discriminate; no_answer.
 - (* temporary *) subst. apply TO; auto.
 - (* address *) inv H1. auto.
 - (* unary *) subst. exfalso. eapply unary_ptr; eauto.
@@ -2117,7 +2118,7 @@ Theorem body_runs: forall n, (n <= N)%nat -> forall s k le m v m',
 Proof.
   induction n as [n IH] using (well_founded_induction lt_wf).
   intros LN s k le m v m' R OK CK MO TO PK WO NEW. inv R.
-  match goal with X: step2 _ _ _ _ |- _ => rename X into ST end.
+  match goal with X: loose_step _ _ _ _ |- _ => rename X into ST end.
   match goal with X: runs _ _ _ _ _ |- _ => rename X into R end.
   assert (GO: forall s1 k1 le1 m1, s2 = State f s1 k1 e le1 m1 ->
     ok s1 = true -> cont_ok k1 ->
@@ -2132,7 +2133,7 @@ Proof.
     respects_pointers T P Nu sg vargs m0 v m').
   { intros v1 m1 -> WK FL RV. apply runs_returned in R. inv R.
     eapply body_ends; eauto. }
-  unfold step2 in ST. inv ST; simpl in OK; try discriminate.
+  inv_loose ST; simpl in OK; try discriminate.
 - (* assignment *)
   apply andb_true_iff in OK. destruct OK as [OK SPA].
   edestruct assign_keeps as (A & B & C);
@@ -2331,7 +2332,7 @@ Lemma new_eval: forall F m le, new_ok F m le ->
   /\ (forall a b o bf, eval_lvalue ge e le m a b o bf ->
      Mem.valid_block m b /\ (may_new true a = false -> ~ F b)).
 Proof using GLOB.
-  intros F m le OK. apply eval_expr_lvalue_ind; intros; try discriminate.
+  intros F m le OK. apply eval_expr_lvalue_ind; intros; try discriminate; no_answer.
 - subst v. destruct (nm_temps _ _ _ OK _ _ _ H) as [V X]. split; auto. simpl. intros E. rewrite E in X. auto.
 - inv H1. auto.
 - subst v. exfalso. eapply unary_ptr; eauto.
@@ -2480,7 +2481,7 @@ Theorem new_runs: forall n, (n <= N)%nat -> forall F s k le m v m',
 Proof using KC FRESH GLOB CALLEES.
   induction n as [n IH] using (well_founded_induction lt_wf).
   intros LN F s k le m v m' R RN CK OK. inv R.
-  match goal with X: step2 _ _ _ _ |- _ => rename X into ST end.
+  match goal with X: loose_step _ _ _ _ |- _ => rename X into ST end.
   match goal with X: runs _ _ _ _ _ |- _ => rename X into R end.
   assert (GO: forall F1 s1 k1 le1 m1, s2 = State f s1 k1 e le1 m1 ->
     returns_new s1 = true -> cont_new k1 -> new_ok F1 m1 le1 ->
@@ -2492,7 +2493,7 @@ Proof using KC FRESH GLOB CALLEES.
   { intros v1 m1 -> FL RV b o E. apply runs_returned in R. inv R. specialize (RV _ _ eq_refl).
     split; [apply (nm_new _ _ _ OK _ RV) | ]. intros b' I.
     destruct (free_list_effect _ _ _ FL) as (_ & _ & C & _). apply C in I. apply (nm_mem _ _ _ OK) in I. tauto. }
-  unfold step2 in ST. inv ST; simpl in RN; try discriminate.
+  inv_loose ST; simpl in RN; try discriminate.
 - (* assignment *)
   eapply GO with (F1 := F); eauto. apply negb_true_iff in RN.
   match goal with X: assign_loc _ _ _ _ _ _ _ ?m2 |- _ => rename X into AL; rename m2 into m1 end.
@@ -2935,7 +2936,7 @@ Proof.
   unfold function_ok in OK. set (st := infer_function sg helper (prog_comp_env p) f (callees_in tab p)) in *.
   set (vars := known (prog_comp_env p) f st) in *. set (temps := get_temp st) in *.
   rewrite !andb_true_iff in OK. destruct OK as [[[[[O1 O2] O3] O4] O5] O6].
-  inv R. match goal with X: step2 _ _ _ _ |- _ => unfold step2 in X; inv X end.
+  inv R. match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end.
   match goal with X: function_entry2 _ _ _ _ _ _ _ |- _ => inv X end.
   match goal with X: alloc_variables _ _ _ _ _ _ |- _ => rename X into AL end.
   destruct (alloc_facts _ _ _ _ _ _ _ _ _ _ _ WC AL) as (FR & AP & VA & PE & PT & VS); auto.

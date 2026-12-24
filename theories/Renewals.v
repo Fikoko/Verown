@@ -7,6 +7,7 @@
 
 From compcert Require Import Coqlib Maps Errors AST Integers Values Memory Memdata Globalenvs Events.
 From compcert Require Import Smallstep Ctypes Cop Clight.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Checker Numbers Provenance Escape Frames Runs Primitives
   Bodies Trust.
 From Verown Require Import Promises Updates.
@@ -77,7 +78,7 @@ Proof.
   unfold outcome_ok in OUT. fold vars temps in OUT. cbn [fst] in OUT.
   destruct (follow _ _ _ _ _ _ _ _ _ _ _) as [r | ] eqn:EX; [ | discriminate].
   rewrite !andb_true_iff in OUT. destruct OUT as [[K1 K2] K3].
-  inv R. match goal with X: step2 _ _ _ _ |- _ => unfold step2 in X; inv X end.
+  inv R. match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end.
   match goal with X: function_entry2 _ _ _ _ _ _ _ |- _ => inv X end.
   match goal with X: alloc_variables _ _ _ _ _ _ |- _ => rename X into AL end.
   destruct (alloc_facts _ _ _ _ _ _ _ _ _ _ _ WC AL) as (FR & AP & VA & PE & PT & VS); auto.
@@ -140,7 +141,7 @@ Proof.
   eapply UPS; eauto. eapply named_function; eauto.
 - (* the end of the body *)
   intros i le1 m2 v1 m3 LI MO TO FM (s & IS & HS) R1. rewrite forallb_forall in K1. specialize (K1 _ IS).
-  inv R1. match goal with X: step2 _ _ _ _ |- _ => unfold step2 in X; inv X end; try contradiction.
+  inv R1. match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end; try contradiction.
   match goal with X: runs _ _ _ _ _ |- _ => apply runs_returned in X; inv X end.
   eapply (at_return p u T P Nu sg vargs m f e) with (rv := Unk); eauto. exact I.
 - destruct (e_brk r); [ | discriminate]. intros ? ? ? ? ? _ _ _ _ (s & [] & _).

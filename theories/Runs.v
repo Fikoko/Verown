@@ -6,6 +6,7 @@
 From Stdlib Require Import Program.Equality Classical.
 From compcert Require Import Coqlib Maps AST Integers Values Memory Globalenvs Events.
 From compcert Require Import Smallstep Ctypes Cop Clight.
+From Verown Require Import Loose.
 From Verown Require Import ClightMonitor Simulation Checker Frames.
 
 Section RUNS.
@@ -17,10 +18,10 @@ Variable ge: genv.
 Inductive runs (k: cont) : nat -> state -> state -> Prop :=
   | runs_none: forall s, runs k O s s
   | runs_more: forall n s1 t s2 s3,
-      ~ returned k s1 -> step2 ge s1 t s2 -> runs k n s2 s3 -> runs k (S n) s1 s3.
+      ~ returned k s1 -> loose_step ge s1 t s2 -> runs k n s2 s3 -> runs k (S n) s1 s3.
 
 Lemma runs_snoc: forall k n s1 s2, runs k n s1 s2 -> forall t s3,
-  ~ returned k s2 -> step2 ge s2 t s3 -> runs k (S n) s1 s3.
+  ~ returned k s2 -> loose_step ge s2 t s3 -> runs k (S n) s1 s3.
 Proof.
   induction 1; intros. econstructor; eauto. constructor. econstructor; eauto.
 Qed.
@@ -73,10 +74,10 @@ Definition cont_in (s: state) : cont :=
   match s with State _ _ k _ _ _ => k | Callstate _ _ k _ => k | Returnstate _ k _ => k end.
 
 Lemma step_over: forall o f e le k s t s', let K := Kcall o f e le k in
-  over K (cont_in s) -> ~ returned K s -> step2 ge s t s' -> over K (cont_in s').
+  over K (cont_in s) -> ~ returned K s -> loose_step ge s t s' -> over K (cont_in s').
 Proof.
   intros * O NR ST. assert (C: is_call_cont K) by exact I.
-  inv ST; simpl in *; auto; try (constructor; auto; fail); try (apply over_call_cont; auto; fail);
+  inv_loose ST; simpl in *; auto; try (constructor; auto; fail); try (apply over_call_cont; auto; fail);
   try (inv O; auto; fail).
 - inv O; constructor; auto.
 - match goal with X: find_label _ _ _ = _ |- _ => apply find_label_call_cont in X; rename X into FL end.
@@ -109,7 +110,7 @@ Lemma runs_return: forall K0 n v1 o f e le k m1 v m,
 Proof.
   intros * R O. inversion R; subst.
 - apply over_height in O. simpl in O. lia.
-- match goal with X: step2 _ _ _ _ |- _ => unfold step2 in X; inv X end. eauto.
+- match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end. eauto.
 Qed.
 
 End RUNS.

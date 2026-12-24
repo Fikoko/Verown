@@ -25,6 +25,7 @@
 
 From compcert Require Import Coqlib Maps AST Values Memory Globalenvs Smallstep.
 From compcert Require Import Ctypes Cop Clight.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Simulation Invariant Contract Numbers.
 
 (** ** Code the monitor can follow *)
@@ -1533,7 +1534,7 @@ Lemma good_step: forall ms t ms',
   good ms -> mstep sp (globalenv p) ms t ms' -> good ms'.
 Proof.
   intros ms t ms' G S. inv S.
-  match goal with X: step2 _ _ _ _ |- _ => rename X into ST end.
+  match goal with X: loose_step _ _ _ _ |- _ => rename X into ST end.
   match goal with X: ghost_step _ _ _ _ = _ |- _ => rename X into GS end.
   inv G; [ rewrite ghost_step_followed in GS | rewrite ghost_step_followed in GS
          | rewrite ghost_step_followed in GS | rewrite ghost_step_followed in GS
@@ -1544,7 +1545,7 @@ Proof.
   match goal with X: follows _ _ _ _ _ |- _ => rename X into F end.
   match goal with X: exec _ _ _ _ _ _ _ _ _ = Pass |- _ => rename X into CK end.
   match goal with X: stack _ _ _ _ _ |- _ => rename X into SK end.
-  inv ST; try (match goal with X: _ \/ _ |- _ => destruct X; subst end);
+  inv_loose ST; try (match goal with X: _ \/ _ |- _ => destruct X; subst end);
   simpl in CK; apply guard_pass in CK; destruct CK as [_ CK]; try discriminate CK.
   + (* assign *)
     split_checks. destruct (uses_ok _ _ _ _ _ _ _ _ SF ABS) as (L1 & rh & rr & U & R1 & X & RS).
@@ -1664,11 +1665,11 @@ Proof.
   + exfalso; eapply follows_switch_inv; eauto.
   + exfalso; eapply follows_switch_inv; eauto.
 - (* at a loop head, in the invariant *)
-  inv ST; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end).
+  inv_loose ST; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end).
   inv GS. eapply good_body with (Ea := fst I) (A := snd I); eauto.
   econstructor; eauto.
 - (* entering a function *)
-  inv ST. inv GS.
+  inv_loose ST. inv GS.
   match goal with X: function_entry2 _ _ _ _ _ _ _ |- _ => inv X end.
   match goal with X: is_call_cont _ |- _ => rename X into IC end.
   eapply good_body with (e0 := locals (fn_vars f) empty_env) (C := C) (R := R); eauto.
@@ -1677,7 +1678,7 @@ Proof.
   + apply follows_end; auto.
   + exists rh, rr; split; auto. apply bind_params_erel; auto using erel_empty.
 - (* returning from a function *)
-  inv ST. inv GS. match goal with X: stack _ _ _ _ _ |- _ => inv X end.
+  inv_loose ST. inv GS. match goal with X: stack _ _ _ _ _ |- _ => inv X end.
   match goal with X: returns _ _ _ _ = Pass |- _ => apply guard_pass in X; destruct X as [OW _] end.
   match goal with
   | X1: rel C0 _ _ A2 _, X2: Forall _ la, X3: rel (callee_context _ _ _ _ _) _ _ _ _,
@@ -1689,7 +1690,7 @@ Proof.
   exists rh', rr'; split; auto. apply erel_set_opt; auto. eapply erel_later; eauto.
 - (* inside a primitive *)
   match goal with X: nested _ _ _ |- _ => rename X into N end.
-  inv ST; try (match goal with X: _ \/ _ |- _ => destruct X; subst end);
+  inv_loose ST; try (match goal with X: _ \/ _ |- _ => destruct X; subst end);
   simpl in GS; inv GS; simpl in N;
   try (apply good_primitive; simpl; exact N).
   + (* call *)

@@ -13,6 +13,7 @@
 From Stdlib Require Import Program.Equality Classical.
 From compcert Require Import Coqlib Maps Errors AST Integers Values Memory Memdata Globalenvs Events.
 From compcert Require Import Smallstep Ctypes Cop Clight.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Simulation Checker Provenance Frames Runs Primitives
   Inside Leaks Promises Reach.
 
@@ -241,10 +242,10 @@ Variables (b: block) (o: ptrofs).
 
 Inductive makes (k: cont) : nat -> state -> state -> Prop :=
   | makes_now: forall n s1 t k1 m1 s2, calls_malloc s1 -> ~ Frames.returned k s1 ->
-      step2 ge s1 t (Returnstate (Vptr b o) k1 m1) ->
+      loose_step ge s1 t (Returnstate (Vptr b o) k1 m1) ->
       runs ge k n (Returnstate (Vptr b o) k1 m1) s2 -> makes k (S n) s1 s2
   | makes_later: forall n s1 t s2 s3,
-      ~ Frames.returned k s1 -> step2 ge s1 t s2 -> makes k n s2 s3 -> makes k (S n) s1 s3.
+      ~ Frames.returned k s1 -> loose_step ge s1 t s2 -> makes k n s2 s3 -> makes k (S n) s1 s3.
 
 Lemma makes_returned: forall k n v m s, ~ makes k n (Returnstate v k m) s.
 Proof. intros * M. inv M; apply H0 || apply H; exists v, m; auto. Qed.
@@ -253,14 +254,14 @@ Lemma makes_return: forall K0 n v1 o1 f e le k m1 s, makes K0 n (Returnstate v1 
   exists n', n = S n' /\ makes K0 n' (State f Sskip k e (set_opttemp o1 v1 le) m1) s.
 Proof.
   intros * M. inv M. contradiction.
-  match goal with X: step2 _ _ _ _ |- _ => unfold step2 in X; inv X end. eauto.
+  match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end. eauto.
 Qed.
 
 Lemma makes_valid: forall k n s s', makes k n s s' -> Mem.valid_block (mem_of s') b.
 Proof.
   induction 1; auto. pose proof (older_runs _ _ _ _ _ H2) as [V _]. apply V. simpl.
   destruct s1 as [ | [ | ef targs tres cc] args k0 m0 | ]; try contradiction. destruct ef; try contradiction.
-  unfold step2 in H1. inv H1. match goal with X: external_call _ _ _ _ _ _ _ |- _ => simpl in X; inv X end.
+  inv_loose H1. match goal with X: external_call _ _ _ _ _ _ _ |- _ => simpl in X; inv X end.
   eapply Mem.store_valid_block_1; eauto. eapply Mem.valid_new_block; eauto.
 Qed.
 
@@ -552,7 +553,7 @@ Definition good (n: nat) (l: flow) (s: statement) (k: cont) : Prop :=
 
 Lemma going_step: forall seen n s k le m v m',
   going seen n (State f s k e le m) (Returnstate v K m') ->
-  exists n' t s2, n = S n' /\ step2 ge (State f s k e le m) t s2 /\ going seen n' s2 (Returnstate v K m').
+  exists n' t s2, n = S n' /\ loose_step ge (State f s k e le m) t s2 /\ going seen n' s2 (Returnstate v K m').
 Proof. intros * G. destruct seen; simpl in *; inv G; try contradiction; eauto 8. Qed.
 
 Lemma going_returned: forall seen n v m v' m', going seen n (Returnstate v K m) (Returnstate v' K m') ->
@@ -586,7 +587,7 @@ Local Notation careful := (mind quiet (declared f) nobody priv).
 
 Ltac first G :=
   apply going_step in G; destruct G as (?i & ?t & ?s & -> & ?ST & G);
-  match goal with X: step2 _ _ _ _ |- _ => unfold step2 in X; inv X end;
+  match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end;
   try (exfalso; exact KC);
   try match goal with X: is_call_cont (_ _) |- _ => exact (False_ind _ X)
                  | X: is_call_cont (_ _ _) |- _ => exact (False_ind _ X)
@@ -764,7 +765,7 @@ Proof.
   set (pv := private_vars quiet f) in *. apply andb_true_iff in BF. destruct BF as [B1 B2].
   destruct (follow _ _ _ _ _ _ _ _ _ _) as [r | ] eqn:FO; [ | discriminate].
   destruct (wn r) eqn:WN; [ | discriminate].
-  inv M; [contradiction | ]. match goal with X: step2 _ _ _ _ |- _ => unfold step2 in X; inv X end.
+  inv M; [contradiction | ]. match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end.
   match goal with X: makes _ _ _ _ _ _ _ |- _ => rename X into M end.
   match goal with X: function_entry2 _ _ _ _ _ _ _ |- _ => inv X end.
   match goal with X: alloc_variables _ _ _ _ _ _ |- _ => rename X into AL end.
@@ -797,8 +798,8 @@ Proof.
   assert (END: forall s, s = Sskip \/ s = Sbreak \/ s = Scontinue -> forall l, (s = Sskip -> l = nil) ->
     good p one f pv e k b o N l s k).
   { intros s SK l L seen j J1 le1 m2 v1 m3 LJ SA1 M1 GO.
-    apply going_step in GO. destruct GO as (n1 & t1 & s1 & -> & ST & GO). unfold step2 in ST.
-    destruct SK as [-> | [-> | ->]]; inv ST; try contradiction KC.
+    apply going_step in GO. destruct GO as (n1 & t1 & s1 & -> & ST & GO).
+    destruct SK as [-> | [-> | ->]]; inv_loose ST; try contradiction KC.
     apply going_returned in GO. destruct GO as (-> & _). destruct (M1 eq_refl) as (st & I & _).
     rewrite L in I by auto. contradiction. }
   eapply (follow_ok p facts quiet left one f pv e k N b o Q) with (n := N) (k := k) (seen := false);
@@ -817,9 +818,9 @@ Lemma external_settles: forall ge N ef targs tres cc one,
 Proof.
   intros * O i k args m v m' J b o _ KC M _ _. inv M.
 - destruct ef; try contradiction.
-  match goal with X: step2 _ _ _ _ |- _ => unfold step2 in X; inv X end.
+  match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end.
   match goal with X: runs _ _ _ _ _ |- _ => apply runs_returned in X; inv X end. auto.
-- match goal with X: step2 _ _ _ _ |- _ => unfold step2 in X; inv X end.
+- match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end.
   exfalso. eapply makes_returned; eauto.
 Qed.
 
@@ -886,10 +887,10 @@ Qed.
 
 (** ** The whole program *)
 
-Lemma star_runs: forall (ge: genv) s tr s', star step2 ge s tr s' -> exists n, runs ge Kstop n s s'.
+Lemma star_runs: forall (ge: genv) s tr s', star loose_step ge s tr s' -> exists n, runs ge Kstop n s s'.
 Proof.
   induction 1 as [s | s1 t1 s2 t2 s3 tr ST R (n & IH) E]; [exists O; constructor | ].
-  exists (S n). econstructor; eauto. intros (v & m & ->). unfold step2 in ST. inv ST.
+  exists (S n). econstructor; eauto. intros (v & m & ->). inv_loose ST.
 Qed.
 
 Lemma runs_makes: forall ge b o k n s s1, runs ge k n s s1 -> forall n1 s2, makes ge b o k n1 s1 s2 ->
@@ -905,10 +906,10 @@ Qed.
 Theorem everything_freed: forall p, all_freed p = true ->
   forall s0 t1 targs tres cc args k1 m1 t2 b o k2 m2 t3 v m,
   initial_state p s0 ->
-  star step2 (globalenv p) s0 t1 (Callstate (External EF_malloc targs tres cc) args k1 m1) ->
-  step2 (globalenv p) (Callstate (External EF_malloc targs tres cc) args k1 m1) t2
+  star loose_step (globalenv p) s0 t1 (Callstate (External EF_malloc targs tres cc) args k1 m1) ->
+  loose_step (globalenv p) (Callstate (External EF_malloc targs tres cc) args k1 m1) t2
     (Returnstate (Vptr b o) k2 m2) ->
-  star step2 (globalenv p) (Returnstate (Vptr b o) k2 m2) t3 (Returnstate v Kstop m) ->
+  star loose_step (globalenv p) (Returnstate (Vptr b o) k2 m2) t3 (Returnstate v Kstop m) ->
   freed m b o.
 Proof.
   intros p AF * IS S1 ST S2. unfold all_freed in AF.

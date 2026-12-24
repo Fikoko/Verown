@@ -11,6 +11,7 @@
 
 From Stdlib Require Import String List.
 From compcert Require Import Coqlib Maps AST Ctypes Clight Clightdefs Globalenvs Values Memory.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Checker Frames Escape Bodies Inside.
 From VerownTests Require Import wrappers CheckWrappers CheckFunctions.
 From VerownTests Require leaks.
@@ -133,7 +134,7 @@ Definition touches_only_live_resources (sp: spec) (tab: table) (p: program) : Pr
     let k' := Kcall optid f e le k in
     observed sp p (State f (Scall optid a al) k e le m, mk_ghost (Followed E) fl al0 rs, L) B ->
     callee sp e a = Some sg ->
-    step2 (globalenv p) (State f (Scall optid a al) k e le m) t (Callstate fd vargs k' m) ->
+    loose_step (globalenv p) (State f (Scall optid a al) k e le m) t (Callstate fd vargs k' m) ->
     run_to (globalenv p) k' (Callstate fd vargs k' m) s ->
     touches tab p s b -> B b = Some r ->
     is_live (own L) r = true /\ kept m (mem_of s) b.

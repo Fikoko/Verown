@@ -13,6 +13,7 @@
 From Stdlib Require Import Program.Equality Classical.
 From compcert Require Import Coqlib Maps AST Integers Values Memory Memdata Globalenvs Events.
 From compcert Require Import Smallstep Ctypes Cop Clight.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Simulation Invariant Contract Checker
   Numbers Provenance Frames Escape Primitives Runs Bodies.
 From Verown Require Export Known.
@@ -336,10 +337,10 @@ Proof.
     (rest true a = true -> kept m0 m b) -> kept m0 m b).
   { intros a b o bf EV L TB R. apply alive_cases in L. destruct L as [L | L]; auto.
     destruct (CL _ _ _ _ EV). eapply alive_clean; eauto. }
-  apply eval_expr_lvalue_ind; intros;
+  apply eval_expr_lvalue_ind; intros; no_answer;
   repeat match goal with X: _ /\ _ |- _ => destruct X end;
   match goal with |- ?G /\ _ => assert (EV: G) by (econstructor; eauto) end; (split; [exact EV | ]);
-  intros; try discriminate;
+  intros; try discriminate; no_answer;
   match goal with
   | L: alive _ _ _ _ _ _ false ?a = true |- _ => refine (V a _ _ _ EV ltac:(first [eassumption | reflexivity]) L ltac:(assumption) _)
   | L: alive _ _ _ _ _ _ true ?a = true |- _ => refine (W a _ _ _ EV L ltac:(assumption) _) end;
@@ -541,7 +542,7 @@ Lemma lasts_value: forall l le m a v, lasts_ok l le -> eval_expr ge e le m a v -
 Proof using.
   intros l le m a. revert m. induction a; intros m v LK EV L b0 o0 -> TB; simpl in L; try discriminate.
 - inv EV; [ | match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end]. eapply LK; eauto. apply has_true; auto.
-- inv EV; [ | match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
+- inv EV; [ | match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end | no_answer].
   match goal with X: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ =>
     apply (summed_ptr (lasts l a1) (lasts l a2) false) in X; destruct X as [((o1 & ->) & SB) | ((o2 & ->) & SB)] end;
   rewrite SB in L; eauto.
@@ -1491,7 +1492,7 @@ Proof.
   induction n as [n IH] using (well_founded_induction lt_wf).
   intros LN s k le m t M r R OK CK MO TO MD NK LK ST PK FL AC. inv R.
   { split; [ | discriminate]. intros b TT TB. inv TT. simpl. eapply statement_fine; eauto. }
-  match goal with X: step2 _ _ _ _ |- _ => rename X into STEP end.
+  match goal with X: loose_step _ _ _ _ |- _ => rename X into STEP end.
   match goal with X: runs _ _ _ _ _ |- _ => rename X into R end.
   assert (GO: forall s1 k1 le1 m1 M1 r1, s2 = State f s1 k1 e le1 m1 ->
     ok s1 = true -> cont_ok sg vars temps callees f K k1 -> mem_ok m1 -> tmp_ok m1 le1 ->
@@ -1507,7 +1508,7 @@ Proof.
   { intros v1 m1 -> D FRL. apply runs_returned in R. subst t. split.
     - intros b TT. inv TT. match goal with X: accesses _ _ _ |- _ => inv X end.
     - intros v m' E. inv E. eapply leave; eauto. }
-  unfold step2 in STEP. inv STEP; simpl in OK; try discriminate.
+  inv_loose STEP; simpl in OK; try discriminate.
 - (* assignment *)
   apply andb_true_iff in OK. destruct OK as [OK SPA].
   edestruct assign_keeps as (A & B & C);
@@ -1572,7 +1573,7 @@ Proof.
     { split.
       - intros b TT. inv TT. match goal with X: accesses _ _ _ |- _ => inv X end.
       - intros v m' E. exfalso. injection E as _ E _. apply cont_over in CK. apply over_height in CK. rewrite <- E in CK. simpl in CK. lia. }
-    match goal with X: step2 _ _ _ _ |- _ => unfold step2 in X; inv X end.
+    match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end.
     assert (PK1: param_kept sg vargs vp (set_opttemp optid v1 le)).
     { destruct optid; [eapply set_keeps; eauto | exact PK]. }
     match goal with X: runs _ K _ (State _ _ _ _ _ _) _ |- _ =>
@@ -1632,7 +1633,7 @@ Proof.
   inversion R; subst.
   { split; [ | discriminate]. intros b TT TB. inv TT. match goal with X: accesses _ _ _ |- _ => inv X end.
     match goal with X: In _ (values_of _) |- _ => destruct X end. }
-  match goal with X: step2 _ _ _ _ |- _ => unfold step2 in X; inv X end;
+  match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end;
     try (exfalso; match goal with X: _ = Sskip \/ _ |- _ => destruct X; discriminate end).
   match goal with X: runs _ K _ (State _ _ _ _ _ _) _ |- _ => eapply IH with (M := I); [ | | exact X | ..] end;
     eauto using knows_weaken, notes_weaken, lasts_weaken; try lia. constructor; auto.
@@ -1707,7 +1708,7 @@ Proof.
   match goal with X: forall _ _, _ -> _ -> _ |- _ => destruct (X _ _ IN TB) as (md & A & B) end.
   split; [ | intros x0 k0 q PE; exact PE].
   do 4 eexists. split; [exact A | ]. split; auto. split; eauto.
-- match goal with X: step2 _ _ _ _ |- _ => unfold step2 in X; inv X end.
+- match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end.
   match goal with X: runs _ _ _ _ _ |- _ => apply runs_returned in X; subst end.
   exfalso. eapply no_touch_return; eauto.
 Qed.
@@ -1734,7 +1735,7 @@ Proof.
   destruct (flow sg _ vars temps _ (callees_in tab p vars) vp (fn_body f) (first_know sg (fn_params f))) as [r | ] eqn:FL;
     [ | discriminate].
   inv R. { split; [ | discriminate]. intros b TT. inv TT. match goal with X: accesses _ _ _ |- _ => inv X end. }
-  match goal with X: step2 _ _ _ _ |- _ => unfold step2 in X; inv X end.
+  match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end.
   match goal with X: function_entry2 _ _ _ _ _ _ _ |- _ => inv X end.
   match goal with X: alloc_variables _ _ _ _ _ _ |- _ => rename X into AL end.
   destruct (alloc_facts _ _ _ _ _ _ _ _ _ _ _ WC AL) as (FR & AP & VA & PE & PT & VS); auto.
@@ -1983,7 +1984,7 @@ Theorem touches_only_live: forall f optid a al k e le m E fl al0 rs L B sg t fd 
   let k' := Kcall optid f e le k in
   observed sp p (State f (Scall optid a al) k e le m, mk_ghost (Followed E) fl al0 rs, L) B ->
   callee sp e a = Some sg ->
-  step2 (globalenv p) (State f (Scall optid a al) k e le m) t (Callstate fd vargs k' m) ->
+  loose_step (globalenv p) (State f (Scall optid a al) k e le m) t (Callstate fd vargs k' m) ->
   run_to (globalenv p) k' (Callstate fd vargs k' m) s ->
   touches tab p s b -> B b = Some r ->
   is_live (own L) r = true /\ kept m (mem_of s) b.
@@ -2002,7 +2003,7 @@ Proof.
   destruct (use_places E _ L) as [[u L1] | ] eqn:UP; [ | discriminate GS].
   rewrite CE in TC, OA, GS. destruct TC as (NF & FR & NMA & OUT). unfold bind at 1 in GS.
   destruct (pass _ _ L1) as [[hl' L2] | ] eqn:PS; [ | discriminate GS]. clear GS.
-  unfold step2 in ST. inv ST.
+  inv_loose ST.
   match goal with X1: eval_exprlist _ _ _ _ _ _ _, X2: classify_fun _ = _,
     X3: type_of_fundef _ = _ |- _ => rename X1 into EL, X2 into CF, X3 into TF end.
   assert (OS: forall n0 j aj, sig_out sg = Some n0 -> source (sig_result sg) = Some j ->

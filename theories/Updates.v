@@ -20,6 +20,7 @@
 From Stdlib Require Import Program.Equality.
 From compcert Require Import Coqlib Maps Errors AST Integers Values Memory Memdata Globalenvs Events.
 From compcert Require Import Smallstep Ctypes Cop Clight.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Checker Numbers Provenance Frames Runs Primitives
   Bodies Known Trust.
 From Verown Require Import Promises.
@@ -858,7 +859,7 @@ Qed.
 Local Arguments iterate : simpl never.
 
 Ltac first_step R :=
-  inv R; match goal with X: step2 _ _ _ _ |- _ => unfold step2 in X; inv X end;
+  inv R; match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end;
   try match goal with X: is_call_cont _ |- _ => exact (False_ind _ X) end;
   try match goal with X: _ = Sskip \/ _ |- _ => destruct X; try discriminate end;
   try match goal with X: _ = Sbreak \/ _ |- _ => destruct X; try discriminate end.

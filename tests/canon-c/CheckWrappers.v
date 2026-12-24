@@ -6,6 +6,7 @@
 
 From Stdlib Require Import String List.
 From compcert Require Import Coqlib Maps AST Ctypes Clight Clightdefs.
+From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Checker.
 From VerownTests Require Import wrappers.
 Import ListNotations.
