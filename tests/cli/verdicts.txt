@@ -2073,7 +2073,7 @@ Could not be proved to keep no copies of pointers and release only what their si
           bad_read_cast, because of: return *v;
           bad_read_struct, because of: return v->start;
           bad_read_union, because of: return e.number;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: counted_len, undefined_sum, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: counted_len, range_size, undefined_sum, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           bad_hide, not checked because of the failure above
           bad_hide_call, not checked because of the failure above
@@ -2083,8 +2083,7 @@ Could not be proved to access a resource only if it is given to them to use, and
           bad_read_cast, not checked because of the failure above
           bad_read_struct, not checked because of the failure above
           bad_read_union, not checked because of the failure above
-          range_size, because of: r = r;
-Assumed to leave only valid pointers behind: bad_hide, bad_hide_call, bad_hide_cast, bad_hide_result, bad_len_pointer, bad_read_cast, bad_read_struct, bad_read_union, range_size.
+Assumed to leave only valid pointers behind: bad_hide, bad_hide_call, bad_hide_cast, bad_hide_result, bad_len_pointer, bad_read_cast, bad_read_struct, bad_read_union.
 New memory inside a structure is not followed by the proofs: bad_hide_result, vec_with.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
@@ -2111,7 +2110,7 @@ Could not be proved to keep no copies of pointers and release only what their si
           bad_read_cast, because of: return *v;
           bad_read_struct, because of: return v->start;
           bad_read_union, because of: return e.number;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: counted_len, undefined_sum, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: counted_len, range_size, undefined_sum, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           bad_hide, not checked because of the failure above
           bad_hide_call, not checked because of the failure above
@@ -2121,8 +2120,7 @@ Could not be proved to access a resource only if it is given to them to use, and
           bad_read_cast, not checked because of the failure above
           bad_read_struct, not checked because of the failure above
           bad_read_union, not checked because of the failure above
-          range_size, because of: r = r;
-Assumed to leave only valid pointers behind: bad_hide, bad_hide_call, bad_hide_cast, bad_hide_result, bad_len_pointer, bad_read_cast, bad_read_struct, bad_read_union, range_size.
+Assumed to leave only valid pointers behind: bad_hide, bad_hide_call, bad_hide_cast, bad_hide_result, bad_len_pointer, bad_read_cast, bad_read_struct, bad_read_union.
 New memory inside a structure is not followed by the proofs: bad_hide_result, vec_with.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
@@ -2146,7 +2144,7 @@ Could not be proved to keep no copies of pointers and release only what their si
           bad_read_cast, because of: return *v;
           bad_read_struct, because of: return v->start;
           bad_read_union, because of: return e.number;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: counted_len, undefined_sum, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: counted_len, range_size, undefined_sum, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           bad_hide, not checked because of the failure above
           bad_hide_call, not checked because of the failure above
@@ -2156,12 +2154,128 @@ Could not be proved to access a resource only if it is given to them to use, and
           bad_read_cast, not checked because of the failure above
           bad_read_struct, not checked because of the failure above
           bad_read_union, not checked because of the failure above
-          range_size, because of: r = r;
-Assumed to leave only valid pointers behind: bad_hide, bad_hide_call, bad_hide_cast, bad_hide_result, bad_len_pointer, bad_read_cast, bad_read_struct, bad_read_union, range_size.
+Assumed to leave only valid pointers behind: bad_hide, bad_hide_call, bad_hide_cast, bad_hide_result, bad_len_pointer, bad_read_cast, bad_read_struct, bad_read_union.
 New memory inside a structure is not followed by the proofs: bad_hide_result, vec_with.
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Not examined: 3 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry ok_main tests/cli/copies.v signatures/libc.sig tests/cli/copies.sig
+ok        ok_main (entry point)
+
+Trusted signatures: bad_hide_array, bad_keep, bad_put, bad_put_cast, bad_put_union, free, ignores, malloc, shape_moved, vec_free, vec_pop, vec_push, vec_with.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, ignores, malloc, shape_moved, vec_free, vec_pop, vec_push, vec_with.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          bad_hide_array, because of: *s->corners = v->items;
+          bad_keep, because of: kept = l;
+          bad_put, because of: *to = l;
+          bad_put_cast, because of: *to = *&l->owner;
+          bad_put_union, because of: *to = t;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: shape_moved, vec_free, vec_pop, vec_push, vec_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_hide_array, not checked because of the failure above
+          bad_keep, not checked because of the failure above
+          bad_put, not checked because of the failure above
+          bad_put_cast, not checked because of the failure above
+          bad_put_union, not checked because of the failure above
+          ignores, because of: v = v;
+Assumed to leave only valid pointers behind: bad_hide_array, bad_keep, bad_put, bad_put_cast, bad_put_union, ignores.
+New memory inside a structure is not followed by the proofs: vec_with.
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Not examined: 4 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_main returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+For this, structures given to these are assumed to still hold the pointer that was stored there: vec_free.
+exit 0
+
+$ verown --entry strict_copy tests/cli/copies.v signatures/libc.sig tests/cli/copies.sig
+rejected  strict_copy (entry point)
+          a tracked pointer could be reached without being seen, for example because the address of its variable leaks
+          at: s = v.items[0];
+
+Trusted signatures: bad_hide_array, bad_keep, bad_put, bad_put_cast, bad_put_union, free, ignores, malloc, shape_moved, vec_free, vec_pop, vec_push, vec_with.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, ignores, malloc, shape_moved, vec_free, vec_pop, vec_push, vec_with.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          bad_hide_array, because of: *s->corners = v->items;
+          bad_keep, because of: kept = l;
+          bad_put, because of: *to = l;
+          bad_put_cast, because of: *to = *&l->owner;
+          bad_put_union, because of: *to = t;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: shape_moved, vec_free, vec_pop, vec_push, vec_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_hide_array, not checked because of the failure above
+          bad_keep, not checked because of the failure above
+          bad_put, not checked because of the failure above
+          bad_put_cast, not checked because of the failure above
+          bad_put_union, not checked because of the failure above
+          ignores, because of: v = v;
+Assumed to leave only valid pointers behind: bad_hide_array, bad_keep, bad_put, bad_put_cast, bad_put_union, ignores.
+New memory inside a structure is not followed by the proofs: vec_with.
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Not examined: 4 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_released tests/cli/copies.v signatures/libc.sig tests/cli/copies.sig
+rejected  bad_released (entry point)
+          a pointer is read from the memory of a tracked resource, and may not outlive it
+          at: shape_moved(&_res, *s, p);
+
+Trusted signatures: bad_hide_array, bad_keep, bad_put, bad_put_cast, bad_put_union, free, ignores, malloc, shape_moved, vec_free, vec_pop, vec_push, vec_with.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, ignores, malloc, shape_moved, vec_free, vec_pop, vec_push, vec_with.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          bad_hide_array, because of: *s->corners = v->items;
+          bad_keep, because of: kept = l;
+          bad_put, because of: *to = l;
+          bad_put_cast, because of: *to = *&l->owner;
+          bad_put_union, because of: *to = t;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: shape_moved, vec_free, vec_pop, vec_push, vec_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_hide_array, not checked because of the failure above
+          bad_keep, not checked because of the failure above
+          bad_put, not checked because of the failure above
+          bad_put_cast, not checked because of the failure above
+          bad_put_union, not checked because of the failure above
+          ignores, because of: v = v;
+Assumed to leave only valid pointers behind: bad_hide_array, bad_keep, bad_put, bad_put_cast, bad_put_union, ignores.
+New memory inside a structure is not followed by the proofs: vec_with.
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Not examined: 4 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_untracked tests/cli/copies.v signatures/libc.sig tests/cli/copies.sig
+rejected  bad_untracked (entry point)
+          a tracked pointer is passed as an `untracked` argument, or a signature asks for something impossible
+          at: ignores(v);
+
+Trusted signatures: bad_hide_array, bad_keep, bad_put, bad_put_cast, bad_put_union, free, ignores, malloc, shape_moved, vec_free, vec_pop, vec_push, vec_with.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, ignores, malloc, shape_moved, vec_free, vec_pop, vec_push, vec_with.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          bad_hide_array, because of: *s->corners = v->items;
+          bad_keep, because of: kept = l;
+          bad_put, because of: *to = l;
+          bad_put_cast, because of: *to = *&l->owner;
+          bad_put_union, because of: *to = t;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: shape_moved, vec_free, vec_pop, vec_push, vec_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_hide_array, not checked because of the failure above
+          bad_keep, not checked because of the failure above
+          bad_put, not checked because of the failure above
+          bad_put_cast, not checked because of the failure above
+          bad_put_union, not checked because of the failure above
+          ignores, because of: v = v;
+Assumed to leave only valid pointers behind: bad_hide_array, bad_keep, bad_put, bad_put_cast, bad_put_union, ignores.
+New memory inside a structure is not followed by the proofs: vec_with.
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Not examined: 4 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 

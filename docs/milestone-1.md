@@ -155,6 +155,8 @@ theorems about memory do not follow the new resource, because no pointer is retu
   fields of a local structure never hold a tracked pointer. [`Numbers.v`](../theories/Numbers.v) says which bytes these are.
   Both checkers refuse to store a tracked pointer there, or to pass one as a 64-bit number. Fields of structures inside structures are included.
   Nothing is known of arrays and unions, or if the structure is read with another type.
+  The same is known of the unused bytes between fields, and of smaller numbers. So a structure without pointers brings none
+  when it is copied: [`copies.c`](../tests/cli/copies.c).
   [`lengths.c`](../tests/cli/lengths.c) has functions that keep to this, and some that do not.
 - *Emptying a structure field by field.* A function that writes to its argument must not leave an old pointer there. So
   `writes` follows which bytes of it have been overwritten, and requires all of them when the function returns. After

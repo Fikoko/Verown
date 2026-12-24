@@ -432,11 +432,11 @@ Lemma still_assign: forall m le a1 a2 loc ofs bf v2 v m',
   eval_lvalue ge e le m a1 loc ofs bf -> eval_expr ge e le m a2 v2 ->
   sem_cast v2 (typeof a2) (typeof a1) m = Some v ->
   assign_loc ge (typeof a1) m loc ofs bf v m' ->
-  store_ok sg vars (cl true a1) (stored sg vars temps (typeof a1) a2) = true -> still m'.
+  store_ok sg vars (cl true a1) (stored sg ps vars temps (typeof a1) a2) = true -> still m'.
 Proof.
   intros * MO TO ST LV EV CV AL SO b' b x PB NT ID PT TB.
   destruct (assign_at _ _ _ _ _ _ _ _ AL _ _ _ PT) as [[O _] | [-> B]]; [eapply ST; eauto | exfalso].
-  edestruct stored_ok as (_ & o & F); [exact VARS | exact WC | exact FRESH | exact APART | exact PARTS | exact MO | exact TO | exact EV | exact CV | exact B | ].
+  edestruct stored_ok as (_ & o & F); [exact VARS | exact WC | exact FRESH | exact APART | exact PARTS | exact BODY | exact MO | exact TO | exact EV | exact CV | exact B | ].
   edestruct store_fits as (_ & _ & X); [exact SO | | exact F | ].
   { eapply (class_ok ge T P sg vargs m0 vars temps e VARS Nu fd WC FRESH APART PARTS m le MO TO); eauto. }
   destruct (X TB) as [(y & ty & d & EY & _) | [TG _]]; [ | contradiction].
@@ -490,7 +490,7 @@ Proof.
   assert (PE: forall b, kept m0 m b -> kept m0 m' b).
   { intros b X x k q Y. eapply assign_perm; eauto. }
   assert (GOOD: forall b, negb (copied (typeof a1)) && alive sg ps vars temps ge Q false a2 = true ->
-    brings m (typeof a1) v b -> T b -> kept m0 m b).
+    brings ge m (typeof a1) v b -> T b -> kept m0 m b).
   { intros b G B TB. apply andb_true_iff in G. destruct G as [G1 G2]. unfold brings in B.
     destruct (copied _); [discriminate | ]. destruct B as (o & ->). apply cast_ptr in CV.
     eapply (proj1 (alive_ok Q m le MO TO KN)); eauto. }

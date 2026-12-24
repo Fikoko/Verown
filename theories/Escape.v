@@ -151,6 +151,15 @@ Qed.
 Lemma number_value_ok: forall a v, eval_expr ge e le m a v -> open (hidden_of sp f) (derefs a) ->
   number_value ge (hidden_of sp f) E a = true -> forall b o, v = Vptr b o -> ~ private H b /\ ~ tracked B b.
 Proof.
+  assert (SMALL: forall a v, eval_expr ge e le m a v -> is_small (typeof a) = true ->
+    match a with Evar _ _ | Ederef _ _ | Efield _ _ _ => True | _ => False end ->
+    forall b o, v = Vptr b o -> False).
+  { intros a v EV SM LV b o ->. inv EV; try contradiction.
+    match goal with X: deref_loc _ _ _ _ _ _ |- _ => inv X end;
+    try (match goal with X: access_mode _ = _ |- _ => destruct (typeof a) as [ | [] [] | | [] | | | | | ]; discriminate end).
+    - match goal with X: Mem.loadv _ _ _ = _ |- _ => apply load_points with (ty := typeof a) in X; [ | assumption] end.
+      destruct (typeof a); discriminate.
+    - match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end. }
   assert (BASE: forall a v, eval_expr ge e le m a v -> open (hidden_of sp f) (derefs a) ->
     match handle_of E a with None => none_hidden (hidden_of sp f) (addrs false a) | Some _ => false end = true ->
     forall b o, v = Vptr b o -> ~ private H b /\ ~ tracked B b).
@@ -162,7 +171,8 @@ Proof.
     split; auto. unfold tracked. destruct (B b) as [r | ]; [ | congruence].
     destruct (Z _ eq_refl) as (h & X & _). congruence. }
   induction a; intros v EV O N b0 o0 ->; cbn [number_value] in N; apply orb_true_iff in N;
-  (destruct N as [N | N]; [eapply BASE; eauto | ]); try discriminate N.
+  (destruct N as [N | N]; [eapply BASE; eauto | ]); try discriminate N;
+  try (exfalso; eapply SMALL; [exact EV | exact N | exact I | reflexivity]).
 - (* binary *)
   apply andb_true_iff in N. destruct N as [N1 N2]. simpl in O. apply open_app in O. destruct O as [O1 O2].
   inv EV; [ | match goal with X: eval_lvalue _ _ _ _ (Ebinop _ _ _ _) _ _ _ |- _ => inv X end].
@@ -172,6 +182,7 @@ Proof.
   inv EV; [ | match goal with X: eval_lvalue _ _ _ _ (Ecast _ _) _ _ _ |- _ => inv X end].
   match goal with X: sem_cast _ _ _ _ = _ |- _ => apply cast_ptr in X; subst end. eauto.
 - (* field *)
+  apply orb_true_iff in N. destruct N as [N | N]; [exfalso; eapply SMALL; [exact EV | exact N | exact I | reflexivity] | ].
   apply andb_true_iff in N. destruct N as [LG N]. destruct t as [ | | s a' | | | | | | ]; try discriminate LG.
   inv EV. match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => rename X into LV end.
   match goal with X: deref_loc _ _ _ _ _ _ |- _ => inv X end; try discriminate;
@@ -182,7 +193,7 @@ Proof.
   destruct (w_memory _ _ _ _ _ W _ _ IN) as (_ & NP & TP). split; auto. intros TB.
   destruct (place_numbers _ _ _ _ N LV (TP TB)) as (_ & PL).
   eapply (w_numbers _ _ _ _ _ W); [ | exact I | exact TB].
-  rewrite <- (Z.add_0_r (Ptrofs.unsigned ofs)). apply PL. constructor.
+  rewrite <- (Z.add_0_r (Ptrofs.unsigned ofs)). apply PL. apply number_long.
   change (sizeof ge (Tlong s a')) with 8. lia.
 Qed.
 
@@ -207,7 +218,7 @@ Proof.
   destruct a; simpl; intros q X; try discriminate; [inv X; auto | rewrite X; simpl; auto].
 Qed.
 
-Lemma brought_ok: forall b, brings m (typeof a1) v b ->
+Lemma brought_ok: forall b, brings ge m (typeof a1) v b ->
   Mem.valid_block m b /\ ~ private H b
   /\ forall r, B b = Some r -> exists h, handle_of E a2 = Some h /\ res L h r.
 Proof.
@@ -215,7 +226,8 @@ Proof.
   apply open_app in O. destruct O as [_ O]. apply open_app in O. destruct O as [O2 OA].
   intros b BR. unfold brings in BR. destruct (copied (typeof a1)) eqn:C.
 - pose proof (cast_copied _ _ _ _ _ CV C) as LD.
-  destruct BR as (b2 & o2 & VE & P). rewrite VE in CV. apply cast_ptr in CV.
+  destruct BR as (b2 & o2 & VE & y0 & _ & P). assert (P': ptr_in m b2 b) by (apply ptr_in_at; eauto). clear P. rename P' into P.
+  rewrite VE in CV. apply cast_ptr in CV.
   destruct (w_memory _ _ _ _ _ W _ _ P) as (V & NP & TP). split; auto. split; auto.
   intros r X. assert (P2: private H b2) by (apply TP; unfold tracked; congruence).
   destruct (proj1 (origin sp ge L B H m K d f e le E W F) _ _ RV O2 _ _ CV) as (_ & AD & BA).
@@ -230,7 +242,7 @@ Proof.
   eapply eval_value; eauto.
 Qed.
 
-Lemma stored_in: forall b' b, ptr_in m' b' b -> ptr_in m b' b \/ (b' = loc /\ brings m (typeof a1) v b).
+Lemma stored_in: forall b' b, ptr_in m' b' b -> ptr_in m b' b \/ (b' = loc /\ brings ge m (typeof a1) v b).
 Proof. intros. eapply assign_ptr; eauto. Qed.
 
 (** A tracked pointer is stored in a variable that may hold it. *)
@@ -268,9 +280,9 @@ Lemma assign_numbers: numbers_clean (tracked B) (places H) m'.
 Proof.
   intros b' b x N P T. destruct (assign_into _ _ _ _ _ _ _ _ AL _ _ _ P) as [O | (-> & RG & BR)].
   { eapply (w_numbers _ _ _ _ _ W); eauto. }
-  assert (BR': brings m (typeof a1) v b).
+  assert (BR': brings ge m (typeof a1) v b).
   { unfold brings. destruct (copied (typeof a1)); auto. destruct BR as (b2 & o2 & VE & Q).
-    exists b2, o2. split; auto. apply ptr_in_at; eauto. }
+    exists b2, o2. split; auto. exists (x - Ptrofs.unsigned ofs). split; [lia | exact Q]. }
   unfold tracked in T. destruct (B b) as [r | ] eqn:BB; [ | congruence].
   destruct (brought_ok _ BR') as (_ & _ & Z). destruct (Z _ BB) as (h & HO & _). clear Z.
   destruct (target_var _ HO) as (id & ty & VB & EB & HI & _).
@@ -293,7 +305,8 @@ Proof.
   assert (RX: 0 <= x - Ptrofs.unsigned ofs < sizeof ge (typeof a1)) by lia.
   destruct (number_path _ _ _ _ _ _ P1 RX N) as (-> & N1).
   destruct (copied (typeof a1)) eqn:CP.
-  2: { destruct (typeof a1); try discriminate SN. inv N1. }
+  2: { destruct BR as (o2 & VE). rewrite VE in CV. apply cast_points in CV.
+       destruct (typeof a1); try discriminate SN; try discriminate CV; inv N1; discriminate. }
   apply andb_true_iff in SN. destruct SN as [S2 AK].
   destruct BR as (b2 & o2 & VE & Q). rewrite VE in CV. apply cast_ptr in CV.
   assert (Q': ptr_in m b2 b) by (apply ptr_in_at; eauto).

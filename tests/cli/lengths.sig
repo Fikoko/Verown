@@ -5,7 +5,7 @@ trust counted_len(borrow c)
 trust vec_with(out, untracked) -> owned
 trust vec_len_of(borrow v)
 trust vec_len_of_copy(borrow v)
-trust range_size(untracked)
+trust range_size(borrow r)
 trust vec_set_len(borrow v, untracked)
 trust vec_free(clear v)
 trust bad_len_pointer(borrow v)

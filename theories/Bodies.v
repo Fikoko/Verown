@@ -74,7 +74,8 @@ Definition entry : Type := fsig * bool.
 Record locals : Type := mk_locals {
   held_class :> ident -> option cls;
   not_struct : ident -> bool;
-  part : expr -> option (expr * Z * bool)
+  part : expr -> option (expr * Z * bool);
+  no_pointers : type -> bool           (**r a type of which all bytes are numbers *)
 }.
 
 (** The variable is one of the function itself, or argument [j] points to it. *)
@@ -176,18 +177,6 @@ Fixpoint class (lv: bool) (a: expr) : cls :=
   | _ => Clean
   end.
 
-(** The class of what [a1 = a2] stores. *)
-
-Definition stored (ty: type) (a2: expr) : cls :=
-  if copied ty then contents (class false a2) else class false a2.
-
-Definition store_ok (l c: cls) : bool :=
-  match l with
-  | Local x => match vars x with Some d => cle c (flat d) | None => false end
-  | At j | Within j => cle c Clean || (is_out j && cle c Source)
-  | _ => cle c Clean
-  end.
-
 (** [a] is an argument that refers to a structure of the type [ty], or part of a known variable. *)
 
 Definition given_struct (ty: type) (a: expr) : bool :=
@@ -198,6 +187,20 @@ Definition given_struct (ty: type) (a: expr) : bool :=
 Definition known_struct (ty: type) (a: expr) : bool :=
   match part vars a with Some (_, _, true) => alike ty (typeof a) | _ => false end.
 
+(** The class of what [a1 = a2] stores. A structure without pointers brings none, if it comes from a variable. *)
+
+Definition stored (ty: type) (a2: expr) : cls :=
+  if copied ty then
+    if no_pointers vars ty && (known_struct ty a2 || given_struct ty a2) then Clean else contents (class false a2)
+  else class false a2.
+
+Definition store_ok (l c: cls) : bool :=
+  match l with
+  | Local x => match vars x with Some d => cle c (flat d) | None => false end
+  | At j | Within j => cle c Clean || (is_out j && cle c Source)
+  | _ => cle c Clean
+  end.
+
 (** No tracked pointer is stored in such a field, *)
 
 Definition spares (a1 a2: expr) : bool :=
@@ -207,7 +210,7 @@ Definition spares (a1 a2: expr) : bool :=
   | Some (_, _, true) =>
       if copied (typeof a1)
       then known_struct (typeof a1) a2 || given_struct (typeof a1) a2
-      else is_pointer (typeof a1)
+      else is_pointer (typeof a1) || is_small (typeof a1)
   | None =>
       match class true a1 with
       | Local x => not_struct vars x
@@ -644,7 +647,9 @@ Hypothesis APART: forall x y b tx ty, e!x = Some (b, tx) -> e!y = Some (b, ty) -
 
 (** [part] is right. *)
 
-Definition part_right : Prop := forall a r d ex, part vars a = Some (r, d, ex) ->
+Definition part_right : Prop :=
+  (forall ty x, no_pointers vars ty = true -> 0 <= x < sizeof ge ty -> number ge ty x)
+  /\ forall a r d ex, part vars a = Some (r, d, ex) ->
   path ge a = Some (r, d, ex) /\ is_struct (typeof r) = true
   /\ ((exists x ty, r = Evar x ty) \/ exists x ty' ty j targs tres cc att,
         r = Ederef (Etempvar x ty') ty /\ temps x = At j
@@ -733,7 +738,7 @@ Lemma part_ok: forall m le a loc ofs bf r d ex, temps_ok m le ->
       /\ (own_var loc \/ (exists x ty' ty j, r = Ederef (Etempvar x ty') ty /\ temps x = At j /\ sig_out sg = Some j)
           -> o0 = 0 /\ forall x, numbers_here loc x -> number ge (typeof r) x)).
 Proof.
-  intros m le a loc ofs bf r d ex TO LV PA. destruct (PARTS _ _ _ _ PA) as (PT & ST & RK).
+  intros m le a loc ofs bf r d ex TO LV PA. destruct (proj2 PARTS _ _ _ _ PA) as (PT & ST & RK).
   destruct (path_eval _ _ _ _ _ _ _ _ LV _ _ _ PT) as (-> & o0 & LR & OE).
   split; auto. split; auto.
   assert (RO: root_ok ge r = true) by (destruct (path_root _ _ _ _ _ PT) as [[X _] | [X _]]; exact X).
@@ -785,7 +790,7 @@ Proof.
   + apply target_private in TG. auto.
 - eapply (mo_numbers _ MO); [ | exact I | exact TB].
   rewrite OE. apply N1. replace d with (d + 0) by lia. apply (path_number _ _ _ _ _ _ PT eq_refl).
-  rewrite TA. constructor. change (sizeof ge (Tlong s a')) with 8. lia.
+  rewrite TA. apply number_long. change (sizeof ge (Tlong s a')) with 8. lia.
 Qed.
 
 (** *** Expressions *)
@@ -822,7 +827,7 @@ Proof.
   subst. destruct H0 as (V & F). destruct (number_load vars a) eqn:NL.
   { assert (CL: class sg vars temps false a = Clean).
     { inv H; simpl; unfold number_load in NL; simpl in NL; destruct (is_long _) eqn:LG; try discriminate NL; simpl in NL;
-      try (destruct (part vars _) as [[[r d] []] | ] eqn:PA; try discriminate NL; destruct (PARTS _ _ _ _ PA) as (PT & ST & _);
+      try (destruct (part vars _) as [[[r d] []] | ] eqn:PA; try discriminate NL; destruct (proj2 PARTS _ _ _ _ PA) as (PT & ST & _);
            simpl in PT; destruct (root_ok _ _); inv PT; simpl in ST; destruct ty; discriminate);
       unfold number_load; simpl; rewrite LG; simpl; rewrite NL; reflexivity. }
     rewrite CL. unfold number_load in NL. apply andb_true_iff in NL. destruct NL as [LG NL].
@@ -902,15 +907,64 @@ Proof.
   intros _. left. eauto 6.
 Qed.
 
+Lemma given_ok: forall m le ty a b o, memory_ok m -> temps_ok m le -> eval_expr ge e le m a (Vptr b o) ->
+  given_struct sg parms vars temps ty a = true ->
+  ~ P b /\ ~ own_var b \/ (P b /\ Ptrofs.unsigned o + sizeof ge ty <= Ptrofs.max_unsigned)
+    /\ forall x, number ge ty x -> Nu b (Ptrofs.unsigned o + x).
+Proof.
+  intros m le ty a b o MO TO EV G. unfold given_struct in G.
+  destruct (proj1 (class_ok m le MO TO) _ _ EV _ _ eq_refl) as (_ & F).
+  destruct (class sg vars temps false a); try discriminate G. simpl in F.
+  destruct (nth_error parms j) as [t | ] eqn:NP; [ | discriminate G].
+  destruct (classic (P b)) as [PB | NB]; [right | left; split; auto; eapply arg_outside; eauto].
+  destruct (co_fields _ _ _ _ _ _ _ _ WC _ _ _ _ _ _ _ F PB BODY NP) as (B1 & B2).
+  { unfold alike in G. destruct ty; try discriminate G. destruct (pointee t); try discriminate G. auto. }
+  rewrite (alike_size ge _ _ G). split; auto. intros x X. apply B2. eapply alike_number; eauto.
+Qed.
+
+(** Copying such a structure brings no tracked pointers where its numbers are. *)
+
+Lemma number_brought: forall m le ty a2 b2 o2 b x, memory_ok m -> temps_ok m le ->
+  eval_expr ge e le m a2 (Vptr b2 o2) ->
+  known_struct vars ty a2 || given_struct sg parms vars temps ty a2 = true ->
+  ptr_at m b2 b (Ptrofs.unsigned o2 + x) -> number ge ty x -> ~ T b.
+Proof.
+  intros m le ty a2 b2 o2 b x MO TO EV SP Q N1 TB.
+  assert (I: ptr_in m b2 b) by (apply ptr_in_at; eauto).
+  assert (OUT: ~ P b2 -> ~ own_var b2 -> False).
+  { intros M1 M2. destruct (mo_outside _ MO _ _ I TB M2) as [O | [TG _]].
+    - destruct (co_memory _ _ _ _ _ _ _ _ WC _ _ O) as (_ & _ & Z). auto.
+    - apply target_private in TG. auto. }
+  apply orb_true_iff in SP. destruct SP as [SP | SP].
+- unfold known_struct in SP. destruct (part vars a2) as [[[r2 d2] []] | ] eqn:PA2; try discriminate SP.
+  assert (AM: access_mode (typeof a2) = By_copy).
+  { unfold alike in SP. destruct ty; try discriminate SP. destruct (typeof a2); try discriminate SP. auto. }
+  destruct (proj2 PARTS _ _ _ _ PA2) as (PT2 & _).
+  destruct (path_value _ _ _ _ _ _ _ (or_introl AM) EV _ _ _ PT2) as (bf2 & LV2).
+  destruct (part_ok _ _ _ _ _ _ _ _ _ TO LV2 PA2) as (_ & _ & W2).
+  destruct W2 as [[M1 M2] | (o0 & OE2 & _ & _ & FW & _)]; [auto | ].
+  eapply (mo_numbers _ MO); [ | exact Q | exact TB].
+  rewrite OE2, <- Z.add_assoc. apply FW. apply (path_number _ _ _ _ _ _ PT2 eq_refl).
+  eapply alike_number; eauto.
+- destruct (given_ok _ _ _ _ _ _ MO TO EV SP) as [M | [(M1 & M2) M3]]; [destruct M; auto | ].
+  eapply (mo_numbers _ MO); [ | exact Q | exact TB]. left. apply M3. exact N1.
+Qed.
+
 Lemma stored_ok: forall m le a2 v2 ty v b,
   memory_ok m -> temps_ok m le -> eval_expr ge e le m a2 v2 ->
-  sem_cast v2 (typeof a2) ty m = Some v -> brings m ty v b ->
-  Mem.valid_block m b /\ exists o, fits (stored sg vars temps ty a2) b o.
+  sem_cast v2 (typeof a2) ty m = Some v -> brings ge m ty v b ->
+  Mem.valid_block m b /\ exists o, fits (stored sg parms vars temps ty a2) b o.
 Proof.
   intros * MO TO EV CV BR. unfold brings in BR. unfold stored. destruct (copied ty).
-- destruct BR as (b2 & o2 & -> & I). apply cast_ptr in CV.
+- destruct BR as (b2 & o2 & -> & y & RY & Q). apply cast_ptr in CV.
+  assert (I: ptr_in m b2 b) by (apply ptr_in_at; eauto).
   destruct (proj1 (class_ok m le MO TO) _ _ EV _ _ CV) as (_ & F).
-  destruct (contents_ok _ _ _ _ _ MO F I). split; auto. exists Ptrofs.zero; auto.
+  destruct (contents_ok _ _ _ _ _ MO F I). split; auto. exists Ptrofs.zero.
+  destruct (no_pointers vars ty && _) eqn:NP; [ | auto].
+  apply andb_true_iff in NP. destruct NP as [NP KS]. subst v2.
+  destruct (mo_points _ MO _ _ I) as (_ & X1 & X2).
+  assert (NT: ~ T b) by (eapply number_brought; eauto; apply (proj1 PARTS); auto).
+  simpl. auto.
 - destruct BR as (o & ->). apply cast_ptr in CV.
   destruct (proj1 (class_ok m le MO TO) _ _ EV _ _ CV); eauto.
 Qed.
@@ -945,35 +999,20 @@ Proof.
   unfold got. simpl. rewrite E. destruct IHa as [-> | ->]; auto.
 Qed.
 
-Lemma given_ok: forall m le ty a b o, memory_ok m -> temps_ok m le -> eval_expr ge e le m a (Vptr b o) ->
-  given_struct sg parms vars temps ty a = true ->
-  ~ P b /\ ~ own_var b \/ (P b /\ Ptrofs.unsigned o + sizeof ge ty <= Ptrofs.max_unsigned)
-    /\ forall x, number ge ty x -> Nu b (Ptrofs.unsigned o + x).
-Proof.
-  intros m le ty a b o MO TO EV G. unfold given_struct in G.
-  destruct (proj1 (class_ok m le MO TO) _ _ EV _ _ eq_refl) as (_ & F).
-  destruct (class sg vars temps false a); try discriminate G. simpl in F.
-  destruct (nth_error parms j) as [t | ] eqn:NP; [ | discriminate G].
-  destruct (classic (P b)) as [PB | NB]; [right | left; split; auto; eapply arg_outside; eauto].
-  destruct (co_fields _ _ _ _ _ _ _ _ WC _ _ _ _ _ _ _ F PB BODY NP) as (B1 & B2).
-  { unfold alike in G. destruct ty; try discriminate G. destruct (pointee t); try discriminate G. auto. }
-  rewrite (alike_size ge _ _ G). split; auto. intros x X. apply B2. eapply alike_number; eauto.
-Qed.
-
 Lemma numbers_kept: forall m le a1 a2 loc ofs bf v2 v m',
   memory_ok m -> temps_ok m le ->
   eval_lvalue ge e le m a1 loc ofs bf -> eval_expr ge e le m a2 v2 ->
   sem_cast v2 (typeof a2) (typeof a1) m = Some v ->
   assign_loc ge (typeof a1) m loc ofs bf v m' ->
-  store_ok sg vars (class sg vars temps true a1) (stored sg vars temps (typeof a1) a2) = true ->
+  store_ok sg vars (class sg vars temps true a1) (stored sg parms vars temps (typeof a1) a2) = true ->
   spares sg parms vars temps a1 a2 = true -> numbers_clean T numbers_here m'.
 Proof.
   intros * MO TO LV EV CV AL SO SP b' b x N P1 TB.
   destruct (assign_into _ _ _ _ _ _ _ _ AL _ _ _ P1) as [O | (-> & RG & BR)].
   { eapply (mo_numbers _ MO); eauto. }
-  assert (BR': brings m (typeof a1) v b).
+  assert (BR': brings ge m (typeof a1) v b).
   { unfold brings. destruct (copied (typeof a1)); auto. destruct BR as (b2 & o2 & VE & Q).
-    exists b2, o2. split; auto. apply ptr_in_at; eauto. }
+    exists b2, o2. split; auto. exists (x - Ptrofs.unsigned ofs). split; [lia | exact Q]. }
   destruct (stored_ok _ _ _ _ _ _ _ MO TO EV CV BR') as (_ & o & FC).
   destruct (proj2 (class_ok m le MO TO) _ _ _ _ LV) as (_ & FL).
   destruct (store_fits _ _ _ _ _ _ SO FL FC) as (_ & _ & WH). specialize (WH TB).
@@ -986,7 +1025,7 @@ Proof.
     apply target_private in X. auto. }
   destruct BK as [-> BK].
   { destruct WH as [(x0 & ty & d & X & _) | [X _]]; [left; exists x0, ty; auto | right].
-    destruct (PARTS _ _ _ _ PA1) as (_ & _ & [(x0 & ty & ->) | (x0 & ty' & ty & j & _ & _ & _ & _ & -> & TA & _)]).
+    destruct (proj2 PARTS _ _ _ _ PA1) as (_ & _ & [(x0 & ty & ->) | (x0 & ty' & ty & j & _ & _ & _ & _ & -> & TA & _)]).
     - exfalso. destruct (path_eval _ _ _ _ _ _ _ _ LV _ _ _ PT1) as (_ & o0 & LR & _).
       apply target_private in X. inv LR.
       + eapply FRESH; [exists x0, ty; eauto | ]. eapply co_private; eauto.
@@ -997,26 +1036,10 @@ Proof.
   assert (RX: 0 <= x - Ptrofs.unsigned ofs < sizeof ge (typeof a1)) by lia.
   destruct (number_path _ _ _ _ _ _ PT1 RX N) as (-> & N1).
   destruct (copied (typeof a1)) eqn:CP.
-  2: { destruct (typeof a1); try discriminate SP. inv N1. }
+  2: { destruct BR as (o2 & VE). rewrite VE in CV. apply cast_points in CV.
+       destruct (typeof a1); try discriminate SP; try discriminate CV; inv N1; discriminate. }
   destruct BR as (b2 & o2 & -> & Q). apply cast_ptr in CV. subst v2.
-  assert (I: ptr_in m b2 b) by (apply ptr_in_at; eauto).
-  assert (OUT: ~ P b2 -> ~ own_var b2 -> False).
-  { intros M1 M2. destruct (mo_outside _ MO _ _ I TB M2) as [O | [TG _]].
-    - destruct (co_memory _ _ _ _ _ _ _ _ WC _ _ O) as (_ & _ & Z). auto.
-    - apply target_private in TG. auto. }
-  apply orb_true_iff in SP. destruct SP as [SP | SP].
-  + unfold known_struct in SP. destruct (part vars a2) as [[[r2 d2] []] | ] eqn:PA2; try discriminate SP.
-    assert (AM: access_mode (typeof a2) = By_copy).
-    { unfold alike in SP. destruct (typeof a1); try discriminate SP. destruct (typeof a2); try discriminate SP. auto. }
-    destruct (PARTS _ _ _ _ PA2) as (PT2 & _).
-    destruct (path_value _ _ _ _ _ _ _ (or_introl AM) EV _ _ _ PT2) as (bf2 & LV2).
-    destruct (part_ok _ _ _ _ _ _ _ _ _ TO LV2 PA2) as (_ & _ & W2).
-    destruct W2 as [[M1 M2] | (o0 & OE2 & _ & _ & FW & _)]; [auto | ].
-    eapply (mo_numbers _ MO); [ | exact Q | exact TB].
-    rewrite OE2, <- Z.add_assoc. apply FW. apply (path_number _ _ _ _ _ _ PT2 eq_refl).
-    eapply alike_number; eauto.
-  + destruct (given_ok _ _ _ _ _ _ MO TO EV SP) as [M | [(M1 & M2) M3]]; [destruct M; auto | ].
-    eapply (mo_numbers _ MO); [ | exact Q | exact TB]. left. apply M3. exact N1.
+  exact (number_brought _ _ _ _ _ _ _ _ MO TO EV SP Q N1 TB).
 - assert (THR: forall j, class sg vars temps true a1 = At j \/ class sg vars temps true a1 = Within j ->
     match nth_error parms j with Some (Tpointer ty _) => negb (is_struct ty) | _ => false end = true -> False).
   { intros j CL X. pose proof (stored_through _ _ _ _ _ SO CL FC TB) as SOJ.
@@ -1039,7 +1062,7 @@ Lemma assign_keeps: forall m le a1 a2 loc ofs bf v2 v m',
   eval_lvalue ge e le m a1 loc ofs bf -> eval_expr ge e le m a2 v2 ->
   sem_cast v2 (typeof a2) (typeof a1) m = Some v ->
   assign_loc ge (typeof a1) m loc ofs bf v m' ->
-  store_ok sg vars (class sg vars temps true a1) (stored sg vars temps (typeof a1) a2) = true ->
+  store_ok sg vars (class sg vars temps true a1) (stored sg parms vars temps (typeof a1) a2) = true ->
   spares sg parms vars temps a1 a2 = true ->
   memory_ok m' /\ temps_ok m' le /\ (written_ok m -> written_ok m').
 Proof.
@@ -1086,7 +1109,7 @@ Lemma whole_written: forall m le a1 a2 loc ofs bf v2 v m',
   eval_lvalue ge e le m a1 loc ofs bf -> eval_expr ge e le m a2 v2 ->
   sem_cast v2 (typeof a2) (typeof a1) m = Some v ->
   assign_loc ge (typeof a1) m loc ofs bf v m' ->
-  store_ok sg vars (class sg vars temps true a1) (stored sg vars temps (typeof a1) a2) = true ->
+  store_ok sg vars (class sg vars temps true a1) (stored sg parms vars temps (typeof a1) a2) = true ->
   whole sg (type_of_params (fn_params f)) vars temps a1 = true ->
   written_ok m'.
 Proof.
@@ -1106,7 +1129,7 @@ Proof.
   destruct TG as (n & o & Q1 & Q2). assert (n = j) by congruence. subst n.
   assert (b' = loc) by congruence. subst b'.
   assert (bf = Full) by (inv LV; auto). subst bf.
-  assert (BR: brings m t v b).
+  assert (BR: brings ge m t v b).
   { eapply assign_whole; eauto. intros x X. apply BD. eapply mo_perm; eauto.
     eapply co_private; eauto. }
   destruct (stored_ok _ _ _ _ _ _ _ MO TO EV CV BR) as (V & o' & FC).
@@ -1122,7 +1145,7 @@ Lemma store_written: forall ce m le a1 a2 loc ofs bf v2 v m' w,
   eval_lvalue ge e le m a1 loc ofs bf -> eval_expr ge e le m a2 v2 ->
   sem_cast v2 (typeof a2) (typeof a1) m = Some v ->
   assign_loc ge (typeof a1) m loc ofs bf v m' ->
-  store_ok sg vars (class sg vars temps true a1) (stored sg vars temps (typeof a1) a2) = true ->
+  store_ok sg vars (class sg vars temps true a1) (stored sg parms vars temps (typeof a1) a2) = true ->
   spares sg parms vars temps a1 a2 = true ->
   written_in w m -> written_in (add_store sg (type_of_params (fn_params f)) vars temps ce a1 w) m'.
 Proof.
@@ -1130,7 +1153,7 @@ Proof.
   destruct w as [ | l].
   { unfold add_store. eapply assign_keeps; eauto. }
   unfold add_store. destruct (whole _ _ _ _ a1) eqn:WH; [eapply whole_written; eauto | ].
-  assert (BR: forall b, target sg vargs loc -> brings m (typeof a1) v b -> T b -> may_return b).
+  assert (BR: forall b, target sg vargs loc -> brings ge m (typeof a1) v b -> T b -> may_return b).
   { intros b TG B TB. destruct (stored_ok _ _ _ _ _ _ _ MO TO EV CV B) as (V & o & FC).
     destruct (proj2 (class_ok m le MO TO) _ _ _ _ LV) as (_ & FL).
     destruct (store_fits _ _ _ _ _ _ SO FL FC) as (_ & _ & Z).
@@ -1449,7 +1472,7 @@ Proof.
     - destruct aj; try discriminate OK.
       inv EX; [ | match goal with X: eval_lvalue _ _ _ _ (Eaddrof _ _) _ _ _ |- _ => inv X end]. eauto.
     - unfold known_struct in OK. destruct (part vars aj) as [[[r d] []] | ] eqn:PA; try discriminate OK.
-      destruct (PARTS _ _ _ _ PA) as (PT & _).
+      destruct (proj2 PARTS _ _ _ _ PA) as (PT & _).
       assert (AM: access_mode (typeof aj) = By_copy).
       { unfold alike in OK. destruct (typeof aj); try discriminate OK. auto. }
       destruct (path_value _ _ _ _ _ _ _ (or_introl AM) EX _ _ _ PT) as (bf2 & LV2).
@@ -1918,7 +1941,7 @@ Definition not_a_struct (l: list (ident * type)) (x: ident) : bool :=
 
 Definition known (ce: composite_env) (f: function) (st: classes * classes) : locals :=
   mk_locals (get_vars st) (not_a_struct (fn_vars f))
-    (find_part ce (type_of_params (fn_params f)) (get_temp st)).
+    (find_part ce (type_of_params (fn_params f)) (get_temp st)) (numbers_only ce 20).
 
 Section INFER.
 
@@ -1944,7 +1967,7 @@ Fixpoint infer (s: statement) (st: classes * classes) : classes * classes :=
   | Sset id a => (fst st, raise_class id (class sg (known ce f st) (get_temp st) false a) (snd st))
   | Sassign a1 a2 =>
       match class sg (known ce f st) (get_temp st) true a1 with
-      | Local x => (raise_class x (flat (stored sg (known ce f st) (get_temp st) (typeof a1) a2)) (fst st), snd st)
+      | Local x => (raise_class x (flat (stored sg (type_of_params (fn_params f)) (known ce f st) (get_temp st) (typeof a1) a2)) (fst st), snd st)
       | _ => st
       end
   | Scall optid a al =>
@@ -2101,7 +2124,8 @@ Qed.
 Lemma known_right: forall ge f st fd, type_of_fundef fd = type_of_function f ->
   part_right ge (known ge f st) (get_temp st) fd.
 Proof.
-  intros ge f st fd BODY a r d ex PA. unfold known, part, find_part in PA.
+  intros ge f st fd BODY. split. { intros ty x. apply numbers_only_ok. }
+  intros a r d ex PA. unfold known, part, find_part in PA.
   destruct (path ge a) as [[[r0 d0] ex0] | ]; [ | discriminate].
   destruct (root_known _ _ r0) eqn:RK; inv PA. split; auto. unfold root_known in RK.
   apply andb_true_iff in RK. destruct RK as [ST RK]. split; auto.

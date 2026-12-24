@@ -369,14 +369,15 @@ Definition store_hidden (hidden: ident -> bool) (E: penv) (L: ledger) (a1 a2: ex
 
 (** No tracked pointer is passed as an argument that the signature calls [untracked], except for
   the address of the variable for the result. The soundness proof does not need this, but such a
-  signature is a mistake: the function would get a pointer that nobody checks. Numbers that were
+  signature is a mistake: the function would get a pointer that nobody checks. The same holds for a structure
+  that is passed as a whole, because the function reads it. Numbers that were
   read from a tracked structure, such as a length, are fine. *)
 
 Definition none_ignored (sg: fsig) (E: penv) (al: list expr) : bool :=
   forallb (fun j => match nth_error (sig_params sg) j, nth_error al j, sig_out sg with
                     | Some PIgnore, Some a, out =>
                         match out with Some n => Nat.eqb n j | None => false end
-                        || match typeof a, handle_of E a with Tpointer _ _, Some _ => false | _, _ => true end
+                        || match typeof a, handle_of E a with (Tpointer _ _ | Tstruct _ _ | Tunion _ _), Some _ => false | _, _ => true end
                     | _, _, _ => true
                     end) (seq 0 (length al)).
 
@@ -441,9 +442,10 @@ Definition number_place (ce: composite_env) (a: expr) : bool :=
 Fixpoint number_value (ce: composite_env) (hidden: ident -> bool) (E: penv) (a: expr) : bool :=
   match handle_of E a with None => none_hidden hidden (addrs false a) | Some _ => false end
   || match a with
-     | Efield _ _ ty => is_long ty && number_place ce a
+     | Efield _ _ ty => is_small ty || is_long ty && number_place ce a
      | Ebinop _ a b _ => number_value ce hidden E a && number_value ce hidden E b
      | Ecast a _ => number_value ce hidden E a
+     | Evar _ ty | Ederef _ ty => is_small ty
      | _ => false
      end.
 
@@ -459,7 +461,7 @@ Definition spares_numbers (ce: composite_env) (a1 a2: expr) : bool :=
   | Some (_, _, true) =>
       if copied (typeof a1)
       then number_place ce a2 && alike (typeof a2) (typeof a1)
-      else is_pointer (typeof a1)
+      else is_pointer (typeof a1) || is_small (typeof a1)
   | None => false
   end.
 

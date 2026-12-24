@@ -29,13 +29,13 @@ trust dynvec_Point_capacity(borrow v)
 trust dynvec_Point_is_empty(borrow v)
 trust dynvec_Point_get(borrow v, untracked, borrow)
 trust dynvec_Point_get_unchecked(borrow, borrow v, untracked)
-trust dynvec_Point_set(borrow v, untracked, untracked)
+trust dynvec_Point_set(borrow v, untracked, borrow)
 trust dynvec_Point_data(borrow v) -> borrow v
 trust dynvec_Point_first(borrow v) -> borrow v
 trust dynvec_Point_last(borrow v) -> borrow v
-trust dynvec_Point_push(update v, untracked)
+trust dynvec_Point_push(update v, borrow)
 trust dynvec_Point_pop(borrow v, borrow)
-trust dynvec_Point_insert(update v, untracked, untracked)
+trust dynvec_Point_insert(update v, untracked, borrow)
 trust dynvec_Point_remove(borrow v, untracked, borrow)
 trust dynvec_Point_clear(borrow v)
 trust dynvec_Point_extend(update v, borrow, untracked)

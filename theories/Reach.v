@@ -227,7 +227,8 @@ Proof.
 - intros b. unfold Mem.valid_block. rewrite (proj2 (Provenance.assign_perm _ _ _ _ _ _ _ _ A)). auto.
 - intros b' b I. destruct (assign_ptr _ _ _ _ _ _ _ _ A _ _ I) as [Z | [-> Z]]; auto.
   right; right. unfold brings in Z. destruct (copied ty).
-  + destruct Z as (b2 & o2 & -> & Z). destruct (V _ _ eq_refl) as (_ & N & _).
+  + destruct Z as (b2 & o2 & -> & y & _ & Z). assert (Z': ptr_in m b2 b) by (apply ptr_in_at; eauto). clear Z. rename Z' into Z.
+    destruct (V _ _ eq_refl) as (_ & N & _).
     destruct (w_mem _ _ _ _ W _ _ Z) as [Y | Y]; [congruence | auto].
   + destruct Z as (o & ->). destruct (V _ _ eq_refl) as (? & ? & C). split; auto. split; auto.
     destruct (B b); auto. discriminate C; auto.

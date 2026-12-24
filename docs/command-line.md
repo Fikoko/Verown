@@ -214,7 +214,8 @@ right. [The design](milestone-1.md) explains what that covers. In particular:
 - Pointers that are **read from memory** are not tracked. A program may use them, but not release them or
   give them away: nothing is known about who owns them. The same holds for pointers made from integers,
   for `untracked` parameters, and for what a function returns if its signature does not say what it is.
-  Reading a pointer from the memory of a tracked resource is rejected, as it might not outlive it.
+  Reading a pointer from the memory of a tracked resource is rejected, as it might not outlive it. So is copying
+  a whole structure from there, as in `p = v.items[0]`, even if it has no pointers. Its fields can be read one by one.
 - Null pointers and array bounds are not checked. [Leaks](#leaks) are reported, but do not change
   the verdict.
 
@@ -241,6 +242,11 @@ Assumed to keep no copies of pointers and release only what their signatures say
 - In Clight, a 64-bit number can be a pointer. So that `return v->len` can be proved, no tracked pointer may be stored in a
   64-bit number field of a local structure, or be given to a trusted function as a number. The tool rejects a program
   with `v.len = (size_t) v.items`, and does not prove a trusted function that does this. Functions without a body are assumed not to.
+- A structure is **copied** without questions if it has no pointers or unions in it, also inside of other structures and
+  arrays. If it has some, a function that copies it from its arguments to other memory is not proved.
+- A structure that is passed as a whole, as in `push(&v, point)`, is read by the function. So its parameter is
+  `borrow`, not `untracked`. If it is called `untracked`, the function is not proved to use only live memory, and a program that passes a structure
+  with a tracked pointer in it is rejected.
 - **New memory inside a structure is not followed by the proofs**: the theorems learn where a new resource is from the pointer
   that a function returns, and `vec_alloc` returns a structure. `vec_push` puts new memory in one. So `report_no_access` and `report_live_not_released` say
   nothing about the items of that vector. That they are used correctly follows from the signatures only.

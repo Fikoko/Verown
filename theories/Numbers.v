@@ -5,13 +5,20 @@
   the semantics goes. The proofs exclude this with an invariant: the 64-bit integer fields of
   a variable never hold a pointer to a tracked resource.
 
-  This file defines the bytes of a structure that these fields take, and a way to see
+  The same is known of all other bytes that are not part of a pointer: smaller numbers, which cannot
+  hold one anyway, and the unused bytes between fields. So a structure with no pointers in it can be copied
+  freely.
+
+  This file defines the bytes of a structure that this is about, and a way to see
   from an expression which part of a variable it stands for. *)
 
 From compcert Require Import Coqlib Maps AST Integers Values Memory Memdata Globalenvs Events.
 From compcert Require Import Ctypes Cop Clight.
+From Stdlib Require Import Classical.
 
 Definition is_long (ty: type) : bool := match ty with Tlong _ _ => true | _ => false end.
+(** A smaller number, or one with a fraction. The semantics never lets it be a pointer. *)
+Definition is_small (ty: type) : bool := match ty with Tint _ _ _ | Tfloat _ _ => true | _ => false end.
 Definition is_struct (ty: type) : bool := match ty with Tstruct _ _ => true | _ => false end.
 Definition is_pointer (ty: type) : bool := match ty with Tpointer _ _ => true | _ => false end.
 
@@ -24,11 +31,17 @@ Section NUMBERS.
 
 Variable ce: composite_env.
 
-(** Byte [x] of a value of type [ty] belongs to a 64-bit number. Nothing is known of arrays and
-  unions. *)
+(** Byte [x] of a value of type [ty] belongs to a number, or to none of the fields. Nothing is known of
+  unions, and of what is next to a bit-field. *)
 
 Inductive number : type -> Z -> Prop :=
   | number_long: forall s a x, 0 <= x < sizeof ce (Tlong s a) -> number (Tlong s a) x
+  | number_small: forall ty x, is_small ty = true -> 0 <= x < sizeof ce ty -> number ty x
+  | number_array: forall ty n a k x, 0 <= k < n -> number ty x -> number (Tarray ty n a) (sizeof ce ty * k + x)
+  | number_gap: forall id a co x, ce!id = Some co -> 0 <= x < sizeof ce (Tstruct id a) ->
+      (forall i d bf ty, field_offset ce i (co_members co) = Errors.OK (d, bf) ->
+         field_type i (co_members co) = Errors.OK ty -> bf = Full /\ ~ (d <= x < d + sizeof ce ty)) ->
+      number (Tstruct id a) x
   | number_field: forall id a co i d ty x,
       ce!id = Some co -> field_offset ce i (co_members co) = Errors.OK (d, Full) ->
       field_type i (co_members co) = Errors.OK ty ->
@@ -40,7 +53,64 @@ Inductive number : type -> Z -> Prop :=
 Definition numeric (ty: type) (x: Z) : Prop := is_struct ty = true /\ number ty x.
 
 Lemma number_range: forall ty x, number ty x -> 0 <= x < sizeof ce ty.
-Proof. induction 1; auto. lia. Qed.
+Proof.
+  induction 1; auto; [ | lia]. simpl. rewrite Z.max_r by lia.
+  pose proof (sizeof_pos ce ty). nia.
+Qed.
+
+(** All bytes of the type are like that. *)
+
+Fixpoint numbers_only (n: nat) (ty: type) : bool :=
+  match n with
+  | O => false
+  | S n =>
+      match ty with
+      | Tint _ _ _ | Tlong _ _ | Tfloat _ _ => true
+      | Tarray ty _ _ => numbers_only n ty
+      | Tstruct id a =>
+          match ce!id with
+          | Some co =>
+              forallb (fun m =>
+                match field_offset ce (name_member m) (co_members co), field_type (name_member m) (co_members co) with
+                | Errors.OK (d, Full), Errors.OK ty' =>
+                    (0 <=? d) && (d + sizeof ce ty' <=? sizeof ce (Tstruct id a)) && numbers_only n ty'
+                | _, _ => false end) (co_members co)
+          | None => false end
+      | _ => false end
+  end.
+
+Lemma field_member: forall i ms ty, field_type i ms = Errors.OK ty -> exists m, In m ms /\ name_member m = i.
+Proof.
+  induction ms; simpl; intros ty F; [discriminate | ].
+  destruct (ident_eq i (name_member a)); [eauto | ]. destruct (IHms _ F) as (m & A & B); eauto.
+Qed.
+
+Lemma numbers_only_ok: forall n ty x, numbers_only n ty = true -> 0 <= x < sizeof ce ty -> number ty x.
+Proof.
+  induction n; intros ty x N R; [discriminate | ]. destruct ty; try discriminate N.
+- apply number_small; auto.
+- apply number_long; auto.
+- apply number_small; auto.
+- simpl in N, R. pose proof (sizeof_pos ce ty) as SP.
+  assert (S0: sizeof ce ty > 0) by nia. assert (Z0: 0 < z) by (destruct (Z_lt_dec 0 z); auto; rewrite Z.max_l in R by lia; lia).
+  rewrite Z.max_r in R by lia.
+  rewrite (Z_div_mod_eq_full x (sizeof ce ty)). pose proof (Z_mod_lt x _ S0) as ML.
+  apply number_array; [ | apply IHn; auto].
+  split; [apply Z.div_pos; lia | apply Z.div_lt_upper_bound; lia].
+- cbn [numbers_only] in N. destruct (ce!i) as [co | ] eqn:CO; [ | discriminate].
+  rewrite forallb_forall in N.
+  assert (Q: forall j d bf ty, field_offset ce j (co_members co) = Errors.OK (d, bf) ->
+    field_type j (co_members co) = Errors.OK ty ->
+    bf = Full /\ 0 <= d /\ d + sizeof ce ty <= sizeof ce (Tstruct i a) /\ numbers_only n ty = true).
+  { intros j d bf ty FO FT. destruct (field_member _ _ _ FT) as (mb & I & <-). specialize (N _ I). simpl in N.
+    rewrite FO, FT in N. destruct bf; [ | discriminate]. rewrite !andb_true_iff, !Z.leb_le in N. tauto. }
+  destruct (classic (exists j d bf ty, field_offset ce j (co_members co) = Errors.OK (d, bf)
+    /\ field_type j (co_members co) = Errors.OK ty /\ d <= x < d + sizeof ce ty)) as [(j & d & bf & ty & FO & FT & RX) | NO].
+  + destruct (Q _ _ _ _ FO FT) as (-> & Q1 & Q2 & Q3). replace x with (d + (x - d)) by lia.
+    eapply number_field; eauto. apply IHn; auto. lia.
+  + eapply number_gap; eauto. intros j d bf ty FO FT. split; [apply (Q _ _ _ _ FO FT) | ].
+    intros RX. apply NO. eauto 8.
+Qed.
 
 (** The part of a variable that [a] stands for: the expression for the whole variable, and an
   offset. The last component is false if the part is inside a union. *)
@@ -122,7 +192,7 @@ Proof.
     destruct (field_type _ _) as [ty' | ] eqn:FT; try discriminate.
     destruct (_ && _) eqn:C; [ | discriminate]. inv P. rewrite !andb_true_iff, !Z.leb_le in C.
     destruct C as [[C1 C2] C3]. apply proj_sumbool_true in C1. subst ty'.
-    rewrite <- Z.add_assoc. eapply IHa; eauto. econstructor; eauto.
+    rewrite <- Z.add_assoc. eapply IHa; eauto. eapply number_field; eauto.
   + destruct (union_field_offset _ _ _) as [[d' []] | ]; try discriminate.
     destruct (_ && _); inv P. discriminate.
 Qed.
@@ -142,7 +212,8 @@ Proof.
     destruct (_ && _) eqn:C; [ | discriminate]. inv P. rewrite !andb_true_iff, !Z.leb_le in C.
     destruct C as [[C1 C2] C3]. apply proj_sumbool_true in C1. subst ty'.
     rewrite <- Z.add_assoc in N. destruct (IHa _ _ _ (d' + x) eq_refl) as (EX & M); [lia | exact N | ].
-    split; auto. inv M. assert (co0 = co) by congruence. subst co0.
+    split; auto. inv M; [discriminate | exfalso | ]; assert (co0 = co) by congruence; subst co0.
+    { match goal with Y: forall _ _ _ _, _ -> _ -> _ |- _ => destruct (Y _ _ _ _ FO FT) as [_ Z]; apply Z; lia end. }
     match goal with Y: number ?t ?y |- _ => pose proof (number_range _ _ Y) as RY end.
     destruct (peq i1 i).
     * subst i1. assert (d = d') by congruence. assert (ty = t) by congruence. subst.
@@ -154,7 +225,7 @@ Proof.
   + destruct (union_field_offset _ _ _) as [[d' []] | ]; try discriminate.
     destruct (_ && _) eqn:C; [ | discriminate]. inv P. rewrite !andb_true_iff, !Z.leb_le in C.
     exfalso. rewrite <- Z.add_assoc in N. destruct (IHa _ _ _ (d' + x) eq_refl) as (_ & M); [lia | exact N | ].
-    inv M.
+    inv M; discriminate.
 Qed.
 
 (** Two types with their numbers at the same places. *)
@@ -165,7 +236,7 @@ Definition alike (t1 t2: type) : bool :=
 Lemma alike_number: forall t1 t2 x, alike t1 t2 = true -> number t1 x -> number t2 x.
 Proof.
   unfold alike; intros t1 t2 x A N. destruct t1; try discriminate. destruct t2; try discriminate.
-  apply proj_sumbool_true in A. subst. inv N. econstructor; eauto.
+  apply proj_sumbool_true in A. subst. inv N; [discriminate | eapply number_gap | eapply number_field]; eauto.
 Qed.
 
 Lemma alike_size: forall t1 t2, alike t1 t2 = true -> sizeof ce t1 = sizeof ce t2.

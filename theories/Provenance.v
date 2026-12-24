@@ -145,10 +145,20 @@ Qed.
 
 (** ** Assignments *)
 
+(** The same for each byte: the byte at [x] of [b'] belongs to a pointer to [b]. *)
+
+Definition ptr_at (m: mem) (b' b: block) (x: Z) : Prop :=
+  exists ofs q n, Mem.perm m b' x Cur Readable
+    /\ ZMap.get x (Mem.mem_contents m)!!b' = Fragment (Vptr b ofs) q n.
+
+Lemma ptr_in_at: forall m b' b, ptr_in m b' b <-> exists x, ptr_at m b' b x.
+Proof. intros. unfold ptr_in, ptr_at. split; intros (x & ofs & q & n & A); eauto 6. Qed.
+
 (** What a stored value brings into memory. *)
 
-Definition brings (m: mem) (ty: type) (v: val) (b: block) : Prop :=
-  if copied ty then exists b2 o2, v = Vptr b2 o2 /\ ptr_in m b2 b
+Definition brings (ce: composite_env) (m: mem) (ty: type) (v: val) (b: block) : Prop :=
+  if copied ty then exists b2 o2, v = Vptr b2 o2
+    /\ exists y, 0 <= y < sizeof ce ty /\ ptr_at m b2 b (Ptrofs.unsigned o2 + y)
   else exists o, v = Vptr b o.
 
 Lemma by_value_size: forall ce ty chunk,
@@ -175,7 +185,7 @@ Proof.
 Qed.
 
 Lemma assign_ptr: forall ce ty m b1 o bf v m', assign_loc ce ty m b1 o bf v m' ->
-  forall b' b, ptr_in m' b' b -> ptr_in m b' b \/ (b' = b1 /\ brings m ty v b).
+  forall b' b, ptr_in m' b' b -> ptr_in m b' b \/ (b' = b1 /\ brings ce m ty v b).
 Proof.
   intros * A b' b I. pose proof (assign_perm _ _ _ _ _ _ _ _ A) as [PE _].
   assert (PR: forall b o, Mem.perm m' b o Cur Readable -> Mem.perm m b o Cur Readable)
@@ -192,7 +202,9 @@ Proof.
   Local Transparent Mem.loadbytes. unfold Mem.loadbytes in H3.
   destruct (Mem.range_perm_dec _ _ _ _ _ _) as [RP | ]; inv H3.
   apply getN_in in X. destruct X as (x & X1 & X2).
-  exists x, ofs, q, n; split; auto. apply RP. pose proof (sizeof_pos ce ty). lia.
+  pose proof (sizeof_pos ce ty). exists (x - Ptrofs.unsigned ofs'). split; [lia | ].
+  exists ofs, q, n. replace (Ptrofs.unsigned ofs' + (x - Ptrofs.unsigned ofs')) with x by lia.
+  split; auto. apply RP. lia.
 - match goal with X: store_bitfield _ _ _ _ _ _ _ _ _ _ |- _ => inv X end.
   match goal with X: Mem.storev _ _ _ _ = _ |- _ => apply storev_store in X; rename X into ST end.
   destruct (written _ _ _ _ _ (Mem.store_mem_contents _ _ _ _ _ _ ST) PR _ _ I)
@@ -202,7 +214,7 @@ Qed.
 
 Lemma assign_whole: forall ce ty m b1 v m', assign_loc ce ty m b1 Ptrofs.zero Full v m' ->
   (forall x, Mem.perm m b1 x Max Nonempty -> 0 <= x < sizeof ce ty) ->
-  forall b, ptr_in m' b1 b -> brings m ty v b.
+  forall b, ptr_in m' b1 b -> brings ce m ty v b.
 Proof.
   intros * A BD b I. pose proof (assign_perm _ _ _ _ _ _ _ _ A) as [PE _].
   assert (PR: forall x, Mem.perm m' b1 x Cur Readable -> 0 <= x < sizeof ce ty).
@@ -224,17 +236,10 @@ Proof.
   + exists b', ofs'; split; auto. unfold Mem.loadbytes in H3.
     destruct (Mem.range_perm_dec _ _ _ _ _ _) as [RP | ]; inv H3.
     apply getN_in in X. destruct X as (x & X1 & X2).
-    exists x, ofs, q, n; split; auto. apply RP. pose proof (sizeof_pos ce ty). lia.
+    pose proof (sizeof_pos ce ty). exists (x - Ptrofs.unsigned ofs'). split; [lia | ].
+  exists ofs, q, n. replace (Ptrofs.unsigned ofs' + (x - Ptrofs.unsigned ofs')) with x by lia.
+  split; auto. apply RP. lia.
 Qed.
-
-(** The same for each byte: the byte at [x] of [b'] belongs to a pointer to [b]. *)
-
-Definition ptr_at (m: mem) (b' b: block) (x: Z) : Prop :=
-  exists ofs q n, Mem.perm m b' x Cur Readable
-    /\ ZMap.get x (Mem.mem_contents m)!!b' = Fragment (Vptr b ofs) q n.
-
-Lemma ptr_in_at: forall m b' b, ptr_in m b' b <-> exists x, ptr_at m b' b x.
-Proof. intros. unfold ptr_in, ptr_at. split; intros (x & ofs & q & n & A); eauto 6. Qed.
 
 Lemma load_ptr_at: forall chunk m b' o b ofs,
   Mem.load chunk m b' o = Some (Vptr b ofs) -> ptr_at m b' b o.
@@ -267,7 +272,7 @@ Lemma assign_at: forall ce ty m b1 o bf v m', assign_loc ce ty m b1 o bf v m' ->
   forall b' b x, ptr_at m' b' b x ->
   (ptr_at m b' b x /\ ~ (b' = b1 /\ bf = Full
      /\ Ptrofs.unsigned o <= x < Ptrofs.unsigned o + sizeof ce ty))
-  \/ (b' = b1 /\ brings m ty v b).
+  \/ (b' = b1 /\ brings ce m ty v b).
 Proof.
   intros * A b' b x I. pose proof (assign_perm _ _ _ _ _ _ _ _ A) as [PE _].
   assert (PR: forall b o, Mem.perm m' b o Cur Readable -> Mem.perm m b o Cur Readable)
@@ -288,7 +293,9 @@ Proof.
     unfold Mem.loadbytes in H3.
     destruct (Mem.range_perm_dec _ _ _ _ _ _) as [RP | ]; inv H3.
     apply getN_in in X. destruct X as (y & X1 & X2).
-    exists y, ofs, q, n; split; auto. apply RP. pose proof (sizeof_pos ce ty). lia.
+    pose proof (sizeof_pos ce ty). exists (y - Ptrofs.unsigned ofs'). split; [lia | ].
+    exists ofs, q, n. replace (Ptrofs.unsigned ofs' + (y - Ptrofs.unsigned ofs')) with y by lia.
+    split; auto. apply RP. lia.
 - match goal with X: store_bitfield _ _ _ _ _ _ _ _ _ _ |- _ => inv X end.
   match goal with X: Mem.storev _ _ _ _ = _ |- _ => apply storev_store in X; rename X into ST end.
   destruct (written_at _ _ _ _ _ (Mem.store_mem_contents _ _ _ _ _ _ ST) PR _ _ _ I)
