@@ -9,14 +9,16 @@
 | `CheckBodies.v` | Proof that the wrappers keep no copies of pointers, release only what their signatures say, and access a resource only while they may |
 | `CheckPromises.v` | Proof that the wrappers release, return or store the pointer as they promise |
 | `CheckFreed.v` | Proof that programs that use the wrappers free everything that `malloc` returned, without trusting a signature |
+| `str.c`, `str.v` | Functions that use Canon-C's owned strings, from `util/str`, and the Clight generated from them. They have no claims: `verown --guess` finds them |
+| `str.sig` | Signatures for the strings |
 | `leaks.c`, `leaks.v` | Bad wrappers, that let pointers escape or misuse memory, which that check must reject, and the Clight generated from them. They use no code of Canon-C |
 | `leaks.sig` | Signatures for them, to test the command-line tool |
 
-`wrappers.v` was generated with CompCert 3.18's `clightgen` for x86_64 Linux, from
-Canon-C commit `6b1a8d4ee119e9be0159fbd64df3ce4dbd543c35`. It says version 3.17
+`wrappers.v` and `str.v` were generated with CompCert 3.18's `clightgen` for x86_64 Linux, from
+Canon-C commit `6b1a8d4ee119e9be0159fbd64df3ce4dbd543c35`. They say version 3.17
 because the 3.18 release does.
 
-It contains code translated from Canon-C's headers, which are:
+They contain code translated from Canon-C's headers, which are:
 
 > Copyright (c) 2026 Eclipse Canon-C contributors.
 > SPDX-License-Identifier: MIT AND CC0-1.0

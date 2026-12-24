@@ -10,8 +10,9 @@ clightgen. Each SIGNATURES file says what functions do with ownership.
 Options:
   --entry NAME       the function the program starts at (default: main)
   --functions-only   check the claims, for a file without an entry point
+  --guess            find claims for the functions without a signature, and check them
   --no-leaks         also reject programs that may leak
-  --verbose          also list the functions that were not examined
+  --verbose          also list the guessed claims, and the functions that were not examined
   --help             show this text
 
 Exit status: 0 accepted, 1 rejected, 2 the check could not be done.|}
@@ -26,19 +27,21 @@ type options = {
   mutable entry : string option;
   mutable functions_only : bool;
   mutable no_leaks : bool;
+  mutable guess : bool;
   mutable verbose : bool;
   mutable dump : bool;
   mutable files : string list;
 }
 
 let parse_options () =
-  let o = { entry = None; functions_only = false; no_leaks = false; verbose = false;
+  let o = { entry = None; functions_only = false; no_leaks = false; guess = false; verbose = false;
             dump = false; files = [] } in
   let rec go = function
     | [] -> ()
     | "--entry" :: x :: r -> o.entry <- Some x; go r
     | "--functions-only" :: r -> o.functions_only <- true; go r
     | "--no-leaks" :: r -> o.no_leaks <- true; go r
+    | "--guess" :: r -> o.guess <- true; go r
     | "--verbose" :: r -> o.verbose <- true; go r
     | "--dump-rocq" :: r -> o.dump <- true; go r     (* for tests/cli/run.sh *)
     | ("--help" | "-h") :: _ -> print_endline usage; exit 0
@@ -113,7 +116,7 @@ let () =
     | Some p -> p
     | None -> stop "%s: the structure definitions are not well formed" program in
   if o.functions_only then begin
-    if claimed = [] then stop "--functions-only needs at least one claim"
+    if claimed = [] && not o.guess then stop "--functions-only needs at least one claim"
   end else begin
     match definition entry with
     | Some (Gfun (Internal _)) -> ()
@@ -139,6 +142,37 @@ let () =
            | None -> (match err.why with
                | WrongResult -> "the end of the function"
                | _ -> "a loop")) in
+  let defined = List.filter_map (fun (i, d) -> match d with
+      | Gfun (Internal _) -> Some i | _ -> None) file.defs in
+  (* Guessed claims are checked below like the others: nothing is taken for granted. *)
+  let (cl, guessed, unguessed) =
+    if not o.guess then (cl, [], [])
+    else if o.functions_only then Guess.guess sp cl p file.defs ~only_called:false defined
+    else Guess.guess sp cl p file.defs ~only_called:true [entry] in
+  let is_guessed id = List.exists (fun (i, _, _) -> i = id) guessed in
+  if o.guess then begin
+    let failed id = List.mem_assoc id unguessed in
+    (* Functions that fail only because of one that they call are not worth a message. *)
+    let (indirect, direct) = List.partition (function
+        | (_, Guess.Because { why = NoSignature; at_stmt = Some (Scall (_, Evar (f, _), _)); _ }) -> failed f
+        | _ -> false) unguessed in
+    direct |> List.map (fun (id, e) -> (name id, e)) |> List.sort compare
+    |> List.iter (fun (x, e) ->
+        Printf.printf "no claim  %s\n" x;
+        match e with
+        | Guess.Slow -> Printf.printf "          it has too many paths, or too many claims are possible\n"
+        | Guess.Because err ->
+            Printf.printf "          %s\n" (Show.reason file.names err);
+            Option.iter (fun s -> Printf.printf "          at: %s\n" (Show.stmt file.names s)) err.at_stmt);
+    if indirect <> [] then
+      Printf.printf "no claim  %d functions that call these\n" (List.length indirect);
+    Printf.printf "guessed   %d claim%s%s\n" (List.length guessed)
+      (if List.length guessed = 1 then "" else "s")
+      (if o.verbose || guessed = [] then "" else " (--verbose lists them)");
+    if o.verbose then
+      guessed |> List.map (fun (id, f, sg) -> Show.claim file.names id f sg) |> List.sort compare
+      |> List.iter (fun x -> Printf.printf "          %s\n" x)
+  end;
   (* One call for everything the verdict depends on. *)
   let (claims, main, all) =
     if o.functions_only then
@@ -156,14 +190,15 @@ let () =
            | Some s -> Show.stmt file.names s
            | None -> if l.kind = StillOwned then "the end of the function" else "a loop")
     | _ -> () in
-  claims |> List.map (fun (i, v) -> (name i, v, List.assoc i found.in_claims))
-  |> List.sort (fun (x, _, _) (y, _, _) -> compare x y)
-  |> List.iter (fun (x, v, l) -> print_verdict x v; print_leak x v l);
+  (* A guessed claim was found because it passes, so only a leak is news. *)
+  claims |> List.map (fun (i, v) -> (name i, v, List.assoc i found.in_claims, is_guessed i))
+  |> List.sort (fun (x, _, _, _) (y, _, _, _) -> compare x y)
+  |> List.iter (fun (x, v, l, guessed) ->
+      if not (guessed && v = Good) then print_verdict x v;
+      print_leak x v l);
   main |> Option.iter (fun v ->
       let x = name entry ^ " (entry point)" in print_verdict x v; print_leak x v found.in_entry);
   let has_signature id = PTree.get id sp <> None || PTree.get id cl <> None in
-  let defined = List.filter_map (fun (i, d) -> match d with
-      | Gfun (Internal _) -> Some i | _ -> None) file.defs in
   let skipped = List.filter (fun i ->
       not (has_signature i) && (o.functions_only || i <> entry)) defined in
   let list l = String.concat ", " (List.sort compare l) in

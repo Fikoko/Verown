@@ -33,7 +33,7 @@ tests/%.vo: tests/%.v
 	$(ROCQ) c -q $(QUIET) $(FLAGS) $<
 
 # The extracted checker is compiled with warnings off: it is generated.
-CLI := clight_file signature_file show dump verown
+CLI := clight_file signature_file show dump guess verown
 
 build/core.ml: cli/Extract.v all
 	mkdir -p build
@@ -42,7 +42,7 @@ build/core.ml: cli/Extract.v all
 build/verown: build/core.ml $(CLI:%=cli/%.ml)
 	cp $(CLI:%=cli/%.ml) build/
 	cd build && $(OCAMLOPT) -w -a -c core.mli core.ml
-	cd build && $(OCAMLOPT) -w +a-4-9-40-41-42-44-45-70 -o verown core.cmx $(CLI:%=%.ml)
+	cd build && $(OCAMLOPT) -w +a-4-9-40-41-42-44-45-70 -o verown unix.cmxa core.cmx $(CLI:%=%.ml)
 
 cli: build/verown
 

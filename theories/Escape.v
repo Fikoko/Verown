@@ -100,8 +100,10 @@ Proof.
   destruct BR as (b2 & o2 & VE & P). rewrite VE in CV. apply cast_ptr in CV.
   destruct (w_memory _ _ _ _ _ W _ _ P) as (V & NP & TP). split; auto. split; auto.
   intros r X. assert (P2: private H b2) by (apply TP; unfold tracked; congruence).
-  destruct (proj1 (origin sp ge L B H m K d f e le E W F) _ _ RV O2 _ _ CV) as (_ & _ & BA).
-  destruct (var_base a2) as [q | ] eqn:VB; [ | exfalso; apply CB; auto].
+  destruct (proj1 (origin sp ge L B H m K d f e le E W F) _ _ RV O2 _ _ CV) as (_ & AD & BA).
+  destruct (var_base a2) as [q | ] eqn:VB;
+    [ | exfalso; destruct (CB eq_refl) as [Z | [_ Z]]; [congruence | ];
+        eapply open_not_hidden; eauto using vars_private].
   destruct (BA LD _ VB) as (id & -> & [(ty & Y) | (_ & _ & Y)]); [ | contradiction].
   apply var_base_root in VB. rewrite <- roots_lv in VB by auto.
   destruct (f_vars _ _ _ _ _ _ _ _ _ _ _ F _ _ _ Y) as (_ & _ & Z).
@@ -1398,14 +1400,18 @@ Proof.
   match goal with Y3: eval_lvalue _ _ _ _ _ _ _ _ |- _ =>
     destruct (AT _ _ _ OP (proj1 RG) Y3) as (q & h & Q1 & Q2 & Q3) end.
   eapply USE; [exact GS | ]. exists q, h. rewrite !in_app_iff. auto.
-- (* copying a structure: only from a variable *)
-  exfalso. destruct TS as (_ & _ & CB).
+- (* copying a structure: not from a resource *)
+  exfalso. destruct TS as (UQ & _ & CB).
   match goal with Y1: copied _ = true, Y2: eval_expr _ _ _ _ _ _, Y3: sem_cast _ _ _ _ = _ |- _ =>
     rename Y1 into CP, Y2 into EV, Y3 into CV end.
   specialize (CB CP). pose proof (cast_copied _ _ _ _ _ CV CP) as NL. apply cast_ptr in CV.
   simpl in OP. apply open_app in OP. destruct OP as [_ OP]. apply open_app in OP. destruct OP as [OP _].
-  destruct (proj1 (origin sp (globalenv p) L B H m _ _ f e le E W F) _ _ EV OP _ _ CV) as (_ & _ & BA).
-  destruct (var_base a2) as [q | ] eqn:VB; [ | congruence].
+  destruct (proj1 (origin sp (globalenv p) L B H m _ _ f e le E W F) _ _ EV OP _ _ CV) as (RO & _ & BA).
+  destruct (var_base a2) as [q | ] eqn:VB;
+    [ | destruct CB as [Z | [Z _]]; [congruence | ];
+        destruct (RO T) as (q & Q1 & Q2);
+        destruct (holds_handle sp _ _ _ _ _ _ _ _ _ _ F _ _ _ Q2 X) as (h & Q3 & _);
+        rewrite (UQ _ _ Q1 Q3) in Z; discriminate].
   destruct (BA NL _ VB) as (id & _ & [(ty & Y) | (_ & Y & _)]); [ | contradiction].
   apply (vars_private sp (globalenv p) L B H m _ _ f e le E W F) in Y. tauto.
 Qed.

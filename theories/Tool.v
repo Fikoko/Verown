@@ -34,8 +34,11 @@ Definition judge_claim (sp cl: spec) (p: program) (x: ident * fsig) : verdict :=
       | None =>
           if negb (Nat.eqb (length ml) (length (fn_params f))) then WrongCount
           else if negb (borrows_well ml r) then IllFormed
-          else of_answer (check_body max_iterations sp cl f (pinned r lp)
+          else match strange_result sp cl f r lp with
+          | Some s => Rejected (mk_error UnknownPointer (Some s) penv_empty ledger_init)
+          | None => of_answer (check_body max_iterations sp cl f (pinned r lp)
                             (returns r (pinned r lp)) lp (snd (enter_params ml ledger_init)))
+          end
       end
   | _ => NotDefined
   end.
@@ -84,7 +87,8 @@ Proof.
   destruct ((prog_defmap p)!(fst x)) as [[[f | ] | ] | ]; try discriminate G.
   unfold check_claim. destruct (sig_out (snd x)); [discriminate G | ].
   destruct (Nat.eqb _ _); [ | discriminate G]. destruct (borrows_well _ _); [ | discriminate G].
-  simpl negb in G; cbv iota in G. apply of_answer_good in G. rewrite G. reflexivity.
+  simpl negb in G; cbv iota in G. destruct (strange_result _ _ _ _ _); [discriminate G | ].
+  apply of_answer_good in G. rewrite G. reflexivity.
 Qed.
 
 Lemma report_checks: forall sp cl p,

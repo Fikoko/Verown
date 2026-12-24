@@ -188,8 +188,8 @@ depends on memory.
   direct calls to functions that have a signature.
 - **Rejected:** `switch`, `goto`, and calls to functions without a signature.
 - **Rejected because the monitor cannot follow it:** storing a tracked pointer
-  anywhere but in a local variable, storing it in a local variable whose address leaks, loading a pointer from anywhere else, making a
-  pointer from an integer, and keeping two resources in one structure.
+  anywhere but in a local variable, storing it in a local variable whose address leaks, loading a pointer
+  from the memory of a tracked resource, and keeping two resources in one structure.
 
 The number of paths can grow exponentially with the number
 of branches, and with the number of consecutive loops whose first invariant has to be
@@ -278,8 +278,7 @@ Consequences of these rules:
 - **Moving a resource ends its borrows**, as in Rust, also for trusted functions. The
   monitor would allow such a borrow until the resource is dropped, but a function may return
   the very pointer it was lent, whose use after a move is a violation.
-- **Structures cannot be returned by a function with a claim**, and pointers loaded from
-  memory are still rejected. So the bodies of Canon-C's wrappers cannot be checked against claims
+- **Tracked pointers cannot be returned in a structure by a function with a claim.** So the bodies of Canon-C's wrappers cannot be checked against claims
   yet, only for [some properties](#trusted-bodies).
 
 The tool runs `report`, in [`Tool.v`](../theories/Tool.v): the same checks, with a verdict and a

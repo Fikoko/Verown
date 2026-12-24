@@ -51,8 +51,9 @@ Clight has no line numbers, so the statement is all there is to find the place. 
 |---|---|
 | `--entry NAME` | The function the program starts at. The default is `main` |
 | `--functions-only` | Check the claims, for a file without an entry point |
+| `--guess` | [Find claims](#guessed-claims) for the functions without a signature, and check them |
 | `--no-leaks` | Also reject programs that may leak |
-| `--verbose` | Also list the functions that were not examined |
+| `--verbose` | Also list the guessed claims, and the functions that were not examined |
 
 | Exit status | |
 |---|---|
@@ -101,8 +102,38 @@ C code.
 A function that returns a structure has one more parameter than in C, because CompCert makes
 it write the result through a pointer. It comes first: `trust wrap(out, move p) -> move p`.
 
-[`signatures/libc.sig`](../signatures/libc.sig) has `malloc`, `calloc` and `free`. Nothing is
-trusted unless a file says so.
+[`signatures/libc.sig`](../signatures/libc.sig) has `malloc`, `calloc` and `free`,
+[`string.sig`](../signatures/string.sig) has `memcpy`, `strlen` and so on, and
+[`stdio.sig`](../signatures/stdio.sig) has files and `printf`. Nothing is trusted unless a file
+says so.
+
+For a function with a variable number of arguments, such as `printf`, the signature lists the
+fixed ones. A call may have more, but they must not be tracked pointers. So `printf("%s", s)` is
+rejected if `s` is tracked.
+
+### Guessed claims
+
+Every function that is called needs a signature. With `--guess`, the tool looks for a claim for each
+function that has a body and no signature. It tries claims, the likeliest first, until one passes the check:
+
+```
+$ verown --guess --verbose --entry ok_greeting tests/canon-c/str.v ...
+guessed   5 claims
+          claim count(borrow s, untracked c)
+          claim cstr_free(drop s)
+          claim discard(drop s)
+          claim greeting(borrow name) -> owned
+          claim mem_free(drop p)
+```
+
+This adds nothing to trust. The guesses are checked like claims that you write, and `report_sound`
+holds for any claims: a wrong one can only cause a rejection.
+
+If no claim fits, the reason is printed under `no claim`. That can be a mistake in the function, such as
+a double free. Functions without a claim lead to a rejection only if the entry point needs them.
+
+A search that takes more than a second for one function is given up. So on a slow computer, the tool can
+reject what it accepts elsewhere.
 
 ## What a verdict means
 
@@ -111,9 +142,12 @@ execution of the Clight program breaks the discipline, as far as the trusted sig
 right. [The design](milestone-1.md) explains what that covers. In particular:
 
 - Only **tracked pointers** are covered: those that come from a function whose signature says
-  so, or from a claimed parameter that is not `untracked`. Freeing an `untracked` parameter
-  twice is not noticed in the function. A caller that passes a tracked pointer there is
-  rejected.
+  so, or from a claimed parameter that is not `untracked`. A caller that passes a tracked pointer
+  to an `untracked` parameter is rejected.
+- Pointers that are **read from memory** are not tracked. A program may use them, but not release them or
+  give them away: nothing is known about who owns them. The same holds for pointers made from integers,
+  for `untracked` parameters, and for what a function returns if its signature does not say what it is.
+  Reading a pointer from the memory of a tracked resource is rejected, as it might not outlive it.
 - Null pointers and array bounds are not checked. [Leaks](#leaks) are reported, but do not change
   the verdict.
 
@@ -229,7 +263,8 @@ kept in a variable, and for a pointer whose address is taken.
 
 **Rejected** does not mean that the program is wrong. The checker handles a small part of C:
 no `switch` or `goto`, no tracked pointers in global variables or on the heap, and none in a
-local variable whose address is stored or passed to a function with a claim.
+local variable whose address is stored or passed to a function with a claim. It cannot follow calls
+through function pointers either. [Running it on Canon-C](canon-c.md) shows what matters most in practice.
 
 The entry point must be `int f(void)`, because CompCert gives no meaning to a program that
 starts in any other way. The theorem would then hold for no reason, so the tool rejects it.

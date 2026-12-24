@@ -115,14 +115,21 @@ let violation names err v =
 let reason names err = match err.why with
   | Violation v -> violation names err v
   | LoadsPointer ->
-      "a pointer is read from memory, or made from an integer; only pointers in local \
-       variables can be followed"
+      "a pointer is read from the memory of a tracked resource, and may not outlive it"
+  | UnknownPointer ->
+      "a pointer is released or given away that was read from memory, made from an integer, \
+       passed as `untracked`, or returned without a signature that says what it is"
   | SeveralPointers -> "this could be one of several tracked pointers"
   | StoresPointer -> "a tracked pointer is stored outside a local variable"
   | Leaks ->
       "a tracked pointer could be reached without being seen, for example because the \
        address of its variable leaks"
-  | WrongArguments -> "the arguments do not fit the function's signature"
+  | WrongArguments ->
+      (match err.at_stmt with
+       | Some (Scall (_, Evar (_, Tfunction (_, _, { cc_vararg = Some _; _ })), _)) ->
+           "the arguments do not fit the function's signature. It has a variable number of them, \
+            and those that the signature does not list must not be tracked pointers"
+       | _ -> "the arguments do not fit the function's signature")
   | NoSignature ->
       (match err.at_stmt with
        | Some (Scall (_, Evar (f, Tfunction _), _)) ->
@@ -136,6 +143,22 @@ let reason names err = match err.why with
   | NoInvariant -> "no invariant was found for a loop"
   | StrayJump -> "`break` or `continue` where it is not supported"
   | WrongResult -> "what is returned does not fit the claim"
+
+(* ---- Claims ---- *)
+
+(* As in a signature file. *)
+let claim names id (f : function0) sg =
+  let param (i, _) = ident names i in
+  let mode = function
+    | PIgnore -> "untracked" | PBorrow -> "borrow" | PMove -> "move" | PDrop -> "drop" in
+  let rec nth l n = match l, n with
+    | x :: _, O -> param x | _ :: r, S n -> nth r n | [], _ -> "?" in
+  Printf.sprintf "claim %s(%s)%s" (ident names id)
+    (String.concat ", " (List.map2 (fun m x -> mode m ^ " " ^ param x) sg.sig_params f.fn_params))
+    (match sg.sig_result with
+     | RNone -> "" | ROwned -> " -> owned"
+     | RMoveOf n -> " -> move " ^ nth f.fn_params n
+     | RBorrowOf n -> " -> borrow " ^ nth f.fn_params n)
 
 (* ---- Leaks ---- *)
 

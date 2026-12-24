@@ -44,19 +44,144 @@ Definition converts (ty: type) (a: expr) : bool :=
   || match typeof a with Tpointer _ _ | Tarray _ _ _ | Tfunction _ _ _ => true | _ => false end
   || match a with Econst_int _ _ | Econst_long _ _ => true | _ => false end.
 
-(** [plain e lv a]: evaluating [a] loads pointers, and structures that may
-  contain pointers, from local variables only. *)
+(** [plain E lv a]: evaluating [a] loads no pointer from the memory of a tracked resource.
+  Such a pointer may lead to memory that goes away with the resource, and the monitor would
+  not see that. Pointers found in other memory do not point to a tracked resource: see
+  [Provenance]. *)
 
-Fixpoint plain (e: env) (lv: bool) (a: expr) : bool :=
+Definition untracked (E: penv) (l: list place) : bool :=
+  forallb (fun q => match lookup E q with Some _ => false | None => true end) l.
+
+Fixpoint plain (E: penv) (lv: bool) (a: expr) : bool :=
   match a with
-  | Evar id ty => lv || negb (holds_pointer ty) || is_local e id
-  | Ederef a ty => (lv || negb (holds_pointer ty)) && plain e false a
-  | Efield a _ ty => (lv || negb (holds_pointer ty) || local_base e a) && plain e true a
-  | Eaddrof a _ => plain e true a
-  | Eunop _ a _ => plain e false a
-  | Ebinop _ a b _ => plain e false a && plain e false b
-  | Ecast a ty => converts ty a && plain e false a
+  | Ederef a ty =>
+      (lv || negb (holds_pointer ty) || untracked E (roots false a)) && plain E false a
+  | Efield a _ ty =>
+      (lv || negb (holds_pointer ty)
+       || match var_base a with Some _ => true | None => untracked E (roots true a) end)
+      && plain E true a
+  | Eaddrof a _ => plain E true a
+  | Eunop _ a _ | Ecast a _ => plain E false a
+  | Ebinop _ a b _ => plain E false a && plain E false b
   | _ => true
+  end.
+
+(** The checker only needs to know which variables are local. *)
+
+Fixpoint locals (vars: list (ident * type)) (e: env) : env :=
+  match vars with
+  | nil => e
+  | (id, ty) :: vars' => locals vars' (PTree.set id (1%positive, ty) e)
+  end.
+
+
+(** ** Pointers of unknown origin
+
+  A pointer that was found in memory, made from an integer, or returned by a function whose
+  signature does not say what it is, has no handle. The monitor allows to release it, as it
+  allows to release [NULL]. The checker does not. This is not needed by any proof: the theorems
+  are about tracked resources only. It is there because it would be misleading to accept such a
+  release.
+
+  Variables are marked if they may hold such a pointer at any time. *)
+
+Definition marks : Type := (PTree.t unit * PTree.t unit)%type.
+
+Definition marked (F: marks) (q: place) : bool :=
+  match q with
+  | PTemp id => match (fst F)!id with Some _ => true | None => false end
+  | PVar id => match (snd F)!id with Some _ => true | None => false end
+  end.
+
+Fixpoint unknown (e: env) (F: marks) (a: expr) : bool :=
+  match a with
+  | Etempvar id _ => marked F (PTemp id)
+  | Evar id ty => if is_local e id then marked F (PVar id) else holds_pointer ty
+  | Eaddrof a _ => match var_base a with Some q => marked F q | None => false end
+  | Ederef _ ty => holds_pointer ty
+  | Efield a _ ty =>
+      match var_base a with
+      | Some (PVar id) => if is_local e id then marked F (PVar id) else holds_pointer ty
+      | _ => holds_pointer ty
+      end
+  | Ecast a ty => negb (converts ty a) || unknown e F a
+  | Ebinop _ a b _ => unknown e F a || unknown e F b
+  | _ => false
+  end.
+
+(** Whether the result of calling [a] is a pointer that its signature does not describe. *)
+
+Definition undescribed (sp cl: spec) (e: env) (a: expr) : bool :=
+  match typeof a with Tfunction _ ty _ => is_pointer ty | _ => true end
+  && match callee sp e a, callee cl e a with
+     | Some sg, _ | None, Some sg => match sig_result sg with RNone => true | _ => false end
+     | None, None => true
+     end.
+
+Fixpoint mark_in (sp cl: spec) (e: env) (s: statement) (F: marks) : marks :=
+  match s with
+  | Sset id a => if unknown e F a then (PTree.set id tt (fst F), snd F) else F
+  | Sassign a1 a2 =>
+      match var_base a1 with
+      | Some (PVar id) =>
+          if is_local e id && holds_pointer (typeof a1) && unknown e F a2
+          then (fst F, PTree.set id tt (snd F)) else F
+      | _ => F
+      end
+  | Scall (Some id) a _ =>
+      if undescribed sp cl e a then (PTree.set id tt (fst F), snd F) else F
+  | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 =>
+      mark_in sp cl e s2 (mark_in sp cl e s1 F)
+  | _ => F
+  end.
+
+(** Several rounds, for loops. *)
+
+Definition marks_of (sp cl: spec) (e: env) (s: statement) (F: marks) : marks :=
+  Nat.iter 4 (mark_in sp cl e s) F.
+
+(** At the start, these are the pointers among the parameters that have no handle in [lp],
+  because the claim calls them untracked. *)
+
+Fixpoint param_marks (params: list (ident * type)) (lp: list (option handle)) : marks :=
+  match params, lp with
+  | (id, ty) :: params, oh :: lp =>
+      let F := param_marks params lp in
+      match oh with
+      | None => if is_pointer ty then (PTree.set id tt (fst F), snd F) else F
+      | Some _ => F
+      end
+  | _, _ => (PTree.empty _, PTree.empty _)
+  end.
+
+(** No pointer of unknown origin is given away. *)
+
+Fixpoint gives_known (e: env) (F: marks) (E: penv) (ml: list pmode) (al: list expr) : bool :=
+  match ml, al with
+  | m :: ml, a :: al =>
+      (negb (consumes m) || negb (unknown e F a)
+       || match handle_of E a with Some _ => true | None => false end)
+      && gives_known e F E ml al
+  | _, _ => true
+  end.
+
+(** A function that promises a resource does not return a pointer of unknown origin: the first
+  statement that might. *)
+
+Fixpoint strange_return (e: env) (F: marks) (s: statement) : option statement :=
+  match s with
+  | Sreturn (Some a) => if unknown e F a then Some s else None
+  | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 =>
+      match strange_return e F s1 with Some s => Some s | None => strange_return e F s2 end
+  | _ => None
+  end.
+
+Definition strange_result (sp cl: spec) (f: function) (r: rmode) (lp: list (option handle))
+    : option statement :=
+  let e := locals (fn_vars f) empty_env in
+  match r with
+  | ROwned | RMoveOf _ => strange_return e (marks_of sp cl e (fn_body f) (param_marks (fn_params f) lp)) (fn_body f)
+  | _ => None
   end.
 
 (** A tracked pointer is stored only in a local variable, and not beside another
@@ -93,6 +218,25 @@ Fixpoint addrs (lv: bool) (a: expr) : list ident :=
   | Ebinop (Oadd | Osub) a b _ => addrs false a ++ addrs false b
   | _ => nil
   end.
+
+(** [memcpy(&o2, &o, sizeof o)] would copy a tracked pointer from [o] out of sight. It breaks what
+  is assumed of trusted functions, but that is easy to overlook. So the address of a variable
+  that holds a tracked pointer is only given to parameters that point to pointers, or to
+  structures, according to their type. This is not needed by any proof either. *)
+
+Fixpoint shows_pointers (E: penv) (targs: list type) (al: list expr) : bool :=
+  match targs, al with
+  | ty :: targs, a :: al =>
+      match addrs false a, handle_of E a with
+      | _ :: _, Some _ => match ty with Tpointer ty' _ => holds_pointer ty' | _ => true end
+      | _, _ => true
+      end
+      && shows_pointers E targs al
+  | _, _ => true
+  end.
+
+Definition typed_addresses (E: penv) (a: expr) (al: list expr) : bool :=
+  match typeof a with Tfunction targs _ _ => shows_pointers E targs al | _ => true end.
 
 (** The variables that [a] may access through a pointer to them. *)
 
@@ -217,6 +361,20 @@ Definition store_hidden (hidden: ident -> bool) (E: penv) (L: ledger) (a1 a2: ex
       end
   end.
 
+(** A call has as many arguments as the signature says. A function with a variable number of
+  arguments, such as [printf], may have more. The monitor does not look at those, so they must
+  not be tracked. *)
+
+Definition enough_args (sg: fsig) (a: expr) (E: penv) (al: list expr) : bool :=
+  Nat.eqb (length (sig_params sg)) (length al)
+  || match typeof a with
+     | Tfunction _ _ cc => match cc_vararg cc with Some _ => true | None => false end
+     | _ => false
+     end
+     && Nat.leb (length (sig_params sg)) (length al)
+     && forallb (fun a => match handle_of E a with None => true | Some _ => false end)
+                (skipn (length (sig_params sg)) al).
+
 Definition names_function (a: expr) : bool :=
   match typeof a with Tfunction _ _ _ => true | _ => false end.
 
@@ -235,6 +393,17 @@ Definition out_fits (a: expr) (al: list expr) (n: nat) : bool :=
 Definition none_hidden (hidden: ident -> bool) (l: list ident) : bool :=
   forallb (fun id => negb (hidden id)) l.
 
+(** A structure is copied from a variable, or through a pointer that is not tracked and not the
+  address of a hidden variable. Copying from a tracked resource would be an access that the
+  monitor does not see. *)
+
+Definition copy_ok (hidden: ident -> bool) (E: penv) (a: expr) : bool :=
+  match var_base a, handle_of E a with
+  | Some _, _ => true
+  | None, None => none_hidden hidden (addrs false a)
+  | None, Some _ => false
+  end.
+
 (** What [exec] requires of every statement so that no tracked pointer escapes. *)
 
 Definition contained (sp: spec) (e: env) (hidden: ident -> bool) (E: penv) (L: ledger)
@@ -244,7 +413,7 @@ Definition contained (sp: spec) (e: env) (hidden: ident -> bool) (E: penv) (L: l
   | Sset _ a | Sreturn (Some a) => sure E L a
   | Sassign a1 a2 =>
       sure E L a2 && store_hidden hidden E L a1 a2 &&
-      (negb (copied (typeof a1)) || match var_base a2 with Some _ => true | None => false end)
+      (negb (copied (typeof a1)) || copy_ok hidden E a2)
   | Scall _ a al =>
       forallb (sure E L) al &&
       match callee sp e a with
@@ -267,7 +436,8 @@ Definition contained (sp: spec) (e: env) (hidden: ident -> bool) (E: penv) (L: l
 
 Inductive reason : Type :=
   | Violation (v: violation)
-  | LoadsPointer       (**r loads a pointer from memory, or makes one from an integer *)
+  | LoadsPointer       (**r loads a pointer from the memory of a tracked resource *)
+  | UnknownPointer     (**r releases or gives away a pointer of unknown origin *)
   | SeveralPointers    (**r an expression that could be one of several tracked pointers *)
   | StoresPointer      (**r stores a tracked pointer outside a local variable *)
   | Leaks              (**r a tracked pointer in a variable whose address leaks *)
@@ -383,23 +553,24 @@ Record job : Type := mk_job {
   claims : spec;
   local_env : env;
   hidden : ident -> bool;      (**r the variables that may hold tracked pointers *)
+  strangers : marks;           (**r and those that may hold pointers of unknown origin *)
   pinned_res : option resource;
   on_return : option handle -> ledger -> answer
 }.
 
 (** The reason why the conditions on an assignment or a call do not hold. *)
 
-Definition why_not_expr (e: env) (E: penv) (a: expr) : reason :=
-  if plain e false a then SeveralPointers else LoadsPointer.
+Definition why_not_expr (E: penv) (a: expr) : reason :=
+  if plain E false a then SeveralPointers else LoadsPointer.
 
-Definition why_not_assign (e: env) (E: penv) (a1 a2: expr) : reason :=
-  if plain e true a1 && plain e false a2 && converts (typeof a1) a2
+Definition why_not_assign (E: penv) (a1 a2: expr) : reason :=
+  if plain E true a1 && plain E false a2
   then if single E a2 then StoresPointer else SeveralPointers
   else LoadsPointer.
 
-Definition why_not_call (e: env) (E: penv) (sg: fsig) (al: list expr) : reason :=
-  if Nat.eqb (length (sig_params sg)) (length al)
-  then if forallb (plain e false) al
+Definition why_not_call (E: penv) (sg: fsig) (al: list expr) : reason :=
+  if Nat.leb (length (sig_params sg)) (length al)
+  then if forallb (plain E false) al
        then if forallb (single E) al then WrongArguments else SeveralPointers
        else LoadsPointer
   else WrongArguments.
@@ -426,40 +597,43 @@ Fixpoint exec (J: job) (d: nat) (s: statement) (K Kb Kc: check_cont) : check_con
   match s with
   | Sskip => K E L
   | Sset id a =>
-      guard (plain e false a && single E a) (bad (why_not_expr e E a))
+      guard (plain E false a && single E a) (bad (why_not_expr E a))
       (check_after (use_places E (uses false a) L) s E L
                    (fun _ => K (set_temp id (handle_of E a) E)))
   | Sassign a1 a2 =>
-      guard (plain e true a1 && plain e false a2 && converts (typeof a1) a2
-             && single E a2 && store_ok E e a1 a2) (bad (why_not_assign e E a1 a2))
+      guard (plain E true a1 && plain E false a2
+             && single E a2 && store_ok E e a1 a2) (bad (why_not_assign E a1 a2))
       (check_after (use_places E (accessed a1 ++ uses true a1 ++ uses false a2) L) s E L
                    (fun _ => K (assign_place E e a1 a2)))
   | Scall optid a al =>
       match callee (trusted J) e a with
       | Some sg =>
-          guard (Nat.eqb (length (sig_params sg)) (length al)
-                 && forallb (plain e false) al && forallb (single E) al
+          guard (enough_args sg a E al
+                 && forallb (plain E false) al && forallb (single E) al
                  && match sig_out sg with
                     | None => true
                     | Some i => match out_var e al i with Some _ => true | None => false end
-                    end) (bad (why_not_call e E sg al))
+                    end) (bad (why_not_call E sg al))
+          (guard (typed_addresses E a al) (bad Leaks)
+          (guard (gives_known e (strangers J) E (sig_params sg) al) (bad UnknownPointer)
           (check_after (strict_effect E sg a al L) s E L
                        (fun res => K (set_opt optid (snd (deliver sg E e al res))
-                                              (fst (deliver sg E e al res)))))
+                                              (fst (deliver sg E e al res)))))))
       | None =>
       match callee (claims J) e a with
       | Some sg =>
           guard (is_function a
                  && Nat.eqb (length (sig_params sg)) (length al)
-                 && forallb (plain e false) al && forallb (single E) al)
-                (bad (why_not_call e E sg al))
-          (check_after (claim_effect E sg a al L) s E L (fun res => K (set_opt optid res E)))
+                 && forallb (plain E false) al && forallb (single E) al)
+                (bad (why_not_call E sg al))
+          (guard (gives_known e (strangers J) E (sig_params sg) al) (bad UnknownPointer)
+          (check_after (claim_effect E sg a al L) s E L (fun res => K (set_opt optid res E))))
       | None => Fail (bad NoSignature)
       end
       end
   | Ssequence s1 s2 => exec J d s1 (exec J d s2 K Kb Kc) Kb Kc E L
   | Sifthenelse a s1 s2 =>
-      guard (plain e false a) (bad LoadsPointer)
+      guard (plain E false a) (bad LoadsPointer)
       (check_after (use_places E (tested a ++ uses false a) L) s E L
                    (fun _ L' => both (exec J d s1 K Kb Kc E L')
                                      (exec J d s2 K Kb Kc E L')))
@@ -472,18 +646,10 @@ Fixpoint exec (J: job) (d: nat) (s: statement) (K Kb Kc: check_cont) : check_con
   | Scontinue => Kc E L
   | Sreturn None => located s (on_return J None L)
   | Sreturn (Some a) =>
-      guard (plain e false a && single E a) (bad (why_not_expr e E a))
+      guard (plain E false a && single E a) (bad (why_not_expr E a))
       (check_after (use_places E (uses false a) L) s E L
                    (fun _ L' => located s (on_return J (handle_of E a) L')))
   | _ => Fail (bad Unsupported)
-  end.
-
-(** The checker only needs to know which variables are local. *)
-
-Fixpoint locals (vars: list (ident * type)) (e: env) : env :=
-  match vars with
-  | nil => e
-  | (id, ty) :: vars' => locals vars' (PTree.set id (1%positive, ty) e)
   end.
 
 (** Check a function's body, given its parameters [lp] and what must hold on
@@ -492,7 +658,8 @@ Fixpoint locals (vars: list (ident * type)) (e: env) : env :=
 Definition check_body (n: nat) (sp cl: spec) (f: function) (pin: option resource)
     (R: option handle -> ledger -> answer) (lp: list (option handle)) (A: ledger) : answer :=
   let e := locals (fn_vars f) empty_env in
-  exec (mk_job n sp cl e (hidden_in sp e (fn_body f)) pin R) O (fn_body f)
+  exec (mk_job n sp cl e (hidden_in sp e (fn_body f))
+               (marks_of sp cl e (fn_body f) (param_marks (fn_params f) lp)) pin R) O (fn_body f)
        (fun _ => R None) fail_cont fail_cont
        (bind_params (fn_params f) lp penv_empty) A.
 
@@ -512,6 +679,7 @@ Definition check_claim (n: nat) (sp cl: spec) (f: function) (sg: fsig) : bool :=
   let lp := fst (enter_params ml ledger_init) in
   match sig_out sg with None => true | Some _ => false end
   && Nat.eqb (length ml) (length (fn_params f)) && borrows_well ml r
+  && match strange_result sp cl f r lp with None => true | Some _ => false end
   && passes (check_body n sp cl f (pinned r lp) (returns r (pinned r lp)) lp
                         (snd (enter_params ml ledger_init))).
 
@@ -616,8 +784,9 @@ Definition pin_of (C: context) : option resource := option_map fst (pin C).
 Definition hidden_of (f: function) : ident -> bool :=
   hidden_in sp (locals (fn_vars f) empty_env) (fn_body f).
 
-Definition job_of (f: function) (e0: env) (C: context) (R: option handle -> ledger -> answer) : job :=
-  mk_job n sp cl e0 (hidden_of f) (pin_of C) R.
+Definition job_of (f: function) (e0: env) (C: context) (R: option handle -> ledger -> answer)
+                  (F: marks) : job :=
+  mk_job n sp cl e0 (hidden_of f) F (pin_of C) R.
 
 (** What the checker verified about a loop: from the invariant [I], the body is
   accepted, where [K] is what follows the loop. *)
@@ -660,10 +829,10 @@ Inductive stack (L: ledger) :
     context -> (option handle -> ledger -> answer) -> cont -> list frame -> Prop :=
   | stack_main: forall R,
       stack L no_context R Kstop nil
-  | stack_call: forall C R fl optid f e0 e le k E Ea A2 rh rr K Kb Kc r la pn oc A3,
+  | stack_call: forall C R Fm fl optid f e0 e le k E Ea A2 rh rr K Kb Kc r la pn oc A3,
       agree e0 e ->
       stack L C R (call_cont k) fl ->
-      follows (job_of f e0 C R) k K Kb Kc ->
+      follows (job_of f e0 C R Fm) k K Kb Kc ->
       rel C rh rr A2 L -> erel rh A2 Ea E ->
       Forall (fun oh => match oh with Some h => known A2 h | None => True end) la ->
       pin_means rh rr A2 la r pn ->
@@ -676,10 +845,10 @@ Inductive stack (L: ledger) :
   down to the call made by a function that is being followed. *)
 
 Inductive nested (L: ledger) : cont -> list frame -> Prop :=
-  | nested_first: forall optid f e0 e le k r E Ea A K Kb Kc C R fl,
+  | nested_first: forall optid f e0 e le k r E Ea A K Kb Kc C R Fm fl,
       agree e0 e ->
       stack L C R (call_cont k) fl ->
-      follows (job_of f e0 C R) k K Kb Kc ->
+      follows (job_of f e0 C R Fm) k K Kb Kc ->
       stands_for C Ea A (set_opt optid r E) L ->
       K Ea A = Pass ->
       nested L (Kcall optid f e le k) (Primitive r :: Followed E :: fl)
@@ -691,19 +860,19 @@ Definition cont_of (s: state) : cont :=
   match s with State _ _ k _ _ _ => k | Callstate _ _ k _ => k | Returnstate _ k _ => k end.
 
 Inductive good : mstate -> Prop :=
-  | good_body: forall f s k e0 e le m E al L Ea A d K Kb Kc C R fl,
+  | good_body: forall f s k e0 e le m E al L Ea A d K Kb Kc C R Fm fl,
       agree e0 e ->
       stack L C R (call_cont k) fl ->
-      follows (job_of f e0 C R) k K Kb Kc ->
+      follows (job_of f e0 C R Fm) k K Kb Kc ->
       stands_for C Ea A E L ->
-      exec (job_of f e0 C R) d s K Kb Kc Ea A = Pass ->
+      exec (job_of f e0 C R Fm) d s K Kb Kc Ea A = Pass ->
       good (State f s k e le m, mk_ghost (Followed E) fl al None, L)
-  | good_loop: forall f s1 s2 k e0 e le m E al L d K Kb Kc I C R fl,
+  | good_loop: forall f s1 s2 k e0 e le m E al L d K Kb Kc I C R Fm fl,
       agree e0 e ->
       stack L C R (call_cont k) fl ->
-      follows (job_of f e0 C R) k K Kb Kc ->
+      follows (job_of f e0 C R Fm) k K Kb Kc ->
       stands_for C (fst I) (snd I) E L ->
-      loop_accepted (job_of f e0 C R) d s1 s2 K I ->
+      loop_accepted (job_of f e0 C R Fm) d s1 s2 K I ->
       good (State f (Sloop s1 s2) k e le m, mk_ghost (Followed E) fl al None, L)
   | good_call: forall f vargs k m al L A C R fl lp rh rr,
       is_call_cont k ->
@@ -940,8 +1109,8 @@ Proof. induction k; simpl; auto. Qed.
 
 (** The call itself: the callee starts in a good state. *)
 
-Lemma good_claim_call: forall C R fl optid f0 e0 e le k E Ea A L K Kb Kc a al sg f res A' vargs m,
-  agree e0 e -> stack L C R (call_cont k) fl -> follows (job_of f0 e0 C R) k K Kb Kc ->
+Lemma good_claim_call: forall C R Fm fl optid f0 e0 e le k E Ea A L K Kb Kc a al sg f res A' vargs m,
+  agree e0 e -> stack L C R (call_cont k) fl -> follows (job_of f0 e0 C R Fm) k K Kb Kc ->
   stands_for C Ea A E L ->
   length (sig_params sg) = length al -> forallb (single Ea) al = true ->
   check_claim n sp cl f sg = true ->

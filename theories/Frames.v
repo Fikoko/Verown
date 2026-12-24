@@ -479,7 +479,8 @@ Definition tight (sp: spec) (hid: ident -> bool) (e: env) (E: penv) (s: statemen
                var_base a1 = Some (PVar id) /\ hid id = true /\ e!id <> None
                /\ ((exists ty, a1 = Evar id ty)
                    \/ lookup E (PVar id) = None \/ lookup E (PVar id) = Some h))
-         /\ (copied (typeof a1) = true -> var_base a2 <> None)
+         /\ (copied (typeof a1) = true ->
+               var_base a2 <> None \/ handle_of E a2 = None /\ open hid (addrs false a2))
      | Scall _ a al =>
          Forall (unique E) al
          /\ match callee sp e a with
@@ -628,8 +629,13 @@ Proof.
     assert (US: usable A ha).
     { unfold usableb in SH'. unfold usable. destruct ((handles (own A))!ha); [eauto | discriminate]. }
     destruct W as [_ W]. destruct V as [_ V]. rewrite (W US), <- (V US). auto.
-  + intros CP. match goal with Y: negb _ || _ = true |- _ => rewrite CP in Y; simpl in Y end.
-    destruct (var_base e1); congruence.
+  + intros CP. match goal with Z: negb _ || _ = true |- _ => rewrite CP in Z; simpl in Z; rename Z into Y end.
+    unfold copy_ok in Y. destruct (var_base e1); [left; congruence | right].
+    destruct (handle_of Ea e1) eqn:HA; [discriminate | ].
+    split; [ | apply none_hidden_open; auto].
+    match goal with Z: single _ _ = true |- _ =>
+      pose proof (vrel_handle_of _ _ _ _ _ X Z) as V end.
+    rewrite HA in V. exact V.
 - (* set *)
   split_checks. eapply sure_unique; eauto.
 - (* call *)

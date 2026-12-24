@@ -714,7 +714,7 @@ exit 1
 $ verown --entry loads tests/cli/reasons.v signatures/libc.sig tests/cli/ignores.sig
 ok        ignores
 rejected  loads (entry point)
-          a pointer is read from memory, or made from an integer; only pointers in local variables can be followed
+          a pointer is read from the memory of a tracked resource, and may not outlive it
           at: q = p->next;
 
 Trusted signatures: free, malloc.
@@ -820,9 +820,7 @@ rejected  free_in_one_branch
 rejected  frees_borrow
           `p` is only borrowed, and cannot be released or given away
           at: free(p);
-rejected  from_integer
-          a pointer is read from memory, or made from an integer; only pointers in local variables can be followed
-          at: p = x;
+ok        from_integer
 rejected  returns_borrow
           what is returned does not fit the claim
           at: return p;
@@ -1255,6 +1253,474 @@ Leaks: 1 of the functions above may leak.
 Rejected, because of --no-leaks.
 exit 1
 
+$ verown --guess --verbose --entry ok_walk tests/cli/reads.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   2 claims
+          claim sum(untracked l)
+          claim sum_copy(untracked l)
+ok        ok_walk (entry point)
+
+Trusted signatures: free, malloc, memcpy, printf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 12 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_in_function, bad_free_integer, bad_free_loaded, bad_free_returned, bad_out_of_resource, bad_print_tracked, get, main, ok_print, twice.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_walk returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_walk returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_print tests/cli/reads.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+ok        ok_print (entry point)
+
+Trusted signatures: free, malloc, memcpy, printf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 14 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_in_function, bad_free_integer, bad_free_loaded, bad_free_returned, bad_out_of_resource, bad_print_tracked, get, main, ok_walk, sum, sum_copy, twice.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_print returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_print returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry bad_out_of_resource tests/cli/reads.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+rejected  bad_out_of_resource (entry point)
+          a pointer is read from the memory of a tracked resource, and may not outlive it
+          at: q = p->next;
+
+Trusted signatures: free, malloc, memcpy, printf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 14 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_in_function, bad_free_integer, bad_free_loaded, bad_free_returned, bad_print_tracked, get, main, ok_print, ok_walk, sum, sum_copy, twice.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_free_loaded tests/cli/reads.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+rejected  bad_free_loaded (entry point)
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(p);
+
+Trusted signatures: free, malloc, memcpy, printf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 14 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_in_function, bad_free_integer, bad_free_returned, bad_out_of_resource, bad_print_tracked, get, main, ok_print, ok_walk, sum, sum_copy, twice.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_free_field tests/cli/reads.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+rejected  bad_free_field (entry point)
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(head->next);
+
+Trusted signatures: free, malloc, memcpy, printf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 14 functions without a signature: bad_copy_bytes, bad_free_in_function, bad_free_integer, bad_free_loaded, bad_free_returned, bad_out_of_resource, bad_print_tracked, get, main, ok_print, ok_walk, sum, sum_copy, twice.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_free_integer tests/cli/reads.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+rejected  bad_free_integer (entry point)
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(x);
+
+Trusted signatures: free, malloc, memcpy, printf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 14 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_in_function, bad_free_loaded, bad_free_returned, bad_out_of_resource, bad_print_tracked, get, main, ok_print, ok_walk, sum, sum_copy, twice.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_free_returned tests/cli/reads.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   1 claim
+          claim get()
+rejected  bad_free_returned (entry point)
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(t'1);
+
+Trusted signatures: free, malloc, memcpy, printf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 13 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_in_function, bad_free_integer, bad_free_loaded, bad_out_of_resource, bad_print_tracked, main, ok_print, ok_walk, sum, sum_copy, twice.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_free_in_function tests/cli/reads.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+no claim  twice
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(p);
+guessed   0 claims
+rejected  bad_free_in_function (entry point)
+          `twice` has no signature
+          at: twice(p);
+
+Trusted signatures: free, malloc, memcpy, printf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 14 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_integer, bad_free_loaded, bad_free_returned, bad_out_of_resource, bad_print_tracked, get, main, ok_print, ok_walk, sum, sum_copy, twice.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_copy_bytes tests/cli/reads.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+rejected  bad_copy_bytes (entry point)
+          a tracked pointer could be reached without being seen, for example because the address of its variable leaks
+          at: memcpy(&o2, &o, sizeof(...));
+
+Trusted signatures: free, malloc, memcpy, printf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 14 functions without a signature: bad_free_field, bad_free_in_function, bad_free_integer, bad_free_loaded, bad_free_returned, bad_out_of_resource, bad_print_tracked, get, main, ok_print, ok_walk, sum, sum_copy, twice.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_print_tracked tests/cli/reads.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+rejected  bad_print_tracked (entry point)
+          the arguments do not fit the function's signature. It has a variable number of them, and those that the signature does not list must not be tracked pointers
+          at: printf(__stringlit_3, s);
+
+Trusted signatures: free, malloc, memcpy, printf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 14 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_in_function, bad_free_integer, bad_free_loaded, bad_free_returned, bad_out_of_resource, get, main, ok_print, ok_walk, sum, sum_copy, twice.
+Rejected.
+exit 1
+
+$ verown --guess tests/cli/reasons.v signatures/libc.sig
+guessed   0 claims
+rejected  main (entry point)
+          the entry point must be `int f(void)`: CompCert gives no meaning to others
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 22 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --functions-only --verbose tests/cli/unfreed.v signatures/libc.sig tests/cli/unfreed.sig
+guessed   19 claims
+          claim bad_break()
+          claim bad_early_return()
+          claim bad_either()
+          claim bad_forgotten()
+          claim bad_ignored()
+          claim bad_in_loop()
+          claim bad_one_branch()
+          claim bad_overwritten()
+          claim bad_unwrapped()
+          claim box_free_some(drop b)
+          claim box_take(borrow b)
+          claim main()
+          claim ok_held_across_loop()
+          claim ok_kept()
+          claim ok_loop()
+          claim ok_null_test()
+          claim ok_other_tests()
+          claim ok_structure()
+          claim ok_two()
+leak      bad_break
+          the resource from `box_new(1)` may never be released
+          at: return 0;
+leak      bad_early_return
+          the resource from `box_new(1)` may never be released
+          at: return 1;
+leak      bad_either
+          the resource from `box_new(2)` may never be released
+          at: return 1;
+leak      bad_forgotten
+          the resource from `box_new(1)` may never be released
+          at: return 0;
+leak      bad_ignored
+          the result of this call owns a resource, and is not used
+          at: malloc(16);
+leak      bad_in_loop
+          the resource from `box_new(i)` may be lost: the last variable that holds it gets another value
+          at: p = t'1;
+leak      bad_one_branch
+          the resource from `box_new(1)` may never be released
+          at: return 0;
+leak      bad_overwritten
+          the resource from `wrap(&_res__1, t'1)` may never be released
+          at: return 0;
+leak      bad_unwrapped
+          the resource from `unwrap(&o)` may never be released
+          at: return p != 0;
+ok        box_free
+leak      box_free_some
+          `b`, which the function owns, may never be released
+          at: the end of the function
+ok        box_new
+ok        box_same
+
+Trusted signatures: discard, free, keep, malloc, unwrap, wrap.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: discard, keep, unwrap, wrap.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          discard, to release argument 1
+          unwrap, to return argument 1
+          wrap, to store argument 2 in its result
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 10 of the functions above may leak.
+exit 0
+
+$ verown --guess --verbose --entry ok_greeting tests/canon-c/str.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/canon-c/str.sig
+guessed   5 claims
+          claim count(borrow s, untracked c)
+          claim cstr_free(drop s)
+          claim discard(drop s)
+          claim greeting(borrow name) -> owned
+          claim mem_free(drop ptr)
+leak      greeting
+          the resource from `cstr_alloc_concat(&_res, __stringlit_22, name)` may never be released
+          at: return 0;
+ok        ok_greeting (entry point)
+
+Trusted signatures: abort, contract_fail_, cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join, free, malloc, memcpy, option_charp_is_none, option_charp_is_some, option_charp_none, option_charp_some, option_charp_unwrap, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: contract_fail_, free, malloc, option_charp_is_none, option_charp_none, option_charp_some, option_charp_unwrap.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          cstr_alloc_concat, because of: t'1 = cstr_len(a);
+          cstr_alloc_copy, because of: t'1 = cstr_len(s);
+          cstr_alloc_join, because of: t'2 = cstr_len(sp);
+          option_charp_is_some, because of: return o.has_value;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: contract_fail_, option_charp_is_none, option_charp_some, option_charp_unwrap.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          cstr_alloc_concat, not checked because of the failure above
+          cstr_alloc_copy, not checked because of the failure above
+          cstr_alloc_join, not checked because of the failure above
+          option_charp_is_some, not checked because of the failure above
+          option_charp_none, because of: *_res = __compound;
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          option_charp_some, to store argument 2 in its result
+          option_charp_unwrap, to return argument 1
+Not examined: 14 functions without a signature: bad_count_after_free, bad_forgotten, bad_free_twice, bad_unwrap_twice, cstr_compare, cstr_equal, cstr_join, cstr_len, main, mem_alloc, mem_copy, mem_regions_overlap, ok_copies_in_loop, ok_join.
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --verbose --entry ok_copies_in_loop tests/canon-c/str.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/canon-c/str.sig
+guessed   2 claims
+          claim cstr_free(drop s)
+          claim mem_free(drop ptr)
+ok        ok_copies_in_loop (entry point)
+leak      ok_copies_in_loop (entry point)
+          the resource from `cstr_alloc_copy(&_res, __stringlit_25)` may be lost: the last variable that holds it gets another value
+          at: r = _res;
+
+Trusted signatures: abort, contract_fail_, cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join, free, malloc, memcpy, option_charp_is_none, option_charp_is_some, option_charp_none, option_charp_some, option_charp_unwrap, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: contract_fail_, free, malloc, option_charp_is_none, option_charp_none, option_charp_some, option_charp_unwrap.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          cstr_alloc_concat, because of: t'1 = cstr_len(a);
+          cstr_alloc_copy, because of: t'1 = cstr_len(s);
+          cstr_alloc_join, because of: t'2 = cstr_len(sp);
+          option_charp_is_some, because of: return o.has_value;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: contract_fail_, option_charp_is_none, option_charp_some, option_charp_unwrap.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          cstr_alloc_concat, not checked because of the failure above
+          cstr_alloc_copy, not checked because of the failure above
+          cstr_alloc_join, not checked because of the failure above
+          option_charp_is_some, not checked because of the failure above
+          option_charp_none, because of: *_res = __compound;
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          option_charp_some, to store argument 2 in its result
+          option_charp_unwrap, to return argument 1
+Not examined: 17 functions without a signature: bad_count_after_free, bad_forgotten, bad_free_twice, bad_unwrap_twice, count, cstr_compare, cstr_equal, cstr_join, cstr_len, discard, greeting, main, mem_alloc, mem_copy, mem_regions_overlap, ok_greeting, ok_join.
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --verbose --entry ok_join tests/canon-c/str.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/canon-c/str.sig
+guessed   4 claims
+          claim cstr_compare(borrow a, borrow b)
+          claim cstr_equal(borrow a, borrow b)
+          claim cstr_free(drop s)
+          claim mem_free(drop ptr)
+ok        ok_join (entry point)
+leak      ok_join (entry point)
+          the resource from `cstr_alloc_join(&_res, parts, 2, __stringlit_28)` may never be released
+          at: return 1;
+
+Trusted signatures: abort, contract_fail_, cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join, free, malloc, memcpy, option_charp_is_none, option_charp_is_some, option_charp_none, option_charp_some, option_charp_unwrap, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: contract_fail_, free, malloc, option_charp_is_none, option_charp_none, option_charp_some, option_charp_unwrap.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          cstr_alloc_concat, because of: t'1 = cstr_len(a);
+          cstr_alloc_copy, because of: t'1 = cstr_len(s);
+          cstr_alloc_join, because of: t'2 = cstr_len(sp);
+          option_charp_is_some, because of: return o.has_value;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: contract_fail_, option_charp_is_none, option_charp_some, option_charp_unwrap.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          cstr_alloc_concat, not checked because of the failure above
+          cstr_alloc_copy, not checked because of the failure above
+          cstr_alloc_join, not checked because of the failure above
+          option_charp_is_some, not checked because of the failure above
+          option_charp_none, because of: *_res = __compound;
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          option_charp_some, to store argument 2 in its result
+          option_charp_unwrap, to return argument 1
+Not examined: 15 functions without a signature: bad_count_after_free, bad_forgotten, bad_free_twice, bad_unwrap_twice, count, cstr_join, cstr_len, discard, greeting, main, mem_alloc, mem_copy, mem_regions_overlap, ok_copies_in_loop, ok_greeting.
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --verbose --entry bad_free_twice tests/canon-c/str.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/canon-c/str.sig
+guessed   4 claims
+          claim cstr_free(drop s)
+          claim discard(drop s)
+          claim greeting(borrow name) -> owned
+          claim mem_free(drop ptr)
+leak      greeting
+          the resource from `cstr_alloc_concat(&_res, __stringlit_22, name)` may never be released
+          at: return 0;
+rejected  bad_free_twice (entry point)
+          `s` is released or given away a second time
+          at: cstr_free(s);
+
+Trusted signatures: abort, contract_fail_, cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join, free, malloc, memcpy, option_charp_is_none, option_charp_is_some, option_charp_none, option_charp_some, option_charp_unwrap, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: contract_fail_, free, malloc, option_charp_is_none, option_charp_none, option_charp_some, option_charp_unwrap.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          cstr_alloc_concat, because of: t'1 = cstr_len(a);
+          cstr_alloc_copy, because of: t'1 = cstr_len(s);
+          cstr_alloc_join, because of: t'2 = cstr_len(sp);
+          option_charp_is_some, because of: return o.has_value;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: contract_fail_, option_charp_is_none, option_charp_some, option_charp_unwrap.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          cstr_alloc_concat, not checked because of the failure above
+          cstr_alloc_copy, not checked because of the failure above
+          cstr_alloc_join, not checked because of the failure above
+          option_charp_is_some, not checked because of the failure above
+          option_charp_none, because of: *_res = __compound;
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          option_charp_some, to store argument 2 in its result
+          option_charp_unwrap, to return argument 1
+Not examined: 15 functions without a signature: bad_count_after_free, bad_forgotten, bad_unwrap_twice, count, cstr_compare, cstr_equal, cstr_join, cstr_len, main, mem_alloc, mem_copy, mem_regions_overlap, ok_copies_in_loop, ok_greeting, ok_join.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_count_after_free tests/canon-c/str.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/canon-c/str.sig
+guessed   5 claims
+          claim count(borrow s, untracked c)
+          claim cstr_free(drop s)
+          claim discard(drop s)
+          claim greeting(borrow name) -> owned
+          claim mem_free(drop ptr)
+leak      greeting
+          the resource from `cstr_alloc_concat(&_res, __stringlit_22, name)` may never be released
+          at: return 0;
+rejected  bad_count_after_free (entry point)
+          `s` is used after it was released or given away
+          at: t'2 = count(s, 108);
+
+Trusted signatures: abort, contract_fail_, cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join, free, malloc, memcpy, option_charp_is_none, option_charp_is_some, option_charp_none, option_charp_some, option_charp_unwrap, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: contract_fail_, free, malloc, option_charp_is_none, option_charp_none, option_charp_some, option_charp_unwrap.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          cstr_alloc_concat, because of: t'1 = cstr_len(a);
+          cstr_alloc_copy, because of: t'1 = cstr_len(s);
+          cstr_alloc_join, because of: t'2 = cstr_len(sp);
+          option_charp_is_some, because of: return o.has_value;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: contract_fail_, option_charp_is_none, option_charp_some, option_charp_unwrap.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          cstr_alloc_concat, not checked because of the failure above
+          cstr_alloc_copy, not checked because of the failure above
+          cstr_alloc_join, not checked because of the failure above
+          option_charp_is_some, not checked because of the failure above
+          option_charp_none, because of: *_res = __compound;
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          option_charp_some, to store argument 2 in its result
+          option_charp_unwrap, to return argument 1
+Not examined: 14 functions without a signature: bad_forgotten, bad_free_twice, bad_unwrap_twice, cstr_compare, cstr_equal, cstr_join, cstr_len, main, mem_alloc, mem_copy, mem_regions_overlap, ok_copies_in_loop, ok_greeting, ok_join.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_unwrap_twice tests/canon-c/str.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/canon-c/str.sig
+guessed   2 claims
+          claim cstr_free(drop s)
+          claim mem_free(drop ptr)
+rejected  bad_unwrap_twice (entry point)
+          `r` is released or given away a second time
+          at: t'2 = option_charp_unwrap(r);
+
+Trusted signatures: abort, contract_fail_, cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join, free, malloc, memcpy, option_charp_is_none, option_charp_is_some, option_charp_none, option_charp_some, option_charp_unwrap, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: contract_fail_, free, malloc, option_charp_is_none, option_charp_none, option_charp_some, option_charp_unwrap.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          cstr_alloc_concat, because of: t'1 = cstr_len(a);
+          cstr_alloc_copy, because of: t'1 = cstr_len(s);
+          cstr_alloc_join, because of: t'2 = cstr_len(sp);
+          option_charp_is_some, because of: return o.has_value;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: contract_fail_, option_charp_is_none, option_charp_some, option_charp_unwrap.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          cstr_alloc_concat, not checked because of the failure above
+          cstr_alloc_copy, not checked because of the failure above
+          cstr_alloc_join, not checked because of the failure above
+          option_charp_is_some, not checked because of the failure above
+          option_charp_none, because of: *_res = __compound;
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          option_charp_some, to store argument 2 in its result
+          option_charp_unwrap, to return argument 1
+Not examined: 17 functions without a signature: bad_count_after_free, bad_forgotten, bad_free_twice, count, cstr_compare, cstr_equal, cstr_join, cstr_len, discard, greeting, main, mem_alloc, mem_copy, mem_regions_overlap, ok_copies_in_loop, ok_greeting, ok_join.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_forgotten tests/canon-c/str.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/canon-c/str.sig
+guessed   1 claim
+          claim greeting(borrow name) -> owned
+leak      greeting
+          the resource from `cstr_alloc_concat(&_res, __stringlit_22, name)` may never be released
+          at: return 0;
+ok        bad_forgotten (entry point)
+leak      bad_forgotten (entry point)
+          the resource from `greeting(__stringlit_23)` may never be released
+          at: return s == 0;
+
+Trusted signatures: abort, contract_fail_, cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join, free, malloc, memcpy, option_charp_is_none, option_charp_is_some, option_charp_none, option_charp_some, option_charp_unwrap, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: contract_fail_, free, malloc, option_charp_is_none, option_charp_none, option_charp_some, option_charp_unwrap.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          cstr_alloc_concat, because of: t'1 = cstr_len(a);
+          cstr_alloc_copy, because of: t'1 = cstr_len(s);
+          cstr_alloc_join, because of: t'2 = cstr_len(sp);
+          option_charp_is_some, because of: return o.has_value;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: contract_fail_, option_charp_is_none, option_charp_some, option_charp_unwrap.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          cstr_alloc_concat, not checked because of the failure above
+          cstr_alloc_copy, not checked because of the failure above
+          cstr_alloc_join, not checked because of the failure above
+          option_charp_is_some, not checked because of the failure above
+          option_charp_none, because of: *_res = __compound;
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          option_charp_some, to store argument 2 in its result
+          option_charp_unwrap, to return argument 1
+Not examined: 18 functions without a signature: bad_count_after_free, bad_free_twice, bad_unwrap_twice, count, cstr_compare, cstr_equal, cstr_free, cstr_join, cstr_len, discard, main, mem_alloc, mem_copy, mem_free, mem_regions_overlap, ok_copies_in_loop, ok_greeting, ok_join.
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 2 of the functions above may leak.
+exit 0
+
 $ verown 
 Usage: verown [options] PROGRAM.v SIGNATURES...
 
@@ -1264,8 +1730,9 @@ clightgen. Each SIGNATURES file says what functions do with ownership.
 Options:
   --entry NAME       the function the program starts at (default: main)
   --functions-only   check the claims, for a file without an entry point
+  --guess            find claims for the functions without a signature, and check them
   --no-leaks         also reject programs that may leak
-  --verbose          also list the functions that were not examined
+  --verbose          also list the guessed claims, and the functions that were not examined
   --help             show this text
 
 Exit status: 0 accepted, 1 rejected, 2 the check could not be done.

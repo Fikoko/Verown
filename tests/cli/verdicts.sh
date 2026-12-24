@@ -37,6 +37,19 @@ run --functions-only $u tests/cli/unfreed-claims.sig
 run --no-leaks --entry ok_loop $u
 run --no-leaks --entry bad_ignored $u
 
+# Pointers read from memory. The claims are guessed.
+std="signatures/libc.sig signatures/string.sig signatures/stdio.sig"
+for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/reads.c); do
+  run --guess --verbose --entry $f tests/cli/reads.v $std
+done
+run --guess tests/cli/reasons.v signatures/libc.sig
+run --guess --functions-only --verbose tests/cli/unfreed.v signatures/libc.sig tests/cli/unfreed.sig
+
+# Canon-C's owned strings, also with guessed claims.
+for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' $c/str.c); do
+  run --guess --verbose --entry $f $c/str.v $std $c/str.sig
+done
+
 # Input that cannot be checked.
 t=build/bad-input; rm -rf $t; mkdir -p $t
 good=tests/cli/reasons.v
