@@ -386,13 +386,16 @@ Definition walk_own (sp cl: spec) (pt: outlook) (f: function) (sg: fsig) : findi
 
 Definition is_fine (a: finding) : bool := match a with Fine => true | _ => false end.
 
-Definition no_leaks (sp cl: spec) (p: program) : bool :=
+Definition claims_fine (sp cl: spec) (p: program) : bool :=
   forallb (fun x => match (prog_defmap p)!(fst x) with
                     | Some (Gfun (Internal f)) =>
                         is_fine (walk_claim sp cl (pointed cl p) f (snd x))
                         && Nat.eqb (length (sig_params (snd x))) (length (fn_params f))
                     | _ => false
-                    end) (PTree.elements cl)
+                    end) (PTree.elements cl).
+
+Definition no_leaks (sp cl: spec) (p: program) : bool :=
+  claims_fine sp cl p
   && match (prog_defmap p)!(prog_main p) with
      | Some (Gfun (Internal f)) => is_fine (walk_main sp cl (pointed cl p) f)
      | _ => false
@@ -583,10 +586,12 @@ Proof. induction 1; econstructor; eauto. Qed.
   returns the pointer of that resource, and not, say, [NULL]. For a new resource there is
   nothing to assume, since its pointer is whatever is returned. *)
 
-Definition gives_back (pk: ident -> bool) (sp: spec) (p: program) : Prop :=
+Definition gives_back_in (sees: mstate -> seen -> Prop) : Prop :=
   forall v k m h E fl al rs L B b r,
-    observed pk sp p (Returnstate v k m, mk_ghost (Primitive (Some h)) (Followed E :: fl) al rs, L) B ->
+    sees (Returnstate v k m, mk_ghost (Primitive (Some h)) (Followed E :: fl) al rs, L) B ->
     owner L h r -> B b = Some r -> exists o, v = Vptr b o.
+
+Definition gives_back (pk: ident -> bool) (sp: spec) (p: program) : Prop := gives_back_in (observed pk sp p).
 
 Lemma call_owner: forall E sg a al L y L' h r,
   call_effect E sg a al L = Ok (y, L') -> owner L h r ->
@@ -1055,11 +1060,18 @@ Qed.
 
 Section SOUNDNESS.
 
+(** As in [Checker], the run starts with a call whose continuation is [Base]. [Own] says whether this call may return
+  a resource that it owns. *)
+
+Variable Base: cont.
+Variables Inner Own: bool.
+
 Variables (sp cl: spec) (p: program).
-Hypothesis CK: check cl sp p = true.
-Hypothesis NL: no_leaks sp cl p = true.
+Hypothesis CL: check_claims max_iterations sp cl p = true.
+Hypothesis NC: claims_fine sp cl p = true.
 Variable pk: ident -> bool.
-Hypothesis GB: gives_back pk sp p.
+Variable sees: mstate -> seen -> Prop.
+Hypothesis GB: gives_back_in sees.
 
 Definition setting_of (f: function) (e: env) (own: bool) : setting :=
   mk_setting max_iterations sp cl (pointed cl p) e own (fn_return f).
@@ -1161,7 +1173,7 @@ Definition somewhere (W: waiting) (h: handle) (b: block) : Prop :=
   exists E le D, In (E, le, D) W /\ meets E le D h b.
 
 Inductive callers_owe : bool -> cont -> list frame -> waiting -> Prop :=
-  | owe_main: callers_owe false Kstop nil nil
+  | owe_main: callers_owe Own Base nil nil
   | owe_call: forall own optid f e0 e le k E fl own' W K Kb Kc s D,
       agree e0 e -> callers_owe own' (call_cont k) fl W ->
       proceeds (setting_of f e0 own') k K Kb Kc ->
@@ -1312,11 +1324,10 @@ Proof.
   assert (D: (prog_defmap p)!i = Some (Gfun fd)).
   { apply Genv.find_def_symbol. exists loc; split; auto.
     apply Genv.find_funct_ptr_iff. simpl in FF. rewrite dec_eq_true in FF. exact FF. }
-  unfold no_leaks in NL. apply andb_true_iff in NL. destruct NL as [NC _].
-  rewrite forallb_forall in NC.
-  specialize (NC (i, sg) (PTree.elements_correct _ _ CE)). simpl in NC.
-  rewrite D in NC. destruct fd as [f | ]; try discriminate.
-  apply andb_true_iff in NC. destruct NC as [N1 N2]. apply Nat.eqb_eq in N2.
+  pose proof NC as NC'. unfold claims_fine in NC'. rewrite forallb_forall in NC'.
+  specialize (NC' (i, sg) (PTree.elements_correct _ _ CE)). simpl in NC'.
+  rewrite D in NC'. destruct fd as [f | ]; try discriminate.
+  apply andb_true_iff in NC'. destruct NC' as [N1 N2]. apply Nat.eqb_eq in N2.
   exists f; split; auto. split; auto. destruct (walk_claim sp cl (pointed cl p) f sg); auto; discriminate.
 Qed.
 
@@ -1324,10 +1335,9 @@ Lemma walked: forall id f sg, (prog_defmap p)!id = Some (Gfun (Internal f)) -> c
   walk_claim sp cl (pointed cl p) f sg = Fine /\ length (sig_params sg) = length (fn_params f).
 Proof.
   intros * D CE.
-  unfold no_leaks in NL. apply andb_true_iff in NL. destruct NL as [NC _].
-  rewrite forallb_forall in NC.
-  specialize (NC (id, sg) (PTree.elements_correct _ _ CE)). simpl in NC.
-  rewrite D in NC. apply andb_true_iff in NC. destruct NC as [N1 N2]. apply Nat.eqb_eq in N2.
+  pose proof NC as NC'. unfold claims_fine in NC'. rewrite forallb_forall in NC'.
+  specialize (NC' (id, sg) (PTree.elements_correct _ _ CE)). simpl in NC'.
+  rewrite D in NC'. apply andb_true_iff in NC'. destruct NC' as [N1 N2]. apply Nat.eqb_eq in N2.
   split; auto. destruct (walk_claim sp cl (pointed cl p) f sg); auto; discriminate.
 Qed.
 
@@ -1364,11 +1374,11 @@ Unshelve. all: exact true.
 Qed.
 
 Lemma settled_step: forall B G ms t ms',
-  observed pk sp p ms B -> good max_iterations sp cl p ms ->
-  settled B G ms -> mstep sp (globalenv p) ms t ms' ->
+  sees ms B -> good_in Base Inner max_iterations sp cl p ms ->
+  (forall v m, fst (fst ms) <> Returnstate v Base m) -> settled B G ms -> mstep sp (globalenv p) ms t ms' ->
   settled (learn pk sp ms B) (fun r => G r \/ handed sp ms r) ms'.
 Proof.
-  intros * OB GD ST S. inv S.
+  intros * OB GD NB ST S. inv S. simpl in NB.
   match goal with X: loose_step _ _ _ _ |- _ => rename X into STEP end.
   match goal with X: ghost_step _ _ _ _ = _ |- _ => rename X into GS end.
   assert (MORE: forall ms, settled B G ms ->
@@ -1393,8 +1403,7 @@ Proof.
     intros h b X. eapply somewhere_here; [ | exact X].
     intros M. rewrite <- (agree_assign_place _ _ _ _ _ AG).
     apply meets_assign; auto. intros h' HO.
-    apply good_tight in GD. destruct GD as (_ & _ & _ & GD & _).
-    destruct (GD _ HO) as (id & Y1 & _ & _ & Y2). eauto.
+    edestruct good_stored as (id & Y1 & _ & Y2); [exact GD | exact HO | eauto].
   + (* set *)
     apply MORE. simpl in GS. unfold bind, ret in GS.
     destruct (use_places _ _ L) as [[u L1] | ] eqn:U; inv GS.
@@ -1486,7 +1495,6 @@ Proof.
             destruct (claim_walked _ _ _ _ _ _ _ CC IF Y Z) as (fc & -> & CF & LN) end. eauto 8.
         - destruct (through a) as [ty | ] eqn:TH; [ | discriminate WK].
           destruct (pointed cl p ty) as [sgs | ] eqn:PT; [ | discriminate WK].
-          pose proof CK as CL. unfold check in CL. apply andb_true_iff in CL. destruct CL as [CL _].
           match goal with X: classify_fun _ = _, Y: type_of_fundef _ = _, Z: Genv.find_funct _ _ = _ |- _ =>
             destruct (reached _ _ _ _ CL _ _ _ _ _ _ _ _ TH PT X Y Z)
               as (id & fc & sg & -> & DM & C & I) end.
@@ -1606,6 +1614,8 @@ Proof.
     * apply somewhere_head. eapply meets_inherited; eauto.
 - (* returning from a function *)
   apply MORE. inv_loose STEP. inv GS. match goal with X: callers_owe _ _ _ _ |- _ => inv X end.
+  { exfalso. match goal with X: Base = _ |- _ => eapply NB; rewrite X; reflexivity
+      | X: _ = Base |- _ => eapply NB; rewrite <- X; reflexivity end. }
   unfold leave; simpl. eapply settled_after_call; eauto.
 - (* inside a primitive *)
   match goal with X: in_primitive _ _ _ _ _ |- _ => rename X into N end.
@@ -1660,11 +1670,63 @@ Proof.
 Unshelve. all: exact true.
 Qed.
 
+(** The function that the run starts with is the last to return: only then the continuation is [Base]. *)
+
+Fixpoint depth (k: cont) : nat :=
+  match k with
+  | Kstop => O
+  | Kseq _ k | Kloop1 _ _ k | Kloop2 _ _ k | Kswitch k | Kcall _ _ _ _ k => S (depth k)
+  end.
+
+Lemma call_cont_depth: forall k, (depth (call_cont k) <= depth k)%nat.
+Proof. induction k; simpl; lia. Qed.
+
+Lemma callers_deeper: forall own k fl W, callers_owe own k fl W ->
+  (depth Base <= depth k)%nat /\ (k = Base -> fl = nil /\ W = nil /\ own = Own).
+Proof.
+  induction 1; [split; [lia | auto] | ].
+  destruct IHcallers_owe as [DP _]. pose proof (call_cont_depth k). simpl. split; [lia | ].
+  intros EQ. rewrite <- EQ in DP. simpl in DP. lia.
+Qed.
+
+Lemma primitive_deeper: forall L B G k fl, in_primitive L B G k fl -> (depth Base < depth k)%nat.
+Proof.
+  induction 1; pose proof (call_cont_depth k); simpl.
+- match goal with X: callers_owe _ _ _ _ |- _ => apply callers_deeper in X; destruct X end. lia.
+- lia.
+Qed.
+
+Lemma settled_end: forall B G v m g L b r, settled B G (Returnstate v Base m, g, L) -> is_call_cont Base -> B b = Some r ->
+  released L r \/ G r \/ (Own = true /\ exists h o, result g = Some h /\ owner L h r /\ v = Vptr b o).
+Proof.
+  intros * ST KC X. inv ST.
+- match goal with Y: callers_owe _ _ _ _ |- _ => apply callers_deeper in Y; destruct Y as [_ Y]; destruct (Y eq_refl) as (-> & -> & ->) end.
+  match goal with Y: accounted _ _ _ _ |- _ =>
+    destruct (Y _ _ X) as [Z | [Z | (h & OW & [(E0 & le & D & [] & _) | (Z & RS & o & V)])]]; auto end.
+  right; right. split; auto. exists h, o. simpl. auto.
+- match goal with Y: in_primitive _ _ _ _ _ |- _ => apply primitive_deeper in Y; simpl in Y end.
+  rewrite call_cont_id in *; auto. lia.
+Qed.
+
+End SOUNDNESS.
+
+(** ** For a whole program *)
+
+Section PROGRAM.
+
+Variables (sp cl: spec) (p: program).
+Hypothesis CK: check cl sp p = true.
+Hypothesis NL: no_leaks sp cl p = true.
+Variable pk: ident -> bool.
+Hypothesis GB: gives_back pk sp p.
+
+Local Notation settled := (settled Kstop false sp cl p).
+
 Lemma giving_settled: forall ms B G, observed_giving pk sp p ms B G ->
   good max_iterations sp cl p ms /\ settled B G ms.
 Proof.
   pose proof CK as CK'. unfold check in CK'. apply andb_true_iff in CK'. destruct CK' as [CL CM].
-  pose proof NL as NL'. unfold no_leaks in NL'. apply andb_true_iff in NL'. destruct NL' as [_ NM].
+  pose proof NL as NL'. unfold no_leaks in NL'. apply andb_true_iff in NL'. destruct NL' as [NF NM].
   induction 1.
 - inv H. assert (D: (prog_defmap p)!(prog_main p) = Some (Gfun f)).
   { apply Genv.find_def_symbol. exists b; split; auto.
@@ -1682,7 +1744,9 @@ Proof.
         discriminate X end.
     * intros b0 r X. discriminate X.
 - destruct IHobserved_giving as [GD ST]. split; [eapply good_step; eauto | ].
-  eapply settled_step; eauto using giving_observed.
+  eapply settled_step with (sees := observed pk sp p); eauto using giving_observed.
+  intros v m E. match goal with X: mstep _ _ _ _ _ |- _ => inv X end. simpl in E. subst.
+  match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end.
 Qed.
 
 (** When [main] returns, the resource of every block that a primitive returned as a new
@@ -1692,15 +1756,88 @@ Theorem nothing_leaks: forall v m g L B G b r,
   observed_giving pk sp p (Returnstate v Kstop m, g, L) B G -> B b = Some r ->
   released L r \/ G r.
 Proof.
-  intros * O X. destruct (giving_settled _ _ _ O) as [_ ST]. inv ST.
-- match goal with Y: callers_owe _ _ _ _ |- _ => inv Y end.
-  match goal with Y: accounted _ _ _ _ |- _ =>
-    destruct (Y _ _ X) as [Z | [Z | (h & _ & [(E0 & le & D & [] & _) | (Z & _)])]]; auto end.
-  discriminate Z.
-- match goal with Y: in_primitive _ _ _ _ _ |- _ => inv Y end.
+  intros * O X. destruct (giving_settled _ _ _ O) as [_ ST].
+  edestruct settled_end as [Z | [Z | (Z & _)]]; [exact ST | exact I | exact X | auto | auto | discriminate Z].
 Qed.
 
-End SOUNDNESS.
+End PROGRAM.
+
+(** ** For one call
+
+  The same for any call of a function that is checked with [check_own] and [walk_own], whatever its arguments and the memory are.
+  [own_giving] is like [observed_giving], for runs that start at such a call: [B] maps the blocks that primitives
+  returned as new resources during the call. *)
+
+Definition own_start_of (f: function) (vargs: list val) (k: cont) (m: mem) : mstate :=
+  (Callstate (Internal f) vargs k m, mk_ghost (Followed penv_empty) nil (map (fun _ => None) (fn_params f)) None, ledger_init).
+
+Inductive own_giving (pk: ident -> bool) (sp: spec) (p: program) (f: function) (k: cont) :
+    mstate -> seen -> (resource -> Prop) -> Prop :=
+  | own_giving_start: forall vargs m,
+      own_giving pk sp p f k (own_start_of f vargs k m) unseen (fun _ => False)
+  | own_giving_step: forall ms B G t ms',
+      own_giving pk sp p f k ms B G -> (forall v m, fst (fst ms) <> Returnstate v k m) ->
+      mstep sp (globalenv p) ms t ms' ->
+      own_giving pk sp p f k ms' (learn pk sp ms B) (fun r => G r \/ handed sp ms r).
+
+Definition own_sees (pk: ident -> bool) (sp: spec) (p: program) (f: function) (k: cont) (ms: mstate) (B: seen) : Prop :=
+  exists G, own_giving pk sp p f k ms B G.
+
+(** Every run of the call is observed. *)
+
+Lemma own_run_giving: forall pk sp p f k vargs m ms,
+  own_run sp (globalenv p) k (own_start_of f vargs k m) ms -> exists B G, own_giving pk sp p f k ms B G.
+Proof.
+  induction 1.
+- do 2 eexists. apply own_giving_start.
+- destruct IHown_run as (B & G & O). do 2 eexists. eapply own_giving_step; eauto.
+Qed.
+
+Definition may_own (sg: fsig) : bool := match own_result sg with ROwned => true | _ => false end.
+
+Lemma inherits_nothing: forall ps, inherited (map (fun _: ident * type => PIgnore) ps) ps = nil.
+Proof. induction ps as [ | [? ?] ps]; simpl; auto. Qed.
+
+Lemma own_settled: forall pk sp cl p f sg k, is_call_cont k ->
+  check_claims max_iterations sp cl p = true -> claims_fine sp cl p = true ->
+  passes (check_own max_iterations sp cl (pointed cl p) f sg) = true ->
+  walk_own sp cl (pointed cl p) f sg = Fine ->
+  gives_back_in (own_sees pk sp p f k) ->
+  forall ms B G, own_giving pk sp p f k ms B G ->
+  good_in k true max_iterations sp cl p ms /\ settled k (may_own sg) sp cl p B G ms.
+Proof.
+  intros * KC CC CF CO WO GB. apply passes_pass in CO. induction 1.
+- split.
+  + eapply good_call with (i := true) (C := no_context); eauto.
+    * constructor.
+    * apply rel_init.
+    * clear. induction (fn_params f); simpl; constructor; auto. reflexivity.
+  + eapply settled_call with (own := may_own sg) (ml := map (fun _ => PIgnore) (fn_params f)) (W := nil).
+    * exact KC.
+    * constructor.
+    * unfold walk_own, walk_body in *. rewrite inherits_nothing. exact WO.
+    * apply map_length.
+    * intros b r X. discriminate X.
+- destruct IHown_giving as [GD ST]. split; [eapply good_step_in; eauto | ].
+  eapply settled_step with (sees := own_sees pk sp p f k); eauto. exists G; auto.
+Qed.
+
+(** When the call returns, the resource of every block that a primitive returned as a new one during the call has been
+  released, or given to a primitive that keeps it, or it is what the function returns, if its signature says so. *)
+
+Theorem own_nothing_leaks: forall pk sp cl p f sg k, is_call_cont k ->
+  check_claims max_iterations sp cl p = true -> claims_fine sp cl p = true ->
+  passes (check_own max_iterations sp cl (pointed cl p) f sg) = true ->
+  walk_own sp cl (pointed cl p) f sg = Fine ->
+  gives_back_in (own_sees pk sp p f k) ->
+  forall v m g L B G b r, own_giving pk sp p f k (Returnstate v k m, g, L) B G -> B b = Some r ->
+  released L r \/ G r
+  \/ (own_result sg = ROwned /\ exists h o, result g = Some h /\ owner L h r /\ v = Vptr b o).
+Proof.
+  intros * KC CC CF CO WO GB * O X. destruct (own_settled _ _ _ _ _ _ _ KC CC CF CO WO GB _ _ _ O) as [_ ST].
+  edestruct settled_end as [Z | [Z | (Z & Y)]]; [exact ST | exact KC | exact X | auto | auto | ].
+  right; right. split; auto. unfold may_own in Z. destruct (own_result sg); auto; discriminate.
+Qed.
 
 (** ** Trusted functions that keep what they get *)
 
@@ -1759,4 +1896,37 @@ Proof.
   exists g, L, B, G; split; auto.
   assert (N: forall b r, B b = Some r -> released L r \/ G r) by (intros; eapply nothing_leaks; eauto).
   split; auto. intros K b r X. destruct (N _ _ X); auto. exfalso; eapply nothing_given; eauto.
+Qed.
+
+(** The same for the program's own executions of such a call: each one that returns is observed. *)
+
+Inductive call_run (ge: genv) (k: cont) (s: state) : state -> Prop :=
+  | call_run_start: call_run ge k s s
+  | call_run_step: forall s1 t s2, call_run ge k s s1 -> (forall v m, s1 <> Returnstate v k m) ->
+      loose_step ge s1 t s2 -> call_run ge k s s2.
+
+Theorem call_without_leaks: forall pk sp cl p f sg,
+  check_claims max_iterations sp cl p = true -> claims_fine sp cl p = true ->
+  passes (check_own max_iterations sp cl (pointed cl p) f sg) = true ->
+  walk_own sp cl (pointed cl p) f sg = Fine ->
+  (forall k, is_call_cont k -> gives_back_in (own_sees pk sp p f k)) ->
+  forall k vargs m v m', is_call_cont k ->
+  call_run (globalenv p) k (Callstate (Internal f) vargs k m) (Returnstate v k m') ->
+  exists g L B G, own_giving pk sp p f k (Returnstate v k m', g, L) B G
+    /\ (forall b r, B b = Some r -> released L r \/ G r
+          \/ (own_result sg = ROwned /\ exists h o, result g = Some h /\ owner L h r /\ v = Vptr b o))
+    /\ (keepers sp = nil -> forall r, ~ G r).
+Proof.
+  intros * CC CF CO WO GB * KC R.
+  assert (X: forall s, call_run (globalenv p) k (Callstate (Internal f) vargs k m) s ->
+    exists g L B G, own_giving pk sp p f k (s, g, L) B G).
+  { induction 1 as [ | s1 t s2 R1 IH NB ST].
+    - do 4 eexists. apply own_giving_start.
+    - destruct IH as (g & L & B & G & O).
+      destruct (own_settled _ _ _ _ _ _ _ KC CC CF CO WO (GB k KC) _ _ _ O) as [GD _].
+      destruct (ghost_step sp g s1 L) as [[g' L'] | v0] eqn:GS; [ | exfalso; eapply good_no_violation; eauto].
+      do 4 eexists. eapply own_giving_step; [exact O | exact NB | econstructor; eauto]. }
+  destruct (X _ R) as (g & L & B & G & O). exists g, L, B, G. split; auto. split.
+- intros. eapply own_nothing_leaks; eauto.
+- intros KN. clear - O KN. induction O; intros r; auto. intros [Y | Y]; [eapply IHO; eauto | eapply handed_keeper; eauto].
 Qed.

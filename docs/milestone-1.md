@@ -404,6 +404,11 @@ a primitive whose signature does not say that it comes back. It assumes `gives_b
 that promises to return a resource returns its pointer. `runs_without_leaks` says the same of
 the program's own executions, without the monitor.
 
+For the monitor, a call of a [function that gets a container](#functions-that-get-a-container) is one step of a primitive, so `nothing_leaks` does not see what the function
+gets inside. The check goes through its body all the same, and owes nothing for the parameters. `own_nothing_leaks` proves this check for runs that
+start at any call of the function, as `check_own_sound` does for violations. The invariant is the same: the proof now has a parameter for where a run begins, and whether what is there may be returned.
+`call_without_leaks` says this of the program's own executions. It also assumes `gives_back`, for these runs.
+
 "Released" is what the ledger says: the resource was passed as a `drop` parameter. For Canon-C's
 wrappers, [Promises](#promises) proves that they do release what they find in the structure.
 

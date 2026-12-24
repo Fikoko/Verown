@@ -169,7 +169,7 @@ functions without a body, and that no other argument points to a variable that i
 - `containers_proved` says that such functions are in none of the lists of assumptions. `check_own_sound` says that in every call, the
   monitor finds no violation with the resources that the function does not get from its caller. This second part is about the monitor's
   rules, as `report_sound` is, not about memory.
-- Leaks of the function's own resources are looked for and reported. But there is no proof that none of these are missed, as there is for other functions.
+- Leaks of the function's own resources are looked for and reported, with a [proof](#leaks) that none are missed.
 - A function that stores a new resource into the container by itself, as in `v->data = malloc(n)`, is rejected. So is one that calls `realloc`. These are
   the container's own functions: use `trust`, and see what is proved.
 - `claim append(update to, borrow from)` may read `from` during and after the updates of `to`, as in `push(to, from->data[i])` in a loop, also through a pointer
@@ -415,6 +415,10 @@ nothing, so `if (p == NULL) return 1;` is not a leak. In detail:
   that runs forever.
 - A resource that a trusted function writes through `out` and calls `owned` is followed too, but
   `report_no_leaks` mentions it only if the function is [proved to leave no other pointer to it](#new-memory-in-structures).
+- `report_no_leaks` treats [functions that get a container](#functions-that-get-a-container) like trusted ones, and says nothing about what they
+  get inside, such as a buffer from `malloc`. `container_no_leaks` does: when any call of such a function returns, the resource of every pointer that a trusted
+  function returned to it as new has been released, or given to a trusted function that keeps it, or is what the function returns, if its claim
+  has `-> owned`. This holds for any arguments and memory, if no function above it has a leak either, and with the same assumptions. What the function puts into the container belongs to the caller.
 - With `--functions-only`, there is no theorem, as for the verdicts.
 
 #### Leaks without trusting signatures

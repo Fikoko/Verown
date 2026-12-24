@@ -97,7 +97,17 @@ let guess_with ~addresses ~containers sp cl p defs ~only_called roots =
     | Some r when Containers.concerns r id ->
         let proved sg = match judge_containers (PTree.set id sg !sp) !known p [id] with
           | [(_, Proved)] -> true | _ -> false in
-        within 2.0 (fun () -> List.find_opt proved (Containers.candidates r !sp defs id f)) |> Option.join
+        let leaks sg = leaks_of_container (PTree.set id sg !sp) !known p id <> Fine in
+        (* As below: the first that leaks nothing, or else the first. *)
+        let rec first l leaky = match l with
+          | sg :: r ->
+              if not (proved sg) then first r leaky
+              else if not (leaks sg) then Some sg
+              else first r (if leaky = None then Some sg else leaky)
+          | [] -> leaky in
+        let best = ref None in
+        ignore (within 2.0 (fun () -> best := first (Containers.candidates r !sp defs id f) None));
+        !best
     | _ -> None in
   let try_one id f =
     match try_container id f with

@@ -1,4 +1,4 @@
-# Wrong ones.
+# Wrong ones, and some that leak.
 claim bad_stale(update v)
 claim bad_between(update v)
 claim bad_loop(update v, untracked)
@@ -13,3 +13,8 @@ claim append(update to, borrow from)
 claim bad_append(update to, borrow from)
 claim bad_append_all(update to, borrow from)
 claim bad_append_free(update to, borrow from)
+claim copy_of(borrow v) -> owned
+claim leaky_early(update v, untracked)
+claim leaky_loop(update v, untracked)
+claim leaky_ignored(update v)
+claim leaky_sum(borrow v)

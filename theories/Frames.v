@@ -872,6 +872,44 @@ Proof.
 - repeat split; auto. intros id [].
 Qed.
 
+(** What an assignment stores a handle in. This also holds in functions that are checked with [inner]. *)
+
+Lemma good_stored: forall Base Inner n sp cl p f a1 a2 k e le m E fl al rs L h,
+  good_in Base Inner n sp cl p (State f (Sassign a1 a2) k e le m, mk_ghost (Followed E) fl al rs, L) ->
+  stored_handle E a1 a2 = Some h -> exists id, var_base a1 = Some (PVar id) /\ e!id <> None
+    /\ ((exists ty, a1 = Evar id ty) \/ lookup E (PVar id) = None \/ lookup E (PVar id) = Some h).
+Proof.
+  intros * G HO. inv G.
+  match goal with Y: exec _ _ _ _ _ _ _ _ _ = Pass |- _ => rename Y into CK end.
+  match goal with Y: agree _ _ |- _ => rename Y into AG end.
+  match goal with Y: stands_for _ _ _ _ _ |- _ => destruct Y as (rh & rr & _ & X) end.
+  simpl in CK. apply guard_pass in CK. destruct CK as [CO CK].
+  unfold passes_place in CO. rewrite andb_false_r, orb_false_r in CO.
+  unfold contained in CO. apply andb_true_iff in CO. destruct CO as [_ CS].
+  split_checks.
+  match goal with Y: store_ok _ _ _ _ = true |- _ => rename Y into SO end.
+  match goal with Y: store_hidden _ _ _ _ _ = true |- _ => rename Y into SH end.
+  match goal with Y: single _ _ = true |- _ => pose proof (vrel_stored _ _ _ _ a1 _ X Y) as V end.
+  destruct (stored_handle Ea a1 a2) as [ha | ] eqn:HA; [ | simpl in V; congruence].
+  pose proof SO as SO'. unfold store_ok in SO'. rewrite HA in SO'.
+  apply andb_true_iff in SO'. destruct SO' as [LB _]. unfold local_base in LB.
+  unfold store_hidden in SH. rewrite HA in SH.
+  destruct (var_base a1) as [[id | id] | ] eqn:VB; try discriminate.
+  apply andb_true_iff in SH. destruct SH as [HI SH].
+  exists id; split; auto. split.
+  { intro Z. apply AG in Z. unfold is_local in LB. simpl in LB. rewrite Z in LB. discriminate. }
+  destruct (store_ok_fields _ _ _ _ _ _ SO HA VB) as [Z | Z]; auto.
+  assert (SH': negb (is_tracked Ea (PVar id)) || usableb A ha = true \/ exists ty, a1 = Evar id ty).
+  { destruct a1; auto; right. simpl in VB. inv VB. eauto. }
+  destruct SH' as [SH' | ]; auto. right.
+  pose proof (X (PVar id)) as W. destruct Z as [Z | Z]; rewrite Z in W.
+  { left. exact W. }
+  right. unfold is_tracked in SH'. rewrite Z in SH'. simpl in SH'.
+  assert (US: usable A ha).
+  { unfold usableb in SH'. unfold usable. destruct ((handles (own A))!ha); [eauto | discriminate]. }
+  destruct W as [_ W]. destruct V as [_ V]. rewrite (W US), <- (V US). auto.
+Qed.
+
 (** ** The invariant *)
 
 (** [homes b = Some (d, id, h)]: the block [b] is, or was, the variable [id] of a function

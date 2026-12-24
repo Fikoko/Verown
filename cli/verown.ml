@@ -393,7 +393,13 @@ let () =
          Printf.printf "Leaks: %d of the functions above may leak.\n" !leaking
      | Some _ ->
          Printf.printf "No leaks: when %s returns, everything that a trusted function returned as \
-                        new has been released%s.\n" (name entry) given
+                        new has been released%s.\n" (name entry) given;
+         if on_containers <> [] then
+           Printf.printf "The same holds inside these functions, whenever one of them returns%s: %s.\n"
+             (if List.exists (fun (i, _) -> match PTree.get i sp with
+                  | Some { sig_result = ROwned; sig_out = None; _ } -> true | _ -> false) on_containers
+              then ", except for what it returns as new itself" else "")
+             (list (List.map (fun (i, _) -> name i) on_containers))
      | None ->
          Printf.printf "No leaks: the functions release, give away or return what they own%s.\n"
            (if keepers = [] then "" else "; " ^ list keepers ^ " may keep it"));

@@ -110,6 +110,31 @@ void bad_keep(vec *v) { push(v, 1); kept = v->data; }
 int bad_sum(const vec *v) { free(v->data); return 0; }
 void leaky(vec *v) { int *p = malloc(sizeof(int)); push(v, 1); if (p) *p = 1; }
 
+/* Ones that respect ownership, but some leak memory of their own. */
+int *copy_of(const vec *v) {                               /* returns what it owns */
+  int *t = malloc(v->len * sizeof(int));
+  if (!t) return NULL;
+  for (size_t i = 0; i < v->len; i++) t[i] = v->data[i];
+  return t;
+}
+void append_copy(vec *to, const vec *from) {               /* right */
+  int *t = copy_of(from);
+  if (t) push_all(to, t, from->len);
+  free(t);
+}
+void leaky_early(vec *v, int n) {
+  int *t = malloc(n * sizeof(int));
+  if (!t) return;
+  for (int i = 0; i < n; i++) t[i] = i;
+  for (int i = 0; i < n; i++) if (!push(v, t[i])) return;
+  free(t);
+}
+void leaky_loop(vec *v, int n) {
+  for (int i = 0; i < n; i++) { int *t = malloc(sizeof(int)); if (t) *t = i; push(v, i); }
+}
+void leaky_ignored(vec *v) { copy_of(v); push(v, 1); }
+int leaky_sum(const vec *v) { int *t = copy_of(v); return t ? t[0] : 0; }
+
 int ok_main(void) {
   vec v = empty();
   fill(&v, 10);
@@ -128,6 +153,15 @@ int ok_append(void) {
   append_all(&b, &a);
   vec_free(&a); vec_free(&b);
   return s;
+}
+int ok_copies(void) {
+  vec a = empty(), b = empty();
+  fill(&a, 3);
+  append_copy(&b, &a);
+  int *t = copy_of(&b);
+  int x = t ? t[0] : 0;
+  free(t); vec_free(&a); vec_free(&b);
+  return x;
 }
 int ok_leaky(void) { vec v = empty(); leaky(&v); vec_free(&v); return 0; }
 

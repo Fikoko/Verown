@@ -77,7 +77,7 @@ let candidates r sp defs id (f : function0) =
   match written with
   | [] ->
       let results l = match f.fn_return with
-        | Tpointer _ -> RNone :: List.concat (List.mapi (fun i m -> if m = PBorrow then [RBorrowOf (nat i)] else []) l)
+        | Tpointer _ -> RNone :: List.concat (List.mapi (fun i m -> if m = PBorrow then [RBorrowOf (nat i)] else []) l) @ [ROwned]
         | _ -> [RNone] in
       List.concat_map (fun l -> List.map (fun r -> { sig_params = l; sig_result = r; sig_out = None }) (results l)) (all rest)
   | [(n, _)] ->

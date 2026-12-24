@@ -83,7 +83,7 @@ done
 h="tests/cli/helpers.v signatures/libc.sig tests/cli/helpers.sig"
 run --entry ok_main $h tests/cli/helpers-claims.sig
 run --functions-only $h tests/cli/helpers-bad.sig
-for f in ok_main ok_append ok_leaky bad_after_fill bad_after_done bad_append_self bad_after_append bad_no_done; do
+for f in ok_main ok_append ok_copies ok_leaky bad_after_fill bad_after_done bad_append_self bad_after_append bad_no_done; do
   run --guess --verbose --entry $f $h
 done
 for f in $(sed -n 's/^int \([a-z]*_[a-z_]*\)(void)$/\1/p' tests/cli/addresses.c); do

@@ -83,6 +83,7 @@ Definition _append : ident := $"append".
 Definition _append_all : ident := $"append_all".
 Definition _append_both : ident := $"append_both".
 Definition _append_by : ident := $"append_by".
+Definition _append_copy : ident := $"append_copy".
 Definition _append_walk : ident := $"append_walk".
 Definition _b : ident := $"b".
 Definition _bad_after_append : ident := $"bad_after_append".
@@ -104,6 +105,7 @@ Definition _bad_sum : ident := $"bad_sum".
 Definition _bad_twice : ident := $"bad_twice".
 Definition _between : ident := $"between".
 Definition _cap : ident := $"cap".
+Definition _copy_of : ident := $"copy_of".
 Definition _d : ident := $"d".
 Definition _data : ident := $"data".
 Definition _done : ident := $"done".
@@ -116,11 +118,16 @@ Definition _i : ident := $"i".
 Definition _i__1 : ident := $"i__1".
 Definition _kept : ident := $"kept".
 Definition _leaky : ident := $"leaky".
+Definition _leaky_early : ident := $"leaky_early".
+Definition _leaky_ignored : ident := $"leaky_ignored".
+Definition _leaky_loop : ident := $"leaky_loop".
+Definition _leaky_sum : ident := $"leaky_sum".
 Definition _len : ident := $"len".
 Definition _main : ident := $"main".
 Definition _malloc : ident := $"malloc".
 Definition _n : ident := $"n".
 Definition _ok_append : ident := $"ok_append".
+Definition _ok_copies : ident := $"ok_copies".
 Definition _ok_leaky : ident := $"ok_leaky".
 Definition _ok_main : ident := $"ok_main".
 Definition _p : ident := $"p".
@@ -1075,6 +1082,232 @@ Definition f_leaky := {|
       Sskip)))
 |}.
 
+Definition f_copy_of := {|
+  fn_return := (tptr tint);
+  fn_callconv := cc_default;
+  fn_params := ((_v, (tptr (Tstruct __214 noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_t, (tptr tint)) :: (_i, tulong) :: (_t'1, (tptr tvoid)) ::
+               nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Ebinop Omul
+         (Efield
+           (Ederef (Etempvar _v (tptr (Tstruct __214 noattr)))
+             (Tstruct __214 noattr)) _len tulong) (Esizeof tint tulong)
+         tulong) :: nil))
+    (Sset _t (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Sifthenelse (Eunop Onotbool (Etempvar _t (tptr tint)) tint)
+      (Sreturn (Some (Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid))))
+      Sskip)
+    (Ssequence
+      (Ssequence
+        (Sset _i (Ecast (Econst_int (Int.repr 0) tint) tulong))
+        (Sloop
+          (Ssequence
+            (Sifthenelse (Ebinop Olt (Etempvar _i tulong)
+                           (Efield
+                             (Ederef
+                               (Etempvar _v (tptr (Tstruct __214 noattr)))
+                               (Tstruct __214 noattr)) _len tulong) tint)
+              Sskip
+              Sbreak)
+            (Sassign
+              (Ederef
+                (Ebinop Oadd (Etempvar _t (tptr tint)) (Etempvar _i tulong)
+                  (tptr tint)) tint)
+              (Ederef
+                (Ebinop Oadd
+                  (Efield
+                    (Ederef (Etempvar _v (tptr (Tstruct __214 noattr)))
+                      (Tstruct __214 noattr)) _data (tptr tint))
+                  (Etempvar _i tulong) (tptr tint)) tint)))
+          (Sset _i
+            (Ebinop Oadd (Etempvar _i tulong) (Econst_int (Int.repr 1) tint)
+              tulong))))
+      (Sreturn (Some (Etempvar _t (tptr tint)))))))
+|}.
+
+Definition f_append_copy := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_to, (tptr (Tstruct __214 noattr))) ::
+                (_from, (tptr (Tstruct __214 noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_t, (tptr tint)) :: (_t'1, (tptr tint)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _copy_of (Tfunction ((tptr (Tstruct __214 noattr)) :: nil)
+                       (tptr tint) cc_default))
+      ((Etempvar _from (tptr (Tstruct __214 noattr))) :: nil))
+    (Sset _t (Etempvar _t'1 (tptr tint))))
+  (Ssequence
+    (Sifthenelse (Etempvar _t (tptr tint))
+      (Scall None
+        (Evar _push_all (Tfunction
+                          ((tptr (Tstruct __214 noattr)) :: (tptr tint) ::
+                           tulong :: nil) tbool cc_default))
+        ((Etempvar _to (tptr (Tstruct __214 noattr))) ::
+         (Etempvar _t (tptr tint)) ::
+         (Efield
+           (Ederef (Etempvar _from (tptr (Tstruct __214 noattr)))
+             (Tstruct __214 noattr)) _len tulong) :: nil))
+      Sskip)
+    (Scall None
+      (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+      ((Etempvar _t (tptr tint)) :: nil))))
+|}.
+
+Definition f_leaky_early := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_v, (tptr (Tstruct __214 noattr))) :: (_n, tint) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_t, (tptr tint)) :: (_i, tint) :: (_i__1, tint) ::
+               (_t'2, tbool) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Ebinop Omul (Etempvar _n tint) (Esizeof tint tulong) tulong) :: nil))
+    (Sset _t (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Sifthenelse (Eunop Onotbool (Etempvar _t (tptr tint)) tint)
+      (Sreturn None)
+      Sskip)
+    (Ssequence
+      (Ssequence
+        (Sset _i (Econst_int (Int.repr 0) tint))
+        (Sloop
+          (Ssequence
+            (Sifthenelse (Ebinop Olt (Etempvar _i tint) (Etempvar _n tint)
+                           tint)
+              Sskip
+              Sbreak)
+            (Sassign
+              (Ederef
+                (Ebinop Oadd (Etempvar _t (tptr tint)) (Etempvar _i tint)
+                  (tptr tint)) tint) (Etempvar _i tint)))
+          (Sset _i
+            (Ebinop Oadd (Etempvar _i tint) (Econst_int (Int.repr 1) tint)
+              tint))))
+      (Ssequence
+        (Ssequence
+          (Sset _i__1 (Econst_int (Int.repr 0) tint))
+          (Sloop
+            (Ssequence
+              (Sifthenelse (Ebinop Olt (Etempvar _i__1 tint)
+                             (Etempvar _n tint) tint)
+                Sskip
+                Sbreak)
+              (Ssequence
+                (Scall (Some _t'2)
+                  (Evar _push (Tfunction
+                                ((tptr (Tstruct __214 noattr)) :: tint ::
+                                 nil) tbool cc_default))
+                  ((Etempvar _v (tptr (Tstruct __214 noattr))) ::
+                   (Ederef
+                     (Ebinop Oadd (Etempvar _t (tptr tint))
+                       (Etempvar _i__1 tint) (tptr tint)) tint) :: nil))
+                (Sifthenelse (Eunop Onotbool (Etempvar _t'2 tbool) tint)
+                  (Sreturn None)
+                  Sskip)))
+            (Sset _i__1
+              (Ebinop Oadd (Etempvar _i__1 tint)
+                (Econst_int (Int.repr 1) tint) tint))))
+        (Scall None
+          (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+          ((Etempvar _t (tptr tint)) :: nil))))))
+|}.
+
+Definition f_leaky_loop := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_v, (tptr (Tstruct __214 noattr))) :: (_n, tint) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_i, tint) :: (_t, (tptr tint)) :: (_t'1, (tptr tvoid)) ::
+               nil);
+  fn_body :=
+(Ssequence
+  (Sset _i (Econst_int (Int.repr 0) tint))
+  (Sloop
+    (Ssequence
+      (Sifthenelse (Ebinop Olt (Etempvar _i tint) (Etempvar _n tint) tint)
+        Sskip
+        Sbreak)
+      (Ssequence
+        (Ssequence
+          (Scall (Some _t'1)
+            (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+            ((Esizeof tint tulong) :: nil))
+          (Sset _t (Etempvar _t'1 (tptr tvoid))))
+        (Ssequence
+          (Sifthenelse (Etempvar _t (tptr tint))
+            (Sassign (Ederef (Etempvar _t (tptr tint)) tint)
+              (Etempvar _i tint))
+            Sskip)
+          (Scall None
+            (Evar _push (Tfunction
+                          ((tptr (Tstruct __214 noattr)) :: tint :: nil)
+                          tbool cc_default))
+            ((Etempvar _v (tptr (Tstruct __214 noattr))) ::
+             (Etempvar _i tint) :: nil)))))
+    (Sset _i
+      (Ebinop Oadd (Etempvar _i tint) (Econst_int (Int.repr 1) tint) tint))))
+|}.
+
+Definition f_leaky_ignored := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_v, (tptr (Tstruct __214 noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Scall None
+    (Evar _copy_of (Tfunction ((tptr (Tstruct __214 noattr)) :: nil)
+                     (tptr tint) cc_default))
+    ((Etempvar _v (tptr (Tstruct __214 noattr))) :: nil))
+  (Scall None
+    (Evar _push (Tfunction ((tptr (Tstruct __214 noattr)) :: tint :: nil)
+                  tbool cc_default))
+    ((Etempvar _v (tptr (Tstruct __214 noattr))) ::
+     (Econst_int (Int.repr 1) tint) :: nil)))
+|}.
+
+Definition f_leaky_sum := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := ((_v, (tptr (Tstruct __214 noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_t, (tptr tint)) :: (_t'2, tint) :: (_t'1, (tptr tint)) ::
+               nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _copy_of (Tfunction ((tptr (Tstruct __214 noattr)) :: nil)
+                       (tptr tint) cc_default))
+      ((Etempvar _v (tptr (Tstruct __214 noattr))) :: nil))
+    (Sset _t (Etempvar _t'1 (tptr tint))))
+  (Ssequence
+    (Sifthenelse (Etempvar _t (tptr tint))
+      (Sset _t'2
+        (Ecast
+          (Ederef
+            (Ebinop Oadd (Etempvar _t (tptr tint))
+              (Econst_int (Int.repr 0) tint) (tptr tint)) tint) tint))
+      (Sset _t'2 (Ecast (Econst_int (Int.repr 0) tint) tint)))
+    (Sreturn (Some (Etempvar _t'2 tint)))))
+|}.
+
 Definition f_ok_main := {|
   fn_return := tint;
   fn_callconv := cc_default;
@@ -1248,6 +1481,93 @@ Definition f_ok_append := {|
                         ((Eaddrof (Evar _b (Tstruct __214 noattr))
                            (tptr (Tstruct __214 noattr))) :: nil))
                       (Sreturn (Some (Etempvar _s tint))))))))))))))
+|}.
+
+Definition f_ok_copies := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_a, (Tstruct __214 noattr)) :: (_b, (Tstruct __214 noattr)) ::
+              (__res, (Tstruct __214 noattr)) ::
+              (__res__1, (Tstruct __214 noattr)) :: nil);
+  fn_temps := ((_t, (tptr tint)) :: (_x, tint) :: (_t'2, tint) ::
+               (_t'1, (tptr tint)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall None
+      (Evar _empty (Tfunction ((tptr (Tstruct __214 noattr)) :: nil) tvoid
+                     {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+      ((Eaddrof (Evar __res__1 (Tstruct __214 noattr))
+         (tptr (Tstruct __214 noattr))) :: nil))
+    (Sassign (Evar _a (Tstruct __214 noattr))
+      (Evar __res__1 (Tstruct __214 noattr))))
+  (Ssequence
+    (Ssequence
+      (Scall None
+        (Evar _empty (Tfunction ((tptr (Tstruct __214 noattr)) :: nil) tvoid
+                       {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+        ((Eaddrof (Evar __res (Tstruct __214 noattr))
+           (tptr (Tstruct __214 noattr))) :: nil))
+      (Sassign (Evar _b (Tstruct __214 noattr))
+        (Evar __res (Tstruct __214 noattr))))
+    (Ssequence
+      (Scall None
+        (Evar _fill (Tfunction ((tptr (Tstruct __214 noattr)) :: tint :: nil)
+                      tbool cc_default))
+        ((Eaddrof (Evar _a (Tstruct __214 noattr))
+           (tptr (Tstruct __214 noattr))) ::
+         (Econst_int (Int.repr 3) tint) :: nil))
+      (Ssequence
+        (Scall None
+          (Evar _append_copy (Tfunction
+                               ((tptr (Tstruct __214 noattr)) ::
+                                (tptr (Tstruct __214 noattr)) :: nil) tvoid
+                               cc_default))
+          ((Eaddrof (Evar _b (Tstruct __214 noattr))
+             (tptr (Tstruct __214 noattr))) ::
+           (Eaddrof (Evar _a (Tstruct __214 noattr))
+             (tptr (Tstruct __214 noattr))) :: nil))
+        (Ssequence
+          (Ssequence
+            (Scall (Some _t'1)
+              (Evar _copy_of (Tfunction
+                               ((tptr (Tstruct __214 noattr)) :: nil)
+                               (tptr tint) cc_default))
+              ((Eaddrof (Evar _b (Tstruct __214 noattr))
+                 (tptr (Tstruct __214 noattr))) :: nil))
+            (Sset _t (Etempvar _t'1 (tptr tint))))
+          (Ssequence
+            (Ssequence
+              (Sifthenelse (Etempvar _t (tptr tint))
+                (Sset _t'2
+                  (Ecast
+                    (Ederef
+                      (Ebinop Oadd (Etempvar _t (tptr tint))
+                        (Econst_int (Int.repr 0) tint) (tptr tint)) tint)
+                    tint))
+                (Sset _t'2 (Ecast (Econst_int (Int.repr 0) tint) tint)))
+              (Sset _x (Etempvar _t'2 tint)))
+            (Ssequence
+              (Scall None
+                (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid
+                              cc_default))
+                ((Etempvar _t (tptr tint)) :: nil))
+              (Ssequence
+                (Scall None
+                  (Evar _vec_free (Tfunction
+                                    ((tptr (Tstruct __214 noattr)) :: nil)
+                                    tvoid cc_default))
+                  ((Eaddrof (Evar _a (Tstruct __214 noattr))
+                     (tptr (Tstruct __214 noattr))) :: nil))
+                (Ssequence
+                  (Scall None
+                    (Evar _vec_free (Tfunction
+                                      ((tptr (Tstruct __214 noattr)) :: nil)
+                                      tvoid cc_default))
+                    ((Eaddrof (Evar _b (Tstruct __214 noattr))
+                       (tptr (Tstruct __214 noattr))) :: nil))
+                  (Sreturn (Some (Etempvar _x tint))))))))))))
 |}.
 
 Definition f_ok_leaky := {|
@@ -1820,8 +2140,15 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_bad_append_free, Gfun(Internal f_bad_append_free)) ::
  (_kept, Gvar v_kept) :: (_bad_keep, Gfun(Internal f_bad_keep)) ::
  (_bad_sum, Gfun(Internal f_bad_sum)) :: (_leaky, Gfun(Internal f_leaky)) ::
+ (_copy_of, Gfun(Internal f_copy_of)) ::
+ (_append_copy, Gfun(Internal f_append_copy)) ::
+ (_leaky_early, Gfun(Internal f_leaky_early)) ::
+ (_leaky_loop, Gfun(Internal f_leaky_loop)) ::
+ (_leaky_ignored, Gfun(Internal f_leaky_ignored)) ::
+ (_leaky_sum, Gfun(Internal f_leaky_sum)) ::
  (_ok_main, Gfun(Internal f_ok_main)) ::
  (_ok_append, Gfun(Internal f_ok_append)) ::
+ (_ok_copies, Gfun(Internal f_ok_copies)) ::
  (_ok_leaky, Gfun(Internal f_ok_leaky)) ::
  (_bad_after_fill, Gfun(Internal f_bad_after_fill)) ::
  (_bad_after_done, Gfun(Internal f_bad_after_done)) ::
@@ -1831,31 +2158,32 @@ Definition global_definitions : list (ident * globdef fundef type) :=
 
 Definition public_idents : list ident :=
 (_bad_no_done :: _bad_after_append :: _bad_append_self :: _bad_after_done ::
- _bad_after_fill :: _ok_leaky :: _ok_append :: _ok_main :: _leaky ::
- _bad_sum :: _bad_keep :: _kept :: _bad_append_free :: _bad_append_all ::
- _bad_append :: _bad_done :: _bad_free :: _bad_twice :: _bad_local ::
- _bad_loop :: _bad_between :: _bad_stale :: _append_all :: _push_all ::
- _append_both :: _append_walk :: _append_by :: _append :: _done ::
- _through_copy :: _between :: _twice :: _sum :: _fill :: _vec_free ::
- _empty :: _push :: _free :: _realloc :: _malloc :: ___builtin_debug ::
- ___builtin_write32_reversed :: ___builtin_write16_reversed ::
- ___builtin_read32_reversed :: ___builtin_read16_reversed ::
- ___builtin_fnmsub :: ___builtin_fnmadd :: ___builtin_fmsub ::
- ___builtin_fmadd :: ___builtin_fmin :: ___builtin_fmax ::
- ___builtin_expect :: ___builtin_unreachable :: ___builtin_va_end ::
- ___builtin_va_copy :: ___builtin_va_arg :: ___builtin_va_start ::
- ___builtin_membar :: ___builtin_annot_intval :: ___builtin_annot ::
- ___builtin_sel :: ___builtin_memcpy_aligned :: ___builtin_sqrt ::
- ___builtin_fsqrt :: ___builtin_fabsf :: ___builtin_fabs ::
- ___builtin_ctzll :: ___builtin_ctzl :: ___builtin_ctz :: ___builtin_clzll ::
- ___builtin_clzl :: ___builtin_clz :: ___builtin_bswap16 ::
- ___builtin_bswap32 :: ___builtin_bswap :: ___builtin_bswap64 ::
- ___builtin_ais_annot :: ___compcert_i64_umulh :: ___compcert_i64_smulh ::
- ___compcert_i64_sar :: ___compcert_i64_shr :: ___compcert_i64_shl ::
- ___compcert_i64_umod :: ___compcert_i64_smod :: ___compcert_i64_udiv ::
- ___compcert_i64_sdiv :: ___compcert_i64_utof :: ___compcert_i64_stof ::
- ___compcert_i64_utod :: ___compcert_i64_stod :: ___compcert_i64_dtou ::
- ___compcert_i64_dtos :: ___compcert_va_composite ::
+ _bad_after_fill :: _ok_leaky :: _ok_copies :: _ok_append :: _ok_main ::
+ _leaky_sum :: _leaky_ignored :: _leaky_loop :: _leaky_early ::
+ _append_copy :: _copy_of :: _leaky :: _bad_sum :: _bad_keep :: _kept ::
+ _bad_append_free :: _bad_append_all :: _bad_append :: _bad_done ::
+ _bad_free :: _bad_twice :: _bad_local :: _bad_loop :: _bad_between ::
+ _bad_stale :: _append_all :: _push_all :: _append_both :: _append_walk ::
+ _append_by :: _append :: _done :: _through_copy :: _between :: _twice ::
+ _sum :: _fill :: _vec_free :: _empty :: _push :: _free :: _realloc ::
+ _malloc :: ___builtin_debug :: ___builtin_write32_reversed ::
+ ___builtin_write16_reversed :: ___builtin_read32_reversed ::
+ ___builtin_read16_reversed :: ___builtin_fnmsub :: ___builtin_fnmadd ::
+ ___builtin_fmsub :: ___builtin_fmadd :: ___builtin_fmin ::
+ ___builtin_fmax :: ___builtin_expect :: ___builtin_unreachable ::
+ ___builtin_va_end :: ___builtin_va_copy :: ___builtin_va_arg ::
+ ___builtin_va_start :: ___builtin_membar :: ___builtin_annot_intval ::
+ ___builtin_annot :: ___builtin_sel :: ___builtin_memcpy_aligned ::
+ ___builtin_sqrt :: ___builtin_fsqrt :: ___builtin_fabsf ::
+ ___builtin_fabs :: ___builtin_ctzll :: ___builtin_ctzl :: ___builtin_ctz ::
+ ___builtin_clzll :: ___builtin_clzl :: ___builtin_clz ::
+ ___builtin_bswap16 :: ___builtin_bswap32 :: ___builtin_bswap ::
+ ___builtin_bswap64 :: ___builtin_ais_annot :: ___compcert_i64_umulh ::
+ ___compcert_i64_smulh :: ___compcert_i64_sar :: ___compcert_i64_shr ::
+ ___compcert_i64_shl :: ___compcert_i64_umod :: ___compcert_i64_smod ::
+ ___compcert_i64_udiv :: ___compcert_i64_sdiv :: ___compcert_i64_utof ::
+ ___compcert_i64_stof :: ___compcert_i64_utod :: ___compcert_i64_stod ::
+ ___compcert_i64_dtou :: ___compcert_i64_dtos :: ___compcert_va_composite ::
  ___compcert_va_float64 :: ___compcert_va_int64 :: ___compcert_va_int32 ::
  nil).
 

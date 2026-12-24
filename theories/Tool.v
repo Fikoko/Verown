@@ -370,21 +370,27 @@ Definition other_sources (sp: spec) (p: program) : bool :=
                     | _, _ => false
                     end) (PTree.elements sp).
 
-Lemma report_leak_free: forall sp cl p,
-  accepted (report sp cl p) = true -> leak_free (find_leaks sp cl p) = true ->
-  no_leaks sp cl p = true.
+Lemma report_claims_fine: forall sp cl p,
+  accepted (report sp cl p) = true ->
+  forallb (fun x => is_fine (snd x)) (in_claims (find_leaks sp cl p)) = true -> claims_fine sp cl p = true.
 Proof.
-  intros sp cl p A F. apply report_checks in A. unfold check, check_claims in A.
+  intros sp cl p A F1. apply report_checks in A. unfold check, check_claims in A.
   apply andb_true_iff in A. destruct A as [A _]. apply andb_true_iff in A. destruct A as [_ A].
-  rewrite forallb_forall in A.
-  unfold leak_free, find_leaks in F; simpl in F. apply andb_true_iff in F. destruct F as [F1 F2].
-  rewrite forallb_forall in F1. unfold no_leaks. apply andb_true_iff; split.
-- apply forallb_forall. intros x IN. specialize (A x IN).
+  rewrite forallb_forall in A. simpl in F1. rewrite forallb_forall in F1.
+  apply forallb_forall. intros x IN. specialize (A x IN).
   specialize (F1 _ (in_map (fun x => (fst x, leaks_of_claim sp cl p x)) _ _ IN)). simpl in F1.
   unfold leaks_of_claim in F1. destruct x as [id sg]; simpl in *. revert A F1.
   destruct ((prog_defmap p)!id) as [[[f | ] | ] | ]; try discriminate. intros A F1.
   rewrite F1. unfold check_claim in A. rewrite !andb_true_iff in A. simpl. tauto.
-- unfold leaks_of_entry in F2. revert F2. destruct ((prog_defmap p)!(prog_main p)) as [[[f | ] | ] | ];
+Qed.
+
+Lemma report_leak_free: forall sp cl p,
+  accepted (report sp cl p) = true -> leak_free (find_leaks sp cl p) = true ->
+  no_leaks sp cl p = true.
+Proof.
+  intros sp cl p A F. unfold leak_free in F. apply andb_true_iff in F. destruct F as [F1 F2].
+  unfold no_leaks. apply andb_true_iff; split; [apply report_claims_fine; auto | ].
+  simpl in F2. unfold leaks_of_entry in F2. revert F2. destruct ((prog_defmap p)!(prog_main p)) as [[[f | ] | ] | ];
   auto; discriminate.
 Qed.
 
@@ -401,6 +407,37 @@ Theorem report_no_leaks: forall sp cl p,
     /\ (keepers sp = nil -> forall b r, B b = Some r -> released L r).
 Proof.
   intros. eapply runs_without_leaks; eauto using report_checks, report_leak_free.
+Qed.
+
+(** The same for each call of a function that gets a container: when it returns, whatever its arguments and the memory
+  are, it has released what trusted functions returned to it as new, or given it to a trusted function that keeps it, or
+  returns it, if its claim says so. [keepers] lists the trusted functions that keep something. *)
+
+Theorem container_no_leaks: forall sp cl p l,
+  accepted (report sp cl p) = true -> all_proved (judge_containers sp cl p l) = true ->
+  forallb (fun x => is_fine (snd x)) (in_claims (find_leaks sp cl p)) = true ->
+  forall id, In id l -> leaks_of_container sp cl p id = Fine ->
+  exists sg f, sp!id = Some sg /\ (prog_defmap p)!id = Some (Gfun (Internal f))
+  /\ ((forall k, is_call_cont k -> gives_back_in (own_sees (followed_in sp cl p) sp p f k)) ->
+     forall k vargs m v m', is_call_cont k ->
+     call_run (globalenv p) k (Callstate (Internal f) vargs k m) (Returnstate v k m') ->
+     exists g L B G, own_giving (followed_in sp cl p) sp p f k (Returnstate v k m', g, L) B G
+       /\ (forall b r, B b = Some r -> released L r \/ G r
+             \/ (own_result sg = ROwned /\ exists h o, ClightMonitor.result g = Some h /\ owner L h r /\ v = Vptr b o))
+       /\ (keepers sp = nil -> forall r, ~ G r)).
+Proof.
+  intros sp cl p l A G F id I LK.
+  assert (CC: check_claims max_iterations sp cl p = true).
+  { apply report_checks in A. unfold check in A. apply andb_true_iff in A. tauto. }
+  pose proof (report_claims_fine _ _ _ A F) as CF.
+  unfold leaks_of_container in LK. destruct (sp!id) as [sg | ] eqn:SP; [ | discriminate].
+  destruct ((prog_defmap p)!id) as [[[f | ] | ] | ] eqn:D; try discriminate.
+  exists sg, f. split; auto. split; auto. intros GB. eapply call_without_leaks; eauto.
+  unfold all_proved in G. rewrite forallb_forall in G. unfold judge_containers in G.
+  destruct l as [ | i0 l0]; [contradiction | ]. cbv zeta in G.
+  specialize (G _ (in_map _ _ _ I)). cbn [snd] in G. rewrite SP, D in G.
+  repeat match type of G with match (if ?x then _ else _) with _ => _ end = true => destruct x; try discriminate G end.
+  destruct (check_own max_iterations sp cl (pointed cl p) f sg); try discriminate G. reflexivity.
 Qed.
 
 (** ** Making a program from what the parser read *)
