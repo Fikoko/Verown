@@ -126,7 +126,8 @@ trust vec_free(clear v)
 - An `update` cannot be given a pointer into the same structure, as in `vec_extend(&v, v.items, v.len)`, even if the
   function allows this.
 
-These functions are trusted. The tool cannot prove yet that `vec_push` handles the field correctly, and it says so.
+These functions are trusted, and the tool tries to [prove that they handle the field correctly](#what-a-verdict-means). It can do
+that for `vec_free` and `vec_at`, for example, but not for functions with `update`, and it says so.
 If a program has a function with `update`, then `report_no_access` and `report_live_not_released` do not apply to it: see
 [below](#what-a-verdict-means).
 
@@ -219,6 +220,14 @@ Assumed to keep no copies of pointers and release only what their signatures say
 - Functions that **could not be proved** are listed with a statement, if one is to blame. That
   does not change the verdict, because `report_sound` does not need it. Look at them: either
   they break one of these rules, or their code is too complicated for this check.
+
+- A function with `clear v` must overwrite the variable completely on every path, or test that `v` is null. Otherwise the
+  tool says that the variable **may keep an old pointer**. Unused bytes between or after the fields count as well.
+- Functions that return a 64-bit number from a structure, such as a length, are not proved: in Clight that number could be
+  a pointer.
+- **New memory inside a structure is not followed by the proofs**: the theorems learn where a new resource is from the pointer
+  that a function returns, and `vec_alloc` returns a structure. So `report_no_access` and `report_live_not_released` say
+  nothing about the items of that vector. That they are used correctly follows from the signatures only.
 
 Nothing else is assumed, says `report_no_access_assuming`.
 

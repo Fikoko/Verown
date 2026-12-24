@@ -50,6 +50,20 @@ tool reports it. It also reports the leak when `fclose` is removed.
   [`dynstring.sig`](../tests/canon-c/dynstring.sig). What is checked is the code that uses them.
 - All functions of `vec_test.c` are accepted, and all but one of `dynvec_test.c` and of `dynstring_test.c`. These two
   append a container to itself, which Canon-C allows and the signatures cannot express.
+- The tool then tries to prove that the functions of the containers keep no copies of pointers, release only what their
+  signatures say, and do not access memory that they released. For the containers of `int`, and for `dynstring`:
+
+  | | Functions | Proved | Assumed, because they can move the memory | Could not be proved |
+  |---|---|---|---|---|
+  | `vec` | 28 | 24 | 0 | 4 |
+  | `dynvec` | 20 | 12 | 5 | 3 |
+  | `dynstring` | 17 | 5 | 6 | 6 |
+
+  `vec_int_free` and `dynvec_int_free` are among the proved ones, and also proved to release the items.
+- Four functions of `vec` remain: `vec_int_len`, `vec_int_capacity`, `vec_int_alloc` and `vec_int_extend_from_range`. They
+  return or store a 64-bit number, and Clight allows such a number to be a pointer. The check does not know that a length
+  never is one. For a structure as element type, such as `Point`, it is 15 functions of 27, because the elements that are
+  copied could contain pointers.
 - Mistakes were added to `test_push_basic` of `dynvec_test.c`, without the test that is rejected anyway: a pointer to an
   element that is used after a push or after the vector is freed, freeing a copy, pushing to a copy, and leaving out the
   free. The tool reports each. In `vec_test.c`, it reports a use after free, freeing a copy, and a leak.
@@ -74,8 +88,8 @@ The reasons for the functions that fail by themselves, not because of a function
 | 2 | Others |
 
 The rows about memory look small, but only because `vec`, `dynvec` and `dynstring` are trusted here. Without their
-signatures, these reasons are the ones that stop them. So the checker can check programs that use the containers, but not
-yet the containers themselves. `smallvec` has no signatures: it can keep its elements in the structure itself, and its test
+signatures, these reasons are the ones that stop them. That is the first checker, which programs go through. The code of the
+containers goes through the one for trusted functions, with the results above. `smallvec` has no signatures: it can keep its elements in the structure itself, and its test
 does more with it than the signatures can express.
 
 ## Try it

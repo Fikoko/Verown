@@ -6,7 +6,7 @@
   not verified, and need not be: [ok_except] checks what it finds. *)
 
 From compcert Require Import Coqlib Maps AST Globalenvs Ctypes Cop Clight.
-From Verown Require Import ClightMonitor Checker Frames Primitives Bodies Inside.
+From Verown Require Import ClightMonitor Checker Provenance Frames Primitives Bodies Inside.
 
 Definition ids : Type := PTree.t unit.
 Definition is_in (id: ident) (s: ids) : bool := match s!id with Some _ => true | None => false end.
@@ -40,10 +40,13 @@ Fixpoint reach (n: nat) (p: program) (todo: list ident) (seen: ids) : ids :=
 
 (** ** Signatures for them
 
-  A claim's [PMove] lets the function release its argument, if it does not give it back.
+  Several are tried for a helper, the ones that say most first. All but the last one say nothing about
+  the arguments, so callers may pass what they like: the helper uses pointers and neither keeps nor
+  returns any, or it releases them, or its result comes from one of them. The last one is that of a claim, or says that pointers are not kept
+  or returned. Callers may then not pass pointers to variables that may hold tracked pointers.
 
-  That of a claim, or one that says that pointers are not kept or returned. Whether a
-  result is new does not matter to those who call a helper. *)
+  A claim's [PMove] lets the function release its argument, if it does not give it back.
+  Whether a result is new does not matter to those who call a helper. *)
 
 Fixpoint may_release (j: nat) (r: rmode) (l: list pmode) : list pmode :=
   match l with
@@ -55,52 +58,109 @@ Fixpoint may_release (j: nat) (r: rmode) (l: list pmode) : list pmode :=
        | _, _ => m end) :: may_release (S j) r l
   end.
 
-Definition helper_sig (cl: spec) (id: ident) (fd: fundef) : fsig :=
+Definition is_address (ty: type) : bool :=
+  match ty with Tpointer _ _ | Tarray _ _ _ | Tfunction _ _ _ | Tstruct _ _ | Tunion _ _ => true | _ => false end.
+
+(** Whether the variable [id] occurs. A parameter that does not is not used. *)
+
+Fixpoint occurs_in (id: ident) (a: expr) : bool :=
+  match a with
+  | Etempvar x _ | Evar x _ => Pos.eqb x id
+  | Ederef a _ | Eaddrof a _ | Eunop _ a _ | Ecast a _ | Efield a _ _ => occurs_in id a
+  | Ebinop _ a b _ => occurs_in id a || occurs_in id b
+  | _ => false
+  end.
+
+Fixpoint occurs (id: ident) (s: statement) : bool :=
+  match s with
+  | Sset _ a | Sreturn (Some a) => occurs_in id a
+  | Sassign a b => occurs_in id a || occurs_in id b
+  | Scall _ a al => occurs_in id a || existsb (occurs_in id) al
+  | Ssequence s1 s2 | Sloop s1 s2 => occurs id s1 || occurs id s2
+  | Sifthenelse a s1 s2 => occurs_in id a || occurs id s1 || occurs id s2
+  | Sskip | Sbreak | Scontinue | Sreturn None => false
+  | _ => true
+  end.
+
+Definition uses (fd: fundef) (tys: list type) : list bool :=
   match fd with
-  | External EF_malloc _ _ _ => malloc_sig
-  | External EF_free _ _ _ => free_sig
+  | Internal f => map (fun x => is_address (snd x) && occurs (fst x) (fn_body f)) (fn_params f)
+  | _ => map is_address tys
+  end.
+
+Definition helper_sigs (cl: spec) (id: ident) (fd: fundef) : list entry :=
+  match fd with
+  | External EF_malloc _ _ _ => (malloc_sig, false) :: nil
+  | External EF_free _ _ _ => (free_sig, false) :: nil
   | _ =>
-      match cl!id with
-      | Some sg => mk_fsig_out (may_release O (sig_result sg) (sig_params sg))
-                     (match sig_result sg with ROwned => RNone | r => r end) (sig_out sg)
-      | None => mk_fsig (map (fun _ => PIgnore)
-                             (match type_of_fundef fd with Tfunction l _ _ => l | _ => nil end)) RNone
+      let tys := match type_of_fundef fd with Tfunction l _ _ => l | _ => nil end in
+      let modes (m: pmode) := map (fun u: bool => if u then m else PIgnore) (uses fd tys) in
+      let addresses := filter (fun j => nth j (uses fd tys) false) (seq 0 (length tys)) in
+      let from := match type_of_fundef fd with
+        | Tfunction _ res cc =>
+            if cc_structret cc
+            then map (fun j => mk_fsig_out (modes PBorrow) (RBorrowOf j) (Some O))
+                     (filter (fun j => negb (Nat.eqb j O)) addresses)
+            else if may_point res then map (fun j => mk_fsig (modes PBorrow) (RBorrowOf j)) addresses else nil
+        | _ => nil end in
+      let last := match cl!id with
+        | Some sg => mk_fsig_out (may_release O (sig_result sg) (sig_params sg))
+                       (match sig_result sg with ROwned => RNone | r => r end) (sig_out sg)
+        | None => mk_fsig (map (fun _ => PIgnore) tys) RNone
+        end in
+      match fd with
+      | Internal _ => 
+          (mk_fsig (modes PBorrow) RNone, false) :: (mk_fsig (modes PDrop) RNone, false)
+          :: map (fun sg => (sg, false)) from ++ (last, true) :: nil
+      | External _ _ _ _ => (last, true) :: nil
       end
   end.
 
-Definition helpers_in (sp cl: spec) (p: program) (s: ids) : spec :=
+Definition candidates : Type := PTree.t (list entry).
+
+Definition helpers_in (sp cl: spec) (p: program) (s: ids) : candidates :=
   fold_left (fun t x => match snd x with
       | Gfun fd => if is_in (fst x) s && negb (match sp!(fst x) with Some _ => true | None => false end)
-                   then PTree.set (fst x) (helper_sig cl (fst x) fd) t else t
-      | _ => t end) (prog_defs p) (PTree.empty fsig).
+                   then PTree.set (fst x) (helper_sigs cl (fst x) fd) t else t
+      | _ => t end) (prog_defs p) (PTree.empty _).
+
+Definition current (c: candidates) : PTree.t entry := PTree.map_filter1 (@hd_error entry) c.
 
 (** ** Giving up on what fails
 
   A trusted function that fails is assumed to be honest: its signature is trusted anyway.
-  A helper that fails is removed, and then its callers fail. *)
+  A helper that fails gets its next signature. After the last one it has none, and then its
+  callers fail. *)
 
-Fixpoint prune (n: nat) (sp: spec) (p: program) (assumed: ids) (helpers: spec) : ids * spec :=
+Fixpoint prune (n: nat) (sp: spec) (p: program) (assumed: ids) (helpers: candidates) : ids * PTree.t entry :=
   match n with
-  | O => (assumed, helpers)
+  | O => (assumed, current helpers)
   | S n =>
-      let tab := with_helpers sp helpers in
+      let tab := with_helpers sp (current helpers) in
       match filter (fun x => negb (is_in (fst x) assumed || definition_ok tab p x)) (prog_defs p) with
-      | nil => (assumed, helpers)
+      | nil => (assumed, current helpers)
       | bad =>
           let st := fold_left (fun st x =>
               match sp!(fst x) with
               | Some _ => (PTree.set (fst x) tt (fst st), snd st)
-              | None => (fst st, PTree.remove (fst x) (snd st)) end) bad (assumed, helpers) in
+              | None => (fst st, match (snd st)!(fst x) with
+                                 | Some (_ :: l) => PTree.set (fst x) l (snd st) | _ => snd st end)
+              end) bad (assumed, helpers) in
           prune n sp p (fst st) (snd st)
       end
   end.
 
+(** Each round makes at least one function fail. This is enough in practice; if it is not, [ok_except]
+  notices. *)
+
+Definition rounds (p: program) : nat := (10 * length (prog_defs p) + 1)%nat.
+
 Definition keys (sp: spec) : list ident := map fst (PTree.elements sp).
 
-Definition search (sp cl: spec) (p: program) : ids * spec :=
+Definition search (sp cl: spec) (p: program) : ids * PTree.t entry :=
   let n := S (length (prog_defs p)) in
   let helpers := helpers_in sp cl p (reach n p (keys sp) (PTree.empty unit)) in
-  let st := prune n sp p (PTree.empty unit) helpers in
+  let st := prune (rounds p) sp p (PTree.empty unit) helpers in
   (* helpers of trusted functions that failed are not needed *)
   let needed := reach n p (filter (fun id => negb (is_in id (fst st))) (keys sp)) (PTree.empty unit) in
   (fst st, PTree_Properties.of_list
@@ -110,10 +170,10 @@ Definition search (sp cl: spec) (p: program) : ids * spec :=
 
 (** The functions assumed to be honest, and the table used for the others. *)
 
-Definition trust (sp cl: spec) (p: program) : ids * spec :=
+Definition trust (sp cl: spec) (p: program) : ids * PTree.t entry :=
   let st := search sp cl p in
   if ok_except (fun id => is_in id (fst st)) (with_helpers sp (snd st)) p then st
-  else (ids_of (keys sp), PTree.empty fsig).
+  else (ids_of (keys sp), PTree.empty entry).
 
 Definition assumptions (sp cl: spec) (p: program) : list (ident * fsig) :=
   let (assumed, helpers) := trust sp cl p in
@@ -131,14 +191,25 @@ Fixpoint first_bad (ok: statement -> bool) (s: statement) : option statement :=
   | _ => if ok s then None else Some s
   end.
 
-Definition explain (sp cl: spec) (p: program) (id: ident) : option statement :=
+(** The first statement that is not allowed. If there is none, whether the variable for the result
+  may keep an old pointer. *)
+
+Inductive reason : Type :=
+  | Statement (s: statement)
+  | Unwritten
+  | Unknown.
+
+Definition explain (sp cl: spec) (p: program) (id: ident) : reason :=
   match sp!id, (prog_defmap p)!id with
   | Some sg, Some (Gfun (Internal f)) =>
-      let tab := with_helpers sp (snd (prune (S (length (prog_defs p))) sp p (PTree.empty unit)
+      let tab := with_helpers sp (snd (prune (rounds p) sp p (PTree.empty unit)
         (helpers_in sp cl p (reach (S (length (prog_defs p))) p (keys sp) (PTree.empty unit))))) in
       let st := infer_function sg false (callees_in tab p) f in
-      first_bad (body_ok sg (get_vars st) (get_temp st) (callees_in tab p (get_vars st))) (fn_body f)
-  | _, _ => None
+      match first_bad (body_ok sg (get_vars st) (get_temp st) (callees_in tab p (get_vars st))) (fn_body f) with
+      | Some s => Statement s
+      | None => if fully_written sg (get_vars st) (get_temp st) p f then Unknown else Unwritten
+      end
+  | _, _ => Unknown
   end.
 
 (** ** Inside trusted functions

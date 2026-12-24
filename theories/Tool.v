@@ -229,6 +229,17 @@ Definition updating (sp: spec) (p: program) : list ident :=
                             && match (prog_defmap p)!(fst x) with Some (Gfun _) => true | _ => false end)
                   (PTree.elements sp)).
 
+(** The trusted functions of the program that return something new inside a structure. The theorems
+  learn where a new resource is from the pointer that is returned, and here there is none. So
+  [report_no_access] and the other two say nothing about these resources. *)
+
+Definition packing (sp: spec) (p: program) : list ident :=
+  map fst (filter (fun x => match sig_result (snd x), sig_out (snd x), (prog_defmap p)!(fst x) with
+                            | ROwned, Some _, Some (Gfun _) => negb (is_in (fst x)
+                                (fold_left (fun t id => PTree.set id tt t) (updating sp p) (PTree.empty unit)))
+                            | _, _, _ => false end)
+                  (PTree.elements sp)).
+
 (** Do any functions without a body, other than [malloc], return new resources? What
   [everything_freed] says is only about [malloc]. *)
 

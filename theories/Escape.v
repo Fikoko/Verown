@@ -726,6 +726,8 @@ Proof.
   destruct (proj1 (origin sp ge L B H m K d f e le E W F) _ _ EX
               (open_flat_map _ _ _ OD _ I) _ _ CV) as (_ & A & _).
   eapply open_not_hidden with (2 := OS _ _ _ SO SR N1); eauto. eapply vars_private; eauto.
+- intros i b o targs0 tres0 cc0 N TY. destruct (eval_arg _ _ _ _ _ _ EV _ _ N) as (aj & ty & v1 & _ & N2 & _ & CV).
+  exists ty. split; [congruence | eapply cast_points; eauto].
 Qed.
 
 Lemma primitive_pending: forall L1 L2 hl' res0,

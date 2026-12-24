@@ -776,7 +776,10 @@ Proof.
   + intros x b0 ty c EX VX. destruct (VS _ _ _ EX) as (Y1 & Y2 & Y3). split; auto. split; auto.
     intros b1 I. exfalso. eapply Y3; eauto.
   + intros. eapply alloc_keeps; eauto.
-- eapply params_fit; eauto. intros id b0 o X. apply undef_temps in X. discriminate.
+- eapply params_fit; eauto.
+  { intros i x t b0 o X Y. destruct (co_types _ _ _ _ _ _ _ WC _ _ _ _ _ _ Y eq_refl) as (t' & Z1 & Z2).
+    simpl in Z1. rewrite (param_type _ _ _ _ X) in Z1. congruence. }
+  intros id b0 o X. apply undef_temps in X. discriminate.
 - intros b0 _ _ x k0 q X. eapply alloc_keeps; eauto.
 - destruct k; try contradiction; repeat split; simpl; auto.
 Qed.

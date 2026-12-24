@@ -96,7 +96,8 @@ not carry over to compiled code.
 - [x] [A first run on real code](docs/canon-c.md): the tests of Canon-C
 - [x] Calls through function pointers
 - [x] Programs that use containers, which own memory through a field
-- [ ] The containers themselves: proof that their code handles the field correctly
+- [x] Proof that most of `vec`, a container that never moves its memory, handles the field correctly
+- [ ] The rest of `vec`, and the containers that grow
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs

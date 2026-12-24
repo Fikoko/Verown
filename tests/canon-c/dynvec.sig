@@ -28,7 +28,7 @@ trust dynvec_Point_len(borrow v)
 trust dynvec_Point_capacity(borrow v)
 trust dynvec_Point_is_empty(borrow v)
 trust dynvec_Point_get(borrow v, untracked, borrow)
-trust dynvec_Point_get_unchecked(untracked, borrow v, untracked)
+trust dynvec_Point_get_unchecked(borrow, borrow v, untracked)
 trust dynvec_Point_set(borrow v, untracked, untracked)
 trust dynvec_Point_data(borrow v) -> borrow v
 trust dynvec_Point_first(borrow v) -> borrow v

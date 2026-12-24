@@ -54,6 +54,9 @@ for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/fi
   run --entry $f tests/cli/fields.v signatures/libc.sig tests/cli/fields.sig
 done
 
+# The code of a container.
+run tests/cli/containers.v signatures/libc.sig tests/cli/containers.sig
+
 # Calls through function pointers.
 for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/pointers.c); do
   run --guess --verbose --entry $f tests/cli/pointers.v signatures/libc.sig

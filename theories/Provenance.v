@@ -227,6 +227,66 @@ Proof.
     exists x, ofs, q, n; split; auto. apply RP. pose proof (sizeof_pos ce ty). lia.
 Qed.
 
+(** The same for each byte: the byte at [x] of [b'] belongs to a pointer to [b]. *)
+
+Definition ptr_at (m: mem) (b' b: block) (x: Z) : Prop :=
+  exists ofs q n, Mem.perm m b' x Cur Readable
+    /\ ZMap.get x (Mem.mem_contents m)!!b' = Fragment (Vptr b ofs) q n.
+
+Lemma ptr_in_at: forall m b' b, ptr_in m b' b <-> exists x, ptr_at m b' b x.
+Proof. intros. unfold ptr_in, ptr_at. split; intros (x & ofs & q & n & A); eauto 6. Qed.
+
+Lemma written_at: forall m1 m2 b1 o vl,
+  Mem.mem_contents m2 = PMap.set b1 (Mem.setN vl o (Mem.mem_contents m1)!!b1) (Mem.mem_contents m1) ->
+  (forall b o, Mem.perm m2 b o Cur Readable -> Mem.perm m1 b o Cur Readable) ->
+  forall b' b x, ptr_at m2 b' b x ->
+  (ptr_at m1 b' b x /\ ~ (b' = b1 /\ o <= x < o + Z.of_nat (length vl)))
+  \/ (b' = b1 /\ exists ofs q n, In (Fragment (Vptr b ofs) q n) vl).
+Proof.
+  intros * C PE b' b x (ofs & q & n & PR & G). rewrite C, PMap.gsspec in G.
+  destruct (peq b' b1).
+- subst. assert (D: {o <= x < o + Z.of_nat (length vl)} + {~ (o <= x < o + Z.of_nat (length vl))}).
+  { destruct (Z_le_dec o x), (Z_lt_dec x (o + Z.of_nat (length vl))); [left | right | right | right]; lia. }
+  destruct D as [R | R].
+  + right. split; auto. exists ofs, q, n. rewrite <- G. apply Mem.setN_in. auto.
+  + left. rewrite Mem.setN_outside in G by lia. split; [exists ofs, q, n; auto | tauto].
+- left. split; [exists ofs, q, n; auto | tauto].
+Qed.
+
+Lemma assign_at: forall ce ty m b1 o bf v m', assign_loc ce ty m b1 o bf v m' ->
+  forall b' b x, ptr_at m' b' b x ->
+  (ptr_at m b' b x /\ ~ (b' = b1 /\ bf = Full
+     /\ Ptrofs.unsigned o <= x < Ptrofs.unsigned o + sizeof ce ty))
+  \/ (b' = b1 /\ brings m ty v b).
+Proof.
+  intros * A b' b x I. pose proof (assign_perm _ _ _ _ _ _ _ _ A) as [PE _].
+  assert (PR: forall b o, Mem.perm m' b o Cur Readable -> Mem.perm m b o Cur Readable)
+    by (intros; apply PE; auto).
+  unfold brings, copied. inv A.
+- rewrite H. apply storev_store in H0.
+  destruct (written_at _ _ _ _ _ (Mem.store_mem_contents _ _ _ _ _ _ H0) PR _ _ _ I)
+    as [[X Y] | (-> & ofs & q & n & X)].
+  + left; split; auto. rewrite encode_val_length, <- size_chunk_conv in Y.
+    rewrite (by_value_size ce _ _ H) in Y. tauto.
+  + right; split; auto. apply encode_ptr in X. eauto.
+- rewrite H.
+  destruct (written_at _ _ _ _ _ (Mem.storebytes_mem_contents _ _ _ _ _ H4) PR _ _ _ I)
+    as [[X Y] | (-> & ofs & q & n & X)].
+  + left; split; auto. apply Mem.loadbytes_length in H3. rewrite H3, Z2Nat.id in Y; [tauto | ].
+    pose proof (sizeof_pos ce ty); lia.
+  + right; split; auto. exists b'0, ofs'; split; auto.
+    unfold Mem.loadbytes in H3.
+    destruct (Mem.range_perm_dec _ _ _ _ _ _) as [RP | ]; inv H3.
+    apply getN_in in X. destruct X as (y & X1 & X2).
+    exists y, ofs, q, n; split; auto. apply RP. pose proof (sizeof_pos ce ty). lia.
+- match goal with X: store_bitfield _ _ _ _ _ _ _ _ _ _ |- _ => inv X end.
+  match goal with X: Mem.storev _ _ _ _ = _ |- _ => apply storev_store in X; rename X into ST end.
+  destruct (written_at _ _ _ _ _ (Mem.store_mem_contents _ _ _ _ _ _ ST) PR _ _ _ I)
+    as [[X Y] | (-> & ofs & q & j & X)].
+  + left; split; auto. intros (_ & Z & _); discriminate.
+  + apply encode_ptr in X. discriminate.
+Qed.
+
 (** ** Operators *)
 
 Lemma cast_ptr: forall v1 t1 t2 m b o,
@@ -308,6 +368,65 @@ Proof.
        repeat match type of H with (if ?x then _ else _) = _ => destruct x end;
        try discriminate; inv H; eauto; fail).
   exfalso. eapply binarith_ptr; [ .. | exact H]; intros; simpl; discriminate.
+Qed.
+
+(** Which operand of an addition or subtraction the pointer comes from. *)
+
+Definition summed {A: Type} (op: binary_operation) (t1 t2: type) (x1 x2 none: A) : A :=
+  match op with
+  | Oadd => match classify_add t1 t2 with
+            | add_case_pi _ _ | add_case_pl _ => x1
+            | add_case_ip _ _ | add_case_lp _ => x2
+            | add_default => none end
+  | Osub => match classify_sub t1 t2 with
+            | sub_case_pi _ _ | sub_case_pl _ => x1
+            | _ => none end
+  | _ => none
+  end.
+
+Lemma summed_ptr: forall {A: Type} (x1 x2 none: A) ce op v1 t1 v2 t2 m b o,
+  sem_binary_operation ce op v1 t1 v2 t2 m = Some (Vptr b o) ->
+  ((exists o1, v1 = Vptr b o1) /\ summed op t1 t2 x1 x2 none = x1)
+  \/ ((exists o2, v2 = Vptr b o2) /\ summed op t1 t2 x1 x2 none = x2).
+Proof.
+  intros * H. destruct (binary_ptr _ _ _ _ _ _ _ _ _ H) as [AD _].
+  destruct op; try discriminate AD; simpl in H |- *.
+- unfold sem_add, sem_add_ptr_int, sem_add_ptr_long in H.
+  destruct (classify_add t1 t2);
+  try (destruct v1, v2; try destruct Archi.ptr64; try discriminate; inv H; eauto; fail).
+  exfalso. eapply binarith_ptr; [ .. | exact H]; intros; simpl; discriminate.
+- unfold sem_sub in H.
+  destruct (classify_sub t1 t2);
+  try (destruct v1, v2; try destruct Archi.ptr64;
+       repeat match type of H with (if ?x then _ else _) = _ => destruct x end;
+       try discriminate; inv H; eauto; fail).
+  exfalso. eapply binarith_ptr; [ .. | exact H]; intros; simpl; discriminate.
+Qed.
+
+(** The types whose values can be pointers. A 64-bit integer can. *)
+
+Definition may_point (ty: type) : bool :=
+  match ty with Tint _ _ _ | Tfloat _ _ => false | _ => true end.
+
+Lemma cast_points: forall v t1 t2 m b o, sem_cast v t1 t2 m = Some (Vptr b o) -> may_point t2 = true.
+Proof.
+  intros * H. destruct t2; auto; exfalso; unfold sem_cast in H; change Archi.ptr64 with true in H;
+  destruct (classify_cast t1 _) eqn:C; destruct v; try discriminate H;
+  repeat match type of H with
+  | match ?x with _ => _ end = _ => destruct x; try discriminate H
+  | option_map _ ?x = _ => destruct x; try discriminate H
+  end;
+  unfold classify_cast in C; change Archi.ptr64 with true in C;
+  destruct t1; try destruct i; try destruct i1; try destruct f; try destruct f0; simpl in C;
+  repeat match type of C with context [if ?x then _ else _] => destruct x end; discriminate.
+Qed.
+
+Lemma load_points: forall ty chunk m b1 o1 b o, access_mode ty = By_value chunk ->
+  Mem.loadv chunk m (Vptr b1 o1) = Some (Vptr b o) -> may_point ty = true.
+Proof.
+  intros * A L. apply loadv_load, Mem.load_type in L.
+  destruct ty; auto; exfalso; simpl in A; [destruct i, s | destruct f]; inv A;
+  simpl in L; first [discriminate L | contradiction L].
 Qed.
 
 (** ** Expressions *)

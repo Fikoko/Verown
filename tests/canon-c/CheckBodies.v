@@ -23,7 +23,7 @@ Local Open Scope clight_scope.
 
 Definition untracked (n: nat) : fsig := mk_fsig (repeat PIgnore n) RNone.
 
-Definition helpers : spec := PTree_Properties.of_list
+Definition helpers : PTree.t entry := PTree.map1 (fun sg => (sg, true)) (PTree_Properties.of_list
   [ (_widget_free,              mk_fsig [PDrop] RNone);
     (_widget_consume,           mk_fsig [PDrop] RNone);
     (_mem_free,                 mk_fsig [PDrop] RNone);
@@ -31,7 +31,7 @@ Definition helpers : spec := PTree_Properties.of_list
     (_contract_default_handler, untracked 5);
     (_fprintf,                  untracked 2);
     (_fflush,                   untracked 1);
-    (_abort,                    untracked 0) ].
+    (_abort,                    untracked 0) ]).
 
 Definition wrappers_table : table := with_helpers trusted helpers.
 
@@ -199,8 +199,8 @@ Proof. vm_compute. reflexivity. Qed.
 (** With a signature for [keep], [leaks_drop] is right, and [keep] is rejected instead.
   [misuses_call] also needs one for the function that it calls. *)
 
-Definition leaks_helpers : spec := PTree_Properties.of_list
-  [ (leaks._keep, mk_fsig [PDrop] RNone); (leaks._peek, untracked 1) ].
+Definition leaks_helpers : PTree.t entry := PTree.map1 (fun sg => (sg, true)) (PTree_Properties.of_list
+  [ (leaks._keep, mk_fsig [PDrop] RNone); (leaks._peek, untracked 1) ]).
 
 Example keep_rejected:
   rejected (with_helpers leaks_trusted leaks_helpers) leaks.prog

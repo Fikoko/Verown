@@ -142,8 +142,22 @@ functions of [`leaks.c`](../tests/canon-c/leaks.c) do not.
 This pass is strict. After a release it lets a function access only its own variables, global
 ones, and the variable that held what was released, as in `free(o->ptr); o->ptr = NULL;`.
 
-The check cannot prove a function that returns a new resource, such as a constructor: that has to be
-a claim, checked by the first checker.
+The check cannot prove a function that returns a pointer to a new resource: that has to be
+a claim, checked by the first checker. It can prove a constructor that returns a structure, but only that it is honest: the
+theorems about memory do not follow the new resource, because no pointer is returned from which its block could be learned.
+
+**Containers.** [`containers.c`](../tests/cli/containers.c) has the functions of a small vector, right and wrong. What they needed:
+
+- *Types.* A number of 32 bits or fewer is never a pointer, and in `items + i` only `items` can be. A 64-bit number can be a
+  pointer in Clight, so `return v->len` is refused.
+- *Emptying a structure field by field.* A function that writes to its argument must not leave an old pointer there. So
+  `writes` follows which bytes of it have been overwritten, and requires all of them when the function returns. After
+  `if (!v) return;` nothing is required, because there is no structure. A call or a loop forgets a part, but not the whole.
+- *Helpers.* Functions that trusted ones call, and that have no signature, are tried with several signatures, in `Trust.v`. The first ones
+  assume nothing about the arguments, so `&local` can be passed.
+
+A function that moves the memory (`update`) is still not covered: `realloc` may return the block that it was given, which is
+not honest.
 
 #### Promises
 

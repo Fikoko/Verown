@@ -225,7 +225,10 @@ let () =
       unproved |> List.map (fun id -> (name id, explain sp cl p id)) |> List.sort compare
       |> List.iter (fun (x, why) ->
           Printf.printf "          %s%s\n" x
-            (match why with Some s -> ", because of: " ^ Show.stmt file.names s | None -> ""))
+            (match why with
+             | Statement s -> ", because of: " ^ Show.stmt file.names s
+             | Unwritten -> ", because the variable that it writes to may keep an old pointer"
+             | Unknown -> ""))
     end;
     (* Whether they use memory correctly inside. *)
     let what = "access a resource only if it is given to them to use, and not after releasing it" in
@@ -247,7 +250,13 @@ let () =
       Printf.printf "Assumed to release what they replace, and to keep the rest in the variable \
                      that they update: %s.\n" (list (List.map name updating));
       print_endline "          Because of them, there is no proof that released memory is never \
-                     accessed. The verdict relies on the signatures"
+                     accessed. The verdict relies on the signatures."
+    end;
+    let packing = packing sp p in
+    if packing <> [] && updating = [] then begin
+      Printf.printf "New memory inside a structure is not followed by the proofs: %s.\n"
+        (list (List.map name packing));
+      print_endline "          That it is never accessed after its release relies on the signatures."
     end in
   (* Whether they do what they promise. Some only do if a function that they are given
      releases its argument: [good] and [bad] are those that they are given in this file. *)

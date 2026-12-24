@@ -427,7 +427,10 @@ Record well_called (fd: fundef) (sg: fsig) (vargs: list val) (m: mem) : Prop := 
       /\ nth_error targs n = Some (Tpointer ty a)
       /\ forall x, Mem.perm m b x Max Nonempty -> 0 <= x < sizeof ge ty;
   co_source: forall n j b o, sig_out sg = Some n -> source (sig_result sg) = Some j ->
-    nth_error vargs j = Some (Vptr b o) -> ~ P b
+    nth_error vargs j = Some (Vptr b o) -> ~ P b;
+  co_types: forall i b o targs tres cc, nth_error vargs i = Some (Vptr b o) ->
+    type_of_fundef fd = Tfunction targs tres cc ->
+    exists ty, nth_error targs i = Some ty /\ may_point ty = true
 }.
 
 (** What the primitive must respect. In short: it keeps no copy of a tracked pointer,
