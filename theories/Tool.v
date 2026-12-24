@@ -7,7 +7,7 @@
 From compcert Require Import Coqlib Maps Errors AST Values Globalenvs Smallstep Ctypes Clight.
 From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Contract Checker Frames Escape Bodies Filling Inside Trust Leaks.
-From Verown Require Promises Renewals Volatile.
+From Verown Require Promises Renewals Plain.
 
 Inductive verdict : Type :=
   | Good
@@ -442,21 +442,22 @@ Qed.
 
 (** ** Making a program from what the parser read
 
-  The tool checks [Volatile.plain p] for the program [p] of the file. The runs of [p] are among its runs. *)
+  The tool checks [Plain.plain p] for the program [p] of the file. Its runs cover those of [p]
+  in which nothing outside the program gives it a pointer to a function of [Plain.left_out]: see [Plain.usual_step]. *)
 
 Definition program_of (types: list composite_definition)
     (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident)
     : option program :=
-  match make_program types defs public main with OK p => Some (Volatile.plain p) | Error _ => None end.
+  match make_program types defs public main with OK p => Some (Plain.plain p) | Error _ => None end.
 
 Theorem program_of_covers: forall types defs public main q,
   program_of types defs public main = Some q ->
   exists p, make_program types defs public main = OK p /\
-    forall s0 t s, initial_state p s0 -> star step2 (globalenv p) s0 t s -> Volatile.proper t ->
-      initial_state q (Volatile.plain_state p s0)
-      /\ exists t', star loose_step (globalenv q) (Volatile.plain_state p s0) t' (Volatile.plain_state p s).
+    forall s0 t s, initial_state p s0 -> star (Plain.usual_step p) (globalenv p) s0 t s ->
+      initial_state q (Plain.plain_state p s0)
+      /\ exists t', star loose_step (globalenv q) (Plain.plain_state p s0) t' (Plain.plain_state p s).
 Proof.
   unfold program_of; intros types defs public main q Q.
   destruct (make_program types defs public main) as [p | ]; inv Q. exists p. split; auto.
-  intros. eapply Volatile.plain_covers; eauto.
+  intros. eapply Plain.plain_covers; eauto.
 Qed.

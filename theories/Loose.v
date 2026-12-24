@@ -14,7 +14,7 @@
   points to, at any offset. It never is a pointer to another block.
 
   There is one more kind of expression with a value here: [outside], for what is read from a [volatile] variable. It only
-  occurs in programs that [Volatile] has rewritten.
+  occurs in programs that [Plain] has rewritten.
 
   All other steps are CompCert's own. [loose_step] replaces the expressions that have no
   meaning by constants, or by an operand that is moved to another offset, and then takes a step of [Clight.step2]. The runs of CompCert's
@@ -78,7 +78,7 @@ Definition constant (v: val) (ty: type) : option expr :=
 (** ** Values from outside
 
   A [volatile] variable can be changed by something outside the program, so reading it gives any number, or the
-  address of a global variable, that fits its type. [Volatile] rewrites the program so that all these reads are
+  address of a global variable, that fits its type. [Plain] rewrites the program so that all these reads are
   explicit. For the value it writes an expression that has no meaning in CompCert's semantics: a load from [0]. *)
 
 Definition outside (ty0 ty: type) : expr := Ederef (Econst_long Int64.zero ty0) ty.

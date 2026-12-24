@@ -378,6 +378,10 @@ let () =
   if relied_on <> [] then
     Printf.printf "Trusted signatures: %s.\n" (list relied_on);
   if relied_on <> [] then (print_bodies (); print_promises ());
+  let left_out = left_out file.defs file.public entry in
+  if left_out <> [] then
+    Printf.printf "Assumed not to be called through a pointer, because the program never takes their address: %s.\n"
+      (list (List.map name left_out));
   if skipped <> [] then
     Printf.printf "Not examined: %d functions without a signature%s\n" (List.length skipped)
       (if o.verbose then ": " ^ String.concat ", " (List.sort compare (List.map name skipped)) ^ "."

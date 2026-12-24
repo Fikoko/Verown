@@ -119,6 +119,10 @@ run $w tests/cli/volatiles.sig
 run --functions-only --guess --verbose $w signatures/stdarg.sig
 run --entry use_keep $w tests/cli/volatiles-trust.sig
 
+# Calls through pointers of the type of [free], when its address is not taken and when it is.
+run --guess --verbose tests/cli/named.v signatures/libc.sig
+run --guess --verbose tests/cli/taken.v signatures/libc.sig
+
 # Input that cannot be checked.
 t=build/bad-input; rm -rf $t; mkdir -p $t
 good=tests/cli/reasons.v

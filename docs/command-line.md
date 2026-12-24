@@ -215,14 +215,22 @@ looks at **every** function with that type:
   releases its argument, then the argument may not be used after the call.
 
 This is simple and safe, but strict. A function that is never used as a callback counts as well, if its
-type fits. And a function that is only trusted, or has no body, is a reason to reject:
+type fits.
+
+**Functions without a body**, such as `free`, cannot have a claim. If the program only calls them by name, and never takes their
+address, then no pointer to them is around. So the tool leaves them out, and says which:
+
+```
+Assumed not to be called through a pointer, because the program never takes their address: free.
+```
+
+This is an assumption: it would be wrong if a library gave the program such a pointer. If the program does take the address, as in
+`void (*f)(void *) = free;`, or passes `free` to a function, then no call through a pointer of this type is accepted, and neither is one that could
+reach a trusted function with a body:
 
 ```
 a call through a pointer could reach `free`, which has the same type and no claim
 ```
-
-This always happens for pointers of type `void (*)(void *)`: `free` has this type, and so has a builtin that
-`clightgen` declares in every file.
 
 The whole program has to be in the file. A callback that is defined elsewhere is not considered, and if no
 function has the type, the tool takes it that there is no such call.
@@ -486,6 +494,7 @@ about whole programs, and says nothing about functions on their own.
 | The reader of signature files, and the printer | Trusted |
 | `clightgen`, and the C preprocessor | Trusted |
 | Signatures marked `trust` | Trusted |
+| That no library gives the program a pointer to a function without a body whose address the program never takes | Trusted. The tool lists these functions if it matters |
 | That these functions keep no copies of tracked pointers, and release only what their signatures say | Proved for those that the tool says are proved, trusted for the others |
 | That these functions do not access a resource after releasing it, or one not given to them to use | The same |
 | That these functions release their `drop` parameters, and return the pointer that they promise | The same. This matters only for leaks |

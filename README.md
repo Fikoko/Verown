@@ -7,7 +7,7 @@ proved correct, in the [Rocq](https://rocq-prover.org/) proof assistant.
 
 > **Status: early research.** There is a first checker, proved sound in Rocq, and a
 > [command-line tool](docs/command-line.md) made from it. But it handles only a small part of C: functions,
-> loops included, that keep tracked pointers in local variables. It accepts 42 of the 58 test programs of
+> loops included, that keep tracked pointers in local variables. It accepts 44 of the 58 test programs of
 > Canon-C that it was [tried on](docs/canon-c.md), and says why it rejects the others.
 
 ## The problem
@@ -113,6 +113,7 @@ not carry over to compiled code.
 - [x] Proof that no leak is missed in functions that get a container
 - [x] `switch`, in checked and in trusted functions
 - [x] `volatile` variables, and compiler builtins that compute with numbers
+- [x] Calls through function pointers in programs that call functions like `free` by name only
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs
@@ -125,7 +126,7 @@ This is expected to take years, not months.
 |---|---|
 | [`Ownership.v`](theories/Ownership.v) | The discipline as a monitor on ownership events, with proofs that an accepted sequence has no use after move, double drop or dead borrow |
 | [`Loose.v`](theories/Loose.v) | The runs that the theorems are about: those of CompCert's semantics, and those that go on after an operation on addresses that it gives no meaning |
-| [`Volatile.v`](theories/Volatile.v) | Rewrites accesses to `volatile` variables as ordinary statements, with the proof that this covers all runs of the program |
+| [`Plain.v`](theories/Plain.v) | Rewrites a program before it is checked: accesses to `volatile` variables, and the types of functions that are only called by name. With the proof that this covers the runs of the program |
 | [`ClightMonitor.v`](theories/ClightMonitor.v) | The monitor attached to Clight executions, proofs that it only observes them, and the statement of the soundness theorem |
 | [`Simulation.v`](theories/Simulation.v) | Abstract ghost states, and the proof that what succeeds on them succeeds on the real ones |
 | [`Invariant.v`](theories/Invariant.v) | Loop invariants: a check that is proved sound, and an unverified search |

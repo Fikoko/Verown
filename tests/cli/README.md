@@ -23,13 +23,14 @@ Run them with `make test`.
 | `helpers.c` | Functions of a program that get a container from their caller, right and wrong, whose claims are checked |
 | `addresses.c` | Programs that compute a number from an address and turn it back into a pointer, to align it or to mark it |
 | `switches.c` | Functions with `switch`, right and wrong |
+| `named.c` | Calls through pointers that have the type of `free`. `taken.v` is the same program, but it takes the address of `free` |
 | `volatiles.c` | `volatile` variables and compiler builtins, used well and badly |
 | `unfreed.c` | Functions that release everything, and functions that leak |
 | `*.sig` | Signatures, some of them wrong on purpose |
 | `verdicts.sh` | Runs the tool on the tests here and in `../canon-c`, and on invalid input |
 | `verdicts.txt` | What it must print. After an intended change, copy `build/verdicts.txt` over it |
 
-`syntax.v`, `reasons.v`, `unfreed.v`, `reads.v`, `pointers.v`, `paths.v`, `fields.v`, `containers.v`, `growing.v`, `lengths.v`, `copies.v`, `detached.v`, `renewing.v`, `extending.v`, `comparing.v`, `filling.v`, `helpers.v`, `addresses.v`, `switches.v` and `volatiles.v` were generated with CompCert 3.18's `clightgen` for x86_64 Linux:
+`syntax.v`, `reasons.v`, `unfreed.v`, `reads.v`, `pointers.v`, `paths.v`, `fields.v`, `containers.v`, `growing.v`, `lengths.v`, `copies.v`, `detached.v`, `renewing.v`, `extending.v`, `comparing.v`, `filling.v`, `helpers.v`, `addresses.v`, `switches.v`, `volatiles.v`, `named.v` and `taken.v` were generated with CompCert 3.18's `clightgen` for x86_64 Linux:
 
 ```bash
 clightgen -fstruct-passing -fall -o syntax.v syntax.c
@@ -70,4 +71,6 @@ clightgen -fstruct-passing -o helpers.v helpers.c
 clightgen -fstruct-passing -o addresses.v addresses.c
 clightgen -fstruct-passing -o switches.v switches.c
 clightgen -fstruct-passing -o volatiles.v volatiles.c
+clightgen -fstruct-passing -o named.v named.c
+clightgen -fstruct-passing -DTAKEN -o taken.v named.c
 ```

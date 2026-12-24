@@ -1,29 +1,40 @@
-(** * Reading and writing volatile variables
+(** * What the checker sees of a program
+
+  The checker does not look at the program [p] of a file, but at [plain p], where two things are written in another way.
+  Everything that is proved about [plain p] holds for its runs, and the theorem [plain_covers] says that these cover the
+  runs of [p].
+
+  ** Volatile variables
 
   CompCert turns an access to a [volatile] variable into a call of a builtin. What it does depends on the variable: one
   that is declared [volatile] can be changed by something outside the program, so a read of it gives any number, or the
   address of a public global variable, and a write to it is not seen again. For any other variable these are an ordinary
-  read and write.
-
-  The checker does not know these builtins. [plain p] is [p] with each of them replaced by ordinary statements:
+  read and write. So [plain p] has ordinary statements instead:
 
 <<
     t = <read x>;       becomes    if (?) t = x; else t = ?;
     <write x>(v);       becomes    if (?) x = v;
 >>
 
-  where [?] is any value from outside, as [Loose] explains. The checker sees [plain p], and everything that is proved
-  about it holds for its runs. The theorem [plain_covers] says that this covers [p]: each run of CompCert's
-  semantics of [p] is also a run of [plain p], through the same memory. Both ways of each [if] can be taken from every
+  where [?] is any value from outside, as [Loose] explains. Both ways of each [if] can be taken from every
   state that reaches it, so an access that [p] tries to make, and that would stop it, is tried in [plain p] as well.
+  Any other builtin stays, and the checker rejects the functions that use it.
 
-  Any other builtin stays, and the checker rejects the functions that use it. *)
+  ** Functions that are only called by name
+
+  A call through a pointer can reach every function that has the type of the pointer. For a function without a body, such as
+  [free], the checker cannot say what such a call does. But most programs never take the address of [free]: they only call
+  it by its name. No pointer to it is around then, unless something outside the program provides one. [plain p]
+  gives these functions a type of their own, both where they are declared and where they are called. So the checker sees
+  that no pointer of the program has their type.
+
+  That nothing outside the program provides such a pointer is an assumption. It is part of [usual_step]. *)
 
 From compcert Require Import Coqlib Maps AST Integers Values Memory Globalenvs Events.
 From compcert Require Import Smallstep Linking Ctypes Cop Clight.
-From Verown Require Import Loose Provenance Bodies.
+From Verown Require Import Loose Checker Provenance Bodies.
 
-(** ** The program without them *)
+(** ** Volatile accesses *)
 
 (** What the pointer [a] points to. *)
 
@@ -65,40 +76,166 @@ Definition plain_builtin (open: bool) (o: option ident) (ef: external_function) 
   | _, _, _, _ => Sbuiltin o ef tys al
   end.
 
-Fixpoint plain_stmt (open: bool) (s: statement) : statement :=
+(** ** Functions that are only called by name *)
+
+(** The variables and functions that an expression mentions. *)
+
+Fixpoint mentions (a: expr) : list ident :=
+  match a with
+  | Evar x _ => x :: nil
+  | Ederef a _ | Eaddrof a _ | Eunop _ a _ | Ecast a _ | Efield a _ _ => mentions a
+  | Ebinop _ a b _ => mentions a ++ mentions b
+  | _ => nil
+  end.
+
+(** Those that a statement mentions, except for a function that it calls by name. *)
+
+Fixpoint takes (s: statement) : list ident :=
   match s with
-  | Sbuiltin o ef tys al => plain_builtin open o ef tys al
-  | Ssequence s1 s2 => Ssequence (plain_stmt open s1) (plain_stmt open s2)
-  | Sifthenelse a s1 s2 => Sifthenelse a (plain_stmt open s1) (plain_stmt open s2)
-  | Sloop s1 s2 => Sloop (plain_stmt open s1) (plain_stmt open s2)
-  | Sswitch a sl => Sswitch a (plain_cases open sl)
-  | Slabel l s => Slabel l (plain_stmt open s)
+  | Sassign a b => mentions a ++ mentions b
+  | Sset _ a | Sreturn (Some a) => mentions a
+  | Scall _ a al =>
+      match a with Evar _ (Tfunction _ _ _) => nil | _ => mentions a end ++ flat_map mentions al
+  | Sbuiltin _ _ _ al => flat_map mentions al
+  | Ssequence s1 s2 | Sloop s1 s2 => takes s1 ++ takes s2
+  | Sifthenelse a s1 s2 => mentions a ++ takes s1 ++ takes s2
+  | Sswitch a sl => mentions a ++ takes_cases sl
+  | Slabel _ s => takes s
+  | _ => nil
+  end
+with takes_cases (sl: labeled_statements) : list ident :=
+  match sl with LSnil => nil | LScons _ s sl => takes s ++ takes_cases sl end.
+
+Definition defs_t : Type := list (ident * globdef fundef type).
+
+Definition address_taken (defs: defs_t) (main: ident) : PTree.t unit :=
+  let l := main :: flat_map (fun d => match snd d with
+    | Gfun (Internal f) => takes (fn_body f)
+    | Gfun (External _ _ _ _) => nil
+    | Gvar v => flat_map (fun i => match i with Init_addrof x _ => x :: nil | _ => nil end) (gvar_init v)
+    end) defs in
+  fold_left (fun t x => PTree.set x tt t) l (PTree.empty _).
+
+(** The functions without a body whose address is not taken. *)
+
+Definition only_named (defs: defs_t) (main: ident) : list external_function :=
+  let taken := address_taken defs main in
+  let externals := fun (want: bool) => flat_map (fun d => match snd d with
+    | Gfun (External ef _ _ _) =>
+        if Bool.eqb want (match taken!(fst d) with Some _ => true | None => false end) then ef :: nil else nil
+    | _ => nil end) defs in
+  let other := externals true in
+  filter (fun ef => negb (proj_sumbool (in_dec external_function_eq ef other))) (externals false).
+
+Definition is_in (l: list external_function) (fd: fundef) : bool :=
+  match fd with External ef _ _ _ => proj_sumbool (in_dec external_function_eq ef l) | Internal _ => false end.
+
+(** A type that no pointer in C has: a function without a prototype that returns a structure. [clightgen] never writes both. *)
+
+Definition mark_cc (cc: calling_convention) : calling_convention :=
+  {| cc_vararg := cc_vararg cc; cc_unproto := true; cc_structret := true |}.
+
+Definition mark (ty: type) : type :=
+  match ty with Tfunction tys t cc => Tfunction tys t (mark_cc cc) | _ => ty end.
+
+(** ** The program that the checker sees *)
+
+(** What to know about the program: its public names, the functions that get a type of their own, and all definitions. *)
+
+Record facts : Type := mk_facts {
+  publics : list ident;
+  named : list external_function;
+  definitions : PTree.t (globdef fundef type)
+}.
+
+Definition facts_of (defs: defs_t) (public: list ident) (main: ident) : facts :=
+  let dm := PTree_Properties.of_list defs in
+  let l := only_named defs main in
+  let main_named := match dm!main with Some (Gfun fd) => is_in l fd | _ => false end in
+  mk_facts public (if main_named then nil else l) dm.
+
+Lemma main_not_named: forall defs public main fd, (PTree_Properties.of_list defs)!main = Some (Gfun fd) ->
+  is_in (named (facts_of defs public main)) fd = false.
+Proof.
+  intros * D. unfold facts_of. cbv zeta. cbn [named]. rewrite D.
+  destruct (is_in (only_named defs main) fd) eqn:IN; [destruct fd; reflexivity | auto].
+Qed.
+
+(** What to know about a function: whether no variable has the name of a public one, and the names of its variables. *)
+
+Record scope : Type := mk_scope { open : bool; vars : list ident }.
+
+Definition plain_callee (w: facts) (c: scope) (a: expr) : expr :=
+  match a with
+  | Evar x (Tfunction _ _ _ as ty) =>
+      match (definitions w)!x with
+      | Some (Gfun fd) => if is_in (named w) fd && negb (proj_sumbool (in_dec ident_eq x (vars c))) then Evar x (mark ty) else a
+      | _ => a
+      end
+  | _ => a
+  end.
+
+Fixpoint plain_stmt (w: facts) (c: scope) (s: statement) : statement :=
+  match s with
+  | Scall o a al => Scall o (plain_callee w c a) al
+  | Sbuiltin o ef tys al => plain_builtin (open c) o ef tys al
+  | Ssequence s1 s2 => Ssequence (plain_stmt w c s1) (plain_stmt w c s2)
+  | Sifthenelse a s1 s2 => Sifthenelse a (plain_stmt w c s1) (plain_stmt w c s2)
+  | Sloop s1 s2 => Sloop (plain_stmt w c s1) (plain_stmt w c s2)
+  | Sswitch a sl => Sswitch a (plain_cases w c sl)
+  | Slabel l s => Slabel l (plain_stmt w c s)
   | _ => s
   end
-with plain_cases (open: bool) (sl: labeled_statements) : labeled_statements :=
+with plain_cases (w: facts) (c: scope) (sl: labeled_statements) : labeled_statements :=
   match sl with
   | LSnil => LSnil
-  | LScons n s sl => LScons n (plain_stmt open s) (plain_cases open sl)
+  | LScons n s sl => LScons n (plain_stmt w c s) (plain_cases w c sl)
   end.
 
-Definition opens (public: list ident) (f: function) : bool :=
-  forallb (fun v => negb (proj_sumbool (in_dec ident_eq (fst v) public))) (fn_vars f).
+Definition scope_of (w: facts) (f: function) : scope :=
+  mk_scope (forallb (fun v => negb (proj_sumbool (in_dec ident_eq (fst v) (publics w)))) (fn_vars f))
+    (var_names (fn_vars f)).
 
-Definition plain_function (public: list ident) (f: function) : function :=
+Definition plain_function (w: facts) (f: function) : function :=
   {| fn_return := fn_return f; fn_callconv := fn_callconv f; fn_params := fn_params f;
      fn_vars := fn_vars f; fn_temps := fn_temps f;
-     fn_body := plain_stmt (opens public f) (fn_body f) |}.
+     fn_body := plain_stmt w (scope_of w f) (fn_body f) |}.
 
-Definition plain_fundef (public: list ident) (fd: fundef) : fundef :=
+Definition plain_fundef (w: facts) (fd: fundef) : fundef :=
   match fd with
-  | Internal f => Internal (plain_function public f)
-  | External ef tys ty cc => External ef tys ty cc
+  | Internal f => Internal (plain_function w f)
+  | External ef tys ty cc => External ef tys ty (if is_in (named w) fd then mark_cc cc else cc)
   end.
 
+Definition facts_in (p: program) : facts := facts_of (prog_defs p) (prog_public p) (prog_main p).
+
 Definition plain (p: program) : program :=
-  {| prog_defs := map (transform_program_globdef (plain_fundef (prog_public p))) (prog_defs p);
+  let w := facts_in p in
+  {| prog_defs := map (transform_program_globdef (plain_fundef w)) (prog_defs p);
      prog_public := prog_public p; prog_main := prog_main p; prog_types := prog_types p;
      prog_comp_env := prog_comp_env p; prog_comp_env_eq := prog_comp_env_eq p |}.
+
+(** For the messages of the tool: the functions with a type of their own that a pointer in a call would otherwise fit. *)
+
+Fixpoint pointer_calls (s: statement) : list type :=
+  match s with
+  | Scall _ a _ => match Checker.through a with Some ty => ty :: nil | None => nil end
+  | Ssequence s1 s2 | Sloop s1 s2 | Sifthenelse _ s1 s2 => pointer_calls s1 ++ pointer_calls s2
+  | Sswitch _ sl => pointer_calls_in sl
+  | Slabel _ s => pointer_calls s
+  | _ => nil
+  end
+with pointer_calls_in (sl: labeled_statements) : list type :=
+  match sl with LSnil => nil | LScons _ s sl => pointer_calls s ++ pointer_calls_in sl end.
+
+Definition left_out (defs: defs_t) (public: list ident) (main: ident) : list ident :=
+  let w := facts_of defs public main in
+  let tys := flat_map (fun d => match snd d with Gfun (Internal f) => pointer_calls (fn_body f) | _ => nil end) defs in
+  flat_map (fun d => match snd d with
+    | Gfun fd => if is_in (named w) fd && proj_sumbool (in_dec type_eq (type_of_fundef fd) tys) then fst d :: nil else nil
+    | _ => nil end) defs.
+
+(** ** The runs that are covered *)
 
 (** A [volatile] variable of type [bool] is read as 0 or 1. C gives no meaning to a program that reads another
   value there. *)
@@ -111,6 +248,20 @@ Definition proper_event (ev: event) : Prop :=
 
 Definition proper (t: trace) : Prop := Forall proper_event t.
 
+(** A call reaches a function that is only called by name if it names it. *)
+
+Definition by_name (p: program) (s s': state) : Prop :=
+  match s, s' with
+  | State _ (Scall _ a _) _ e _ _, Callstate fd _ _ _ =>
+      is_in (named (facts_in p)) fd = true -> exists x tys ty cc, a = Evar x (Tfunction tys ty cc) /\ e!x = None
+  | _, _ => True
+  end.
+
+(** A step of CompCert's semantics for which both hold. *)
+
+Definition usual_step (p: program) (ge: genv) (s: state) (t: trace) (s': state) : Prop :=
+  step2 ge s t s' /\ proper t /\ by_name p s s'.
+
 (** ** Its states *)
 
 Section PLAIN.
@@ -119,33 +270,36 @@ Variable p: program.
 
 Local Notation ge := (globalenv p).
 Local Notation tge := (globalenv (plain p)).
-Local Notation open := (opens (prog_public p)).
-Local Notation fn := (plain_function (prog_public p)).
-Local Notation fdef := (plain_fundef (prog_public p)).
+Local Notation w := (facts_in p).
+Local Notation scope_of := (scope_of w).
+Local Notation fn := (plain_function w).
+Local Notation fdef := (plain_fundef w).
 
-Fixpoint plain_cont (o: bool) (k: cont) : cont :=
+Definition nowhere : scope := mk_scope true nil.
+
+Fixpoint plain_cont (o: scope) (k: cont) : cont :=
   match k with
   | Kstop => Kstop
-  | Kseq s k => Kseq (plain_stmt o s) (plain_cont o k)
-  | Kloop1 s1 s2 k => Kloop1 (plain_stmt o s1) (plain_stmt o s2) (plain_cont o k)
-  | Kloop2 s1 s2 k => Kloop2 (plain_stmt o s1) (plain_stmt o s2) (plain_cont o k)
+  | Kseq s k => Kseq (plain_stmt w o s) (plain_cont o k)
+  | Kloop1 s1 s2 k => Kloop1 (plain_stmt w o s1) (plain_stmt w o s2) (plain_cont o k)
+  | Kloop2 s1 s2 k => Kloop2 (plain_stmt w o s1) (plain_stmt w o s2) (plain_cont o k)
   | Kswitch k => Kswitch (plain_cont o k)
-  | Kcall x f e le k => Kcall x (fn f) e le (plain_cont (open f) k)
+  | Kcall x f e le k => Kcall x (fn f) e le (plain_cont (scope_of f) k)
   end.
 
 (** The memory and the variables stay the same. *)
 
 Definition plain_state (s: state) : state :=
   match s with
-  | State f s k e le m => State (fn f) (plain_stmt (open f) s) (plain_cont (open f) k) e le m
-  | Callstate fd vl k m => Callstate (fdef fd) vl (plain_cont true k) m
-  | Returnstate v k m => Returnstate v (plain_cont true k) m
+  | State f s k e le m => State (fn f) (plain_stmt w (scope_of f) s) (plain_cont (scope_of f) k) e le m
+  | Callstate fd vl k m => Callstate (fdef fd) vl (plain_cont nowhere k) m
+  | Returnstate v k m => Returnstate v (plain_cont nowhere k) m
   end.
 
 (** Variables of functions that are running are those that the functions declare. *)
 
 Definition declared (f: function) (e: env) : Prop :=
-  forall x, e!x <> None -> In x (var_names (fn_vars f)).
+  forall x, e!x = None <-> ~ In x (var_names (fn_vars f)).
 
 Fixpoint declares (k: cont) : Prop :=
   match k with
@@ -189,8 +343,8 @@ Proof. intros * A. inv A; [eapply assign_loc_value | eapply assign_loc_copy | ea
 Lemma same_free: forall e, blocks_of_env tge e = blocks_of_env ge e.
 Proof. reflexivity. Qed.
 
-Lemma plain_type: forall fd, type_of_fundef (fdef fd) = type_of_fundef fd.
-Proof. destruct fd; reflexivity. Qed.
+Lemma plain_type: forall fd, type_of_fundef (fdef fd) = if is_in (named w) fd then mark (type_of_fundef fd) else type_of_fundef fd.
+Proof. destruct fd as [f | ef tys ty cc]; [reflexivity | ]. simpl. destruct (in_dec _ _ _); reflexivity. Qed.
 
 Lemma plain_call_cont: forall k o o', plain_cont o (call_cont k) = plain_cont o' (call_cont k).
 Proof. induction k; simpl; auto. Qed.
@@ -210,15 +364,15 @@ Proof. induction k; simpl; auto. Qed.
 Lemma call_declares: forall k, declares k -> declares (call_cont k).
 Proof. induction k; simpl; auto. Qed.
 
-Lemma plain_seq: forall o sl, plain_stmt o (seq_of_labeled_statement sl) = seq_of_labeled_statement (plain_cases o sl).
+Lemma plain_seq: forall o sl, plain_stmt w o (seq_of_labeled_statement sl) = seq_of_labeled_statement (plain_cases w o sl).
 Proof. induction sl; simpl; congruence. Qed.
 
-Lemma plain_select: forall o n sl, plain_cases o (select_switch n sl) = select_switch n (plain_cases o sl).
+Lemma plain_select: forall o n sl, plain_cases w o (select_switch n sl) = select_switch n (plain_cases w o sl).
 Proof.
   intros o n sl. unfold select_switch.
-  assert (D: plain_cases o (select_switch_default sl) = select_switch_default (plain_cases o sl)).
+  assert (D: plain_cases w o (select_switch_default sl) = select_switch_default (plain_cases w o sl)).
   { induction sl as [ | [k | ] s sl IH]; simpl; auto. }
-  assert (C: select_switch_case n (plain_cases o sl) = option_map (plain_cases o) (select_switch_case n sl)).
+  assert (C: select_switch_case n (plain_cases w o sl) = option_map (plain_cases w o) (select_switch_case n sl)).
   { clear D. induction sl as [ | [k | ] s sl IH]; [reflexivity | | exact IH]. cbn. destruct (zeq k n); [reflexivity | exact IH]. }
   rewrite C. destruct (select_switch_case n sl); simpl; auto.
 Qed.
@@ -229,13 +383,13 @@ Proof.
   repeat match goal with |- context [match ?x with _ => _ end] => destruct x; try reflexivity end.
 Qed.
 
-Definition moved (o: bool) (x: option (statement * cont)) : option (statement * cont) :=
-  match x with Some (s, k) => Some (plain_stmt o s, plain_cont o k) | None => None end.
+Definition moved (o: scope) (x: option (statement * cont)) : option (statement * cont) :=
+  match x with Some (s, k) => Some (plain_stmt w o s, plain_cont o k) | None => None end.
 
 Lemma plain_label: forall o l s k,
-  find_label l (plain_stmt o s) (plain_cont o k) = moved o (find_label l s k)
+  find_label l (plain_stmt w o s) (plain_cont o k) = moved o (find_label l s k)
 with plain_label_cases: forall o l sl k,
-  find_label_ls l (plain_cases o sl) (plain_cont o k) = moved o (find_label_ls l sl k).
+  find_label_ls l (plain_cases w o sl) (plain_cont o k) = moved o (find_label_ls l sl k).
 Proof.
 - intros o l. induction s; intros k; simpl; auto.
   + apply plain_builtin_label.
@@ -294,7 +448,7 @@ Proof.
 Qed.
 
 Lemma volatile_value: forall f ty chunk ev v, declared f e ->
-  access_mode ty = By_value chunk -> open f || negb (proj_sumbool (chunk_eq chunk Mptr)) = true ->
+  access_mode ty = By_value chunk -> open (scope_of f) || negb (proj_sumbool (chunk_eq chunk Mptr)) = true ->
   eventval_match ge ev (type_of_chunk chunk) v ->
   (forall n, chunk = Mbool -> v = Vint n -> Int.zero_ext 8 n = Int.zero \/ Int.zero_ext 8 n = Int.one) ->
   exists c, reads tge e le m (unknown ty) c /\ Clight.eval_expr tge e le m c (Val.load_result chunk v).
@@ -313,9 +467,9 @@ Proof.
     apply orb_true_iff in O. destruct O as [O | O]; [ | discriminate O].
     apply (any_address ty id); [exact A | | exact H2].
     destruct (e!id) eqn:E; auto. exfalso.
-    assert (I: In id (var_names (fn_vars f))) by (apply D; congruence).
+    assert (I: In id (var_names (fn_vars f))) by (destruct (in_dec ident_eq id (var_names (fn_vars f))) as [I | I]; [exact I | apply D in I; congruence]).
     unfold var_names in I. apply in_map_iff in I. destruct I as (x & <- & I).
-    unfold opens in O. rewrite forallb_forall in O. specialize (O _ I).
+    unfold scope_of in O. cbn [open] in O. rewrite forallb_forall in O. specialize (O _ I).
     unfold proj_sumbool in O. match type of O with context [in_dec ?a ?b ?c] => destruct (in_dec a b c) as [Y | Y] end; [discriminate O | ]. apply Y.
     simpl in H0. unfold Genv.public_symbol in H0. destruct (Genv.find_symbol _ _); [ | discriminate].
     apply proj_sumbool_true in H0. rewrite Genv.globalenv_public in H0. exact H0.
@@ -357,7 +511,7 @@ Qed.
 Lemma builtin_step: forall f x ef tys al k e le m vl t v m', declared f e ->
   Clight.eval_exprlist ge e le m al tys vl -> external_call ef ge vl m t v m' -> proper t ->
   exists t', star loose_step tge
-    (State (fn f) (plain_builtin (open f) x ef tys al) k e le m) t'
+    (State (fn f) (plain_builtin (open (scope_of f)) x ef tys al) k e le m) t'
     (State (fn f) Sskip k e (set_opttemp x v le) m').
 Proof.
   intros * D EV EC PR.
@@ -401,36 +555,75 @@ Proof.
     * eapply assign_loc_value; eauto.
 Qed.
 
+(** What a function name in a call refers to. *)
+
+Lemma name_found: forall e le m x tys ty cc vf fd, e!x = None ->
+  Clight.eval_expr ge e le m (Evar x (Tfunction tys ty cc)) vf -> Genv.find_funct ge vf = Some fd ->
+  (definitions w)!x = Some (Gfun fd).
+Proof.
+  intros * N EV FF. inv EV. match goal with X: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end; [congruence | ].
+  match goal with X: deref_loc _ _ _ _ _ _ |- _ => inv X end; try discriminate.
+  simpl in FF. rewrite dec_eq_true in FF.
+  change ((prog_defmap (program_of_program p))!x = Some (Gfun fd)).
+  apply Genv.find_def_symbol. exists loc; split; auto. apply Genv.find_funct_ptr_iff; auto.
+Qed.
+
+Lemma call_step: forall f a e le m vf fd tys ty cc, declared f e ->
+  classify_fun (typeof a) = fun_case_f tys ty cc -> Clight.eval_expr ge e le m a vf ->
+  Genv.find_funct ge vf = Some fd -> type_of_fundef fd = Tfunction tys ty cc ->
+  (is_in (named w) fd = true -> exists x tys ty cc, a = Evar x (Tfunction tys ty cc) /\ e!x = None) ->
+  exists cc', classify_fun (typeof (plain_callee w (scope_of f) a)) = fun_case_f tys ty cc'
+    /\ Clight.eval_expr tge e le m (plain_callee w (scope_of f) a) vf
+    /\ type_of_fundef (fdef fd) = Tfunction tys ty cc'.
+Proof.
+  intros * D CF EV FF TF BN. rewrite plain_type, TF.
+  destruct (is_in (named w) fd) eqn:IN.
+- destruct (BN eq_refl) as (x & tys1 & ty1 & cc1 & -> & N). simpl in CF. inv CF.
+  unfold plain_callee. rewrite (name_found _ _ _ _ _ _ _ _ _ N EV FF), IN.
+  destruct (in_dec ident_eq x (Plain.vars (scope_of f))) as [I | I]; [exfalso; apply (proj1 (D x)) in N; exact (N I) | ].
+  exists (mark_cc cc). split; [reflexivity | ]. split; [ | reflexivity].
+  apply (proj1 (same_eval _ _ _)) in EV. inv EV.
+  match goal with X: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end; [congruence | ].
+  match goal with X: deref_loc _ _ _ _ _ _ |- _ => inv X end; try discriminate.
+  eapply Clight.eval_Elvalue; [apply eval_Evar_global; eassumption | apply deref_loc_reference; reflexivity].
+- exists cc. assert (X: plain_callee w (scope_of f) a = a).
+  { destruct a; try reflexivity. destruct t; try reflexivity. unfold plain_callee.
+    destruct (in_dec ident_eq i (Plain.vars (scope_of f))) as [I | I]; [destruct ((definitions w)!i) as [[fd1 | ] | ]; try reflexivity;
+      rewrite andb_false_r; reflexivity | ].
+    rewrite (name_found _ _ _ _ _ _ _ _ _ (proj2 (D i) I) EV FF), IN. reflexivity. }
+  rewrite X. split; auto. split; auto. apply same_eval; auto.
+Qed.
+
 Lemma entered: forall f vl m e le m', function_entry2 ge f vl m e le m' ->
   declared f e /\ function_entry2 tge (fn f) vl m e le m'.
 Proof.
   intros * E. inv E. split.
-- intros x X. match goal with A: alloc_variables _ _ _ _ _ _ |- _ => pose proof (alloc_names _ _ _ _ _ _ A x) as Y end.
-  destruct (in_dec ident_eq x (var_names (fn_vars f))) as [I | I]; auto.
-  exfalso. apply X, Y. split; auto.
+- intros x. match goal with A: alloc_variables _ _ _ _ _ _ |- _ => rewrite (alloc_names _ _ _ _ _ _ A x) end.
+  split; [tauto | auto].
 - constructor; auto. apply same_alloc; auto.
 Qed.
 
-Theorem plain_step: forall s t s', step2 ge s t s' -> fine s -> proper t ->
+Theorem plain_step: forall s t s', step2 ge s t s' -> fine s -> proper t -> by_name p s s' ->
   fine s' /\ exists t', star loose_step tge (plain_state s) t' (plain_state s').
 Proof.
   assert (ONE: forall s t s', step2 tge s t s' -> exists t', star loose_step tge s t' s').
   { intros. exists t. apply star_one, step2_loose; auto. }
-  unfold step2. intros s t s' ST. inv ST; intros G PR; simpl in G;
+  unfold step2. intros s t s' ST. inv ST; intros G PR BN; simpl in G;
   repeat match goal with X: _ /\ _ |- _ => destruct X end;
   match goal with X: external_call ?ef _ _ _ _ _ _ |- context [Sbuiltin _ ?ef _ _] => idtac | _ =>
     split; [simpl; auto | eapply ONE; cbn [plain_state plain_stmt plain_cont]] end.
 - econstructor; try (apply same_eval; eassumption); [eassumption | apply same_assign; assumption].
 - constructor. apply same_eval; auto.
-- econstructor; [eassumption | apply same_eval; eassumption | apply same_evals; eassumption
-    | apply (Genv.find_funct_transf progmatch); eassumption | rewrite plain_type; assumption].
+- destruct (call_step f a e le m vf fd tyargs tyres cconv) as (cc' & C1 & C2 & C3); auto.
+  econstructor; [exact C1 | exact C2 | apply same_evals; eassumption
+    | apply (Genv.find_funct_transf progmatch); eassumption | exact C3].
 - (* a builtin *) split; [simpl; auto | ]. eapply builtin_step; eauto.
 - constructor.
 - constructor.
 - constructor.
 - constructor.
-- replace (plain_stmt (open f) (if b then s1 else s2))
-    with (if b then plain_stmt (open f) s1 else plain_stmt (open f) s2) by (destruct b; reflexivity).
+- replace (plain_stmt w (scope_of f) (if b then s1 else s2))
+    with (if b then plain_stmt w (scope_of f) s1 else plain_stmt w (scope_of f) s2) by (destruct b; reflexivity).
   econstructor; [apply same_eval; eassumption | assumption].
 - constructor.
 - match goal with X: _ \/ _ |- _ => destruct X as [-> | ->] end; constructor; auto.
@@ -438,10 +631,10 @@ Proof.
 - constructor.
 - constructor.
 - split; [apply ends_in_call | apply call_declares; auto].
-- rewrite (plain_call_cont k true (open f)), <- call_cont_plain. constructor. exact H.
+- rewrite (plain_call_cont k nowhere (scope_of f)), <- call_cont_plain. constructor. exact H.
 - split; [apply ends_in_call | apply call_declares; auto].
-- rewrite (plain_call_cont k true (open f)), <- call_cont_plain. econstructor; [apply same_eval; eassumption | eassumption | exact H1].
-- rewrite (plain_only_call k true (open f)) by assumption. constructor; [apply plain_is_call; auto | exact H0].
+- rewrite (plain_call_cont k nowhere (scope_of f)), <- call_cont_plain. econstructor; [apply same_eval; eassumption | eassumption | exact H1].
+- rewrite (plain_only_call k nowhere (scope_of f)) by assumption. constructor; [apply plain_is_call; auto | exact H0].
 - rewrite plain_seq, plain_select. econstructor; [apply same_eval; eassumption | assumption].
 - match goal with X: _ \/ _ |- _ => destruct X as [-> | ->] end; constructor; auto.
 - constructor.
@@ -449,32 +642,33 @@ Proof.
 - split; auto. eapply label_declares; [eassumption | apply call_declares; auto].
 - constructor. rewrite call_cont_plain. cbn [fn_body plain_function]. rewrite plain_label, H. reflexivity.
 - split; auto. eapply entered; eauto.
-- rewrite (plain_only_call k (open f) true) by assumption. constructor. eapply entered; eauto.
+- rewrite (plain_only_call k (scope_of f) nowhere) by assumption. constructor. eapply entered; eauto.
 - constructor. eapply external_call_symbols_preserved; [exact (Genv.senv_transf progmatch) | eassumption].
 - constructor.
 Qed.
 
 (** ** Each run *)
 
-Lemma plain_star: forall s t s', star step2 ge s t s' -> fine s -> proper t ->
+Lemma plain_star: forall s t s', star (usual_step p) ge s t s' -> fine s ->
   exists t', star loose_step tge (plain_state s) t' (plain_state s').
 Proof.
-  induction 1; intros G PR; [exists E0; constructor | ]. subst t.
-  apply Forall_app in PR. destruct PR as [P1 P2].
-  destruct (plain_step _ _ _ H G P1) as (G' & t3 & S1). destruct (IHstar G' P2) as (t4 & S2).
+  induction 1; intros G; [exists E0; constructor | ]. subst t. destruct H as (ST & PR & BN).
+  destruct (plain_step _ _ _ ST G PR BN) as (G' & t3 & S1). destruct (IHstar G') as (t4 & S2).
   exists (t3 ** t4). eapply star_trans; eauto.
 Qed.
 
-Theorem plain_covers: forall s0 t s, initial_state p s0 -> star step2 ge s0 t s -> proper t ->
+Theorem plain_covers: forall s0 t s, initial_state p s0 -> star (usual_step p) ge s0 t s ->
   initial_state (plain p) (plain_state s0)
   /\ exists t', star loose_step tge (plain_state s0) t' (plain_state s).
 Proof.
-  intros * I R PR. inv I. split.
+  intros * I R. inv I. split.
   - simpl. apply initial_state_intro with (b := b).
     + exact (Genv.init_mem_transf progmatch H).
     + change (Genv.find_symbol tge (prog_main p) = Some b). rewrite same_symbols. exact H0.
     + exact (Genv.find_funct_ptr_transf progmatch _ H1).
-    + rewrite plain_type. exact H2.
+    + rewrite plain_type. assert (NM: is_in (named w) f = false); [apply main_not_named | rewrite NM; exact H2].
+      change ((prog_defmap (program_of_program p))!(prog_main p) = Some (Gfun f)).
+      apply Genv.find_def_symbol. exists b; split; auto. apply Genv.find_funct_ptr_iff; auto.
   - eapply plain_star; eauto. simpl; auto.
 Qed.
 

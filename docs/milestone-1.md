@@ -381,7 +381,7 @@ all of the variable was written before the `switch`, or is after it. [`switches.
 ### Volatile variables
 
 CompCert turns each access to a `volatile` variable into a call of a builtin. The checks do not know these builtins. Instead,
-[`Volatile.v`](../theories/Volatile.v) rewrites the program before it is checked. With `?` for any value from outside:
+[`Plain.v`](../theories/Plain.v) rewrites the program before it is checked. With `?` for any value from outside:
 
 | In C | What is checked |
 |---|---|
@@ -394,7 +394,7 @@ again. If it is ordinary memory that is accessed through a pointer to `volatile`
 release, these are an ordinary read and write.
 
 `plain_covers` proves that every run of CompCert's semantics of the original program is a run of the rewritten one, through the same
-memory. So the theorems about the rewritten program hold for the original. If the original stops because it accesses
+memory, up to the two assumptions below and in the next section. So the theorems about the rewritten program hold for the original. If the original stops because it accesses
 memory that is not there, then the rewritten one can go up to this access, and the theorems say that it is not
 a released resource. `program_of_covers` says this for what the tool does with a file.
 
@@ -407,6 +407,19 @@ a released resource. `program_of_covers` says this for what the tool does with a
 
 The other builtins that are statements in Clight stay as they are, and are reasons to reject: `va_copy`, `__builtin_memcpy_aligned`, inline
 assembly, `__builtin_sel` and CompCert's annotations. All others are ordinary calls, and need signatures.
+
+### Functions that are only called by name
+
+In CompCert's semantics, a call through a pointer can reach every function with the type of the pointer. If that includes `free`, the
+checker cannot accept the call: `free` has no claim, and the monitor would not see what it releases. But most programs never take the address of `free`.
+
+So `Plain.v` rewrites one more thing. A function without a body whose address the program never takes, neither in a function nor in
+the initial value of a variable, gets a type of its own. Calls that name the function get the same type. No pointer
+has it, so the checker no longer counts the function as a target.
+
+The program cannot make such a pointer from numbers: CompCert gives that no meaning. But a function without a body, or
+a `volatile` variable, could return one. That this does not happen is an assumption. `by_name` states it, `usual_step` combines it with the one about `volatile bool`,
+and `plain_covers` is about runs with these steps. The tool lists the functions for which it matters (`left_out`). That this list is complete is not proved.
 
 ### Many paths
 
@@ -666,8 +679,9 @@ structures, `realloc`, arenas and pools, and separate compilation.
   [Trusted bodies](#trusted-bodies). In a checked one, a call through a pointer may reach every
   function of the program with that type, because CompCert gives no meaning to a call with another
   type. All of them need claims, and the rest of the caller must be right for each claim
-  (`pointed` and `reached` in [`Checker.v`](../theories/Checker.v)). So a pointer of type
-  `void (*)(void *)` cannot be called there: `free` has this type, and is only trusted.
+  (`pointed` and `reached` in [`Checker.v`](../theories/Checker.v)). Functions like `free` do not count if they are
+  [only called by name](#functions-that-are-only-called-by-name). If the program takes the address of `free`, a pointer of type
+  `void (*)(void *)` cannot be called there, since `free` is only trusted.
 - **C to Clight is not covered.** The theorem is about the Clight program the
   checker is given. Preprocessing and parsing remain trusted.
 
