@@ -21,7 +21,7 @@ Proved to release, return or store the resource as their signatures say: free, o
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when main returns, everything that a trusted function returned as new has been released.
-For this, structures given to these are assumed to still hold the pointer that was stored there: owned_Widget_drop, owned_Widget_unwrap.
+Proved without trusting any signature: when main returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --functions-only --verbose tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
@@ -72,7 +72,7 @@ Proved to release, return or store the resource as their signatures say: free, o
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_wrap_borrow_drop returns, everything that a trusted function returned as new has been released.
-For this, structures given to these are assumed to still hold the pointer that was stored there: owned_Widget_drop, owned_Widget_unwrap.
+Proved without trusting any signature: when ok_wrap_borrow_drop returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --entry ok_wrap_unwrap_free tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
@@ -98,7 +98,7 @@ Proved to release, return or store the resource as their signatures say: free, o
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_wrap_unwrap_free returns, everything that a trusted function returned as new has been released.
-For this, structures given to these are assumed to still hold the pointer that was stored there: owned_Widget_drop, owned_Widget_unwrap.
+Proved without trusting any signature: when ok_wrap_unwrap_free returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --entry ok_borrowed_wrapper tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
@@ -124,7 +124,7 @@ Proved to release, return or store the resource as their signatures say: free, o
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_borrowed_wrapper returns, everything that a trusted function returned as new has been released.
-For this, structures given to these are assumed to still hold the pointer that was stored there: owned_Widget_drop, owned_Widget_unwrap.
+Proved without trusting any signature: when ok_borrowed_wrapper returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --entry ok_write_in_loop tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
@@ -150,7 +150,7 @@ Proved to release, return or store the resource as their signatures say: free, o
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_write_in_loop returns, everything that a trusted function returned as new has been released.
-For this, structures given to these are assumed to still hold the pointer that was stored there: owned_Widget_drop, owned_Widget_unwrap.
+Proved without trusting any signature: when ok_write_in_loop returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --entry ok_wrap_and_drop_in_loop tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
@@ -176,7 +176,7 @@ Proved to release, return or store the resource as their signatures say: free, o
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_wrap_and_drop_in_loop returns, everything that a trusted function returned as new has been released.
-For this, structures given to these are assumed to still hold the pointer that was stored there: owned_Widget_drop, owned_Widget_unwrap.
+Proved without trusting any signature: when ok_wrap_and_drop_in_loop returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --entry bad_write_after_wrap tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
@@ -410,7 +410,7 @@ Proved to release, return or store the resource as their signatures say: free, o
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_functions returns, everything that a trusted function returned as new has been released.
-For this, structures given to these are assumed to still hold the pointer that was stored there: owned_Widget_drop, owned_Widget_unwrap.
+Proved without trusting any signature: when ok_functions returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --entry ok_replace tests/canon-c/wrappers.v signatures/libc.sig tests/canon-c/canon-c.sig tests/canon-c/wrappers.sig
@@ -628,6 +628,7 @@ Could not be proved to release, return or store the resource as their signatures
 Not examined: 2 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when main returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
 For this, these are assumed to return the pointer that they promise: forgets_unwrap, leaks_unwrap.
 For this, structures given to these are assumed to still hold the pointer that was stored there: fine_drop, fine_last, fine_unwrap, frees_moved, leaks_drop, misuses_call, misuses_read, misuses_twice, misuses_write.
 exit 0
@@ -642,6 +643,7 @@ Proved to release, return or store the resource as their signatures say: free.
 Not examined: 21 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when good returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when good returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --entry use_after_free tests/cli/reasons.v signatures/libc.sig tests/cli/ignores.sig
@@ -861,7 +863,7 @@ Could not be proved to release, return or store the resource as their signatures
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_null_test returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
-For this, these are assumed to return the pointer that they promise: unwrap.
+Proved without trusting any signature: when ok_null_test returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --entry ok_other_tests tests/cli/unfreed.v signatures/libc.sig tests/cli/unfreed.sig
@@ -881,7 +883,7 @@ Could not be proved to release, return or store the resource as their signatures
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_other_tests returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
-For this, these are assumed to return the pointer that they promise: unwrap.
+Proved without trusting any signature: when ok_other_tests returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --entry ok_two tests/cli/unfreed.v signatures/libc.sig tests/cli/unfreed.sig
@@ -901,7 +903,7 @@ Could not be proved to release, return or store the resource as their signatures
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_two returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
-For this, these are assumed to return the pointer that they promise: unwrap.
+Proved without trusting any signature: when ok_two returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --entry ok_loop tests/cli/unfreed.v signatures/libc.sig tests/cli/unfreed.sig
@@ -921,7 +923,7 @@ Could not be proved to release, return or store the resource as their signatures
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_loop returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
-For this, these are assumed to return the pointer that they promise: unwrap.
+Proved without trusting any signature: when ok_loop returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --entry ok_held_across_loop tests/cli/unfreed.v signatures/libc.sig tests/cli/unfreed.sig
@@ -941,7 +943,7 @@ Could not be proved to release, return or store the resource as their signatures
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_held_across_loop returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
-For this, these are assumed to return the pointer that they promise: unwrap.
+Proved without trusting any signature: when ok_held_across_loop returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --entry ok_structure tests/cli/unfreed.v signatures/libc.sig tests/cli/unfreed.sig
@@ -961,6 +963,7 @@ Could not be proved to release, return or store the resource as their signatures
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_structure returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
+This relies on the signatures. It could not be proved from what happens in memory.
 For this, these are assumed to return the pointer that they promise: unwrap.
 exit 0
 
@@ -981,6 +984,7 @@ Could not be proved to release, return or store the resource as their signatures
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_kept returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
+This relies on the signatures. It could not be proved from what happens in memory.
 For this, these are assumed to return the pointer that they promise: unwrap.
 exit 0
 
@@ -1225,7 +1229,7 @@ Could not be proved to release, return or store the resource as their signatures
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_loop returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
-For this, these are assumed to return the pointer that they promise: unwrap.
+Proved without trusting any signature: when ok_loop returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --no-leaks --entry bad_ignored tests/cli/unfreed.v signatures/libc.sig tests/cli/unfreed.sig

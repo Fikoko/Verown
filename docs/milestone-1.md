@@ -165,9 +165,8 @@ _Released_ is about memory here, not about signatures: the header that C's `mall
 resource does not exist any more. That is what `free` does in CompCert's semantics. Memory never comes
 back there, so the resource cannot be released again.
 
-What is still missing is the link to whole programs. These theorems speak of the pointer that is in the
-structure when the wrapper is called. That it is the one that was wrapped is not proved: the first
-checker follows resources, not the contents of memory.
+These theorems speak of the pointer that is in the structure when the wrapper is called. That it is the
+one that was wrapped is a matter of the whole program: see [Leaks in memory](#leaks-in-memory).
 
 The check knows little about memory. After an assignment, it only remembers what was written there, so
 a wrapper that first stores the pointer in its result and then changes something else
@@ -219,6 +218,38 @@ the program's own executions, without the monitor.
 
 "Released" is what the ledger says: the resource was passed as a `drop` parameter. For Canon-C's
 wrappers, [Promises](#promises) proves that they do release what they find in the structure.
+
+#### Leaks in memory
+
+[`Freed.v`](../theories/Freed.v) proves the absence of leaks again, without the ledger and without any
+signature. `everything_freed` says that if its check accepts a program, then when `main` returns,
+`free` has taken back every block that a call of `malloc` returned during the run.
+[`CheckFreed.v`](../tests/canon-c/CheckFreed.v) applies it to programs that use Canon-C's wrappers.
+
+The check reads each function on its own and sorts them: those that leave nothing behind, those that may
+leave one new block, which is what they return, and the others. `main` must be of the first kind. In
+a body, it follows one block at a time, from the call that made it, and must see it released or returned on every
+path. The [promises](#promises) say what a call does with the block.
+
+A structure like `owned_Widget` is in memory, so any call could change it. That it does not is proved in
+[`Reach.v`](../theories/Reach.v), for a variable whose address the program only gives to functions that
+do not keep it:
+
+- a call that is not given the address leaves the variable as it is, whatever it does and
+  whatever it calls (`call_reach`);
+- a call that is given the address has not stored it anywhere when it returns.
+
+For functions without a body, such as `fprintf`, this follows from CompCert's axiom that they behave
+in the same way if memory that nothing points to is taken away.
+
+What limits it:
+
+- Only `malloc` counts. What other functions without a body allocate does not.
+- As before, it is about runs in which `main` returns, and about CompCert's semantics.
+- The pointer must be in a variable, or at the start of a structure in a local variable. A new block that a
+  function returns inside a structure is not followed, nor one that is stored on the heap.
+- After an assignment to a field of a structure, the check no longer knows what is in that structure.
+- `switch`, `goto` and CompCert's builtins are not supported.
 
 ### Functions
 

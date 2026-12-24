@@ -273,10 +273,19 @@ let () =
      | None ->
          Printf.printf "No leaks: the functions release, give away or return what they own%s.\n"
            (if keepers = [] then "" else "; " ^ list keepers ^ " may keep it"));
-    if promising <> [] && !leaking = 0 then
+    (* Following memory instead of signatures. This is about [malloc] only, so what other
+       functions without a body return as new still depends on the signatures. *)
+    let freed = main <> None && all_freed p in
+    let assuming = !leaking = 0 && (not freed || other_sources sp p) in
+    if freed then
+      Printf.printf "Proved without trusting any signature: when %s returns, free has taken back \
+                     everything that malloc returned.\n" (name entry)
+    else if main <> None && !leaking = 0 then
+      print_endline "This relies on the signatures. It could not be proved from what happens in memory.";
+    if promising <> [] && assuming then
       Printf.printf "For this, these are assumed to return the pointer that they promise: %s.\n"
         (list promising);
-    if boxed <> [] && !leaking = 0 then
+    if boxed <> [] && assuming then
       Printf.printf "For this, structures given to these are assumed to still hold the pointer \
                      that was stored there: %s.\n" (list boxed)
   end;

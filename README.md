@@ -91,7 +91,7 @@ not carry over to compiled code.
 - [x] The same checks in the command-line tool, for any trusted function with a body
 - [x] Leaks in checked functions, with a proof that none are missed if the trusted signatures are right
 - [x] Proof that Canon-C's wrappers release, return and store what their signatures promise
-- [ ] The same for a whole program: that what is not leaked has really been freed
+- [x] Proof for whole programs, with no signature trusted, that `free` has taken back everything that `malloc` returned
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs
@@ -114,6 +114,8 @@ This is expected to take years, not months.
 | [`Runs.v`](theories/Runs.v), [`Bodies.v`](theories/Bodies.v) | A check of the bodies of trusted functions, and the proof that those it accepts keep no copies of tracked pointers and release only what their signatures say |
 | [`Inside.v`](theories/Inside.v) | A second check of these bodies, that follows the order of statements, and the proof that those it accepts access a resource only if it is given to them to use, and not after releasing it |
 | [`Promises.v`](theories/Promises.v) | A third check of these bodies, for what they must do, and the proof that those it accepts release, return or store the pointer they take, as promised |
+| [`Reach.v`](theories/Reach.v) | Proof that a call does not change a variable whose address it was not given |
+| [`Freed.v`](theories/Freed.v) | A check that follows memory instead of signatures, and the proof that when an accepted program returns, `free` has taken back everything that `malloc` returned |
 | [`Trust.v`](theories/Trust.v) | Runs both checks for a whole program, and lists what is still assumed |
 | [`Leaks.v`](theories/Leaks.v) | A separate check for resources that are never released, and the proof that an accepted program without a report has released everything when `main` returns |
 | [`Tool.v`](theories/Tool.v) | What the command-line tool computes, and the proof that its verdict is sound |

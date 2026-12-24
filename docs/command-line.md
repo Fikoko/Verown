@@ -188,11 +188,39 @@ nothing, so `if (p == NULL) return 1;` is not a leak. In detail:
   tool could not prove it. It lists them.
 - Some get a structure with the pointer inside, like Canon-C's wrappers. That the structure still
   holds the pointer that was stored in it is assumed. The tool lists these, too.
+- These assumptions are not needed [if the next proof works](#leaks-without-trusting-signatures).
 - A program that stops in another way, such as by calling `exit`, has promised nothing. Nor has one
   that runs forever.
 - A resource that a trusted function writes through `out` and calls `owned` is followed too, but
   `report_no_leaks` does not mention it.
 - With `--functions-only`, there is no theorem, as for the verdicts.
+
+#### Leaks without trusting signatures
+
+The tool then tries to prove the same in another way, which follows memory and reads no signature:
+
+```
+Proved without trusting any signature: when main returns, free has taken back everything that malloc returned.
+```
+
+This is `everything_freed`, in [`Freed.v`](../theories/Freed.v). It covers the bodies of all functions
+that are called, also trusted ones, and [what is in the structures](milestone-1.md#leaks-in-memory). If it applies,
+nothing has to be assumed about functions that promise to return or release a pointer, so the tool does not
+list them. An exception is a program with another function without a body that returns new
+resources, such as `calloc`: the theorem is about `malloc` only.
+
+If it does not apply, the tool says so:
+
+```
+This relies on the signatures. It could not be proved from what happens in memory.
+```
+
+Take that seriously: it can mean that a signature is wrong. In
+[`leaks.c`](../tests/canon-c/leaks.c), `main` leaks because it gives a `drop` function another function that
+does not release. The signatures do not show it. It can also mean that the program is too complicated for
+this check. `--no-leaks` does not look at this line.
+
+#### Wrong reports
 
 Some reports are wrong. The tool knows that a pointer is null only where a condition tests its local
 variable directly: `p`, `!p`, `p == NULL` or `p != NULL`, alone or first in a chain of `&&` or `||`.

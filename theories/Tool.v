@@ -207,6 +207,16 @@ Definition promising (sp: spec) (p: program) : list ident :=
                             | _, _, _ => false
                             end) (PTree.elements sp)).
 
+(** Do any functions without a body, other than [malloc], return new resources? What
+  [everything_freed] says is only about [malloc]. *)
+
+Definition other_sources (sp: spec) (p: program) : bool :=
+  existsb (fun x => match sig_result (snd x), (prog_defmap p)!(fst x) with
+                    | ROwned, Some (Gfun (External EF_malloc _ _ _)) => false
+                    | ROwned, Some (Gfun (External _ _ _ _)) => true
+                    | _, _ => false
+                    end) (PTree.elements sp).
+
 Lemma report_leak_free: forall sp cl p,
   accepted (report sp cl p) = true -> leak_free (find_leaks sp cl p) = true ->
   no_leaks sp cl p = true.
