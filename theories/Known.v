@@ -293,10 +293,36 @@ Definition usable (j: nat) : bool :=
 Definition source_usable : bool :=
   match source (sig_result sg) with Some j => usable j | None => true end.
 
+(** What the variable for the result gets from the caller's memory was already there when the call began. So another
+  argument that points to this variable gives access to nothing new. *)
+
+Definition separate : bool :=
+  match sig_out sg with
+  | None => true
+  | Some n => forallb (fun j => negb (comes_from sg j) || Nat.eqb j n) (seq 0 (length (sig_params sg))) &&
+              match source (sig_result sg) with Some j => Nat.eqb j n | None => true end
+  end.
+
+(** [a] is read from memory that an argument points to, and which the function may use but not release. *)
+
+Definition from_lent (a: expr) : bool :=
+  separate && match class sg vars temps true a with At k | Within k => untaken k | _ => false end.
+
+(** The value of [a], or its address if [lv], is a pointer to memory that the function does not release. *)
+
+Fixpoint lasts (l: list fact) (lv: bool) (a: expr) : bool :=
+  match a with
+  | Etempvar x _ => has l (Lasts x)
+  | Ederef b ty | Efield b _ ty => if lv || negb (loads ty) then lasts l false b else from_lent a
+  | Eaddrof b _ => lasts l true b
+  | Ecast b _ => lasts l false b
+  | Ebinop op b c _ => summed op (typeof b) (typeof c) (lasts l false b) (lasts l false c) (lasts l false b && lasts l false c) false
+  | _ => false end.
+
 (** The value of [a], or its address if [lv], is a valid pointer. *)
 
 Fixpoint alive (K: know) (lv: bool) (a: expr) : bool :=
-  cle (class sg vars temps lv a) Clean ||
+  cle (class sg vars temps lv a) Clean || lasts (notes K) lv a ||
   match a with
   | Etempvar x _ => id_in (valid K) x || has (notes K) (Lasts x)
   | Ederef b ty => (lv || negb (loads ty)) && alive K false b
@@ -363,25 +389,14 @@ Definition hands_ok (K: know) (al: list expr) (sg': fsig) : bool :=
 Definition drops_before (sg': fsig) (j: nat) : bool :=
   existsb (fun i => match nth_error (sig_params sg') i with Some PDrop => true | _ => false end) (seq 0 j).
 
-(** The callee gets the variable for the result to write to. *)
-
-Definition passes_on (a: expr) (al: list expr) (sg': fsig) : bool :=
-  match sig_out sg', typeof a with
-  | Some n, Tfunction targs _ _ =>
-      match nth_error al n, nth_error targs n, vp with
-      | Some (Etempvar x (Tpointer _ _)), Some (Tpointer _ _), Some y => Pos.eqb x y
-      | _, _, _ => false end
-  | _, _ => false end.
-
-Definition parts_ok (a: expr) (al: list expr) (sg': fsig) : bool :=
+Definition parts_ok (K: know) (al: list expr) (sg': fsig) : bool :=
   forallb (fun x => match nth_error (sig_params sg') (fst x) with
                     | Some PBorrow =>
                         negb (drops_before sg' (fst x)) || cle (gives (snd x)) Clean
+                        || (cle (class sg vars temps false (snd x)) Any && lasts (notes K) false (snd x))
                         || match class sg vars temps false (snd x) with
                            | At k | Within k =>
-                               untaken k && match sig_out sg with
-                                            | None => true
-                                            | Some _ => passes_on a al sg' end
+                               untaken k && separate
                            | _ => false end
                     | _ => true end) (combine (seq 0 (length al)) al).
 
@@ -565,17 +580,8 @@ Definition after_assign (a1 a2: expr) (K: know) : know :=
   | _ => K
   end.
 
-(** The value of [a] is a pointer to memory that the function does not release. *)
-
-Fixpoint lasts (l: list fact) (a: expr) : bool :=
-  match a with
-  | Etempvar x _ => has l (Lasts x)
-  | Ecast b _ => lasts l b
-  | Ebinop op b c _ => summed op (typeof b) (typeof c) (lasts l b) (lasts l c) (lasts l b && lasts l c) false
-  | _ => false end.
-
 Definition notes_set (id: ident) (a: expr) (l: list fact) : list fact :=
-  (if lasts l a then Lasts id :: nil else nil)
+  (if lasts l false a then Lasts id :: nil else nil)
   ++ filter (fun c => match c with Lasts x => negb (Pos.eqb x id) | _ => true end) l.
 
 Definition after_set (id: ident) (a: expr) (K: know) : know :=
@@ -625,7 +631,7 @@ Fixpoint flow (s: statement) (M: know) : option outcome :=
   | Scall optid a al =>
       match callees a with
       | Some l => on (forallb (reads_ok M false) (a :: al)
-                      && forallb (fun x => hands_ok M al (fst x) && passes_ok al (fst x) && parts_ok a al (fst x)) l
+                      && forallb (fun x => hands_ok M al (fst x) && passes_ok al (fst x) && parts_ok M al (fst x)) l
                       && match optid with Some id => may_set vp id | None => true end)
                      (ends (Some (after_call optid a al l M)) None None)
       | None => None

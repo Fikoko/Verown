@@ -1,5 +1,4 @@
-# Wrong ones, and one that is right but not proved: append.
-claim append(update to, borrow from)
+# Wrong ones.
 claim bad_stale(update v)
 claim bad_between(update v)
 claim bad_loop(update v, untracked)
@@ -9,3 +8,8 @@ claim bad_free(update v)
 claim bad_done(clear v)
 claim bad_keep(update v)
 claim bad_sum(borrow v)
+claim push_all(update v, borrow x, untracked)
+claim append(update to, borrow from)
+claim bad_append(update to, borrow from)
+claim bad_append_all(update to, borrow from)
+claim bad_append_free(update to, borrow from)

@@ -2895,6 +2895,11 @@ Rejected.
 exit 1
 
 $ verown --entry ok_main tests/cli/helpers.v signatures/libc.sig tests/cli/helpers.sig tests/cli/helpers-claims.sig
+ok        append
+ok        append_all
+ok        append_both
+ok        append_by
+ok        append_walk
 ok        between
 ok        done
 ok        fill
@@ -2902,6 +2907,7 @@ ok        leaky
 leak      leaky
           the resource from `malloc(sizeof(...))` may never be released
           at: the end of the function
+ok        push_all
 ok        sum
 ok        through_copy
 ok        twice
@@ -2918,7 +2924,7 @@ Assumed to return NULL or their argument, or to release it: realloc.
 Proved to leave new memory only where their signatures say, if the next ones do: empty, push.
 Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
-Not examined: 14 functions without a signature (--verbose lists them).
+Not examined: 19 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 Proved without trusting any signature: when ok_main returns, free has taken back everything that malloc returned.
@@ -2928,8 +2934,13 @@ $ verown --functions-only tests/cli/helpers.v signatures/libc.sig tests/cli/help
 rejected  bad_sum
           a pointer is read from the memory of a tracked resource, and may not outlive it
           at: free(v->data);
-rejected  append
-          it could not be proved to use only live memory that is given to it, because of: t'1 = push(to, from->data[i]);
+ok        append
+rejected  bad_append
+          it could not be proved to use only live memory that is given to it, because of: t'1 = d[0];
+rejected  bad_append_all
+          it could not be proved to use only live memory that is given to it, because of: push_all(to, to->data, to->len);
+rejected  bad_append_free
+          it could not be proved to keep no copies of pointers and release only what its claim says, because of: free(from->data);
 rejected  bad_between
           it could not be proved to use only live memory that is given to it, because of: *p = 3;
 rejected  bad_done
@@ -2949,6 +2960,7 @@ rejected  bad_stale
 rejected  bad_twice
           `p` is released or given away a second time
           at: free(p);
+ok        push_all
 
 Trusted signatures: empty, free, malloc, push, realloc, vec_free.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: empty, free, malloc, push, vec_free.
@@ -2961,7 +2973,7 @@ Assumed to return NULL or their argument, or to release it: realloc.
 Proved to leave new memory only where their signatures say, if the next ones do: empty, push.
 Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
-Not examined: 12 functions without a signature (--verbose lists them).
+Not examined: 19 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
@@ -2986,10 +2998,39 @@ Assumed to return NULL or their argument, or to release it: realloc.
 Proved to leave new memory only where their signatures say, if the next ones do: empty, push.
 Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
-Not examined: 15 functions without a signature: append, bad_after_done, bad_after_fill, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_no_done, bad_stale, bad_sum, bad_twice, leaky, ok_leaky.
+Not examined: 26 functions without a signature: append, append_all, append_both, append_by, append_walk, bad_after_append, bad_after_done, bad_after_fill, bad_append, bad_append_all, bad_append_free, bad_append_self, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_no_done, bad_stale, bad_sum, bad_twice, leaky, ok_append, ok_leaky, push_all.
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_main returns, everything that a trusted function returned as new has been released.
 Proved without trusting any signature: when ok_main returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_append tests/cli/helpers.v signatures/libc.sig tests/cli/helpers.sig
+guessed   8 claims
+          claim append(update to, borrow from)
+          claim append_all(update to, borrow from)
+          claim append_both(update to, borrow a, borrow b)
+          claim append_by(update to, borrow from)
+          claim append_walk(update to, borrow from)
+          claim fill(update v, untracked n)
+          claim push_all(update v, borrow x, untracked n)
+          claim sum(borrow v)
+ok        ok_append (entry point)
+
+Trusted signatures: empty, free, malloc, push, realloc, vec_free.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: empty, free, malloc, push, vec_free.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: empty, push, vec_free.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: empty, push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Not examined: 24 functions without a signature: bad_after_append, bad_after_done, bad_after_fill, bad_append, bad_append_all, bad_append_free, bad_append_self, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_no_done, bad_stale, bad_sum, bad_twice, between, done, leaky, ok_leaky, ok_main, through_copy, twice.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_append returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_append returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --guess --verbose --entry ok_leaky tests/cli/helpers.v signatures/libc.sig tests/cli/helpers.sig
@@ -3011,7 +3052,7 @@ Assumed to return NULL or their argument, or to release it: realloc.
 Proved to leave new memory only where their signatures say, if the next ones do: empty, push.
 Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
-Not examined: 20 functions without a signature: append, bad_after_done, bad_after_fill, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_no_done, bad_stale, bad_sum, bad_twice, between, done, fill, ok_main, sum, through_copy, twice.
+Not examined: 31 functions without a signature: append, append_all, append_both, append_by, append_walk, bad_after_append, bad_after_done, bad_after_fill, bad_append, bad_append_all, bad_append_free, bad_append_self, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_no_done, bad_stale, bad_sum, bad_twice, between, done, fill, ok_append, ok_main, push_all, sum, through_copy, twice.
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 exit 0
@@ -3034,7 +3075,7 @@ Assumed to return NULL or their argument, or to release it: realloc.
 Proved to leave new memory only where their signatures say, if the next ones do: empty, push.
 Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
-Not examined: 20 functions without a signature: append, bad_after_done, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_no_done, bad_stale, bad_sum, bad_twice, between, done, leaky, ok_leaky, ok_main, sum, through_copy, twice.
+Not examined: 31 functions without a signature: append, append_all, append_both, append_by, append_walk, bad_after_append, bad_after_done, bad_append, bad_append_all, bad_append_free, bad_append_self, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_no_done, bad_stale, bad_sum, bad_twice, between, done, leaky, ok_append, ok_leaky, ok_main, push_all, sum, through_copy, twice.
 Rejected.
 exit 1
 
@@ -3057,7 +3098,53 @@ Assumed to return NULL or their argument, or to release it: realloc.
 Proved to leave new memory only where their signatures say, if the next ones do: empty, push.
 Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
-Not examined: 19 functions without a signature: append, bad_after_fill, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_no_done, bad_stale, bad_sum, bad_twice, between, leaky, ok_leaky, ok_main, sum, through_copy, twice.
+Not examined: 30 functions without a signature: append, append_all, append_both, append_by, append_walk, bad_after_append, bad_after_fill, bad_append, bad_append_all, bad_append_free, bad_append_self, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_no_done, bad_stale, bad_sum, bad_twice, between, leaky, ok_append, ok_leaky, ok_main, push_all, sum, through_copy, twice.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_append_self tests/cli/helpers.v signatures/libc.sig tests/cli/helpers.sig
+guessed   2 claims
+          claim append_by(update to, borrow from)
+          claim fill(update v, untracked n)
+rejected  bad_append_self (entry point)
+          `a` is given to this call, which also uses it
+          at: append_by(&a, &a);
+
+Trusted signatures: empty, free, malloc, push, realloc, vec_free.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: empty, free, malloc, push, vec_free.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: empty, push, vec_free.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: empty, push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Not examined: 30 functions without a signature: append, append_all, append_both, append_walk, bad_after_append, bad_after_done, bad_after_fill, bad_append, bad_append_all, bad_append_free, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_no_done, bad_stale, bad_sum, bad_twice, between, done, leaky, ok_append, ok_leaky, ok_main, push_all, sum, through_copy, twice.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_after_append tests/cli/helpers.v signatures/libc.sig tests/cli/helpers.sig
+guessed   2 claims
+          claim append(update to, borrow from)
+          claim fill(update v, untracked n)
+rejected  bad_after_append (entry point)
+          `p` is used after it was released or given away
+          at: if (p) ...
+
+Trusted signatures: empty, free, malloc, push, realloc, vec_free.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: empty, free, malloc, push, vec_free.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: empty, push, vec_free.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: empty, push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Not examined: 30 functions without a signature: append_all, append_both, append_by, append_walk, bad_after_done, bad_after_fill, bad_append, bad_append_all, bad_append_free, bad_append_self, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_no_done, bad_stale, bad_sum, bad_twice, between, done, leaky, ok_append, ok_leaky, ok_main, push_all, sum, through_copy, twice.
 Rejected.
 exit 1
 
@@ -3081,7 +3168,7 @@ Assumed to return NULL or their argument, or to release it: realloc.
 Proved to leave new memory only where their signatures say, if the next ones do: empty, push.
 Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
-Not examined: 19 functions without a signature: append, bad_after_done, bad_after_fill, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_stale, bad_sum, bad_twice, between, done, leaky, ok_leaky, ok_main, through_copy, twice.
+Not examined: 30 functions without a signature: append, append_all, append_both, append_by, append_walk, bad_after_append, bad_after_done, bad_after_fill, bad_append, bad_append_all, bad_append_free, bad_append_self, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_stale, bad_sum, bad_twice, between, done, leaky, ok_append, ok_leaky, ok_main, push_all, through_copy, twice.
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 Proved without trusting any signature: when bad_no_done returns, free has taken back everything that malloc returned.

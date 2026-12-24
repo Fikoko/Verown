@@ -49,10 +49,27 @@ void through_copy(vec *v, int n) {           /* with memory of its own */
 }
 void done(vec *v) { vec_free(v); }
 
-/* Right, but this cannot be proved: it reads a pointer from another container after a push. */
+/* From one container to another. */
 void append(vec *to, const vec *from) {
   for (size_t i = 0; i < from->len; i++) if (!push(to, from->data[i])) return;
 }
+void append_by(vec *to, const vec *from) {                /* with a pointer into the other one */
+  const int *d = from->data;
+  for (size_t i = 0; i < from->len; i++) if (!push(to, d[i])) return;
+}
+void append_walk(vec *to, const vec *from) {
+  const int *end = from->data + from->len;
+  for (const int *p = from->data; p != end; p++) if (!push(to, *p)) return;
+}
+int append_both(vec *to, const vec *a, const vec *b) {
+  append(to, a); append(to, b);
+  return sum(a) + sum(b) + sum(to);
+}
+bool push_all(vec *v, const int *x, size_t n) {
+  for (size_t i = 0; i < n; i++) if (!push(v, x[i])) return false;
+  return true;
+}
+void append_all(vec *to, const vec *from) { push(to, 0); push_all(to, from->data, from->len); }
 
 /* Wrong ones. */
 
@@ -82,6 +99,12 @@ void bad_twice(vec *v) {
 }
 void bad_free(vec *v) { free(v->data); }
 void bad_done(vec *v) { vec_free(v); v->data = malloc(4); }
+void bad_append(vec *to, const vec *from) {
+  const int *d = to->data;
+  for (size_t i = 0; i < from->len; i++) if (!push(to, d ? d[0] : from->data[i])) return;
+}
+void bad_append_all(vec *to, const vec *from) { push(to, sum(from)); push_all(to, to->data, to->len); }
+void bad_append_free(vec *to, const vec *from) { append(to, from); free(from->data); }
 int *kept;
 void bad_keep(vec *v) { push(v, 1); kept = v->data; }
 int bad_sum(const vec *v) { free(v->data); return 0; }
@@ -95,6 +118,15 @@ int ok_main(void) {
   through_copy(&v, 5);
   int s = sum(&v);
   done(&v);
+  return s;
+}
+int ok_append(void) {
+  vec a = empty(), b = empty();
+  fill(&a, 3); fill(&b, 4);
+  append(&a, &b); append_by(&b, &a); append_walk(&a, &b);
+  int s = append_both(&a, &b, &b);
+  append_all(&b, &a);
+  vec_free(&a); vec_free(&b);
   return s;
 }
 int ok_leaky(void) { vec v = empty(); leaky(&v); vec_free(&v); return 0; }
@@ -115,5 +147,21 @@ int bad_after_done(void) {
   int *p = v.data;
   done(&v);
   return p ? *p : 0;
+}
+int bad_append_self(void) {
+  vec a = empty();
+  fill(&a, 3);
+  append_by(&a, &a);
+  vec_free(&a);
+  return 0;
+}
+int bad_after_append(void) {
+  vec a = empty(), b = empty();
+  fill(&a, 3); fill(&b, 4);
+  int *p = a.data;
+  append(&a, &b);
+  int x = p ? *p : 0;
+  vec_free(&a); vec_free(&b);
+  return x;
 }
 int bad_no_done(void) { vec v = empty(); fill(&v, 3); return sum(&v); }

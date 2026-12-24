@@ -338,7 +338,15 @@ start at any call instead of at `main`. `containers_proved` puts both together.
 
 What the memory checks needed for this: an update of the same variable after another one, also in loops; that freeing memory that the function allocated itself
 leaves the container valid; that a function that passes its variable to `vec_free` leaves no old pointer in it; and in `Updates.v`, to merge only states that agree on
-where the old memory is. [`helpers.c`](../tests/cli/helpers.c) has examples.
+where the old memory is.
+
+**Two containers.** `append(vec *to, const vec *from)` pushes to `to` and reads `from->data` in between. After the first push, the check only knows that what `to` held may be gone.
+But `from->data` is not part of that: the monitor sees `to` released before `from` is used, so it rejects a call in which both give access to the same resource (`parted` in `Inside.v`).
+What remains is that `from` could point to the same variable as `to`, and that the pointer in it is a new one. `was_there` shows that a resource of the caller
+that is found there was in that variable when the call began, if what the function leaves in `to` can only come from `to` itself. So the function does not release it. The fact `Lasts x` keeps
+this for a pointer in a local variable.
+
+[`helpers.c`](../tests/cli/helpers.c) has examples.
 
 ### The first checker
 

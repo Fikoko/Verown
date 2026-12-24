@@ -172,8 +172,9 @@ functions without a body, and that no other argument points to a variable that i
 - Leaks of the function's own resources are looked for and reported. But there is no proof that none of these are missed, as there is for other functions.
 - A function that stores a new resource into the container by itself, as in `v->data = malloc(n)`, is rejected. So is one that calls `realloc`. These are
   the container's own functions: use `trust`, and see what is proved.
-- After an `update` of one container, a pointer that is read from another one cannot be used, as in `push(to, from->data[i])` in a loop. This is right, but cannot be
-  proved yet.
+- `claim append(update to, borrow from)` may read `from` during and after the updates of `to`, as in `push(to, from->data[i])` in a loop, also through a pointer
+  that it read before, as in `const int *d = from->data;`. This is safe because a call such as `append(&v, &v)` is rejected. The `update` must come
+  before the `borrow` in the list of parameters, or else this cannot be proved.
 
 `realloc` itself returns either new memory or the old, so its signature is `trust realloc(drop p, untracked) -> move p`, in
 `libc.sig`. This form, with `drop` and `move` for the same parameter, means **released or given back**. Only
