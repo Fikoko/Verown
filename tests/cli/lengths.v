@@ -90,6 +90,7 @@ Definition _bad_read_cast : ident := $"bad_read_cast".
 Definition _bad_read_struct : ident := $"bad_read_struct".
 Definition _bad_read_union : ident := $"bad_read_union".
 Definition _bad_store : ident := $"bad_store".
+Definition _bad_sum : ident := $"bad_sum".
 Definition _c : ident := $"c".
 Definition _cap : ident := $"cap".
 Definition _counted_len : ident := $"counted_len".
@@ -108,7 +109,6 @@ Definition _pointer : ident := $"pointer".
 Definition _r : ident := $"r".
 Definition _range_size : ident := $"range_size".
 Definition _start : ident := $"start".
-Definition _undefined_sum : ident := $"undefined_sum".
 Definition _uses : ident := $"uses".
 Definition _v : ident := $"v".
 Definition _vec_free : ident := $"vec_free".
@@ -209,7 +209,7 @@ Definition f_vec_with := {|
         (Sreturn None)))))
 |}.
 
-Definition f_undefined_sum := {|
+Definition f_bad_sum := {|
   fn_return := tulong;
   fn_callconv := cc_default;
   fn_params := ((_v, (tptr (Tstruct __214 noattr))) :: nil);
@@ -911,7 +911,7 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_vec_left, Gfun(Internal f_vec_left)) ::
  (_counted_len, Gfun(Internal f_counted_len)) ::
  (_vec_with, Gfun(Internal f_vec_with)) ::
- (_undefined_sum, Gfun(Internal f_undefined_sum)) ::
+ (_bad_sum, Gfun(Internal f_bad_sum)) ::
  (_vec_len_of, Gfun(Internal f_vec_len_of)) ::
  (_vec_len_of_copy, Gfun(Internal f_vec_len_of_copy)) ::
  (_range_size, Gfun(Internal f_range_size)) ::
@@ -935,8 +935,8 @@ Definition public_idents : list ident :=
  _bad_read_struct :: _bad_read_cast :: _bad_hide_result :: _bad_hide_call ::
  _bad_hide_cast :: _bad_hide :: _bad_len_pointer :: _vec_free ::
  _vec_set_len :: _range_size :: _vec_len_of_copy :: _vec_len_of ::
- _undefined_sum :: _vec_with :: _counted_len :: _vec_left :: _vec_len ::
- _free :: _malloc :: ___builtin_debug :: ___builtin_write32_reversed ::
+ _bad_sum :: _vec_with :: _counted_len :: _vec_left :: _vec_len :: _free ::
+ _malloc :: ___builtin_debug :: ___builtin_write32_reversed ::
  ___builtin_write16_reversed :: ___builtin_read32_reversed ::
  ___builtin_read16_reversed :: ___builtin_fnmsub :: ___builtin_fnmadd ::
  ___builtin_fmsub :: ___builtin_fmadd :: ___builtin_fmin ::

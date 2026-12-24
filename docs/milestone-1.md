@@ -24,9 +24,15 @@ so nothing is lost.
   computer does that. The theorems hold for these runs as well.
 - *Null is special.* A pointer to a block is never equal to null, even after a release. It may be equal to another number, so
   after `if (p == (char *) -1) return;` the leak check still expects a release.
-- *Numbers are not pointers.* A number that was computed from an address, as in `(char *) ((uintptr_t) p + 8)` or `(char *) ((uintptr_t) p & ~15)`,
-  does not become a pointer again. A run stops where the program accesses memory with it, and the theorems do not cover what comes after.
-  `(char *) (uintptr_t) p` is not a problem.
+- *A computed number can be a pointer.* The results of `+`, `-`, `&`, `|` and `^` on an address can be a number, or a pointer to the block
+  that the address is in, at any offset. So a run goes on after `(char *) (((uintptr_t) p + 15) & ~15)`, which aligns `p`, and after
+  `(int *) (t & ~1)`, which takes a mark from it. `aligned_goes_on`, in [`CheckLoose.v`](../tests/canon-c/CheckLoose.v), proves it. If both operands are addresses, as
+  in `(uintptr_t) p ^ (uintptr_t) q`, the result can point to either block. In pointer arithmetic, as in `p + i`, it stays in the block of `p`.
+- *The monitor follows these numbers* like the pointer that they come from. That costs some precision:
+  it does not know that `(uintptr_t) p & 15` is too small for an address, and it rejects code that keeps a number that could be one of two tracked pointers.
+- *Other operations give only numbers:* `*`, `/`, `%`, `<<` and `>>`. After `(char *) ((uintptr_t) p / 16 * 16)`, a run
+  stops where the program accesses memory with the result. The theorems do not cover what comes after, and the tool does not see that this is `p`.
+  If they gave pointers, too, then every hash of an address would be followed.
 - *Other places where a run stops* are the same as in CompCert, such as reading memory that is not there, `!p` for a released `p`,
   or a conversion of a pointer to a 32-bit number.
 

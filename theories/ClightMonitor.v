@@ -177,7 +177,7 @@ Fixpoint roots (lv: bool) (a: expr) : list place :=
       end
   | Eaddrof a _ => roots true a
   | Ecast a _ => roots false a
-  | Ebinop (Oadd | Osub) a b _ => roots false a ++ roots false b
+  | Ebinop op a b _ => concat (sources op (typeof a) (typeof b) (roots false a) (roots false b))
   | _ => nil
   end.
 

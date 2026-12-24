@@ -13,8 +13,8 @@ compilation and the ports to other systems were left out.
 | | |
 |---|---|
 | Programs accepted | 35 of 58 |
-| Functions for which a claim was found and checked | 3007 |
-| Functions for which none was found | 205, most of them because they call another one |
+| Functions for which a claim was found and checked | 3008 |
+| Functions for which none was found | 204, most of them because they call another one |
 
 **Accepted:** `any_all`, `array`, `bits`, `borrow`, `checked`, `compare`, `const_correctness`, `crc`, `deque`, `diag`,
 `file`, `filter`, `find`, `fold`, `hashmap_multi`, `header_combination`, `intern`, `lifetime`, `option`, `ownership`,
@@ -78,8 +78,8 @@ tool reports it. It also reports the leak when `fclose` is removed.
   `(uintptr_t)a <= (uintptr_t)b`, and its runs end there. Canon-C does this in `mem_regions_overlap`, which
   `mem_copy` calls to check its arguments, and in `dynvec_int_extend`. The theorems are about runs that go on, with
   every possible answer: see [_Addresses_](milestone-1.md#addresses). [`CheckLoose.v`](../tests/canon-c/CheckLoose.v) proves
-  that a run gets past the test in `mem_regions_overlap`. What is still not covered is code that turns a number that it computed
-  back into a pointer.
+  that a run gets past the test in `mem_regions_overlap`. A number that is computed from an address can be a pointer again, as in
+  `(char *)(((uintptr_t)p + 15) & ~15)`. Only the results of `*`, `/`, `%`, `<<` and `>>` never are.
 - The element types are `int` and `Point`, a structure of two numbers. An element with a pointer in it could not be
   copied like that: the check would refuse `v->items[i] = value`.
 - All functions of `dynstring` are also proved to use the text only while it is live. `dynstring_append` can append a part of

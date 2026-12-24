@@ -309,7 +309,7 @@ Definition rest (lv: bool) (a: expr) : bool :=
       else match field sg ps vars temps ge a with Some (i, _) => range_in (sound Q) i | None => false end
   | Eaddrof b _ => live true b
   | Ecast b _ => live false b
-  | Ebinop op b c _ => summed op (typeof b) (typeof c) (live false b) (live false c) false
+  | Ebinop op b c _ => summed op (typeof b) (typeof c) (live false b) (live false c) (live false b && live false c) false
   | _ => false
   end.
 
@@ -337,10 +337,10 @@ Proof.
     (rest true a = true -> kept m0 m b) -> kept m0 m b).
   { intros a b o bf EV L TB R. apply alive_cases in L. destruct L as [L | L]; auto.
     destruct (CL _ _ _ _ EV). eapply alive_clean; eauto. }
-  apply eval_expr_lvalue_ind; intros; no_answer;
+  apply eval_expr_lvalue_ind; intros;
   repeat match goal with X: _ /\ _ |- _ => destruct X end;
   match goal with |- ?G /\ _ => assert (EV: G) by (econstructor; eauto) end; (split; [exact EV | ]);
-  intros; try discriminate; no_answer;
+  intros; try discriminate;
   match goal with
   | L: alive _ _ _ _ _ _ false ?a = true |- _ => refine (V a _ _ _ EV ltac:(first [eassumption | reflexivity]) L ltac:(assumption) _)
   | L: alive _ _ _ _ _ _ true ?a = true |- _ => refine (W a _ _ _ EV L ltac:(assumption) _) end;
@@ -352,8 +352,9 @@ Proof.
 - (* address *) match goal with X: Vptr _ _ = Vptr _ _ |- _ => inv X end; eauto.
 - (* binary *)
   subst. match goal with X: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => rename X into SB end.
-  apply (summed_ptr (live false a1) (live false a2) false) in SB.
-  destruct SB as [((o1 & ->) & SB) | ((o2 & ->) & SB)]; rewrite SB in L; eauto.
+  apply or_introl with (B := any_answer op (typeof a1) (typeof a2) v1 v2 (Vptr b o)) in SB.
+  apply (summed_ptr (live false a1) (live false a2) (live false a1 && live false a2) false) in SB.
+  destruct SB as [((o1 & ->) & [SB | SB]) | ((o2 & ->) & [SB | SB])]; rewrite SB in L; try (apply andb_true_iff in L; destruct L); eauto.
 - (* cast *) subst. match goal with X: sem_cast _ _ _ _ = _ |- _ => apply cast_ptr in X; subst end. eauto.
 - (* l-value *)
   assert (REF: loads (typeof a) = false -> live true a = true).
@@ -375,6 +376,11 @@ Proof.
   + match goal with X: Vptr _ _ = Vptr _ _ |- _ => inv X end. auto.
   + match goal with X: Vptr _ _ = Vptr _ _ |- _ => inv X end. auto.
   + match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end.
+- (* an answer *)
+  subst. match goal with X: any_answer _ _ _ _ _ _ |- _ => rename X into SB end.
+  apply or_intror with (A := sem_binary_operation ge op v1 (typeof a1) v2 (typeof a2) m = Some (Vptr b o)) in SB.
+  apply (summed_ptr (live false a1) (live false a2) (live false a1 && live false a2) false) in SB.
+  destruct SB as [((o1 & ->) & [SB | SB]) | ((o2 & ->) & [SB | SB])]; rewrite SB in L; try (apply andb_true_iff in L; destruct L); eauto.
 - eauto.
 - eauto.
 - eauto.
@@ -542,10 +548,13 @@ Lemma lasts_value: forall l le m a v, lasts_ok l le -> eval_expr ge e le m a v -
 Proof using.
   intros l le m a. revert m. induction a; intros m v LK EV L b0 o0 -> TB; simpl in L; try discriminate.
 - inv EV; [ | match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end]. eapply LK; eauto. apply has_true; auto.
-- inv EV; [ | match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end | no_answer].
-  match goal with X: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ =>
-    apply (summed_ptr (lasts l a1) (lasts l a2) false) in X; destruct X as [((o1 & ->) & SB) | ((o2 & ->) & SB)] end;
-  rewrite SB in L; eauto.
+- assert (C: exists v1 v2, eval_expr ge e le m a1 v1 /\ eval_expr ge e le m a2 v2
+    /\ computed ge b v1 (typeof a1) v2 (typeof a2) m (Vptr b0 o0)).
+  { inv EV; [ | match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end | ]; unfold computed; eauto 6. }
+  destruct C as (v1 & v2 & E1 & E2 & C).
+  apply (summed_ptr (lasts l a1) (lasts l a2) (lasts l a1 && lasts l a2) false) in C.
+  destruct C as [((o1 & ->) & [SB | SB]) | ((o2 & ->) & [SB | SB])];
+  rewrite SB in L; try (apply andb_true_iff in L; destruct L); eauto.
 - inv EV; [ | match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
   match goal with X: sem_cast _ _ _ _ = _ |- _ => apply cast_ptr in X; subst end. eauto.
 Qed.

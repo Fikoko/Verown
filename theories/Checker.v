@@ -218,7 +218,7 @@ Fixpoint addrs (lv: bool) (a: expr) : list ident :=
   | Efield a _ ty => if lv || negb (loads ty) then addrs true a else nil
   | Eaddrof a _ => addrs true a
   | Ecast a _ => addrs false a
-  | Ebinop (Oadd | Osub) a b _ => addrs false a ++ addrs false b
+  | Ebinop op a b _ => concat (sources op (typeof a) (typeof b) (addrs false a) (addrs false b))
   | _ => nil
   end.
 

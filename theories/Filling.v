@@ -120,7 +120,8 @@ Fixpoint old (lv: bool) (a: expr) : bool :=
   | Efield a1 _ ty => if lv || negb (loads ty) then old false a1 else load_old a
   | Eaddrof a1 _ => old true a1
   | Ecast a1 _ => old false a1
-  | Ebinop op a1 a2 _ => negb (additive op) || (old false a1 && old false a2)
+  | Ebinop op a1 a2 _ => let x := old false a1 in let y := old false a2 in
+      summed op (typeof a1) (typeof a2) x y (x && y) true
   | _ => true
   end.
 
@@ -332,7 +333,18 @@ Proof.
   assert (ADR: forall a b o bf, eval_lvalue ge e le m a b o bf ->
     match class true a with At _ | Within _ => true | _ => false end = true -> was b).
   { intros a b o bf EV A. destruct (CL _ _ _ _ EV) as (_ & F). eapply arg_was; eauto. }
-  apply eval_expr_lvalue_ind; intros; try discriminate; no_answer.
+  assert (BIN: forall op a1 a2 ty v1 v2 b o,
+    eval_expr ge e le m (Ebinop op a1 a2 ty) (Vptr b o) ->
+    (forall b o, v1 = Vptr b o -> old false a1 = true -> was b) ->
+    (forall b o, v2 = Vptr b o -> old false a2 = true -> was b) ->
+    computed ge op v1 (typeof a1) v2 (typeof a2) m (Vptr b o) ->
+    old false (Ebinop op a1 a2 ty) = true -> was b).
+  { intros * EV I1 I2 C A. cbn [Filling.old] in A. apply orb_true_iff in A. destruct A as [A | A].
+    { eapply VAL; [exact EV | reflexivity | exact A]. }
+    apply (summed_ptr (old false a1) (old false a2) (old false a1 && old false a2) true) in C.
+    destruct C as [((o1 & ->) & [SB | SB]) | ((o2 & ->) & [SB | SB])]; rewrite SB in A;
+    try (apply andb_true_iff in A; destruct A); eauto. }
+  apply eval_expr_lvalue_ind; intros; try discriminate.
 - (* temporary *)
   subst v. cbn [Filling.old] in *. apply orb_true_iff in H1. destruct H1 as [A | A].
   + eapply VAL; [ | | exact A]; [constructor; eauto | reflexivity].
@@ -342,11 +354,7 @@ Proof.
   eapply VAL; [ | | exact A]; [constructor; eauto | reflexivity].
 - (* unary *) subst. exfalso. eapply unary_ptr; eauto.
 - (* binary *)
-  subst v. cbn [Filling.old] in H5. apply orb_true_iff in H5. destruct H5 as [A | A].
-  { eapply VAL; [ | | exact A]; [econstructor; eauto | reflexivity]. }
-  destruct (binary_ptr _ _ _ _ _ _ _ _ _ H3) as (AD & W). rewrite AD in A. simpl in A.
-  apply andb_true_iff in A. destruct A as [A1 A2].
-  destruct W as [(o1 & ->) | (o2 & ->)]; eauto.
+  subst v. apply (BIN op a1 a2 ty v1 v2 b o); [eapply value_binop; eauto | eauto | eauto | left; eauto | auto].
 - (* cast *)
   subst v. cbn [Filling.old] in H3. apply orb_true_iff in H3. destruct H3 as [A | A].
   { eapply VAL; [ | | exact A]; [econstructor; eauto | reflexivity]. }
@@ -375,6 +383,7 @@ Proof.
   + inv H1; eauto; [unfold loads in LD;
         match goal with X: access_mode _ = _ |- _ => rewrite X in LD; discriminate end |
         match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end].
+- (* an answer *) subst v. apply (BIN op a1 a2 ty v1 v2 b o); [eapply value_answer; eauto | eauto | eauto | right; eauto | auto].
 - (* local variable *)
   cbn [Filling.old] in H0. apply orb_true_iff in H0. destruct H0 as [A | A].
   { eapply ADR; [ | exact A]; apply place_local; eauto. }

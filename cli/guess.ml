@@ -53,12 +53,27 @@ let candidates (f : function0) =
         @ (if k = 0 then [] else List.map (fun l -> PDrop :: l) (modes r n (k - 1)))
         @ (if n = 0 then [] else List.map (fun l -> PIgnore :: l) (modes r (n - 1) k)) in
   let results l =
-    if not (pointer f.fn_return) then [RNone] else
-      let at m mk = List.concat (List.mapi (fun i x -> if x = m then [mk (nat i)] else []) l) in
-      RNone :: at PBorrow (fun i -> RBorrowOf i) @ [ROwned] in
+    let at m mk = List.concat (List.mapi (fun i x -> if x = m then [mk (nat i)] else []) l) in
+    match f.fn_return with
+    | Tpointer _ -> RNone :: at PBorrow (fun i -> RBorrowOf i) @ [ROwned]
+    (* A number computed from an address can be an address. *)
+    | Tlong0 _ -> RNone :: at PBorrow (fun i -> RBorrowOf i)
+    | _ -> [RNone] in
   List.init (pointers + 1) (fun n ->
       List.init (min (pointers - n) 3 + 1) (modes params n) |> List.concat
       |> List.concat_map (fun l -> List.map (fun r -> mk_fsig l r) (results l)))
+
+(* Claims like [sg] that also let callers pass an address in a parameter that is a 64-bit number, as in
+   [align_up((uintptr_t) p, 16)]. The result may then be an address, too. *)
+let wider (f : function0) sg =
+  List.concat (List.mapi (fun i (_, ty) -> match ty, List.nth sg.sig_params i with
+      | Tlong0 _, PIgnore ->
+          let l = List.mapi (fun j m -> if i = j then PBorrow else m) sg.sig_params in
+          mk_fsig l sg.sig_result
+          :: (match sg.sig_result, f.fn_return with
+              | RNone, (Tlong0 _ | Tpointer _) -> [mk_fsig l (RBorrowOf (nat i))]
+              | _ -> [])
+      | _ -> []) f.fn_params)
 
 (* The claim that asks for least, to say why no claim fits. *)
 let weakest (f : function0) = mk_fsig (List.map (fun _ -> PIgnore) f.fn_params) RNone
@@ -66,8 +81,9 @@ let weakest (f : function0) = mk_fsig (List.map (fun _ -> PIgnore) f.fn_params) 
 type failure = Slow | Because of error
 
 (* Guesses claims for the functions that [roots] call, directly or not, and for [roots] unless
-   [only_called]. Callees come first, as a claim is checked with the claims of what it calls. *)
-let guess sp cl p defs ~only_called roots =
+   [only_called]. Callees come first, as a claim is checked with the claims of what it calls.
+   With [addresses], numbers are taken for possible addresses. *)
+let guess_with ~addresses sp cl p defs ~only_called roots =
   let body = Hashtbl.create 97 in
   List.iter (function (i, Gfun (Internal f)) -> Hashtbl.replace body i f | _ -> ()) defs;
   let with_type ty = List.filter_map (function
@@ -88,9 +104,14 @@ let guess sp cl p defs ~only_called roots =
     let rec best = function
       | [] -> None
       | l :: r -> (match first 200 l None with Some sg -> Some sg | None -> best r) in
+    (* Changes one parameter at a time, as long as the claim stays right. *)
+    let rec widen sg =
+      match List.find_opt (fun sg' -> is_good (judge sg') && not (leaks sg')) (wider f sg) with
+      | Some sg' -> widen sg'
+      | None -> sg in
     match within 1.0 (fun () ->
         match best (candidates f), judge (weakest f) with
-        | Some sg, _ -> Either.Left sg
+        | Some sg, _ -> Either.Left (if addresses && not (leaks sg) then widen sg else sg)
         | None, Rejected e -> Either.Right (Because e)
         | None, _ -> Either.Right Slow) with
     | Some (Either.Left sg) -> known := PTree.set id sg !known; found := (id, f, sg) :: !found
@@ -108,3 +129,17 @@ let guess sp cl p defs ~only_called roots =
     | _ -> () in
   List.iter (visit true) roots;
   (!known, List.rev !found, List.rev !failed)
+
+(* Most numbers are no addresses. So this only takes them for some if that helps. *)
+let guess sp cl p defs ~only_called roots =
+  let go addresses =
+    let (known, _, failed) as r = guess_with ~addresses sp cl p defs ~only_called roots in
+    let fails id = match List.assoc_opt id defs with
+      | Some (Gfun (Internal f)) -> not (is_good (judge_claim sp known p (id, weakest f)))
+      | _ -> false in
+    (List.length failed + (if only_called then List.length (List.filter fails roots) else 0), r) in
+  let (n, first) = go false in
+  if n = 0 then first else
+    let (n', second) = go true in
+    (* If the entry point fails both times, the second reason says more. *)
+    if n' < n || n' = n && only_called then second else first

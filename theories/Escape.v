@@ -176,9 +176,10 @@ Proof.
   try (exfalso; eapply SMALL; [exact EV | exact N | exact I | reflexivity]).
 - (* binary *)
   apply andb_true_iff in N. destruct N as [N1 N2]. simpl in O. apply open_app in O. destruct O as [O1 O2].
-  inv EV; [ | match goal with X: eval_lvalue _ _ _ _ (Ebinop _ _ _ _) _ _ _ |- _ => inv X end | no_answer].
-  match goal with X: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ =>
-    apply (summed_ptr tt tt tt) in X; destruct X as [((o1 & ->) & _) | ((o2 & ->) & _)] end; eauto.
+  assert (C: exists v1 v2, eval_expr ge e le m a1 v1 /\ eval_expr ge e le m a2 v2
+    /\ computed ge b v1 (typeof a1) v2 (typeof a2) m (Vptr b0 o0)).
+  { inv EV; [ | match goal with X: eval_lvalue _ _ _ _ (Ebinop _ _ _ _) _ _ _ |- _ => inv X end | ]; unfold computed; eauto 6. }
+  destruct C as (v1 & v2 & E1 & E2 & C). apply binary_ptr in C. destruct C as [(o1 & ->) | (o2 & ->)]; eauto.
 - (* cast *)
   inv EV; [ | match goal with X: eval_lvalue _ _ _ _ (Ecast _ _) _ _ _ |- _ => inv X end].
   match goal with X: sem_cast _ _ _ _ = _ |- _ => apply cast_ptr in X; subst end. eauto.
@@ -1053,7 +1054,7 @@ Proof.
   induction a; simpl; intros lv id I; try contradiction; auto.
 - destruct (_ || _); [destruct I as [-> | []]; auto | contradiction].
 - destruct (_ || _); [auto | contradiction].
-- destruct b; try contradiction; apply in_app_iff in I; apply in_app_iff; destruct I; auto.
+- by_sources b; intuition auto.
 - destruct (_ || _); [ | contradiction]. destruct (var_base a) as [q | ] eqn:V; auto.
   left. eapply base_addrs; eauto.
 Qed.

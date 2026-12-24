@@ -9,12 +9,15 @@
   operation gives some number. A run goes on with each of them, and the theorems of Verown
   are about all these runs. So they hold whatever the addresses are.
 
+  A number that is computed from an address can be an address again, as in [(char * ) (((uintptr_t) p + 15) & ~15)].
+  So the answer of an addition, a subtraction, [&], [|] or [^] can also be a pointer to the block that an operand
+  points to, at any offset. It never is a pointer to another block.
+
   All other steps are CompCert's own. [loose_step] replaces the operations that have no
-  meaning by constants, and then takes a step of [Clight.step2]. The runs of CompCert's
+  meaning by constants, or by an operand that is moved to another offset, and then takes a step of [Clight.step2]. The runs of CompCert's
   semantics are among these runs: [step2_loose].
 
-  A number that is computed from an address is not a pointer again, even if the program casts it back.
-  A run still stops where it uses such a number to access memory. *)
+  The results of [*], [/], [%], [<<] and [>>] are never pointers. A run stops where it uses such a number to access memory. *)
 
 From compcert Require Import Coqlib Maps AST Integers Values Memory Globalenvs Events.
 From compcert Require Import Smallstep Ctypes Cop Clight.
@@ -23,19 +26,44 @@ From compcert Require Import Smallstep Ctypes Cop Clight.
 
 Definition a_pointer (v: val) : Prop := match v with Vptr _ _ => True | _ => False end.
 
+(** The operands that the result of an operation can point into. In the arithmetic of pointers that is the pointer,
+  whatever is added to it. In that of numbers it can be either. *)
+
+Definition sources {A: Type} (op: binary_operation) (t1 t2: type) (x1 x2: A) : list A :=
+  match op with
+  | Oadd => match classify_add t1 t2 with
+            | add_case_pi _ _ | add_case_pl _ => x1 :: nil
+            | add_case_ip _ _ | add_case_lp _ => x2 :: nil
+            | add_default => x1 :: x2 :: nil end
+  | Osub => match classify_sub t1 t2 with
+            | sub_case_pi _ _ | sub_case_pl _ => x1 :: nil
+            | sub_case_pp _ => nil
+            | sub_default => x1 :: x2 :: nil end
+  | Oand | Oor | Oxor => x1 :: x2 :: nil
+  | _ => nil
+  end.
+
 Definition a_null (v: val) : Prop := v = Vint Int.zero \/ v = Vlong Int64.zero.
 
 (** Answers for an operation on [v1] and [v2] that has no meaning. A pointer never equals null,
   also if its block has been released. *)
 
-Definition any_answer (op: binary_operation) (v1 v2 v: val) : Prop :=
+Definition any_answer (op: binary_operation) (t1 t2: type) (v1 v2 v: val) : Prop :=
   (a_pointer v1 \/ a_pointer v2) /\
   match op with
   | Oeq => v = Vfalse \/ (v = Vtrue /\ ~ a_null v1 /\ ~ a_null v2)
   | One => v = Vtrue \/ (v = Vfalse /\ ~ a_null v1 /\ ~ a_null v2)
   | Olt | Ogt | Ole | Oge => v = Vtrue \/ v = Vfalse
-  | _ => exists n, v = Vlong n
+  | _ => (exists n, v = Vlong n)
+         \/ exists b o o', In (Vptr b o) (sources op t1 t2 v1 v2) /\ v = Vptr b o'
   end.
+
+(** The pointer [a], moved by [n] bytes. This has no value if [a] is not a pointer. *)
+
+Definition chars : type := Tint I8 Signed noattr.
+
+Definition shifted (a: expr) (n: int64) (ty: type) : expr :=
+  Ebinop Oadd (Eaddrof (Ederef a chars) (Tpointer chars noattr)) (Econst_long n (Tlong Signed noattr)) ty.
 
 Definition constant (v: val) (ty: type) : option expr :=
   match v with
@@ -58,8 +86,14 @@ Inductive reads : expr -> expr -> Prop :=
       reads a1 a1' -> Clight.eval_expr ge e le m a1' v1 ->
       reads a2 a2' -> Clight.eval_expr ge e le m a2' v2 ->
       sem_binary_operation ge op v1 (typeof a1) v2 (typeof a2) m = None ->
-      any_answer op v1 v2 v -> constant v ty = Some c ->
+      any_answer op (typeof a1) (typeof a2) v1 v2 v -> constant v ty = Some c ->
       reads (Ebinop op a1 a2 ty) c
+  | reads_pointer: forall op a1 a2 ty a1' a2' v1 v2 a n,
+      reads a1 a1' -> Clight.eval_expr ge e le m a1' v1 ->
+      reads a2 a2' -> Clight.eval_expr ge e le m a2' v2 ->
+      sem_binary_operation ge op v1 (typeof a1) v2 (typeof a2) m = None ->
+      In a (sources op (typeof a1) (typeof a2) a1' a2') ->
+      reads (Ebinop op a1 a2 ty) (shifted a n ty)
   | reads_binop: forall op a1 a2 ty a1' a2',
       reads a1 a1' -> reads a2 a2' -> reads (Ebinop op a1 a2 ty) (Ebinop op a1' a2' ty)
   | reads_unop: forall op a ty a', reads a a' -> reads (Eunop op a ty) (Eunop op a' ty)
@@ -135,7 +169,7 @@ Inductive eval_expr : expr -> val -> Prop :=
       deref_loc (typeof a) m loc ofs bf v -> eval_expr a v
   | value_answer: forall op a1 a2 ty v1 v2 v, eval_expr a1 v1 -> eval_expr a2 v2 ->
       sem_binary_operation ge op v1 (typeof a1) v2 (typeof a2) m = None ->
-      any_answer op v1 v2 v -> eval_expr (Ebinop op a1 a2 ty) v
+      any_answer op (typeof a1) (typeof a2) v1 v2 v -> eval_expr (Ebinop op a1 a2 ty) v
 
 with eval_lvalue : expr -> block -> ptrofs -> bitfield -> Prop :=
   | place_local: forall id l ty, e!id = Some (l, ty) ->
@@ -171,18 +205,71 @@ Proof.
   try (econstructor; eauto; fail).
 Qed.
 
-Lemma any_answer_number: forall op v1 v2 v, any_answer op v1 v2 v ->
-  (exists n, v = Vint n) \/ (exists n, v = Vlong n).
-Proof. unfold any_answer, Vtrue, Vfalse; intros * [_ A]. destruct op; intuition eauto; destruct H; intuition eauto. Qed.
+Lemma sources_map: forall {A B: Type} (g: A -> B) op t1 t2 x1 x2,
+  sources op t1 t2 (g x1) (g x2) = map g (sources op t1 t2 x1 x2).
+Proof. intros. unfold sources. destruct op; auto; [destruct (classify_add _ _) | destruct (classify_sub _ _)]; auto. Qed.
 
-Lemma answer_not_ptr: forall op v1 v2 b o, ~ any_answer op v1 v2 (Vptr b o).
-Proof. intros * A. destruct (any_answer_number _ _ _ _ A) as [(n & X) | (n & X)]; discriminate. Qed.
+(** An answer that is a pointer comes from an operand. *)
+
+Lemma answer_ptr: forall op t1 t2 v1 v2 b o, any_answer op t1 t2 v1 v2 (Vptr b o) ->
+  exists o1, In (Vptr b o1) (sources op t1 t2 v1 v2).
+Proof.
+  unfold any_answer, Vtrue, Vfalse; intros * [_ A].
+  destruct op; try (exfalso; intuition discriminate);
+  destruct A as [(n & A) | (b1 & o1 & o2 & I & A)]; [discriminate | inv A; eauto | discriminate | inv A; eauto
+    | discriminate | inv A; eauto | discriminate | inv A; eauto | discriminate | inv A; eauto
+    | discriminate | inv A; eauto | discriminate | inv A; eauto | discriminate | inv A; eauto
+    | discriminate | inv A; eauto | discriminate | inv A; eauto].
+Qed.
 
 Lemma reads_type: forall a a', reads ge e le m a a' -> typeof a' = typeof a.
 Proof.
   intros * R. inv R; auto. unfold constant in *. destruct v; try discriminate;
   match goal with X: Some _ = Some _ |- _ => inv X end; auto.
 Qed.
+
+Lemma shifted_eval: forall a n ty w, Clight.eval_expr ge e le m (shifted a n ty) w ->
+  exists b o o', Clight.eval_expr ge e le m a (Vptr b o) /\ w = Vptr b o'.
+Proof.
+  unfold shifted. intros * X. inv X; [ | match goal with Z: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end].
+  match goal with Z: Clight.eval_expr _ _ _ _ (Eaddrof _ _) _ |- _ => inv Z end;
+    [ | match goal with Z: Clight.eval_lvalue _ _ _ _ (Eaddrof _ _) _ _ _ |- _ => inv Z end].
+  match goal with Z: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end.
+  match goal with Z: Clight.eval_expr _ _ _ _ (Econst_long _ _) _ |- _ => inv Z end;
+    [ | match goal with Z: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end].
+  match goal with Z: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => inv Z end. eauto.
+Qed.
+
+(** An expression has at most one value. *)
+
+Lemma deref_one: forall ty b o bf v, deref_loc ty m b o bf v -> forall w, deref_loc ty m b o bf w -> v = w.
+Proof.
+  intros * D w E. inv D; inv E; try congruence.
+  repeat match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end. congruence.
+Qed.
+
+Lemma eval_both_one:
+  (forall a v, Clight.eval_expr ge e le m a v -> forall w, Clight.eval_expr ge e le m a w -> v = w)
+  /\ (forall a b o bf, Clight.eval_lvalue ge e le m a b o bf ->
+       forall b' o' bf', Clight.eval_lvalue ge e le m a b' o' bf' -> b = b' /\ o = o' /\ bf = bf').
+Proof.
+  apply Clight.eval_expr_lvalue_ind; intros.
+  all: match goal with X: Clight.eval_expr _ _ _ _ _ ?w |- _ = ?w => inv X
+                     | X: Clight.eval_lvalue _ _ _ _ _ ?b _ _ |- _ = ?b /\ _ => inv X end.
+  all: try (match goal with X: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => solve [inv X] end).
+  all: try congruence.
+  all: repeat match goal with
+       | IH: (forall w, Clight.eval_expr ge e le m ?a w -> _ = w), X: Clight.eval_expr ge e le m ?a _ |- _ =>
+           apply IH in X
+       | IH: (forall b' o' bf', Clight.eval_lvalue ge e le m ?a b' o' bf' -> _), X: Clight.eval_lvalue ge e le m ?a _ _ _ |- _ =>
+           apply IH in X; destruct X as (? & ? & ?) end; subst; try congruence.
+  all: try (eapply deref_one; eauto; fail).
+  all: repeat match goal with X: Vptr _ _ = Vptr _ _ |- _ => inv X end;
+    repeat split; try congruence.
+Qed.
+
+Lemma eval_one: forall a v w, Clight.eval_expr ge e le m a v -> Clight.eval_expr ge e le m a w -> w = v.
+Proof. intros. symmetry. eapply eval_both_one; eauto. Qed.
 
 Lemma reads_eval: forall a a', reads ge e le m a a' ->
   (forall v, Clight.eval_expr ge e le m a' v -> eval_expr a v)
@@ -204,6 +291,18 @@ Proof.
     subst w. eapply value_answer; eauto.
   + intros * X. unfold constant in *. destruct v; try discriminate;
     match goal with X: Some _ = Some _ |- _ => inv X end; inv X.
+- destruct IHreads1 as [V1 _], IHreads2 as [V2 _]. split; [ | intros * X; inv X].
+  intros w X. apply shifted_eval in X. destruct X as (b & o & o' & X & ->).
+  eapply value_answer; eauto.
+  assert (Y: In (Vptr b o) (sources op (typeof a1) (typeof a2) v1 v2)).
+  { unfold sources in *; destruct op; try contradiction;
+    [destruct (classify_add _ _) | destruct (classify_sub _ _) | .. ]; simpl in *;
+    intuition (subst; eauto using eval_one). }
+  split.
+  { unfold sources in Y; destruct op; try contradiction;
+    [destruct (classify_add _ _) | destruct (classify_sub _ _) | .. ]; simpl in Y;
+    intuition (subst; simpl; auto). }
+  unfold sources in Y |- *. destruct op; try contradiction; right; exists b, o, o'; auto.
 - pose proof (reads_type _ _ H). pose proof (reads_type _ _ H0).
   destruct IHreads1 as [V1 _], IHreads2 as [V2 _].
   split; intros * X; inv X; [ | match goal with Z: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end].
@@ -329,8 +428,9 @@ Ltac inv_loose H :=
   | _ => idtac
   end.
 
-(** An answer is not a pointer. *)
+(** For a claim about [sources op]: looks at each case. *)
 
-Ltac no_answer :=
-  try (match goal with A: any_answer _ _ _ _ |- _ =>
-         exfalso; subst; first [exact (answer_not_ptr _ _ _ _ _ A) | discriminate] end).
+Ltac by_sources op :=
+  unfold sources in *; destruct op; try contradiction;
+  [destruct (classify_add _ _) | destruct (classify_sub _ _) | .. ]; simpl in *; try contradiction;
+  rewrite ?app_nil_r, ?in_app_iff in *.

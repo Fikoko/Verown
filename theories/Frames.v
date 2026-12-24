@@ -1039,16 +1039,17 @@ Lemma eval_valid:
   (forall a v, eval_expr ge e le m a v -> forall b o, v = Vptr b o -> Mem.valid_block m b)
   /\ (forall a b o bf, eval_lvalue ge e le m a b o bf -> Mem.valid_block m b).
 Proof.
-  apply eval_expr_lvalue_ind; intros; try discriminate; no_answer; subst; eauto.
+  apply eval_expr_lvalue_ind; intros; try discriminate; subst; eauto.
 - eapply f_temps in H0; eauto. destruct (H0 _ _ eq_refl); auto.
 - inv H2; auto.
 - exfalso; eapply unary_ptr; eauto.
-- apply binary_ptr in H4. destruct H4 as [_ [(o1 & ->) | (o2 & ->)]]; eauto.
+- apply (fun x => binary_ptr _ _ _ _ _ _ _ _ _ (or_introl x)) in H4. destruct H4 as [(o1 & ->) | (o2 & ->)]; eauto.
 - apply cast_ptr in H2. eauto.
 - inv H2; auto.
   + match goal with X: Mem.loadv _ _ _ = _ |- _ =>
       apply loadv_load in X; apply load_ptr in X; eapply w_memory in X; eauto; tauto end.
   + match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end.
+- apply (fun x => binary_ptr ge _ _ _ _ _ m _ _ (or_intror x)) in H5. destruct H5 as [(o1 & ->) | (o2 & ->)]; eauto.
 - eapply w_homes; eauto. eapply f_vars in H0; eauto. destruct H0; congruence.
 - eapply w_globals; eauto.
 Qed.

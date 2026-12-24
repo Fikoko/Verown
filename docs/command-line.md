@@ -209,6 +209,9 @@ reject what it accepts elsewhere.
 
 A structure that is passed as a whole is treated like a pointer here: its parameter is `borrow`, if that fits.
 
+Numbers are taken to be `untracked`. If that leads to a rejection, the tool tries again, and allows addresses in 64-bit numbers. So it finds
+`claim align_up(borrow n, untracked align) -> borrow n` for a program that calls `align_up((uintptr_t)p, 16)`.
+
 ## What a verdict means
 
 **Accepted** means that `report_sound`, in [`Tool.v`](../theories/Tool.v), applies: no
@@ -219,9 +222,12 @@ right. [The design](milestone-1.md) explains what that covers. In particular:
   so, or from a claimed parameter that is not `untracked`. A caller that passes a tracked pointer
   to an `untracked` parameter is rejected, also if the function is trusted.
 - Pointers that are **read from memory** are not tracked. A program may use them, but not release them or
-  give them away: nothing is known about who owns them. The same holds for pointers made from integers,
-  for `untracked` parameters, and for what a function returns if its signature does not say what it is.
+  give them away: nothing is known about who owns them. The same holds for pointers made from integers
+  that are not computed from a tracked pointer, for `untracked` parameters, and for what a function returns if its signature does not say what it is.
   Reading a pointer from the memory of a tracked resource is rejected, as it might not outlive it.
+- A **number that is computed from an address** is followed like the pointer, so `(char *)(((uintptr_t)p + 15) & ~(uintptr_t)15)` may not be used after
+  `free(p)`. That holds for `+`, `-`, `&`, `|` and `^`. The results of `*`, `/`, `%`, `<<` and `>>` are not followed: the
+  tool does not see a mistake that uses `(char *)((uintptr_t)p / 16 * 16)`.
 - A **whole structure** can be copied from the memory of a tracked resource, as in `p = v.items[0]`, if it has no pointers or
   unions in it. That is a use of the resource, so it is rejected after the release, but the copy can be used for longer.
   The same holds for structures that are passed to a function. A structure with a pointer in it is rejected like the pointer.

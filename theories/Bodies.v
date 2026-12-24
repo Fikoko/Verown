@@ -187,7 +187,8 @@ Fixpoint class (lv: bool) (a: expr) : cls :=
   | Eaddrof a _ => class true a
   | Ecast a _ => class false a
   | Ebinop op a b _ =>
-      summed op (typeof a) (typeof b) (blur (class false a)) (blur (class false b)) Clean
+      let c := blur (class false a) in let d := blur (class false b) in
+      summed op (typeof a) (typeof b) c d (if never b then c else if never a then d else join c d) Clean
   | _ => Clean
   end.
 
@@ -955,14 +956,27 @@ Theorem class_ok:
   /\ (forall a b o bf, eval_lvalue ge e le m a b o bf ->
      Mem.valid_block m b /\ fits (class sg vars temps true a) b o).
 Proof.
-  apply eval_expr_lvalue_ind; intros; try discriminate; no_answer.
+  assert (BIN: forall op a1 a2 ty v1 v2 b o, eval_expr ge e le m a1 v1 -> eval_expr ge e le m a2 v2 ->
+    (forall b o, v1 = Vptr b o -> Mem.valid_block m b /\ fits (class sg vars temps false a1) b o) ->
+    (forall b o, v2 = Vptr b o -> Mem.valid_block m b /\ fits (class sg vars temps false a2) b o) ->
+    computed ge op v1 (typeof a1) v2 (typeof a2) m (Vptr b o) ->
+    Mem.valid_block m b /\ fits (class sg vars temps false (Ebinop op a1 a2 ty)) b o).
+  { intros * E1 E2 I1 I2 C. simpl.
+    set (c := blur (class sg vars temps false a1)). set (d := blur (class sg vars temps false a2)).
+    apply (summed_ptr c d (if never a2 then c else if never a1 then d else join c d) Clean) in C.
+    destruct C as [((o1 & ->) & Z) | ((o2 & ->) & Z)];
+    [destruct (I1 _ _ eq_refl) as (V & F) | destruct (I2 _ _ eq_refl) as (V & F)];
+    (split; [exact V | ]); apply blur_fits with (o' := o) in F;
+    (destruct Z as [-> | ->]; [exact F | ]);
+    (destruct (never a2) eqn:N2; [first [exact F | exfalso; eapply (never_ptr _ _ _ _ _ _ E2 N2); reflexivity] | ]);
+    (destruct (never a1) eqn:N1; [first [exact F | exfalso; eapply (never_ptr _ _ _ _ _ _ E1 N1); reflexivity] | ]);
+    auto using join_fits. }
+  apply eval_expr_lvalue_ind; intros; try discriminate.
 - (* temporary *) subst. apply TO; auto.
 - (* address *) inv H1. auto.
 - (* unary *) subst. exfalso. eapply unary_ptr; eauto.
 - (* binary *)
-  subst. simpl. eapply summed_ptr in H3. destruct H3 as [((o1 & ->) & ->) | ((o2 & ->) & ->)];
-  [destruct (H0 _ _ eq_refl) as (V & F) | destruct (H2 _ _ eq_refl) as (V & F)];
-  (split; [exact V | ]); eapply blur_fits; eauto.
+  subst. eapply BIN; eauto. left; eauto.
 - (* cast *) subst. apply cast_ptr in H1. auto.
 - (* l-value *)
   subst. destruct H0 as (V & F). destruct (number_load vars a) eqn:NL.
@@ -985,6 +999,7 @@ Proof.
       rewrite (load_points _ _ _ _ _ _ _ ltac:(eassumption) X); apply loadv_load, load_ptr in X; rename X into LP end.
     destruct (contents_ok _ _ _ _ _ MO F LP); auto.
   + exfalso. match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end.
+- (* an answer *) subst. eapply BIN; eauto. right; eauto.
 - (* local variable *)
   simpl. destruct (vars id) eqn:VX; [ | apply VARS in VX; congruence].
   split; [ | simpl; eauto]. eapply mo_vars; eauto.
@@ -2332,11 +2347,11 @@ Lemma new_eval: forall F m le, new_ok F m le ->
   /\ (forall a b o bf, eval_lvalue ge e le m a b o bf ->
      Mem.valid_block m b /\ (may_new true a = false -> ~ F b)).
 Proof using GLOB.
-  intros F m le OK. apply eval_expr_lvalue_ind; intros; try discriminate; no_answer.
+  intros F m le OK. apply eval_expr_lvalue_ind; intros; try discriminate.
 - subst v. destruct (nm_temps _ _ _ OK _ _ _ H) as [V X]. split; auto. simpl. intros E. rewrite E in X. auto.
 - inv H1. auto.
 - subst v. exfalso. eapply unary_ptr; eauto.
-- subst v. destruct (binary_ptr _ _ _ _ _ _ _ _ _ H3) as (_ & [(o1 & ->) | (o2 & ->)]); simpl;
+- subst v. destruct (binary_ptr _ _ _ _ _ _ _ _ _ (or_introl H3)) as [(o1 & ->) | (o2 & ->)]; simpl;
   [destruct (H0 _ _ eq_refl) | destruct (H2 _ _ eq_refl)]; split; auto; intros E; apply orb_false_iff in E; tauto.
 - subst v. apply cast_ptr in H1. subst v1. simpl. eauto.
 - subst v. destruct H0 as [V X]. destruct (loads (typeof a)) eqn:LD.
@@ -2351,6 +2366,8 @@ Proof using GLOB.
         match goal with X: access_mode _ = _ |- _ => rewrite X in LD; discriminate end | 
         match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end]. }
     subst loc. split; auto. intros E. apply X. destruct a; simpl in *; auto; rewrite LD in E; exact E.
+- subst v. destruct (binary_ptr ge _ _ _ _ _ m _ _ (or_intror H4)) as [(o1 & ->) | (o2 & ->)]; simpl;
+  [destruct (H0 _ _ eq_refl) | destruct (H2 _ _ eq_refl)]; split; auto; intros E; apply orb_false_iff in E; tauto.
 - assert (L: own_var e l) by (exists id, ty; auto). destruct (nm_env _ _ _ OK _ L). auto.
 - pose proof (GLOB _ _ H0) as V. split; [eapply nm_old; eauto | ]. intros _ X. apply (nm_new _ _ _ OK) in X. tauto.
 - destruct (H0 _ _ eq_refl). auto.

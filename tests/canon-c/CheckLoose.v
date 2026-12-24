@@ -100,3 +100,40 @@ Proof.
   plain_step. { eapply step_return_1 with (v' := Val.of_bool yes); [value | destruct yes; reflexivity | reflexivity]. }
   destruct k; try contradiction; apply star_refl.
 Qed.
+
+(** *** An aligned pointer
+
+  [q = (char * ) (((uintptr_t) p + 15) & ~15)] can leave any pointer to the block of [p] in [q]. So the right one is among
+  them, and the theorems are about runs that go on and use it. CompCert's semantics stops at the addition. *)
+
+Definition align_16 (p: ident) : expr :=
+  Ecast (Ebinop Oand
+           (Ebinop Oadd (Ecast (Etempvar p (tptr tschar)) tulong) (Econst_int (Int.repr 15) tint) tulong)
+           (Eunop Onotint (Ecast (Econst_int (Int.repr 15) tint) tulong) tulong) tulong) (tptr tschar).
+
+Theorem aligned_goes_on: forall ge f p q k e le m b o o', le!p = Some (Vptr b o) ->
+  loose_step ge (State f (Sset q (align_16 p)) k e le m) E0
+    (State f Sskip k e (PTree.set q (Vptr b o') le) m).
+Proof.
+  intros * LP.
+  set (sum := Ebinop Oadd (Ecast (Etempvar p (tptr tschar)) tulong) (Econst_int (Int.repr 15) tint) tulong).
+  set (mask := Eunop Onotint (Ecast (Econst_int (Int.repr 15) tint) tulong) tulong).
+  set (sum' := shifted (Ecast (Etempvar p (tptr tschar)) tulong) Int64.zero tulong).
+  assert (EP: Clight.eval_expr ge e le m (Ecast (Etempvar p (tptr tschar)) tulong) (Vptr b o))
+    by (econstructor; [constructor; exact LP | reflexivity]).
+  assert (SH: forall a n ty b1 o1, Clight.eval_expr ge e le m a (Vptr b1 o1) ->
+    Clight.eval_expr ge e le m (shifted a n ty) (Vptr b1 (Ptrofs.add o1 (Ptrofs.of_int64 n)))).
+  { intros. unfold shifted. econstructor; [constructor; constructor; eauto | constructor | ].
+    simpl. unfold sem_add, sem_add_ptr_long. simpl. rewrite Ptrofs.mul_commut, Ptrofs.mul_one. reflexivity. }
+  eapply loose_state with (s1 := Sset q (Ecast (shifted sum' (Ptrofs.to_int64 (Ptrofs.sub o' (Ptrofs.add o (Ptrofs.of_int64 Int64.zero)))) tulong) (tptr tschar))).
+- constructor. constructor. eapply reads_pointer with (a1' := sum') (a2' := mask).
+  + eapply reads_pointer; [constructor | exact EP | constructor | constructor | reflexivity | simpl; auto].
+  + apply SH. exact EP.
+  + constructor.
+  + econstructor; [econstructor; [constructor | reflexivity] | reflexivity].
+  + reflexivity.
+  + simpl; auto.
+- constructor. econstructor; [apply SH; apply SH; exact EP | ].
+  simpl. do 3 f_equal. rewrite Ptrofs.of_int64_to_int64 by reflexivity.
+  rewrite Ptrofs.sub_add_opp, (Ptrofs.add_commut o'), <- Ptrofs.add_assoc, Ptrofs.add_neg_zero, Ptrofs.add_zero_l. reflexivity.
+Qed.

@@ -129,12 +129,12 @@ Theorem eval_hot: forall X V e le, world -> temps_ok X le -> env_ok V e ->
        value_ok (hot X V true a) (Vptr b o)
        /\ (loads (typeof a) = false -> hot X V false a = hot X V true a)).
 Proof.
-  intros X V e le W T E. apply eval_expr_lvalue_ind; simpl; intros; no_answer;
+  intros X V e le W T E. apply eval_expr_lvalue_ind; simpl; intros;
   try (intros b1 o1 Z; discriminate).
 - eapply T; eauto.
 - tauto.
 - intros b1 o1 ->. exfalso; eapply unary_ptr; eauto.
-- intros b1 o1 ->. apply binary_ptr in H3. destruct H3 as [_ [(o2 & ->) | (o2 & ->)]].
+- intros b1 o1 ->. apply (fun x => binary_ptr _ _ _ _ _ _ _ _ _ (or_introl x)) in H3. destruct H3 as [(o2 & ->) | (o2 & ->)].
   + destruct (H0 _ _ eq_refl) as (? & ? & A). split; auto. split; auto. intros Z. rewrite A; auto.
   + destruct (H2 _ _ eq_refl) as (? & ? & A). split; auto. split; auto. intros Z. rewrite A; auto. apply orb_true_r.
 - eapply value_ok_cast; eauto.
@@ -144,7 +144,9 @@ Proof.
   + rewrite L; auto. unfold loads. match goal with Z: access_mode _ = _ |- _ => rewrite Z; auto end.
   + rewrite L; auto. unfold loads. match goal with Z: access_mode _ = _ |- _ => rewrite Z; auto end.
   + match goal with Z: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv Z end.
-- intros b1 o1 ->. no_answer.
+- intros b1 o1 ->. apply (fun x => binary_ptr ge _ _ _ _ _ m _ _ (or_intror x)) in H4. destruct H4 as [(o2 & ->) | (o2 & ->)].
+  + destruct (H0 _ _ eq_refl) as (? & ? & A). split; auto. split; auto. intros Z. rewrite A; auto.
+  + destruct (H2 _ _ eq_refl) as (? & ? & A). split; auto. split; auto. intros Z. rewrite A; auto. apply orb_true_r.
 - split; [ | intros ->; reflexivity]. intros b1 o1 Z. inv Z. eapply E; eauto.
 - split; [ | intros ->; reflexivity]. intros b1 o1 Z. inv Z. destruct (w_globals W _ _ H0) as (? & ? & ?).
   split; auto. split; auto. congruence.

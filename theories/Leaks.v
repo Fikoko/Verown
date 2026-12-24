@@ -717,9 +717,9 @@ Proof.
 - eapply null_side_absent with (a1 := a2); eauto.
 Qed.
 
-Lemma null_test_answer: forall op a1 a2 v1 v2 v id b o,
+Lemma null_test_answer: forall op t1 t2 a1 a2 v1 v2 v id b o,
   null_test a1 a2 = Some id -> eval_expr ge e le m a1 v1 -> eval_expr ge e le m a2 v2 ->
-  any_answer op v1 v2 v -> le!id = Some (Vptr b o) ->
+  any_answer op t1 t2 v1 v2 v -> le!id = Some (Vptr b o) ->
   (op = Oeq -> v = Vfalse) /\ (op = One -> v = Vtrue).
 Proof.
   intros * N E1 E2 [_ A] _.
@@ -749,8 +749,8 @@ Proof.
   apply bool_of_bool in BV. subst x. rewrite negb_involutive in N. eauto.
 - destruct b; try (eapply PLAIN; eauto; fail); simpl in N; destruct x; try discriminate; intros LE;
   (inv EV; [ | match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end
-             | match goal with A: any_answer _ _ _ _ |- _ =>
-                 destruct (null_test_answer _ _ _ _ _ _ _ _ _ N ltac:(eassumption) ltac:(eassumption) A LE) as [A1 A2];
+             | match goal with A: any_answer _ _ _ _ _ _ |- _ =>
+                 destruct (null_test_answer _ _ _ _ _ _ _ _ _ _ _ N ltac:(eassumption) ltac:(eassumption) A LE) as [A1 A2];
                  first [rewrite (A1 eq_refl) in BV; apply (bool_of_bool false) in BV
                        | rewrite (A2 eq_refl) in BV; apply (bool_of_bool true) in BV]; discriminate end]);
   match goal with Z: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => simpl in Z;

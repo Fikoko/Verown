@@ -2069,8 +2069,8 @@ exit 1
 $ verown --entry ok_main tests/cli/lengths.v signatures/libc.sig tests/cli/lengths.sig
 ok        ok_main (entry point)
 
-Trusted signatures: bad_hide, bad_hide_call, bad_hide_cast, bad_hide_result, bad_len_pointer, bad_read_cast, bad_read_struct, bad_read_union, counted_len, free, malloc, range_size, undefined_sum, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: counted_len, free, malloc, range_size, undefined_sum, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
+Trusted signatures: bad_hide, bad_hide_call, bad_hide_cast, bad_hide_result, bad_len_pointer, bad_read_cast, bad_read_struct, bad_read_union, bad_sum, counted_len, free, malloc, range_size, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: counted_len, free, malloc, range_size, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           bad_hide, because of: v->len = v->items;
           bad_hide_call, because of: vec_set_len(v, v->items);
@@ -2080,7 +2080,8 @@ Could not be proved to keep no copies of pointers and release only what their si
           bad_read_cast, because of: return *v;
           bad_read_struct, because of: return v->start;
           bad_read_union, because of: return e.number;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: counted_len, range_size, undefined_sum, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
+          bad_sum, because of: return v->len + v->items;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: counted_len, range_size, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           bad_hide, not checked because of the failure above
           bad_hide_call, not checked because of the failure above
@@ -2090,7 +2091,8 @@ Could not be proved to access a resource only if it is given to them to use, and
           bad_read_cast, not checked because of the failure above
           bad_read_struct, not checked because of the failure above
           bad_read_union, not checked because of the failure above
-Assumed to leave only valid pointers behind: bad_hide, bad_hide_call, bad_hide_cast, bad_hide_result, bad_len_pointer, bad_read_cast, bad_read_struct, bad_read_union.
+          bad_sum, not checked because of the failure above
+Assumed to leave only valid pointers behind: bad_hide, bad_hide_call, bad_hide_cast, bad_hide_result, bad_len_pointer, bad_read_cast, bad_read_struct, bad_read_union, bad_sum.
 Proved to leave new memory only where their signatures say: vec_with.
 Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
           bad_hide_result, not checked because of the failure above
@@ -2108,8 +2110,8 @@ rejected  bad_store (entry point)
           a tracked pointer could be reached without being seen, for example because the address of its variable leaks
           at: v.len = v.items;
 
-Trusted signatures: bad_hide, bad_hide_call, bad_hide_cast, bad_hide_result, bad_len_pointer, bad_read_cast, bad_read_struct, bad_read_union, counted_len, free, malloc, range_size, undefined_sum, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: counted_len, free, malloc, range_size, undefined_sum, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
+Trusted signatures: bad_hide, bad_hide_call, bad_hide_cast, bad_hide_result, bad_len_pointer, bad_read_cast, bad_read_struct, bad_read_union, bad_sum, counted_len, free, malloc, range_size, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: counted_len, free, malloc, range_size, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           bad_hide, because of: v->len = v->items;
           bad_hide_call, because of: vec_set_len(v, v->items);
@@ -2119,7 +2121,8 @@ Could not be proved to keep no copies of pointers and release only what their si
           bad_read_cast, because of: return *v;
           bad_read_struct, because of: return v->start;
           bad_read_union, because of: return e.number;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: counted_len, range_size, undefined_sum, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
+          bad_sum, because of: return v->len + v->items;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: counted_len, range_size, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           bad_hide, not checked because of the failure above
           bad_hide_call, not checked because of the failure above
@@ -2129,7 +2132,8 @@ Could not be proved to access a resource only if it is given to them to use, and
           bad_read_cast, not checked because of the failure above
           bad_read_struct, not checked because of the failure above
           bad_read_union, not checked because of the failure above
-Assumed to leave only valid pointers behind: bad_hide, bad_hide_call, bad_hide_cast, bad_hide_result, bad_len_pointer, bad_read_cast, bad_read_struct, bad_read_union.
+          bad_sum, not checked because of the failure above
+Assumed to leave only valid pointers behind: bad_hide, bad_hide_call, bad_hide_cast, bad_hide_result, bad_len_pointer, bad_read_cast, bad_read_struct, bad_read_union, bad_sum.
 Proved to leave new memory only where their signatures say: vec_with.
 Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
           bad_hide_result, not checked because of the failure above
@@ -2144,8 +2148,8 @@ rejected  bad_argument (entry point)
           a tracked pointer could be reached without being seen, for example because the address of its variable leaks
           at: vec_set_len(&v, v.items);
 
-Trusted signatures: bad_hide, bad_hide_call, bad_hide_cast, bad_hide_result, bad_len_pointer, bad_read_cast, bad_read_struct, bad_read_union, counted_len, free, malloc, range_size, undefined_sum, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: counted_len, free, malloc, range_size, undefined_sum, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
+Trusted signatures: bad_hide, bad_hide_call, bad_hide_cast, bad_hide_result, bad_len_pointer, bad_read_cast, bad_read_struct, bad_read_union, bad_sum, counted_len, free, malloc, range_size, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: counted_len, free, malloc, range_size, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           bad_hide, because of: v->len = v->items;
           bad_hide_call, because of: vec_set_len(v, v->items);
@@ -2155,7 +2159,8 @@ Could not be proved to keep no copies of pointers and release only what their si
           bad_read_cast, because of: return *v;
           bad_read_struct, because of: return v->start;
           bad_read_union, because of: return e.number;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: counted_len, range_size, undefined_sum, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
+          bad_sum, because of: return v->len + v->items;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: counted_len, range_size, vec_free, vec_left, vec_len, vec_len_of, vec_len_of_copy, vec_set_len, vec_with.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           bad_hide, not checked because of the failure above
           bad_hide_call, not checked because of the failure above
@@ -2165,7 +2170,8 @@ Could not be proved to access a resource only if it is given to them to use, and
           bad_read_cast, not checked because of the failure above
           bad_read_struct, not checked because of the failure above
           bad_read_union, not checked because of the failure above
-Assumed to leave only valid pointers behind: bad_hide, bad_hide_call, bad_hide_cast, bad_hide_result, bad_len_pointer, bad_read_cast, bad_read_struct, bad_read_union.
+          bad_sum, not checked because of the failure above
+Assumed to leave only valid pointers behind: bad_hide, bad_hide_call, bad_hide_cast, bad_hide_result, bad_len_pointer, bad_read_cast, bad_read_struct, bad_read_union, bad_sum.
 Proved to leave new memory only where their signatures say: vec_with.
 Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
           bad_hide_result, not checked because of the failure above
@@ -2890,6 +2896,284 @@ Could not be proved to leave new memory only where their signatures say, so the 
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Not examined: 4 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry ok_align tests/cli/addresses.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/addresses.sig
+guessed   1 claim
+          claim align_up(borrow n, untracked align) -> borrow n
+ok        ok_align (entry point)
+
+Trusted signatures: bad_keeps, bad_order, bad_releases, bad_returns, buffer_free, buffer_new, buffer_start, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_order, buffer_free, buffer_new, buffer_start, free, malloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          bad_keeps, because of: last = b->data & ~15;
+          bad_releases, because of: free(b->data ^ 0);
+          bad_returns, because of: return (b->data + 15) & ~15;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: buffer_free, buffer_new, buffer_start.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_keeps, not checked because of the failure above
+          bad_order, because of: return *(t - 1);
+          bad_releases, not checked because of the failure above
+          bad_returns, not checked because of the failure above
+Assumed to leave only valid pointers behind: bad_keeps, bad_order, bad_releases, bad_returns.
+Proved to leave new memory only where their signatures say: buffer_new.
+Proved to release, return or store the resource as their signatures say: bad_order, buffer_free, free.
+Not examined: 11 functions without a signature: bad_align, bad_align_here, bad_both, bad_buffer, bad_mark, bad_mark_twice, main, missed_divide, ok_buffer, ok_low_bits, ok_mark.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_align returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_align returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry bad_align tests/cli/addresses.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/addresses.sig
+guessed   1 claim
+          claim align_up(borrow n, untracked align) -> borrow n
+rejected  bad_align (entry point)
+          `q` is used, but what it was borrowed from has been released or given away
+          at: *q = 1;
+
+Trusted signatures: bad_keeps, bad_order, bad_releases, bad_returns, buffer_free, buffer_new, buffer_start, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_order, buffer_free, buffer_new, buffer_start, free, malloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          bad_keeps, because of: last = b->data & ~15;
+          bad_releases, because of: free(b->data ^ 0);
+          bad_returns, because of: return (b->data + 15) & ~15;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: buffer_free, buffer_new, buffer_start.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_keeps, not checked because of the failure above
+          bad_order, because of: return *(t - 1);
+          bad_releases, not checked because of the failure above
+          bad_returns, not checked because of the failure above
+Assumed to leave only valid pointers behind: bad_keeps, bad_order, bad_releases, bad_returns.
+Proved to leave new memory only where their signatures say: buffer_new.
+Proved to release, return or store the resource as their signatures say: bad_order, buffer_free, free.
+Not examined: 11 functions without a signature: bad_align_here, bad_both, bad_buffer, bad_mark, bad_mark_twice, main, missed_divide, ok_align, ok_buffer, ok_low_bits, ok_mark.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_align_here tests/cli/addresses.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/addresses.sig
+guessed   0 claims
+rejected  bad_align_here (entry point)
+          `p` or `q` is used after it was released or given away
+          at: *q = 1;
+
+Trusted signatures: bad_keeps, bad_order, bad_releases, bad_returns, buffer_free, buffer_new, buffer_start, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_order, buffer_free, buffer_new, buffer_start, free, malloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          bad_keeps, because of: last = b->data & ~15;
+          bad_releases, because of: free(b->data ^ 0);
+          bad_returns, because of: return (b->data + 15) & ~15;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: buffer_free, buffer_new, buffer_start.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_keeps, not checked because of the failure above
+          bad_order, because of: return *(t - 1);
+          bad_releases, not checked because of the failure above
+          bad_returns, not checked because of the failure above
+Assumed to leave only valid pointers behind: bad_keeps, bad_order, bad_releases, bad_returns.
+Proved to leave new memory only where their signatures say: buffer_new.
+Proved to release, return or store the resource as their signatures say: bad_order, buffer_free, free.
+Not examined: 12 functions without a signature: align_up, bad_align, bad_both, bad_buffer, bad_mark, bad_mark_twice, main, missed_divide, ok_align, ok_buffer, ok_low_bits, ok_mark.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry ok_mark tests/cli/addresses.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/addresses.sig
+guessed   0 claims
+ok        ok_mark (entry point)
+
+Trusted signatures: bad_keeps, bad_order, bad_releases, bad_returns, buffer_free, buffer_new, buffer_start, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_order, buffer_free, buffer_new, buffer_start, free, malloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          bad_keeps, because of: last = b->data & ~15;
+          bad_releases, because of: free(b->data ^ 0);
+          bad_returns, because of: return (b->data + 15) & ~15;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: buffer_free, buffer_new, buffer_start.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_keeps, not checked because of the failure above
+          bad_order, because of: return *(t - 1);
+          bad_releases, not checked because of the failure above
+          bad_returns, not checked because of the failure above
+Assumed to leave only valid pointers behind: bad_keeps, bad_order, bad_releases, bad_returns.
+Proved to leave new memory only where their signatures say: buffer_new.
+Proved to release, return or store the resource as their signatures say: bad_order, buffer_free, free.
+Not examined: 12 functions without a signature: align_up, bad_align, bad_align_here, bad_both, bad_buffer, bad_mark, bad_mark_twice, main, missed_divide, ok_align, ok_buffer, ok_low_bits.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_mark returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_mark returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry bad_mark tests/cli/addresses.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/addresses.sig
+guessed   0 claims
+rejected  bad_mark (entry point)
+          `p` or `t` is used after it was released or given away
+          at: return *(t & ~1);
+
+Trusted signatures: bad_keeps, bad_order, bad_releases, bad_returns, buffer_free, buffer_new, buffer_start, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_order, buffer_free, buffer_new, buffer_start, free, malloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          bad_keeps, because of: last = b->data & ~15;
+          bad_releases, because of: free(b->data ^ 0);
+          bad_returns, because of: return (b->data + 15) & ~15;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: buffer_free, buffer_new, buffer_start.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_keeps, not checked because of the failure above
+          bad_order, because of: return *(t - 1);
+          bad_releases, not checked because of the failure above
+          bad_returns, not checked because of the failure above
+Assumed to leave only valid pointers behind: bad_keeps, bad_order, bad_releases, bad_returns.
+Proved to leave new memory only where their signatures say: buffer_new.
+Proved to release, return or store the resource as their signatures say: bad_order, buffer_free, free.
+Not examined: 12 functions without a signature: align_up, bad_align, bad_align_here, bad_both, bad_buffer, bad_mark_twice, main, missed_divide, ok_align, ok_buffer, ok_low_bits, ok_mark.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_mark_twice tests/cli/addresses.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/addresses.sig
+guessed   0 claims
+rejected  bad_mark_twice (entry point)
+          `p` or `t` is released or given away a second time
+          at: free(t ^ 1);
+
+Trusted signatures: bad_keeps, bad_order, bad_releases, bad_returns, buffer_free, buffer_new, buffer_start, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_order, buffer_free, buffer_new, buffer_start, free, malloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          bad_keeps, because of: last = b->data & ~15;
+          bad_releases, because of: free(b->data ^ 0);
+          bad_returns, because of: return (b->data + 15) & ~15;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: buffer_free, buffer_new, buffer_start.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_keeps, not checked because of the failure above
+          bad_order, because of: return *(t - 1);
+          bad_releases, not checked because of the failure above
+          bad_returns, not checked because of the failure above
+Assumed to leave only valid pointers behind: bad_keeps, bad_order, bad_releases, bad_returns.
+Proved to leave new memory only where their signatures say: buffer_new.
+Proved to release, return or store the resource as their signatures say: bad_order, buffer_free, free.
+Not examined: 12 functions without a signature: align_up, bad_align, bad_align_here, bad_both, bad_buffer, bad_mark, main, missed_divide, ok_align, ok_buffer, ok_low_bits, ok_mark.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry ok_low_bits tests/cli/addresses.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/addresses.sig
+guessed   0 claims
+ok        ok_low_bits (entry point)
+
+Trusted signatures: bad_keeps, bad_order, bad_releases, bad_returns, buffer_free, buffer_new, buffer_start, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_order, buffer_free, buffer_new, buffer_start, free, malloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          bad_keeps, because of: last = b->data & ~15;
+          bad_releases, because of: free(b->data ^ 0);
+          bad_returns, because of: return (b->data + 15) & ~15;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: buffer_free, buffer_new, buffer_start.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_keeps, not checked because of the failure above
+          bad_order, because of: return *(t - 1);
+          bad_releases, not checked because of the failure above
+          bad_returns, not checked because of the failure above
+Assumed to leave only valid pointers behind: bad_keeps, bad_order, bad_releases, bad_returns.
+Proved to leave new memory only where their signatures say: buffer_new.
+Proved to release, return or store the resource as their signatures say: bad_order, buffer_free, free.
+Not examined: 12 functions without a signature: align_up, bad_align, bad_align_here, bad_both, bad_buffer, bad_mark, bad_mark_twice, main, missed_divide, ok_align, ok_buffer, ok_mark.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_low_bits returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_low_bits returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry bad_both tests/cli/addresses.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/addresses.sig
+guessed   0 claims
+rejected  bad_both (entry point)
+          this could be one of several tracked pointers
+          at: t = p ^ q;
+
+Trusted signatures: bad_keeps, bad_order, bad_releases, bad_returns, buffer_free, buffer_new, buffer_start, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_order, buffer_free, buffer_new, buffer_start, free, malloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          bad_keeps, because of: last = b->data & ~15;
+          bad_releases, because of: free(b->data ^ 0);
+          bad_returns, because of: return (b->data + 15) & ~15;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: buffer_free, buffer_new, buffer_start.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_keeps, not checked because of the failure above
+          bad_order, because of: return *(t - 1);
+          bad_releases, not checked because of the failure above
+          bad_returns, not checked because of the failure above
+Assumed to leave only valid pointers behind: bad_keeps, bad_order, bad_releases, bad_returns.
+Proved to leave new memory only where their signatures say: buffer_new.
+Proved to release, return or store the resource as their signatures say: bad_order, buffer_free, free.
+Not examined: 12 functions without a signature: align_up, bad_align, bad_align_here, bad_buffer, bad_mark, bad_mark_twice, main, missed_divide, ok_align, ok_buffer, ok_low_bits, ok_mark.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry missed_divide tests/cli/addresses.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/addresses.sig
+guessed   0 claims
+ok        missed_divide (entry point)
+
+Trusted signatures: bad_keeps, bad_order, bad_releases, bad_returns, buffer_free, buffer_new, buffer_start, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_order, buffer_free, buffer_new, buffer_start, free, malloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          bad_keeps, because of: last = b->data & ~15;
+          bad_releases, because of: free(b->data ^ 0);
+          bad_returns, because of: return (b->data + 15) & ~15;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: buffer_free, buffer_new, buffer_start.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_keeps, not checked because of the failure above
+          bad_order, because of: return *(t - 1);
+          bad_releases, not checked because of the failure above
+          bad_returns, not checked because of the failure above
+Assumed to leave only valid pointers behind: bad_keeps, bad_order, bad_releases, bad_returns.
+Proved to leave new memory only where their signatures say: buffer_new.
+Proved to release, return or store the resource as their signatures say: bad_order, buffer_free, free.
+Not examined: 12 functions without a signature: align_up, bad_align, bad_align_here, bad_both, bad_buffer, bad_mark, bad_mark_twice, main, ok_align, ok_buffer, ok_low_bits, ok_mark.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when missed_divide returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when missed_divide returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_buffer tests/cli/addresses.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/addresses.sig
+guessed   0 claims
+ok        ok_buffer (entry point)
+
+Trusted signatures: bad_keeps, bad_order, bad_releases, bad_returns, buffer_free, buffer_new, buffer_start, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_order, buffer_free, buffer_new, buffer_start, free, malloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          bad_keeps, because of: last = b->data & ~15;
+          bad_releases, because of: free(b->data ^ 0);
+          bad_returns, because of: return (b->data + 15) & ~15;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: buffer_free, buffer_new, buffer_start.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_keeps, not checked because of the failure above
+          bad_order, because of: return *(t - 1);
+          bad_releases, not checked because of the failure above
+          bad_returns, not checked because of the failure above
+Assumed to leave only valid pointers behind: bad_keeps, bad_order, bad_releases, bad_returns.
+Proved to leave new memory only where their signatures say: buffer_new.
+Proved to release, return or store the resource as their signatures say: bad_order, buffer_free, free.
+Not examined: 12 functions without a signature: align_up, bad_align, bad_align_here, bad_both, bad_buffer, bad_mark, bad_mark_twice, main, missed_divide, ok_align, ok_low_bits, ok_mark.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_buffer returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+For this, structures given to these are assumed to still hold the pointer that was stored there: buffer_free.
+exit 0
+
+$ verown --guess --verbose --entry bad_buffer tests/cli/addresses.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/addresses.sig
+guessed   0 claims
+rejected  bad_buffer (entry point)
+          `q` is used, but what it was borrowed from has been released or given away
+          at: *q = 1;
+
+Trusted signatures: bad_keeps, bad_order, bad_releases, bad_returns, buffer_free, buffer_new, buffer_start, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_order, buffer_free, buffer_new, buffer_start, free, malloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          bad_keeps, because of: last = b->data & ~15;
+          bad_releases, because of: free(b->data ^ 0);
+          bad_returns, because of: return (b->data + 15) & ~15;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: buffer_free, buffer_new, buffer_start.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_keeps, not checked because of the failure above
+          bad_order, because of: return *(t - 1);
+          bad_releases, not checked because of the failure above
+          bad_returns, not checked because of the failure above
+Assumed to leave only valid pointers behind: bad_keeps, bad_order, bad_releases, bad_returns.
+Proved to leave new memory only where their signatures say: buffer_new.
+Proved to release, return or store the resource as their signatures say: bad_order, buffer_free, free.
+Not examined: 12 functions without a signature: align_up, bad_align, bad_align_here, bad_both, bad_mark, bad_mark_twice, main, missed_divide, ok_align, ok_buffer, ok_low_bits, ok_mark.
 Rejected.
 exit 1
 

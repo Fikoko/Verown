@@ -451,65 +451,107 @@ Proof.
   match goal with |- Some (Val.of_bool ?x) <> _ => destruct x; discriminate end.
 Qed.
 
-Definition additive (op: binary_operation) : bool :=
-  match op with Oadd | Osub => true | _ => false end.
+(** A pointer that is computed comes from an operand. *)
 
-Lemma binary_ptr: forall ce op v1 t1 v2 t2 m b o,
-  sem_binary_operation ce op v1 t1 v2 t2 m = Some (Vptr b o) ->
-  additive op = true /\ ((exists o1, v1 = Vptr b o1) \/ (exists o2, v2 = Vptr b o2)).
+Definition computed ce op v1 t1 v2 t2 m (v: val) : Prop :=
+  sem_binary_operation ce op v1 t1 v2 t2 m = Some v \/ any_answer op t1 t2 v1 v2 v.
+
+Lemma computed_from: forall ce op v1 t1 v2 t2 m b o, computed ce op v1 t1 v2 t2 m (Vptr b o) ->
+  exists o1, In (Vptr b o1) (sources op t1 t2 v1 v2).
 Proof.
-  intros * H.
+  intros * [H | H]; [ | eapply answer_ptr; eauto].
   destruct op; simpl in H;
   try (exfalso; eapply compare_ptr; eauto; fail);
   try (exfalso; eapply shift_ptr; eauto; fail);
   try (exfalso; unfold sem_mul, sem_div, sem_mod, sem_and, sem_or, sem_xor in H;
        eapply binarith_ptr; [ .. | exact H]; intros; simpl;
        repeat match goal with |- context [if ?x then _ else _] => destruct x end;
-       discriminate);
-  split; auto.
+       discriminate); simpl.
 - unfold sem_add, sem_add_ptr_int, sem_add_ptr_long in H.
-  destruct (classify_add t1 t2);
+  destruct (classify_add t1 t2); simpl;
   try (destruct v1, v2; try destruct Archi.ptr64; try discriminate; inv H; eauto; fail).
   exfalso. eapply binarith_ptr; [ .. | exact H]; intros; simpl; discriminate.
 - unfold sem_sub in H.
-  destruct (classify_sub t1 t2);
+  destruct (classify_sub t1 t2); simpl;
   try (destruct v1, v2; try destruct Archi.ptr64;
        repeat match type of H with (if ?x then _ else _) = _ => destruct x end;
        try discriminate; inv H; eauto; fail).
   exfalso. eapply binarith_ptr; [ .. | exact H]; intros; simpl; discriminate.
 Qed.
 
-(** Which operand of an addition or subtraction the pointer comes from. *)
+Lemma sources_in: forall {A: Type} op t1 t2 (x1 x2 x: A), In x (sources op t1 t2 x1 x2) -> x = x1 \/ x = x2.
+Proof.
+  unfold sources; intros * H. destruct op; try contradiction;
+  [destruct (classify_add _ _) | destruct (classify_sub _ _) | .. ]; simpl in H; intuition auto.
+Qed.
 
-Definition summed {A: Type} (op: binary_operation) (t1 t2: type) (x1 x2 none: A) : A :=
-  match op with
-  | Oadd => match classify_add t1 t2 with
-            | add_case_pi _ _ | add_case_pl _ => x1
-            | add_case_ip _ _ | add_case_lp _ => x2
-            | add_default => none end
-  | Osub => match classify_sub t1 t2 with
-            | sub_case_pi _ _ | sub_case_pl _ => x1
-            | _ => none end
-  | _ => none
+Lemma binary_ptr: forall ce op v1 t1 v2 t2 m b o, computed ce op v1 t1 v2 t2 m (Vptr b o) ->
+  (exists o1, v1 = Vptr b o1) \/ (exists o2, v2 = Vptr b o2).
+Proof.
+  intros * H. apply computed_from in H. destruct H as (o1 & H). apply sources_in in H.
+  destruct H as [<- | <-]; eauto.
+Qed.
+
+(** What is known of a result, from what is known of the operands that it can come from: [both] if there are two. *)
+
+Definition summed {A: Type} (op: binary_operation) (t1 t2: type) (x1 x2 both none: A) : A :=
+  match sources op t1 t2 x1 x2 with nil => none | x :: nil => x | _ => both end.
+
+Lemma summed_ptr: forall {A: Type} (x1 x2 both none: A) ce op v1 t1 v2 t2 m b o,
+  computed ce op v1 t1 v2 t2 m (Vptr b o) ->
+  ((exists o1, v1 = Vptr b o1)
+     /\ (summed op t1 t2 x1 x2 both none = x1 \/ summed op t1 t2 x1 x2 both none = both))
+  \/ ((exists o2, v2 = Vptr b o2)
+     /\ (summed op t1 t2 x1 x2 both none = x2 \/ summed op t1 t2 x1 x2 both none = both)).
+Proof.
+  intros * H. apply computed_from in H. destruct H as (o1 & H). unfold summed, sources in *.
+  destruct op; try contradiction;
+  [destruct (classify_add _ _) | destruct (classify_sub _ _) | .. ]; simpl in H; intuition (subst; eauto 6).
+Qed.
+
+(** The value of [a] is never a pointer, as for constants. *)
+
+Fixpoint never (a: expr) : bool :=
+  match a with
+  | Econst_int _ _ | Econst_long _ _ | Econst_float _ _ | Econst_single _ _
+  | Eunop _ _ _ | Esizeof _ _ | Ealignof _ _ => true
+  | Ecast a _ => never a
+  | Ebinop op a b _ => forallb (fun x => x) (sources op (typeof a) (typeof b) (never a) (never b))
+  | _ => false
   end.
 
-Lemma summed_ptr: forall {A: Type} (x1 x2 none: A) ce op v1 t1 v2 t2 m b o,
-  sem_binary_operation ce op v1 t1 v2 t2 m = Some (Vptr b o) ->
-  ((exists o1, v1 = Vptr b o1) /\ summed op t1 t2 x1 x2 none = x1)
-  \/ ((exists o2, v2 = Vptr b o2) /\ summed op t1 t2 x1 x2 none = x2).
+Lemma never_ptr: forall ge e le m a v, eval_expr ge e le m a v -> never a = true -> forall b o, v <> Vptr b o.
 Proof.
-  intros * H. destruct (binary_ptr _ _ _ _ _ _ _ _ _ H) as [AD _].
-  destruct op; try discriminate AD; simpl in H |- *.
-- unfold sem_add, sem_add_ptr_int, sem_add_ptr_long in H.
-  destruct (classify_add t1 t2);
-  try (destruct v1, v2; try destruct Archi.ptr64; try discriminate; inv H; eauto; fail).
-  exfalso. eapply binarith_ptr; [ .. | exact H]; intros; simpl; discriminate.
-- unfold sem_sub in H.
-  destruct (classify_sub t1 t2);
-  try (destruct v1, v2; try destruct Archi.ptr64;
-       repeat match type of H with (if ?x then _ else _) = _ => destruct x end;
-       try discriminate; inv H; eauto; fail).
-  exfalso. eapply binarith_ptr; [ .. | exact H]; intros; simpl; discriminate.
+  intros ge e le m. induction a; intros v EV N b0 o ->; try discriminate N;
+  inv EV; try (match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end; fail).
+- eapply unary_ptr; eauto.
+- match goal with X: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ =>
+    destruct (computed_from _ _ _ _ _ _ _ _ _ (or_introl X)) as (o1 & I) end.
+  simpl in N. by_sources b; rewrite ?andb_true_iff in N;
+  intuition (subst; match goal with
+    | E: eval_expr _ _ _ _ ?a (Vptr _ _), IH: forall v, eval_expr _ _ _ _ ?a v -> _, N: never ?a = true |- _ => eapply IH; eauto end).
+- match goal with X: any_answer _ _ _ _ _ _ |- _ => destruct (answer_ptr _ _ _ _ _ _ _ X) as (o1 & I) end.
+  simpl in N. by_sources b; rewrite ?andb_true_iff in N;
+  intuition (subst; match goal with
+    | E: eval_expr _ _ _ _ ?a (Vptr _ _), IH: forall v, eval_expr _ _ _ _ ?a v -> _, N: never ?a = true |- _ => eapply IH; eauto end).
+- match goal with X: sem_cast _ _ _ _ = _ |- _ => apply cast_ptr in X; subst end. eapply IHa; eauto.
+Qed.
+
+(** The same for lists of variables that the operands come from. *)
+
+Lemma computed_in: forall {A: Type} (g: val -> A -> Prop) ce op v1 t1 v2 t2 m b o (l1 l2: list A),
+  computed ce op v1 t1 v2 t2 m (Vptr b o) ->
+  (forall o1, v1 = Vptr b o1 -> exists x, In x l1 /\ g v1 x) ->
+  (forall o2, v2 = Vptr b o2 -> exists x, In x l2 /\ g v2 x) ->
+  exists x o', In x (concat (sources op t1 t2 l1 l2)) /\ g (Vptr b o') x.
+Proof.
+  intros * H G1 G2. apply computed_from in H. destruct H as (o1 & H). unfold sources in *.
+  destruct op; try contradiction;
+  [destruct (classify_add _ _) | destruct (classify_sub _ _) | .. ]; simpl in H |- *; rewrite ?app_nil_r;
+  intuition (subst;
+    match goal with
+    | X: forall o1, Vptr ?b ?o = Vptr _ o1 -> _ |- _ => destruct (X _ eq_refl) as (x & I & Y);
+        exists x, o; split; [solve [auto | apply in_app_iff; auto] | exact Y] end).
 Qed.
 
 (** The types whose values can be pointers. A 64-bit integer can. *)
@@ -618,7 +660,27 @@ Theorem eval_origin:
 Proof.
   assert (NB: forall a b, var_base a = None -> based a b)
     by (intros a b H q V; congruence).
-  apply eval_expr_lvalue_ind; intros; try discriminate; no_answer.
+  assert (BIN: forall op a1 a2 ty v1 v2 b o,
+    (open (derefs a1) -> forall b o, v1 = Vptr b o ->
+       from_roots (roots false a1) b /\ from_addrs (addrs false a1) b /\ (loads (typeof a1) = false -> based a1 b)) ->
+    (open (derefs a2) -> forall b o, v2 = Vptr b o ->
+       from_roots (roots false a2) b /\ from_addrs (addrs false a2) b /\ (loads (typeof a2) = false -> based a2 b)) ->
+    computed ge op v1 (typeof a1) v2 (typeof a2) m (Vptr b o) ->
+    open (derefs (Ebinop op a1 a2 ty)) ->
+    from_roots (roots false (Ebinop op a1 a2 ty)) b /\ from_addrs (addrs false (Ebinop op a1 a2 ty)) b
+    /\ (loads (typeof (Ebinop op a1 a2 ty)) = false -> based (Ebinop op a1 a2 ty) b)).
+  { intros * I1 I2 C H.
+    simpl in H. apply open_app in H. destruct H as [O1 O2].
+  split; [ | split]; auto.
+  + intros X. simpl. eapply (computed_in (fun v q => exists b o, v = Vptr b o /\ holds q b)) in C.
+    * destruct C as (q & o' & I & b1 & o1 & EQ & Y). inv EQ. eauto.
+    * intros o1 ->. destruct (I1 O1 _ _ eq_refl) as (A & _). destruct (A X) as (q & Q & Y). eauto 6.
+    * intros o2 ->. destruct (I2 O2 _ _ eq_refl) as (A & _). destruct (A X) as (q & Q & Y). eauto 6.
+  + intros X. simpl. eapply (computed_in (fun v id => exists b o ty, v = Vptr b o /\ e!id = Some (b, ty))) in C.
+    * destruct C as (id & o' & I & b1 & o1 & t & EQ & Y). inv EQ. eauto.
+    * intros o1 ->. destruct (I1 O1 _ _ eq_refl) as (_ & A & _). destruct (A X) as (id & t & Q & Y). eauto 8.
+    * intros o2 ->. destruct (I2 O2 _ _ eq_refl) as (_ & A & _). destruct (A X) as (id & t & Q & Y). eauto 8. }
+  apply eval_expr_lvalue_ind; intros; try discriminate.
 - (* temporary *)
   subst. split; [ | split]; auto.
   + intros _. exists (PTemp id); simpl; eauto.
@@ -628,23 +690,7 @@ Proof.
 - (* unary *)
   subst. exfalso; eapply unary_ptr; eauto.
 - (* binary *)
-  subst. simpl in H4. apply open_app in H4. destruct H4 as [O1 O2].
-  apply binary_ptr in H3. destruct H3 as [AD H3].
-  assert (R: roots false (Ebinop op a1 a2 ty) = roots false a1 ++ roots false a2)
-    by (destruct op; try discriminate AD; auto).
-  assert (S: addrs false (Ebinop op a1 a2 ty) = addrs false a1 ++ addrs false a2)
-    by (destruct op; try discriminate AD; auto).
-  rewrite R, S. split; [ | split]; auto.
-  + intros X. destruct H3 as [(o1 & ->) | (o2 & ->)].
-    * destruct (H0 O1 _ _ eq_refl) as (A & _). destruct (A X) as (q & Q & Y).
-      exists q; split; auto. apply in_app_iff; auto.
-    * destruct (H2 O2 _ _ eq_refl) as (A & _). destruct (A X) as (q & Q & Y).
-      exists q; split; auto. apply in_app_iff; auto.
-  + intros X. destruct H3 as [(o1 & ->) | (o2 & ->)].
-    * destruct (H0 O1 _ _ eq_refl) as (_ & A & _). destruct (A X) as (id & t & Q & Y).
-      exists id, t; split; auto. apply in_app_iff; auto.
-    * destruct (H2 O2 _ _ eq_refl) as (_ & A & _). destruct (A X) as (id & t & Q & Y).
-      exists id, t; split; auto. apply in_app_iff; auto.
+  eapply BIN; eauto. left. subst. eauto.
 - (* cast *)
   subst. apply cast_ptr in H1. subst. destruct (H0 H2 _ _ eq_refl) as (A & B & C).
   split; [ | split]; auto.
@@ -681,6 +727,8 @@ Proof.
       by (unfold loads; match goal with X: access_mode _ = _ |- _ => rewrite X; auto end).
     rewrite roots_lv, addrs_lv; auto.
   + match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end.
+- (* an answer *)
+  eapply BIN; eauto. right. subst. eauto.
 - (* local variable *)
   split; [ | split].
   + intros X. apply VARS in H. tauto.

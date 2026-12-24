@@ -305,7 +305,7 @@ Fixpoint alive (K: know) (lv: bool) (a: expr) : bool :=
       else match field sg parms vars temps ce a with Some (i, _) => range_in (sound K) i | None => false end
   | Eaddrof b _ => alive K true b
   | Ecast b _ => alive K false b
-  | Ebinop op b c _ => summed op (typeof b) (typeof c) (alive K false b) (alive K false c) false
+  | Ebinop op b c _ => summed op (typeof b) (typeof c) (alive K false b) (alive K false c) (alive K false b && alive K false c) false
   | _ => false
   end.
 
@@ -568,7 +568,7 @@ Fixpoint lasts (l: list fact) (a: expr) : bool :=
   match a with
   | Etempvar x _ => has l (Lasts x)
   | Ecast b _ => lasts l b
-  | Ebinop op b c _ => summed op (typeof b) (typeof c) (lasts l b) (lasts l c) false
+  | Ebinop op b c _ => summed op (typeof b) (typeof c) (lasts l b) (lasts l c) (lasts l b && lasts l c) false
   | _ => false end.
 
 Definition notes_set (id: ident) (a: expr) (l: list fact) : list fact :=

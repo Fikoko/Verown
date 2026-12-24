@@ -21,8 +21,8 @@ vec vec_with(unsigned long cap)
   return v;
 }
 
-/* Nothing to report: Clight does not define this sum, so no pointer is ever returned. */
-unsigned long undefined_sum(const vec *v) { return v->len + (unsigned long) v->items; }
+/* The sum could be a pointer into the items. */
+unsigned long bad_sum(const vec *v) { return v->len + (unsigned long) v->items; }
 
 /* Structures as arguments: the function gets a copy. */
 unsigned long vec_len_of(vec v) { return v.len; }

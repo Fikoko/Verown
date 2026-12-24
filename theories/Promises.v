@@ -778,9 +778,9 @@ Proof.
       intros. eapply null_not_ptr, null_value; eauto.
     - destruct (nonnull_ok _ _ E2 NN) as (PT & b1 & o1 & ->). eapply compare_null; eauto.
       intros. eapply null_not_ptr, null_value; eauto. }
-  assert (ANSWER: forall op a1 a2 v1 v2 v,
+  assert (ANSWER: forall op t1 t2 a1 a2 v1 v2 v,
     (nonnull st a1 && is_null a2) || (nonnull st a2 && is_null a1) = true \/ none a1 && none a2 = true ->
-    eval_expr ge e le m a1 v1 -> eval_expr ge e le m a2 v2 -> any_answer op v1 v2 v ->
+    eval_expr ge e le m a1 v1 -> eval_expr ge e le m a2 v2 -> any_answer op t1 t2 v1 v2 v ->
     (op = Oeq -> v = Vfalse) /\ (op = One -> v = Vtrue)
     /\ (none a1 && none a2 = true -> False)).
   { intros * T E1 E2 [PV A].
@@ -801,11 +801,11 @@ Proof.
   fold none in T; destruct (_ || _) eqn:TT in T;
   try (destruct (none a1 && none a2) eqn:NN; [ | discriminate]); inv T;
   (inv EV; [ | match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end
-             | match goal with A: any_answer _ _ _ _ |- _ =>
-                 first [ destruct (ANSWER _ _ _ _ _ _ (or_introl TT) ltac:(eassumption) ltac:(eassumption) A) as (A1 & A2 & _);
+             | match goal with A: any_answer _ _ _ _ _ _ |- _ =>
+                 first [ destruct (ANSWER _ _ _ _ _ _ _ _ (or_introl TT) ltac:(eassumption) ltac:(eassumption) A) as (A1 & A2 & _);
                          first [rewrite (A1 eq_refl) in BV; apply (bool_of_bool _ false) in BV; exact BV
                                | rewrite (A2 eq_refl) in BV; apply (bool_of_bool _ true) in BV; exact BV]
-                       | exfalso; destruct (ANSWER _ _ _ _ _ _ (or_intror NN) ltac:(eassumption) ltac:(eassumption) A) as (_ & _ & A3); auto ] end]);
+                       | exfalso; destruct (ANSWER _ _ _ _ _ _ _ _ (or_intror NN) ltac:(eassumption) ltac:(eassumption) A) as (_ & _ & A3); auto ] end]);
   match goal with Z: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => simpl in Z;
     first [ destruct (TEST _ _ _ _ _ _ TT ltac:(eassumption) ltac:(eassumption) Z) as (z & -> & Z1);
             apply bool_of_bool in BV; subst; simpl in Z1; congruence
