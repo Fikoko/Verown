@@ -157,8 +157,8 @@ Proof.
     * eapply (co_numbers _ _ _ _ _ _ _ _ WC); [exact N0 | ]. eapply alloc_variables_at; eauto.
     * exfalso. destruct (VS _ _ _ EY) as (_ & _ & Y3). eapply Y3. apply ptr_in_at; eauto.
 - eapply params_fit; eauto.
-  { intros i x t b0 o0 X Y. destruct (co_types _ _ _ _ _ _ _ _ WC _ _ _ _ _ _ Y eq_refl) as (t' & Z1 & Z2).
-    simpl in Z1. rewrite (param_type _ _ _ _ X) in Z1. congruence. }
+  { intros i x t b0 o0 X Y. eapply (co_types _ _ _ _ _ _ _ _ WC); [exact Y | reflexivity | ].
+    apply (param_type _ _ _ _ X). }
   { intros i x t b0 o0 LG X Y. eapply (co_number _ _ _ _ _ _ _ _ WC); eauto. reflexivity.
     apply (param_type _ _ _ _ X). }
   intros id b0 o0 X. apply undef_temps in X. discriminate.

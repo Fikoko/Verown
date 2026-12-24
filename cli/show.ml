@@ -149,7 +149,7 @@ let reason names either err = match err.why with
        | Some (Sbuiltin (_, (EF_vload _ | EF_vstore _), _, _)) -> "this access to a `volatile` variable is not supported"
        | Some (Sbuiltin (_, EF_inline_asm _, _, _)) -> "inline assembly is not supported"
        | Some (Sbuiltin (_, EF_memcpy _, _, _)) ->
-           "`va_copy` and `__builtin_memcpy_aligned` are not supported"
+           "`__builtin_memcpy_aligned` is not supported"
        | Some (Sbuiltin _) -> "this compiler builtin is not supported"
        | _ -> "this statement is not supported")
   | NoInvariant -> "no invariant was found for a loop"

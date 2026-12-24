@@ -545,7 +545,7 @@ Record well_called (fd: fundef) (sg: fsig) (vargs: list val) (m: mem) : Prop := 
     nth_error vargs j = Some (Vptr b o) -> ~ P b;
   co_types: forall i b o targs tres cc, nth_error vargs i = Some (Vptr b o) ->
     type_of_fundef fd = Tfunction targs tres cc ->
-    exists ty, nth_error targs i = Some ty /\ may_point ty = true;
+    forall ty, nth_error targs i = Some ty -> may_point ty = true;
   co_numbers: numbers_clean m;
   co_places: forall b x, Nu b x -> P b;
   co_number: forall i b o targs tres cc ty, nth_error vargs i = Some (Vptr b o) ->

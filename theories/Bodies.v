@@ -1651,12 +1651,13 @@ Definition private_here (b: block) : Prop := P b \/ own_var b.
 Section CALL.
 
 Variables (m: mem) (le: temp_env) (optid: option ident) (a: expr) (al: list expr).
-Variables (tys: list type) (tres: type) (cc: calling_convention) (args: list val).
+Variables (tys tl: list type) (tres: type) (cc: calling_convention) (args: list val).
 Variables (fd': fundef) (sg': fsig).
 Hypothesis MO: memory_ok m.
 Hypothesis TO: temps_ok m le.
 Hypothesis CF: classify_fun (typeof a) = fun_case_f tys tres cc.
-Hypothesis EA: eval_exprlist ge e le m al tys args.
+Hypothesis EA: eval_exprlist ge e le m al tl args.
+Hypothesis TL: extends tys tl.
 Hypothesis TF: type_of_fundef fd' = Tfunction tys tres cc.
 Hypothesis CO: call_ok sg (type_of_params (fn_params f)) vars temps optid a al sg' = true.
 Hypothesis NK: numbers_ok sg (type_of_params (fn_params f)) vars temps a al = true.
@@ -1673,10 +1674,10 @@ Lemma number_arg: forall j b o ty, nth_error args j = Some (Vptr b o) -> nth_err
     /\ number_ok sg (type_of_params (fn_params f)) vars temps ty aj = true.
 Proof.
   intros j b o ty N NT. destruct (eval_arg _ _ _ _ _ _ _ EA _ _ N) as (aj & ty' & v1 & N1 & N2 & EX & CV).
-  apply cast_ptr in CV. subst v1. assert (ty' = ty) by congruence. subst ty'.
+  apply cast_ptr in CV. subst v1. pose proof (TL _ _ NT) as NT'. assert (ty' = ty) by congruence. subst ty'.
   exists aj. split; auto. split. { apply (proj1 (class_ok m le MO TO) _ _ EX _ _ eq_refl). }
   unfold numbers_ok in NK. rewrite CF in NK. rewrite forallb_forall in NK.
-  apply (NK (ty, aj)). clear - N1 N2. revert j al N1 N2.
+  apply (NK (ty, aj)). clear - N1 NT. rename NT into N2. revert j al N1 N2.
   induction tys as [ | x l IH]; intros [ | j] [ | y l'] N1 N2; try discriminate; simpl in *; [left; congruence | right; eauto].
 Qed.
 
@@ -1815,8 +1816,8 @@ Proof.
   destruct (nth_error tys n) as [ty' | ] eqn:NT; [ | discriminate].
   destruct ty'; try discriminate. rewrite !andb_true_iff in C1. destruct C1 as [D1 D2].
   apply proj_sumbool_true in D1. subst t0.
-  destruct (eval_arg' _ _ _ _ _ _ _ EA _ _ N) as (v & ty & v1 & N1 & N2 & EX & CV).
-  rewrite NT in N2. inv N2. inv EX; [ | match goal with X: eval_lvalue _ _ _ _ (Eaddrof _ _) _ _ _ |- _ => inv X end].
+  destruct (eval_arg' _ _ _ _ _ _ _ EA _ _ _ N (TL _ _ NT)) as (v & v1 & N1 & EX & CV).
+  inv EX; [ | match goal with X: eval_lvalue _ _ _ _ (Eaddrof _ _) _ _ _ |- _ => inv X end].
   match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end;
     [ | match goal with X: e!_ = None |- _ => apply VARS in X; congruence end].
   apply cast_pointer in CV. subst v. rewrite NB in N1. inv N1.
@@ -1879,7 +1880,8 @@ Proof.
   destruct (arg_class _ _ _ N) as (aj & N1 & _ & F).
   apply (cle_fits _ _ _ _ (Z _ _ SR N1)) in F. unfold private_here. simpl in F. tauto.
 - intros i b o targs0 tres0 cc0 N TY. destruct (eval_arg _ _ _ _ _ _ _ EA _ _ N) as (aj & ty & v1 & _ & N2 & _ & CV).
-  exists ty. split; [congruence | eapply cast_points; eauto].
+  intros ty' NT. assert (targs0 = tys) by congruence. subst targs0. apply TL in NT.
+  assert (ty' = ty) by congruence. subst ty'. eapply cast_points; eauto.
 - exact (mo_numbers _ MO).
 - intros b x [N | (y & ty & EY & _)]; [left; eapply co_places; eauto | right; exists y, ty; auto].
 - intros i b o targs0 tres0 cc0 ty N TY NT LG. assert (targs0 = tys) by congruence. subst targs0. clear TY.
@@ -2330,8 +2332,9 @@ Proof.
       destruct (sig_out sg') as [n | ] eqn:SO; [ | discriminate].
       destruct (nth_error al n) as [[ | | | | | y ty0 | | | | | | | | ] | ] eqn:AN; try discriminate.
       destruct ty0 as [ | | | | ty0 at0 | | | | ]; try discriminate.
-      match goal with X: eval_exprlist _ _ _ _ _ ?tl _ |- _ => rename X into EA;
-        destruct (nth_error tl n) as [[ | | | | ty att | | | | ] | ] eqn:TN; try discriminate end.
+      match goal with X: eval_exprlist _ _ _ _ _ _ _, C: converted_to _ _ _ |- _ => rename X into EA;
+        destruct (nth_error tyargs n) as [[ | | | | ty att | | | | ] | ] eqn:TN; try discriminate;
+        apply (converted_extends _ _ _ C) in TN end.
       destruct vp as [z | ] eqn:VP; [ | discriminate]. apply Pos.eqb_eq in FO. subst z.
       destruct (PK y VP _ TG) as (o3 & LY). exists n, o3. split; auto.
       clear - EA AN TN LY. revert n AN TN. induction EA; intros [ | n] AN TN; simpl in *; try discriminate; eauto.
@@ -2450,6 +2453,7 @@ Definition new_call (optid: option ident) (tys: list type) (al: list expr) (sg: 
                        || negb (is_long (fst (snd x))) && (negb (comes_from sg (fst x)) || is_owned (sig_result sg)
                               || match optid with None => true | Some _ => false end))
        (combine (seq O (length al)) (combine tys al))
+  && forallb (fun j => Nat.ltb j (length tys) || negb (comes_from sg j)) (seq O (length al))
   && match optid with Some x => negb (nw x) || is_owned (sig_result sg) | None => true end.
 
 Fixpoint returns_new (s: statement) : bool :=
@@ -2562,22 +2566,30 @@ Definition nowhere (b: block) (x: Z) : Prop := False.
 
 (** A call. *)
 
-Lemma new_after: forall F m le optid tys al sg' h fd' vargs v m1 tres cc,
-  new_ok F m le -> eval_exprlist ge e le m al tys vargs -> type_of_fundef fd' = Tfunction tys tres cc ->
+Lemma new_after: forall F m le optid tys tl al sg' h fd' vargs v m1 tres cc,
+  new_ok F m le -> eval_exprlist ge e le m al tl vargs -> extends tys tl -> type_of_fundef fd' = Tfunction tys tres cc ->
   new_call optid tys al sg' = true ->
   (well_called ge F nothing nowhere fd' sg' vargs m -> (h = true -> plain_args nothing sg' vargs) ->
      respects_pointers F nothing nowhere sg' vargs m v m1) ->
   exists F', new_ok F' m1 (set_opttemp optid v le).
 Proof using GLOB FRESH.
-  intros * OK EA TF NC HF. unfold new_call in NC. rewrite !andb_true_iff in NC. destruct NC as [[SO AO] RO].
+  intros * OK EA TL TF NC HF. unfold new_call in NC. rewrite !andb_true_iff in NC. destruct NC as [[[SO AO] MO] RO].
   assert (SO': sig_out sg' = None) by (destruct (sig_out sg'); auto; discriminate). clear SO.
-  assert (ARG: forall j b o, nth_error vargs j = Some (Vptr b o) -> Mem.valid_block m b /\ exists ty,
-    nth_error tys j = Some ty /\ may_point ty = true /\ (F b -> is_long ty = false
-      /\ (comes_from sg' j = true -> sig_result sg' = ROwned \/ optid = None))).
+  assert (ARG: forall j b o, nth_error vargs j = Some (Vptr b o) -> Mem.valid_block m b
+    /\ (forall ty, nth_error tys j = Some ty -> may_point ty = true /\ (F b -> is_long ty = false))
+    /\ (F b -> comes_from sg' j = true -> sig_result sg' = ROwned \/ optid = None)).
   { intros j b o NA. destruct (eval_arg _ _ _ _ _ _ _ EA _ _ NA) as (aj & ty & v1 & N1 & N2 & EX & CV).
     pose proof (cast_ptr _ _ _ _ _ _ CV) as E1.
     destruct (proj1 (new_eval _ _ _ OK) _ _ EX _ _ E1) as [V NF]. split; auto.
-    exists ty. split; auto. split; [eapply cast_points; eauto | ]. intros FB.
+    assert (LJ: (j < length al)%nat) by (apply nth_error_Some; congruence).
+    destruct (nth_error tys j) as [ty' | ] eqn:NT.
+    2: { split; [intros ? X; discriminate | ]. intros _ CF. exfalso.
+      rewrite forallb_forall in MO. specialize (MO j). rewrite in_seq, CF in MO.
+      apply nth_error_None in NT. apply Nat.ltb_ge in NT. rewrite NT in MO. discriminate MO. lia. }
+    assert (ty' = ty) by (apply TL in NT; congruence). subst ty'.
+    assert (Q: F b -> is_long ty = false /\ (comes_from sg' j = true -> sig_result sg' = ROwned \/ optid = None)).
+    2: { split; [intros ? X; inv X; split; [eapply cast_points; eauto | intros FB; apply (Q FB)] | intros FB; apply (Q FB)]. }
+    intros FB. clear N2. rename NT into N2.
     rewrite forallb_forall in AO.
     assert (I: In (j, (ty, aj)) (combine (seq O (length al)) (combine tys al))).
     { apply in_combine with (j := j).
@@ -2599,18 +2611,17 @@ Proof using GLOB FRESH.
     - intros i b o NA. apply (ARG _ _ _ NA).
     - intros n X. congruence.
     - intros n j b o _ _ _ [].
-    - intros i b o targs tres' cc' NA TY. destruct (ARG _ _ _ NA) as (_ & ty & N1 & MP & _).
-      exists ty. split; [congruence | auto].
+    - intros i b o targs tres' cc' NA TY ty NT. destruct (ARG _ _ _ NA) as (_ & X & _). apply X. congruence.
     - intros b' b x [].
     - intros i b o targs tres' cc' ty NA TY NT LG. split; [ | intros []]. intros FB.
-      destruct (ARG _ _ _ NA) as (_ & ty' & N1 & _ & X). destruct (X FB) as [Y _]. congruence. }
+      destruct (ARG _ _ _ NA) as (_ & X & _). destruct (X ty) as [_ Y]; [congruence | ]. rewrite (Y FB) in LG. discriminate. }
   assert (RES: forall b o, v = Vptr b o -> Mem.valid_block m1 b /\
     (F b -> sig_result sg' <> ROwned /\ optid = None)).
   { intros b o E. destruct (rp_result _ _ _ _ _ _ _ _ RP _ _ E) as (V & _ & X). split; auto. intros FB.
     assert (NR: sig_result sg' <> ROwned).
     { intros R. destruct (rp_new _ _ _ _ _ _ _ _ RP _ _ E R SO') as [Y _]. apply Y, (nm_new _ _ _ OK _ FB). }
     split; auto. destruct (X FB) as (_ & j & b1 & o1 & CF & NA & [-> | [[] _]]).
-    destruct (ARG _ _ _ NA) as (_ & ty & _ & _ & Y). destruct (Y FB) as [_ Z]. destruct (Z CF); tauto. }
+    destruct (ARG _ _ _ NA) as (_ & _ & Y). destruct (Y FB CF); tauto. }
   assert (MEM: forall b' b, ptr_in m1 b' b -> Mem.valid_block m1 b /\ ~ F b).
   { intros b' b I. destruct (rp_memory _ _ _ _ _ _ _ _ RP _ _ I) as (V & _ & X). split; auto. intros FB.
     destruct (X FB) as [[_ Y] | [(n & o & Y & _) _]]; [ | congruence]. apply (nm_mem _ _ _ OK) in Y. tauto. }
@@ -3157,8 +3168,8 @@ Proof.
     * eapply (co_numbers _ _ _ _ _ _ _ _ WC); [exact N0 | ]. eapply alloc_variables_at; eauto.
     * exfalso. destruct (VS _ _ _ EY) as (_ & _ & Y3). eapply Y3. apply ptr_in_at; eauto.
 - eapply params_fit; eauto.
-  { intros i x t b o X Y. destruct (co_types _ _ _ _ _ _ _ _ WC _ _ _ _ _ _ Y eq_refl) as (t' & Z1 & Z2).
-    simpl in Z1. rewrite (param_type _ _ _ _ X) in Z1. congruence. }
+  { intros i x t b o X Y. eapply (co_types _ _ _ _ _ _ _ _ WC); [exact Y | reflexivity | ].
+    apply (param_type _ _ _ _ X). }
   { intros i x t b o LG X Y. eapply (co_number _ _ _ _ _ _ _ _ WC); eauto. reflexivity.
     apply (param_type _ _ _ _ X). }
   intros id b o X. apply undef_temps in X. discriminate.

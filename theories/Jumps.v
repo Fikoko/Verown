@@ -19,7 +19,7 @@
 
 From compcert Require Import Coqlib Maps AST Integers Values Memory Globalenvs Events.
 From compcert Require Import Smallstep Linking Ctypes Cop Clight.
-From Verown Require Import Plain.
+From Verown Require Import Loose Plain.
 
 (** ** Replacing them *)
 
@@ -401,10 +401,16 @@ Proof. destruct fd; reflexivity. Qed.
 Local Notation steps := (star (usual_step names) tge).
 
 Lemma one: forall c t c', step2 tge c t c' -> proper t -> by_name names c c' -> steps c t c'.
+Proof. intros. apply star_one. split; [apply step2_full; assumption | auto]. Qed.
+
+Lemma one_full: forall c t c', full_step tge c t c' -> proper t -> by_name names c c' -> steps c t c'.
 Proof. intros. apply star_one. split; auto. Qed.
 
+Lemma same_received: forall fd tys vl, received (fdef fd) tys vl = received fd tys vl.
+Proof. destruct fd; reflexivity. Qed.
+
 Lemma two: forall c1 c2 t c3, step2 tge c1 E0 c2 -> by_name names c1 c2 -> steps c2 t c3 -> steps c1 t c3.
-Proof. intros * A B C. eapply star_left; [split; [exact A | split; [constructor | exact B]] | exact C | reflexivity]. Qed.
+Proof. intros * A B C. eapply star_left; [split; [apply step2_full, A | split; [constructor | exact B]] | exact C | reflexivity]. Qed.
 
 Lemma same_in: forall fd, is_in names (fdef fd) = is_in names fd.
 Proof. destruct fd; reflexivity. Qed.
@@ -426,7 +432,7 @@ Proof.
   assert (NC: forall f k c K, next f k (Kseq c K) -> is_call_cont k -> c = Sreturn None).
   { intros * N C. inv N; simpl in C; try contradiction. match goal with X: follows _ _ _ _ |- _ => inv X end; auto; contradiction. }
   assert (BR: forall f, code f Sbreak Sbreak /\ code f Scontinue Scontinue) by (intros; split; apply code_same; exact I).
-  intros s t s' (ST & PR & BN). unfold step2 in ST. inv ST; intros c M; inv M;
+  intros s t s' (ST & PR & BN). inv_full ST; intros c M; inv M;
   try (match goal with X: ?s = Sbreak \/ ?s = Scontinue |- _ => destruct X; discriminate end);
   try (match goal with X: only_seqs _ |- _ => simpl in X; try contradiction end);
   try (match goal with X: code _ ?s _ |- _ => is_var s; fail 1 | X: code _ (Sloop _ _) _ |- _ => fail 1 | X: code _ _ _ |- _ => apply code_shape in X; cbn beta iota in X end).
@@ -437,8 +443,8 @@ Proof.
 - (* call *) subst.
   match goal with X: Genv.find_funct _ ?vf = Some _, Y: type_of_fundef _ = _ |- _ =>
     pose proof (Genv.find_funct_transf progmatch _ X) as FF; rewrite <- same_type in Y end.
-  eexists; split; [apply one; [ | assumption | ] | econstructor; [exact I | | constructor; eassumption]; exact I].
-  + econstructor; [eassumption | apply same_eval; eassumption | apply same_evals; eassumption | exact FF | assumption].
+  eexists; split; [apply one_full; [ | assumption | ] | rewrite <- same_received; econstructor; [exact I | | constructor; eassumption]; exact I].
+  + eapply full_call; [eassumption | apply same_eval; eassumption | apply same_evals; eassumption | exact FF | eassumption | assumption].
   + simpl in *. rewrite same_in. exact BN.
 - (* builtin *) subst. eexists; split; [apply one; [ | assumption | exact I] | constructor; eauto].
   econstructor; [apply same_evals; eassumption

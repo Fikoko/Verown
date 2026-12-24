@@ -186,7 +186,7 @@ it returns `NULL`. **This is false for `realloc(p, 0)`** in some C libraries, su
 [`signatures/libc.sig`](../signatures/libc.sig) has `malloc`, `calloc`, `realloc` and `free`,
 [`string.sig`](../signatures/string.sig) has `memcpy`, `strlen` and so on, and
 [`stdio.sig`](../signatures/stdio.sig) has files and `printf`, and [`stdarg.sig`](../signatures/stdarg.sig) has
-`va_start`. [`builtins.sig`](../signatures/builtins.sig) has the compiler's builtins that only compute with numbers, such as
+`va_start`, `va_copy` and what `va_arg` needs. [`builtins.sig`](../signatures/builtins.sig) has the compiler's builtins that only compute with numbers, such as
 `__builtin_clz` and `__builtin_fabs`. Nothing is trusted unless a file says so.
 
 `clightgen` declares all these builtins in every file, so the last file adds many trusted signatures. The tool only prints how many, unless
@@ -196,12 +196,17 @@ For a function with a variable number of arguments, such as `printf`, the signat
 fixed ones. A call may have more, but they must not be tracked pointers. So `printf("%s", s)` is
 rejected if `s` is tracked.
 
+The same holds for functions with a body, such as a `report(FILE *out, const char *format, ...)` that calls `vfprintf`: they get a claim for their
+fixed parameters, which `--guess` can find. What `va_arg` returns is not tracked, so the function can use it, but not release it. It is trusted
+that `va_start`, `va_copy` and `va_arg` keep no copies of tracked pointers. A call *through a pointer* must have exactly the
+arguments that the type lists. See [the design](milestone-1.md#variable-arguments).
+
 ### Volatile variables
 
 Accesses to `volatile` variables need no signature. The tool takes it that a read can give any number, and that a write can
 be lost: see [the design](milestone-1.md#volatile-variables). A `volatile` access to a released resource is reported like any other.
 
-These are not supported, and a reason to reject the function that uses them: `va_copy`, `__builtin_memcpy_aligned`, inline assembly,
+These are not supported, and a reason to reject the function that uses them: `__builtin_memcpy_aligned`, inline assembly,
 `__builtin_sel` and CompCert's annotations. A trusted function that uses them cannot be proved.
 
 ### Function pointers

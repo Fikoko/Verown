@@ -257,10 +257,11 @@ Definition by_name (l: list external_function) (s s': state) : Prop :=
   | _, _ => True
   end.
 
-(** A step of CompCert's semantics for which both hold. [l] are the functions that are only called by name. *)
+(** A step for which both hold. It is one of CompCert's semantics, or a call with more arguments than the function's type lists:
+  see [Loose.full_step]. [l] are the functions that are only called by name. *)
 
 Definition usual_step (l: list external_function) (ge: genv) (s: state) (t: trace) (s': state) : Prop :=
-  step2 ge s t s' /\ proper t /\ by_name l s s'.
+  full_step ge s t s' /\ proper t /\ by_name l s s'.
 
 (** ** Its states *)
 
@@ -502,7 +503,7 @@ Proof.
   destruct (any_number _ _ (Econst_int (if b then Int.one else Int.zero) (Tint I32 Signed noattr)) F) as [R V];
   [destruct b; reflexivity | ].
   eapply loose_state; [apply in_if; exact R | ].
-  apply step_ifthenelse with (v1 := Val.of_bool b); [exact V | ]. destruct b; reflexivity.
+  apply step2_full, step_ifthenelse with (v1 := Val.of_bool b); [exact V | ]. destruct b; reflexivity.
 Qed.
 
 Lemma place_ok: forall a l b o, place a = Some l -> Clight.eval_expr ge e le m a (Vptr b o) ->
@@ -553,7 +554,7 @@ Proof.
   + destruct (volatile_value e le m' f (typeof l) chunk ev v0) as (c & R & V); auto.
     { intros n -> ->. inv PR. match goal with X: proper_event _ |- _ => simpl in X end.
       match goal with X: eventval_match _ _ _ _ |- _ => inv X end. assumption. }
-    apply (THEN (Sset x l) _ false). eapply loose_state; [apply in_set; exact R | ]. constructor. exact V.
+    apply (THEN (Sset x l) _ false). eapply loose_state; [apply in_set; exact R | ]. apply step2_full. constructor. exact V.
   + apply (THEN _ (Sset x (unknown (typeof l))) true). apply step2_loose. constructor.
     eapply Clight.eval_Elvalue; [eapply place_ok; eauto | ]. eapply deref_loc_value; eauto.
 - (* a write *)
@@ -585,20 +586,23 @@ Proof.
   apply Genv.find_def_symbol. exists loc; split; auto. apply Genv.find_funct_ptr_iff; auto.
 Qed.
 
+Lemma same_received: forall fd tys vl, received (fdef fd) tys vl = received fd tys vl.
+Proof. destruct fd; reflexivity. Qed.
+
 Lemma call_step: forall f a e le m vf fd tys ty cc, declared f e ->
   classify_fun (typeof a) = fun_case_f tys ty cc -> Clight.eval_expr ge e le m a vf ->
   Genv.find_funct ge vf = Some fd -> type_of_fundef fd = Tfunction tys ty cc ->
   (is_in (named w) fd = true -> exists x tys ty cc, a = Evar x (Tfunction tys ty cc) /\ e!x = None) ->
   exists cc', classify_fun (typeof (plain_callee w (scope_of f) a)) = fun_case_f tys ty cc'
     /\ Clight.eval_expr tge e le m (plain_callee w (scope_of f) a) vf
-    /\ type_of_fundef (fdef fd) = Tfunction tys ty cc'.
+    /\ type_of_fundef (fdef fd) = Tfunction tys ty cc' /\ cc_vararg cc' = cc_vararg cc.
 Proof.
   intros * D CF EV FF TF BN. rewrite plain_type, TF.
   destruct (is_in (named w) fd) eqn:IN.
 - destruct (BN eq_refl) as (x & tys1 & ty1 & cc1 & -> & N). simpl in CF. inv CF.
   unfold plain_callee. rewrite (name_found _ _ _ _ _ _ _ _ _ N EV FF), IN.
   destruct (in_dec ident_eq x (Plain.vars (scope_of f))) as [I | I]; [exfalso; apply (proj1 (D x)) in N; exact (N I) | ].
-  exists (mark_cc cc). split; [reflexivity | ]. split; [ | reflexivity].
+  exists (mark_cc cc). split; [reflexivity | ]. split; [ | split; reflexivity].
   apply (proj1 (same_eval _ _ _)) in EV. inv EV.
   match goal with X: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end; [congruence | ].
   match goal with X: deref_loc _ _ _ _ _ _ |- _ => inv X end; try discriminate.
@@ -620,20 +624,22 @@ Proof.
 - constructor; auto. apply same_alloc; auto.
 Qed.
 
-Theorem plain_step: forall s t s', step2 ge s t s' -> fine s -> proper t -> by_name (named w) s s' ->
+Theorem plain_step: forall s t s', full_step ge s t s' -> fine s -> proper t -> by_name (named w) s s' ->
   fine s' /\ exists t', star loose_step tge (plain_state s) t' (plain_state s').
 Proof.
-  assert (ONE: forall s t s', step2 tge s t s' -> exists t', star loose_step tge s t' s').
-  { intros. exists t. apply star_one, step2_loose; auto. }
-  unfold step2. intros s t s' ST. inv ST; intros G PR BN; simpl in G;
+  assert (ONE: forall s t s', full_step tge s t s' -> exists t', star loose_step tge s t' s').
+  { intros. exists t. apply star_one, full_loose; auto. }
+  intros s t s' ST. inv_full ST; intros G PR BN; simpl in G;
   repeat match goal with X: _ /\ _ |- _ => destruct X end;
   match goal with X: external_call ?ef _ _ _ _ _ _ |- context [Sbuiltin _ ?ef _ _] => idtac | _ =>
-    split; [simpl; auto | eapply ONE; cbn [plain_state plain_stmt plain_cont]] end.
+    split; [simpl; auto | eapply ONE; cbn [plain_state plain_stmt plain_cont]] end;
+  try (apply full_other; [reflexivity | ]).
 - econstructor; try (apply same_eval; eassumption); [eassumption | apply same_assign; assumption].
 - constructor. apply same_eval; auto.
-- destruct (call_step f a e le m vf fd tyargs tyres cconv) as (cc' & C1 & C2 & C3); auto.
-  econstructor; [exact C1 | exact C2 | apply same_evals; eassumption
-    | apply (Genv.find_funct_transf progmatch); eassumption | exact C3].
+- destruct (call_step f a e le m vf fd tyargs tyres cconv) as (cc' & C1 & C2 & C3 & C4); auto.
+  rewrite <- (same_received fd tyargs vl).
+  eapply full_call; [exact C1 | exact C2 | apply same_evals; eassumption
+    | apply (Genv.find_funct_transf progmatch); eassumption | exact C3 | rewrite C4; assumption].
 - (* a builtin *) split; [simpl; auto | ]. eapply builtin_step; eauto.
 - constructor.
 - constructor.
@@ -643,7 +649,7 @@ Proof.
     with (if b then plain_stmt w (scope_of f) s1 else plain_stmt w (scope_of f) s2) by (destruct b; reflexivity).
   econstructor; [apply same_eval; eassumption | assumption].
 - constructor.
-- match goal with X: _ \/ _ |- _ => destruct X as [-> | ->] end; constructor; auto.
+- match goal with X: _ \/ _ |- _ => destruct X as [-> | ->] end; (apply full_other; [reflexivity | constructor; auto]).
 - constructor.
 - constructor.
 - constructor.
@@ -653,7 +659,7 @@ Proof.
 - rewrite (plain_call_cont k nowhere (scope_of f)), <- call_cont_plain. econstructor; [apply same_eval; eassumption | eassumption | exact H1].
 - rewrite (plain_only_call k nowhere (scope_of f)) by assumption. constructor; [apply plain_is_call; auto | exact H0].
 - rewrite plain_seq, plain_select. econstructor; [apply same_eval; eassumption | assumption].
-- match goal with X: _ \/ _ |- _ => destruct X as [-> | ->] end; constructor; auto.
+- match goal with X: _ \/ _ |- _ => destruct X as [-> | ->] end; (apply full_other; [reflexivity | constructor; auto]).
 - constructor.
 - constructor.
 - split; auto. eapply label_declares; [eassumption | apply call_declares; auto].

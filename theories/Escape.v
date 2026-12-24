@@ -530,17 +530,17 @@ Proof.
 Qed.
 
 Lemma params_ok: forall L B H m params vargs al,
-  Forall2 (value_ok L B H m) vargs al -> forall le0 le E,
+  Forall2 (value_ok L B H m) vargs (firstn (length vargs) al) -> forall le0 le E,
   bind_parameter_temps params vargs le0 = Some le ->
   (forall id v, le0!id = Some v -> value_ok L B H m v (ptemps E)!id) ->
   forall id v, le!id = Some v -> value_ok L B H m v (ptemps (bind_params params al E))!id.
 Proof.
   induction params as [ | [i t] params]; simpl; intros vargs al VA le0 le E BP OK.
-- destruct vargs; inv BP. inv VA. auto.
-- destruct vargs; try discriminate. inv VA. eapply IHparams; eauto.
+- destruct vargs; inv BP. auto.
+- destruct vargs; try discriminate. destruct al; inv VA. eapply IHparams; eauto.
   intros id w X. simpl. rewrite PTree.gsspec in X. destruct (peq id i).
-  + inv X. destruct y; simpl; [rewrite PTree.gss | rewrite PTree.grs]; auto.
-  + destruct y; simpl; [rewrite PTree.gso | rewrite PTree.gro]; auto.
+  + inv X. destruct o; simpl; [rewrite PTree.gss | rewrite PTree.grs]; auto.
+  + destruct o; simpl; [rewrite PTree.gso | rewrite PTree.gro]; auto.
 Qed.
 
 (** ** Leaving a function *)
@@ -1030,12 +1030,12 @@ Proof.
 Qed.
 
 Lemma eval_arg': forall e le m al tys vargs, eval_exprlist ge e le m al tys vargs ->
-  forall i a, nth_error al i = Some a -> exists v ty v1,
-  nth_error vargs i = Some v /\ nth_error tys i = Some ty
+  forall i a ty, nth_error al i = Some a -> nth_error tys i = Some ty -> exists v v1,
+  nth_error vargs i = Some v
   /\ eval_expr ge e le m a v1 /\ sem_cast v1 (typeof a) ty m = Some v.
 Proof.
-  induction 1; intros i x N. destruct i; discriminate.
-  destruct i; simpl in N |- *; [inv N; eauto 8 | eauto].
+  induction 1; intros i x t N T. destruct i; discriminate.
+  destruct i; simpl in N, T |- *; [inv N; inv T; eauto 8 | eauto].
 Qed.
 
 Lemma open_flat_map: forall hid (g: expr -> list ident) l, open hid (flat_map g l) ->
@@ -1079,15 +1079,15 @@ Variables (d: nat) (f: function) (e: env) (le: temp_env) (E: penv).
 Hypothesis W: world B H m K.
 Hypothesis F: frame_ok L B H m d f e le E.
 
-Variables (al: list expr) (tys: list type) (vargs: list val).
-Hypothesis EV: eval_exprlist ge e le m al tys vargs.
+Variables (al: list expr) (tl: list type) (vargs: list val).
+Hypothesis EV: eval_exprlist ge e le m al tl vargs.
 Hypothesis OD: open (hidden_of sp f) (flat_map derefs al).
 Hypothesis UN: Forall (unique E) al.
 
 (** To a function that is followed. *)
 
 Lemma followed_args: open (hidden_of sp f) (flat_map (addrs false) al) ->
-  Forall2 (value_ok L B H m) vargs (map (handle_of E) al).
+  Forall2 (value_ok L B H m) vargs (firstn (length vargs) (map (handle_of E) al)).
 Proof.
   revert OD UN. induction EV; simpl; intros O U OA; constructor;
   apply open_app in O; destruct O; apply open_app in OA; destruct OA; inv U; auto.
@@ -1096,10 +1096,11 @@ Qed.
 
 (** To a primitive. *)
 
-Variables (a: expr) (sg: fsig) (targs: list type) (tres: type) (cc: calling_convention).
+Variables (a: expr) (sg: fsig) (tys: list type) (tres: type) (cc: calling_convention).
 Variable fd: fundef.
 Hypothesis FT: classify_fun (typeof a) = fun_case_f tys tres cc.
 Hypothesis TF: type_of_fundef fd = Tfunction tys tres cc.
+Hypothesis TL: extends tys tl.
 
 Lemma arg_handle: forall j b1 o b r, nth_error vargs j = Some (Vptr b1 o) ->
   b1 = b \/ (private H b1 /\ ptr_in m b1 b) -> B b = Some r ->
@@ -1178,8 +1179,7 @@ Proof.
     destruct ty'; try discriminate. apply proj_sumbool_true in OF. subst. eauto. }
   destruct NT as (att & NT).
   unfold out_var in OV. rewrite N in OV. destruct (e!iv) eqn:EI; [ | discriminate]. inv OV.
-  destruct (eval_arg' _ _ _ _ _ _ EV _ _ N) as (v & t' & v1 & N1 & N2 & EX & CV).
-  assert (t' = Tpointer ty att) by congruence. subst t'.
+  destruct (eval_arg' _ _ _ _ _ _ EV _ _ _ N (TL _ _ NT)) as (v & v1 & N1 & EX & CV).
   inv EX; [ | match goal with X: eval_lvalue _ _ _ _ (Eaddrof _ _) _ _ _ |- _ => inv X end].
   match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end; [ | congruence].
   unfold typeof at 1 in CV. apply cast_pointer in CV. subst v. exists id, loc, ty, att.
@@ -1195,7 +1195,7 @@ Lemma arg_number: forall i v ty, nth_error vargs i = Some v -> nth_error tys i =
     /\ open (hidden_of sp f) (derefs aj) /\ unique E aj.
 Proof.
   intros i v ty N NT. destruct (eval_arg _ _ _ _ _ _ EV _ _ N) as (aj & ty' & v1 & N1 & N2 & EX & CV).
-  assert (ty' = ty) by congruence. subst ty'. exists aj, v1. split; auto.
+  apply TL in NT as NT'. assert (ty' = ty) by congruence. subst ty'. exists aj, v1. split; auto.
   pose proof (nth_error_In _ _ N1) as I. split.
 - unfold number_args in NA. unfold names_function in NF.
   destruct (typeof a); try discriminate NF. simpl in FT. inv FT.
@@ -1225,7 +1225,8 @@ Proof.
               (open_flat_map _ _ _ OD _ I) _ _ CV) as (_ & A & _).
   eapply open_not_hidden with (2 := OS _ _ _ SO SR N1); eauto. eapply vars_private; eauto.
 - intros i b o targs0 tres0 cc0 N TY. destruct (eval_arg _ _ _ _ _ _ EV _ _ N) as (aj & ty & v1 & _ & N2 & _ & CV).
-  exists ty. split; [congruence | eapply cast_points; eauto].
+  intros ty' NT. assert (targs0 = tys) by congruence. subst targs0. apply TL in NT.
+  assert (ty' = ty) by congruence. subst ty'. eapply cast_points; eauto.
 - apply W.
 - apply W.
 - intros i b o targs0 tres0 cc0 ty N TY NT LG. assert (targs0 = tys) by congruence. subst targs0.
@@ -1418,7 +1419,7 @@ Inductive safe (B: block -> option resource) (FL: option fill) : mstate -> Prop 
       safe B FL (State f s k e le m, mk_ghost (Followed E) fl al rs, L)
   | safe_call: forall H f vargs k m fl al rs L,
       inv L -> world B H m k -> is_call_cont k ->
-      Forall2 (value_ok L B H m) vargs al -> frames L B H m k fl ->
+      Forall2 (value_ok L B H m) vargs (firstn (length vargs) al) -> frames L B H m k fl ->
       held B L m ->
       safe B FL (Callstate (Internal f) vargs k m, mk_ghost (Followed penv_empty) fl al rs, L)
   | safe_return: forall H v k m E fl al rs L,
@@ -1709,7 +1710,8 @@ Proof.
       unfold bind in GS. destruct (produce _ hl' L2) as [[res0 L3] | ] eqn:PR; [ | discriminate GS].
       set (B0 := B) in *.
       match goal with X1: eval_exprlist _ _ _ _ _ _ _, X2: classify_fun _ = _,
-        X3: type_of_fundef _ = _ |- _ => rename X1 into EL, X2 into CF, X3 into TF end.
+        X3: type_of_fundef _ = _, X4: converted_to _ _ _ |- _ =>
+          rename X1 into EL, X2 into CF, X3 into TF; pose proof (converted_extends _ _ _ X4) as TLX end.
       assert (OS: forall n0 j aj, sig_out sg = Some n0 -> source (sig_result sg) = Some j ->
                 nth_error al0 j = Some aj -> open (hidden_of sp f) (addrs false aj)).
       { intros n0 j aj SO SR N. rewrite SO, SR in OA. rewrite N in OA. exact OA. }
@@ -1736,7 +1738,7 @@ Proof.
       destruct FN as [HF FO].
       assert (RC: forall b, running (Kcall None f e le k) b -> running (Kcall optid f e le k) b)
         by (intros; eapply running_cont; eauto).
-      pose proof (out_target sp ge m f e le _ _ _ EL a sg _ _ CF OUT) as OT.
+      pose proof (out_target sp ge m f e le _ _ _ EL a sg _ _ _ CF TLX OUT) as OT.
       assert (WC0: well_called ge (tracked B0) (private H) (places H) fd sg vargs m)
         by (eapply primitive_called with (L := L1); eauto).
       destruct (filled_var pk sg e a al0) as [[id b] | ] eqn:FV.

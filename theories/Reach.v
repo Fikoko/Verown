@@ -650,7 +650,7 @@ Proof.
     destruct M as [M | (L & M & _)].
     { apply fine_call with (h := fun _ => false); auto; [ | left; auto | exact Logic.I].
       intros j v N. destruct (AR _ _ N) as (b & _ & Z). rewrite hot_cold in Z; auto. }
-    destruct (args_hot _ _ _ _ _ _ _ _ _ _ _ _ _ L W NM EO TO M ltac:(eassumption) EL ltac:(eassumption)) as (h & H1 & H2).
+    destruct (args_hot _ _ _ _ _ _ _ _ _ _ _ _ _ L W NM EO TO M ltac:(eassumption) EL ltac:(eassumption)) as (h & HH1 & HH2).
     eapply fine_call; eauto. exact Logic.I.
   + (* builtin *)
     match goal with Z: eval_exprlist _ _ _ _ _ _ _ |- _ => rename Z into EL end.

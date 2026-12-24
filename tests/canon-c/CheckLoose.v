@@ -85,7 +85,7 @@ Proof.
   { eapply loose_state.
     - eapply in_if, reads_answer with (v := Vtrue);
         [apply reads_same | value | apply reads_same | value | reflexivity | split; [left; exact I | auto] | reflexivity].
-    - eapply step_ifthenelse; [value | reflexivity]. }
+    - apply step2_full. eapply step_ifthenelse; [value | reflexivity]. }
   cbv iota.
   (* the difference: take the number [d] *)
   go.
@@ -93,7 +93,7 @@ Proof.
     - eapply in_set, reads_cast, reads_binop; [ | apply reads_same].
       eapply reads_answer with (v := Vlong d);
         [apply reads_same | value | apply reads_same | value | reflexivity | split; [left; exact I | eauto] | reflexivity].
-    - eapply step_set with (v := Val.of_bool yes). eapply Clight.eval_Ecast; [eapply Clight.eval_Ebinop; [value | value | ] | ].
+    - apply step2_full. eapply step_set with (v := Val.of_bool yes). eapply Clight.eval_Ecast; [eapply Clight.eval_Ebinop; [value | value | ] | ].
       + exact (f_equal (fun x => Some (Val.of_bool x)) LT).
       + destruct yes; reflexivity. }
   plain_step. { constructor. }
@@ -133,7 +133,33 @@ Proof.
   + econstructor; [econstructor; [constructor | reflexivity] | reflexivity].
   + reflexivity.
   + simpl; auto.
-- constructor. econstructor; [apply SH; apply SH; exact EP | ].
+- apply step2_full. constructor. econstructor; [apply SH; apply SH; exact EP | ].
   simpl. do 3 f_equal. rewrite Ptrofs.of_int64_to_int64 by reflexivity.
   rewrite Ptrofs.sub_add_opp, (Ptrofs.add_commut o'), <- Ptrofs.add_assoc, Ptrofs.add_neg_zero, Ptrofs.add_zero_l. reflexivity.
+Qed.
+
+(** A call with more arguments than the function's type lists, such as [printf("%d", x)]. CompCert's semantics has no step
+  there, and [full_step] has one. *)
+
+Example more_arguments_stuck: forall ge f o a ty res cc a1 a2 k e le m t s, typeof a = Tfunction (ty :: nil) res cc ->
+  ~ step2 ge (State f (Scall o a (a1 :: a2 :: nil)) k e le m) t s.
+Proof.
+  intros * TA ST. unfold step2 in ST. inversion ST; subst; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end).
+  match goal with X: classify_fun _ = _ |- _ => rewrite TA in X; simpl in X; inversion X; subst end.
+  match goal with X: Clight.eval_exprlist _ _ _ _ _ _ _ |- _ => inversion X; subst end.
+  match goal with X: Clight.eval_exprlist _ _ _ _ (_ :: nil) nil _ |- _ => inversion X end.
+Qed.
+
+Example more_arguments_go_on: forall ge f o a ty res cc a1 a2 ty2 v1 w1 v2 w2 vf ef k e le m,
+  typeof a = Tfunction (ty :: nil) res cc -> cc_vararg cc <> None ->
+  Clight.eval_expr ge e le m a vf -> Genv.find_funct ge vf = Some (External ef (ty :: nil) res cc) ->
+  Clight.eval_expr ge e le m a1 v1 -> sem_cast v1 (typeof a1) ty m = Some w1 ->
+  Clight.eval_expr ge e le m a2 v2 -> sem_cast v2 (typeof a2) ty2 m = Some w2 ->
+  full_step ge (State f (Scall o a (a1 :: a2 :: nil)) k e le m) E0
+    (Callstate (External ef (ty :: nil) res cc) (w1 :: w2 :: nil) (Kcall o f e le k) m).
+Proof.
+  intros * TA VA EF FF E1 C1 E2 C2.
+  apply (full_call ge f o a _ k e le m (ty :: nil) res cc (ty2 :: nil) vf (w1 :: w2 :: nil) (External ef (ty :: nil) res cc));
+    [rewrite TA; reflexivity | exact EF | | exact FF | reflexivity | right; exact VA].
+  repeat (econstructor; eauto).
 Qed.

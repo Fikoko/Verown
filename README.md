@@ -7,7 +7,7 @@ proved correct, in the [Rocq](https://rocq-prover.org/) proof assistant.
 
 > **Status: early research.** There is a first checker, proved sound in Rocq, and a
 > [command-line tool](docs/command-line.md) made from it. But it handles only a small part of C: functions,
-> loops included, that keep tracked pointers in local variables. It accepts 46 of the 58 test programs of
+> loops included, that keep tracked pointers in local variables. It accepts 50 of the 58 test programs of
 > Canon-C that it was [tried on](docs/canon-c.md), and says why it rejects the others.
 
 ## The problem
@@ -115,6 +115,7 @@ not carry over to compiled code.
 - [x] `volatile` variables, and compiler builtins that compute with numbers
 - [x] Calls through function pointers in programs that call functions like `free` by name only
 - [x] `goto` to a later label, as for clean-up at the end of a function
+- [x] Functions with a variable number of arguments, and proofs that cover what a program does after a call such as `printf("%d", x)`
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs
@@ -126,8 +127,9 @@ This is expected to take years, not months.
 | File | Contents |
 |---|---|
 | [`Ownership.v`](theories/Ownership.v) | The discipline as a monitor on ownership events, with proofs that an accepted sequence has no use after move, double drop or dead borrow |
-| [`Loose.v`](theories/Loose.v) | The runs that the theorems are about: those of CompCert's semantics, and those that go on after an operation on addresses that it gives no meaning |
+| [`Loose.v`](theories/Loose.v) | The runs that the theorems are about: those of CompCert's semantics, and those that go on after an operation on addresses that it gives no meaning, or after a call with more arguments than the function's type lists |
 | [`Jumps.v`](theories/Jumps.v) | Replaces `goto`s before a program is checked, with the proof that this covers the runs of the program |
+| [`Copies.v`](theories/Copies.v) | Replaces `va_copy` with a call, with the same proof |
 | [`Plain.v`](theories/Plain.v) | Rewrites a program before it is checked: accesses to `volatile` variables, and the types of functions that are only called by name. With the proof that this covers the runs of the program |
 | [`ClightMonitor.v`](theories/ClightMonitor.v) | The monitor attached to Clight executions, proofs that it only observes them, and the statement of the soundness theorem |
 | [`Simulation.v`](theories/Simulation.v) | Abstract ghost states, and the proof that what succeeds on them succeeds on the real ones |

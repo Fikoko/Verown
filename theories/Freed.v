@@ -513,10 +513,11 @@ Qed.
 Section CALL.
 
 Variables (J: block -> bool) (le: temp_env) (m: mem) (optid: option ident) (a: expr) (al: list expr).
-Variables (tys: list type) (args: list val) (vf: val) (fd: fundef) (n: nat) (k: cont) (v: val) (m1: mem).
+Variables (tys tl: list type) (args: list val) (vf: val) (fd: fundef) (n: nat) (k: cont) (v: val) (m1: mem).
 Hypothesis SA: sane J le m.
 Hypothesis EF: eval_expr ge e le m a vf.
-Hypothesis EL: eval_exprlist ge e le m al tys args.
+Hypothesis EL: eval_exprlist ge e le m al tl args.
+Hypothesis TL: extends tys tl.
 Hypothesis FF: Genv.find_funct ge vf = Some fd.
 Hypothesis KK: is_call_cont k.
 Hypothesis R: runs ge k n (Callstate fd args k m) (Returnstate v k m1).
@@ -702,12 +703,13 @@ Proof.
   match goal with X: eval_exprlist _ _ _ _ _ _ _ |- _ => rename X into EL end.
   match goal with X: Genv.find_funct _ _ = _ |- _ => rename X into FF end.
   match goal with X: type_of_fundef _ = _ |- _ => rename X into TF end.
+  match goal with X: converted_to _ _ _ |- _ => pose proof (converted_extends _ _ _ X) as TLX end.
   set (K1 := Kcall o0 f e le k) in *. assert (KK: is_call_cont K1) by exact Logic.I.
   destruct seen; simpl in G.
   + destruct (runs_split ge K _ _ _ _ G o0 f e le k OV) as (n1 & n2 & v1 & m1 & R1 & R2 & LEN); [constructor | ].
     fold K1 in R1, R2. destruct (call_sane _ _ _ o0 _ _ _ _ _ _ _ _ _ _ SA EF EL FF KK R1 CM) as (J' & SA').
     destruct (M eq_refl) as (st & I & KN).
-    pose proof (call_knows _ _ _ o0 _ _ _ _ _ _ _ _ _ _ SA EF EL FF KK R1 _ KN ltac:(lia)) as KN'.
+    pose proof (call_knows _ _ _ o0 _ _ _ _ _ _ _ _ _ _ _ SA EF EL TLX FF KK R1 _ KN ltac:(lia)) as KN'.
     destruct (runs_return _ _ _ _ _ _ _ _ _ _ _ _ R2 OV) as (n3 & -> & R3).
     destruct (gone (after_call (prog_comp_env p) facts (declared f) priv o0 e0 l tyargs st)) eqn:GO.
     { left. destruct KN' as [VB T]. pose proof (Promises.t_gone _ _ _ _ _ _ _ _ T GO) as FR.

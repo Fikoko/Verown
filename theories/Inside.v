@@ -884,13 +884,14 @@ Qed.
 
 Section CALL.
 
-Variables (m: mem) (le: temp_env) (al: list expr) (tys: list type) (args: list val).
+Variables (m: mem) (le: temp_env) (al: list expr) (tys tl: list type) (args: list val).
 Variables (sg': fsig) (Q: know).
 Hypothesis MO: mem_ok m.
 Hypothesis TO: tmp_ok m le.
 Hypothesis KN: knows Q m le.
 Hypothesis LK: lasts_ok (notes Q) le.
-Hypothesis EA: eval_exprlist ge e le m al tys args.
+Hypothesis EA: eval_exprlist ge e le m al tl args.
+Hypothesis TL: extends tys tl.
 
 Lemma gives_ok: forall j aj b1 o b,
   nth_error args j = Some (Vptr b1 o) -> nth_error al j = Some aj ->
@@ -1230,7 +1231,7 @@ Proof.
   destruct (e!x) as [[bx tyx] | ] eqn:EX; [ | apply VARS in EX; congruence].
   destruct (PK y eq_refl _ TG) as (o3 & LY).
   assert (NJ: nth_error args j = Some (Vptr b' o3)).
-  { clear - EA AJ TN LY. revert j AJ TN. induction EA; intros [ | j] AJ TN; simpl in *; try discriminate; eauto.
+  { apply TL in TN. clear - EA AJ TN LY. revert j AJ TN. induction EA; intros [ | j] AJ TN; simpl in *; try discriminate; eauto.
     inv AJ. inv TN. match goal with X: eval_expr _ _ _ _ _ _ |- _ => inv X end;
       [ | match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
     match goal with X: _ ! y = Some _ |- _ => rewrite LY in X; inv X end.
@@ -1248,11 +1249,10 @@ Proof.
     pose proof (target_bounded m1 b' b z ty MO1 TG OT PT) as RG.
     apply (Z b z); [rewrite Ptrofs.unsigned_zero; lia | exact PT].
 - exfalso. apply NN.
-  destruct (eval_arg' _ _ _ _ _ _ _ EA _ _ AN) as (v0 & ty0 & v1 & N1 & N2 & EV & CV).
+  destruct (eval_arg' _ _ _ _ _ _ _ EA _ _ _ AN (TL _ _ TNN)) as (v0 & v1 & N1 & EV & CV).
   inv EV; [ | match goal with X: eval_lvalue _ _ _ _ (Eaddrof _ _) _ _ _ |- _ => inv X end].
   match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end; [ | congruence].
   assert (loc = bx) by congruence. subst loc. exists Ptrofs.zero. rewrite N1. f_equal.
-  assert (ty0 = Tpointer tn atn) by congruence. subst ty0.
   unfold sem_cast in CV; simpl in CV; destruct Archi.ptr64; inv CV; reflexivity.
 Qed.
 
@@ -1364,7 +1364,7 @@ Proof.
     destruct vp as [z | ] eqn:VP; [ | contradiction]. destruct (Pos.eqb_spec y z); [ | contradiction]. subst z.
     destruct (PK y eq_refl _ TG) as (o3 & LY).
     assert (NA: nth_error args n = Some (Vptr b' o3)).
-    { clear - EA AN TN LY. revert n AN TN. induction EA; intros [ | n] AN TN; simpl in *; try discriminate; eauto.
+    { apply TL in TN. clear - EA AN TN LY. revert n AN TN. induction EA; intros [ | n] AN TN; simpl in *; try discriminate; eauto.
       inv AN. inv TN. match goal with X: eval_expr _ _ _ _ _ _ |- _ => inv X end;
         [ | match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
       match goal with X: _ ! y = Some _ |- _ => rewrite LY in X; inv X end.
@@ -1879,8 +1879,8 @@ Proof.
     * eapply (co_numbers _ _ _ _ _ _ _ _ WC); [exact N0 | ]. eapply alloc_variables_at; eauto.
     * exfalso. destruct (VS _ _ _ EY) as (_ & _ & Y3). eapply Y3. apply ptr_in_at; eauto.
 - eapply params_fit; eauto.
-  { intros i x t b0 o X Y. destruct (co_types _ _ _ _ _ _ _ _ WC _ _ _ _ _ _ Y eq_refl) as (t' & Z1 & Z2).
-    simpl in Z1. rewrite (param_type _ _ _ _ X) in Z1. congruence. }
+  { intros i x t b0 o X Y. eapply (co_types _ _ _ _ _ _ _ _ WC); [exact Y | reflexivity | ].
+    apply (param_type _ _ _ _ X). }
   { intros i x t b0 o LG X Y. eapply (co_number _ _ _ _ _ _ _ _ WC); eauto. reflexivity.
     apply (param_type _ _ _ _ X). }
   intros id b0 o X. apply undef_temps in X. discriminate.

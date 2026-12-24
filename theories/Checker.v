@@ -663,10 +663,14 @@ Definition strict_effect (E: penv) (sg: fsig) (a: expr) (al: list expr) : M (opt
 
 (** The same for a function with a claim. *)
 
+(** The arguments that the signature lists. A function with a variable number of them can get more: see [enough_args]. *)
+
+Definition listed {A: Type} (sg: fsig) (l: list A) : list A := firstn (length (sig_params sg)) l.
+
 Definition claim_effect (E: penv) (sg: fsig) (a: expr) (al: list expr) : M (option handle) :=
   bind (use_places E (uses false a ++ flat_map (uses false) al)) (fun _ =>
-  bind (claim_call sg (map (handle_of E) al)) (fun _ =>
-  claim_result (sig_result sg) (map (handle_of E) al))).
+  bind (claim_call sg (listed sg (map (handle_of E) al))) (fun _ =>
+  claim_result (sig_result sg) (listed sg (map (handle_of E) al)))).
 
 (** [a] names a function, and is not a variable that points to one. *)
 
@@ -872,7 +876,7 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) {
       match callee (claims J) e a with
       | Some sg =>
           guard (is_function a
-                 && Nat.eqb (length (sig_params sg)) (length al)
+                 && enough_args sg a E al
                  && forallb (plain ce E false) al && forallb (single E) al)
                 (bad (why_not_call ce E sg al))
           (guard (inner J || gives_known e (strangers J) E (sig_params sg) al) (bad UnknownPointer)
@@ -1222,10 +1226,11 @@ Inductive good_in : mstate -> Prop :=
       stands_for C (fst I) (snd I) E L ->
       loop_accepted (job_of i f e0 C R Fm) d s1 s2 K I ->
       good_in (State f (Sloop s1 s2) k e le m, mk_ghost (Followed E) fl al None, L)
-  | good_call: forall i f vargs k m al L A C R fl lp rh rr,
+  | good_call_more: forall i f vargs k m al L A C R fl lp rh rr,
       is_call_cont k ->
       stack L C R k fl ->
-      rel C rh rr A L -> Forall2 (vrel rh A) lp al ->
+      rel C rh rr A L -> Forall2 (vrel rh A) lp (firstn (length lp) al) ->
+      (length (fn_params f) <= length lp \/ length al <= length lp)%nat ->
       check_body_in (i && Inner) n sp cl (pointed cl p) f (pin_of C) R lp A = Pass ->
       good_in (Callstate (Internal f) vargs k m, mk_ghost (Followed penv_empty) fl al None, L)
   | good_return: forall v k m E al res L A C R fl rh rr oa,
@@ -1581,6 +1586,17 @@ Proof.
   unfold pointed, reaches, may_reach; intros * P. destruct (gather _ _ _) as [[ | x l'] | ]; inv P; eexists; left; reflexivity.
 Qed.
 
+Lemma good_call: forall i f vargs k m al L A C R fl lp rh rr,
+  is_call_cont k -> stack L C R k fl ->
+  rel C rh rr A L -> Forall2 (vrel rh A) lp al ->
+  check_body_in (i && Inner) n sp cl (pointed cl p) f (pin_of C) R lp A = Pass ->
+  good_in (Callstate (Internal f) vargs k m, mk_ghost (Followed penv_empty) fl al None, L).
+Proof.
+  intros * A1 A2 A3 V A4. assert (N: length lp = length al) by (eapply Forall2_length; eauto).
+  assert (V': Forall2 (vrel rh A) lp (firstn (length lp) al)) by (rewrite N, firstn_all; exact V).
+  eapply good_call_more; [exact A1 | exact A2 | exact A3 | exact V' | right; lia | exact A4].
+Qed.
+
 Lemma each_pass: forall A (f: A -> answer) l, each f l = Pass -> forall x, In x l -> f x = Pass.
 Proof.
   induction l; simpl; intros H x I; [contradiction | ]. apply both_pass in H. destruct H as [H1 H2].
@@ -1648,6 +1664,17 @@ Proof.
   inv F; auto. apply IHparams; auto. apply erel_set_temp; auto.
 Qed.
 
+Lemma bind_params_more: forall rh A params lp l, Forall2 (vrel rh A) lp (firstn (length lp) l) ->
+  (length params <= length lp \/ length l <= length lp)%nat ->
+  forall Ea E, erel rh A Ea E ->
+  erel rh A (bind_params params lp Ea) (bind_params params l E).
+Proof.
+  induction params as [ | [id ty] params]; simpl; intros lp l F N Ea E X; auto.
+  destruct lp as [ | h lp]; simpl in *.
+- destruct l; simpl in *; [auto | exfalso; lia].
+- destruct l; inv F. cbn [length] in N. apply IHparams; auto; [lia | ]. apply erel_set_temp; auto.
+Qed.
+
 Lemma erel_empty: forall rh A, erel rh A penv_empty penv_empty.
 Proof. intros rh A [i | i]; simpl; rewrite PTree.gempty; reflexivity. Qed.
 
@@ -1656,10 +1683,19 @@ Proof. induction k; simpl; auto. Qed.
 
 (** The call itself: the callee starts in a good state. *)
 
+Lemma Forall2_firstn: forall (A B: Type) (P: A -> B -> Prop) la lb i, Forall2 P la lb -> Forall2 P (firstn i la) (firstn i lb).
+Proof. intros * F. revert i. induction F; intros [ | i]; simpl; constructor; auto. Qed.
+
+Lemma enough_listed: forall sg a E al, enough_args sg a E al = true -> (length (sig_params sg) <= length al)%nat.
+Proof.
+  unfold enough_args; intros * H. apply orb_true_iff in H. destruct H as [H | H]; [apply Nat.eqb_eq in H; lia | ].
+  rewrite !andb_true_iff in H. destruct H as [[_ H] _]. apply Nat.leb_le in H. exact H.
+Qed.
+
 Lemma good_claim_call: forall i C R Fm fl optid f0 e0 e le k E Ea A L K Kb Kc a al sg f res A' vargs m,
   agree e0 e -> stack L C R (call_cont k) fl -> follows (job_of i f0 e0 C R Fm) k K Kb Kc ->
   stands_for C Ea A E L ->
-  length (sig_params sg) = length al -> forallb (single Ea) al = true ->
+  (length (sig_params sg) <= length al)%nat -> forallb (single Ea) al = true ->
   check_claim n sp cl (pointed cl p) f sg = true ->
   claim_effect Ea sg a al A = Ok (res, A') -> K (set_opt optid res Ea) A' = Pass ->
   forall x L', use_places E (uses false a ++ flat_map (uses false) al) L = Ok (x, L') ->
@@ -1672,24 +1708,28 @@ Proof.
   destruct (claim_call sg _ A1) as [[u' A2] | ] eqn:CA; try discriminate.
   destruct (uses_ok _ _ _ _ _ _ _ _ SF UA) as (L1 & rh & rr & U & R1 & X & RS).
   rewrite U in U'. inv U'.
-  pose proof (vrel_handles _ _ _ _ _ X SG) as V.
-  assert (LEN': length (sig_params sg) = length (map (handle_of Ea) al))
-    by (rewrite map_length; auto).
+  pose proof (Forall2_firstn _ _ _ _ _ (length (sig_params sg)) (vrel_handles _ _ _ _ _ X SG)) as V.
+  assert (LEN': length (sig_params sg) = length (listed sg (map (handle_of Ea) al)))
+    by (unfold listed; rewrite firstn_length, map_length; lia).
   destruct (claim_call_inv _ _ _ _ _ _ _ _ _ _ R1 V LEN' CA) as (R2 & LT & HS & ND & AP).
   unfold check_claim in CC. split_checks.
   set (lp := fst (enter_params (sig_params sg) ledger_init)) in *.
   destruct (enter_callee _ _ _ _ _ _ _ _ _ (sig_result sg) R1 R2 LT HS ND AP)
     as (rhk & rrk & RK & VK). fold lp in RK, VK.
-  set (pn := pin_for (sig_result sg) lp (map (handle_of E) al) L') in *.
+  set (pn := pin_for (sig_result sg) lp (listed sg (map (handle_of E) al)) L') in *.
   assert (PN: option_map fst pn = pinned (sig_result sg) lp) by apply pin_for_pinned.
-  eapply good_call with (i := false) (C := callee_context C rh rr A2 pn)
+  assert (NP: length lp = length (sig_params sg)).
+  { rewrite (Forall2_length VK). unfold listed. rewrite firstn_length, map_length. lia. }
+  eapply good_call_more with (i := false) (lp := lp) (C := callee_context C rh rr A2 pn)
     (R := returns (sig_result sg) (option_map fst pn)); eauto.
 - exact I.
-- eapply stack_call with (Ea := Ea) (la := map (handle_of Ea) al);
+- eapply stack_call with (Ea := Ea) (la := listed sg (map (handle_of Ea) al));
     try exact EFF; try exact NEXT; eauto using erel_later.
   + eapply stack_respects; eauto. apply R1.
   + eapply known_handles. eapply vrel_list_later; eauto.
   + eapply pin_for_means with (1 := R1); eauto.
+- rewrite NP. exact VK.
+- left. match goal with X: Nat.eqb _ _ = true |- _ => apply Nat.eqb_eq in X; lia end.
 - unfold pin_of. simpl pin. rewrite PN. apply passes_pass; auto.
 Qed.
 
@@ -1740,7 +1780,7 @@ Proof.
       rewrite (agree_callee _ _ _ _ AG) in CE.
       assert (CALL: exists f1 sg res A', fd = Internal f1
         /\ check_claim n sp cl (pointed cl p) f1 sg = true
-        /\ length (sig_params sg) = length al0 /\ forallb (single Ea) al0 = true
+        /\ (length (sig_params sg) <= length al0)%nat /\ forallb (single Ea) al0 = true
         /\ claim_effect Ea sg a al0 A = Ok (res, A')
         /\ exists K', follows (job_of i f e0 C R Fm) k K' Kb Kc /\ K' (set_opt optid res Ea) A' = Pass).
       { destruct (callee cl e0 a) as [sg | ] eqn:CC.
@@ -1748,7 +1788,7 @@ Proof.
           match goal with X: is_function _ = true, Y: eval_expr _ _ _ _ _ _,
                           Z: Genv.find_funct _ _ = _ |- _ =>
             destruct (claim_found _ _ _ _ _ _ _ CC X Y Z) as (fc & -> & CF) end.
-          match goal with X: Nat.eqb _ _ = true |- _ => apply Nat.eqb_eq in X; rename X into LEN end.
+          match goal with X: enough_args _ _ _ _ = true |- _ => apply enough_listed in X; rename X into LEN end.
           eauto 12.
         - destruct (through a) as [ty | ] eqn:TH; [ | discriminate CK].
           destruct (pointed cl p ty) as [sgs | ] eqn:PT; [ | discriminate CK]. split_checks.
@@ -1758,7 +1798,7 @@ Proof.
             change (pin_of C) with (pinned_res (job_of i f e0 C R Fm)) in X;
             apply join_pass in X; destruct X as (q' & K' & X & LD); pose proof (each_pass _ _ _ X _ I) as Y end.
           match goal with X: forallb (fun sg => Nat.eqb _ _) _ = true |- _ =>
-            rewrite forallb_forall in X; specialize (X _ I); apply Nat.eqb_eq in X; rename X into LEN end.
+            rewrite forallb_forall in X; specialize (X _ I); apply Nat.eqb_eq in X; apply Nat.eq_le_incl in X; rename X into LEN end.
           simpl in Y. split_checks. do 4 eexists. repeat (split; [eauto | ]).
           exists K'; split; auto. eapply follows_join; eauto. }
       destruct CALL as (fc & sg & res & A' & -> & CF & LEN & SG & ABS & K' & F' & NEXT).
@@ -1857,7 +1897,7 @@ Proof.
   + eapply agree_alloc; eauto. intro; tauto.
   + rewrite call_cont_id; auto.
   + apply follows_end; auto.
-  + exists rh, rr; split; auto. apply bind_params_erel; auto using erel_empty.
+  + exists rh, rr; split; auto. apply bind_params_more; auto using erel_empty.
 - (* returning from a function *)
   inv_loose ST. inv GS. match goal with X: stack _ _ _ _ _ |- _ => inv X end.
   { exfalso. match goal with X: Base = _ |- _ => eapply NB; rewrite X; reflexivity | X: _ = Base |- _ => eapply NB; rewrite <- X; reflexivity end. }

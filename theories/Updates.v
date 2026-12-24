@@ -723,10 +723,11 @@ Qed.
 
 (** *** Calls *)
 
-Variables (optid: option ident) (a: expr) (al: list expr) (tys: list type) (tres: type) (cc: calling_convention).
+Variables (optid: option ident) (a: expr) (al: list expr) (tys tl: list type) (tres: type) (cc: calling_convention).
 Variables (args: list val) (vf: val) (fd': fundef) (sg': fsig) (h: bool) (n: nat) (k: cont) (v: val) (m1: mem).
 Hypothesis EF: eval_expr ge e le m a vf.
-Hypothesis EA: eval_exprlist ge e le m al tys args.
+Hypothesis EA: eval_exprlist ge e le m al tl args.
+Hypothesis TL: extends tys tl.
 Hypothesis FF: Genv.find_funct ge vf = Some fd'.
 Hypothesis LN: (n <= N)%nat.
 Hypothesis KK: is_call_cont k.
@@ -751,7 +752,7 @@ Proof.
   unfold holder; intros st j c [TI MI] H. fold pr in H.
   destruct (argv st al tys j) as [ | c' | | | | ] eqn:AV; try discriminate.
   destruct (has_cell st c') eqn:HC; [ | discriminate]. destruct (mine c') eqn:MC; inv H.
-  edestruct arg_ok as (x & NA & V); [exact LOCAL | exact known_valid | exact no_needs | exact TI | exact EA | rewrite AV; discriminate | ].
+  edestruct arg_ok as (x & NA & V); [exact LOCAL | exact known_valid | exact no_needs | exact TI | exact EA | exact TL | rewrite AV; discriminate | ].
   rewrite AV in V. simpl in V. apply has_cell_in in HC. destruct (t_cells _ _ _ _ _ _ _ _ TI _ HC) as (x1 & C1 & L).
   rewrite (at_cell_fun _ _ _ _ _ C1 V) in L. destruct (mine_place _ MC _ V) as (b1 & o1 & -> & PH).
   split; auto. exists b1, o1. split; auto. split; auto. exists b1, o1. auto.
@@ -811,7 +812,7 @@ Proof.
   fold pr in CS. destruct (argv st al tys n0) as [ | d | | | | ] eqn:AV; try discriminate.
   destruct (mine d) eqn:MD; [ | discriminate]. destruct (only _ _ _ _ _ _ c) eqn:ON1; [ | discriminate].
   destruct (only _ _ _ _ _ _ d) eqn:ON2; inv CS.
-  edestruct arg_ok as (x & NA2 & V); [exact LOCAL | exact known_valid | exact no_needs | exact (proj1 H) | exact EA | rewrite AV; discriminate | ].
+  edestruct arg_ok as (x & NA2 & V); [exact LOCAL | exact known_valid | exact no_needs | exact (proj1 H) | exact EA | exact TL | rewrite AV; discriminate | ].
   rewrite AV in V. simpl in V. destruct (mine_place _ MD _ V) as (b2 & o2 & -> & PH2).
   assert (RD: ready (Detach j n0) (private_here P e) args m b o).
   { split; auto. split; [exact (only_ok _ _ _ _ ON1 MC AC NA) | ].
@@ -829,7 +830,7 @@ Proof.
   + destruct (held_ok _ _ _ _ NA AC HE) as (w & A & L).
     eexists. split; [left; reflexivity | eapply with_cell_ok; eauto].
 - fold pr in CS. destruct (aval_eq (argv st al tys j) Item) as [AV | ]; [ | discriminate]. inv CS.
-  edestruct arg_ok as (x & NA & V); [exact LOCAL | exact known_valid | exact no_needs | exact (proj1 H) | exact EA | rewrite AV; discriminate | ].
+  edestruct arg_ok as (x & NA & V); [exact LOCAL | exact known_valid | exact no_needs | exact (proj1 H) | exact EA | exact TL | rewrite AV; discriminate | ].
   rewrite AV in V. simpl in V. subst x. destruct (UP b o VB' NA) as [X | [X | X]].
   + eexists. split; [left; reflexivity | apply result_ok; auto].
   + eexists. split; [right; left; reflexivity | apply result_ok; auto].

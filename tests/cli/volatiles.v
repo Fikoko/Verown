@@ -75,14 +75,14 @@ Definition ___compcert_va_composite : ident := $"__compcert_va_composite".
 Definition ___compcert_va_float64 : ident := $"__compcert_va_float64".
 Definition ___compcert_va_int32 : ident := $"__compcert_va_int32".
 Definition ___compcert_va_int64 : ident := $"__compcert_va_int64".
-Definition _a : ident := $"a".
-Definition _b : ident := $"b".
 Definition _bytes : ident := $"bytes".
+Definition _copy_eight : ident := $"copy_eight".
 Definition _data : ident := $"data".
 Definition _first_bit : ident := $"first_bit".
 Definition _free : ident := $"free".
 Definition _free_shared : ident := $"free_shared".
 Definition _free_when_stopped : ident := $"free_when_stopped".
+Definition _from : ident := $"from".
 Definition _i : ident := $"i".
 Definition _keep : ident := $"keep".
 Definition _level : ident := $"level".
@@ -101,7 +101,7 @@ Definition _share : ident := $"share".
 Definition _shared : ident := $"shared".
 Definition _status : ident := $"status".
 Definition _stop : ident := $"stop".
-Definition _twice : ident := $"twice".
+Definition _to : ident := $"to".
 Definition _use_keep : ident := $"use_keep".
 Definition _wait_for_stop : ident := $"wait_for_stop".
 Definition _wipe : ident := $"wipe".
@@ -569,22 +569,15 @@ Definition f_use_keep := {|
           (Sreturn (Some (Econst_int (Int.repr 0) tint))))))))
 |}.
 
-Definition f_twice := {|
-  fn_return := tint;
-  fn_callconv := {|cc_vararg:=(Some 1); cc_unproto:=false; cc_structret:=false|};
-  fn_params := ((_n, tint) :: nil);
-  fn_vars := ((_a, (tarray tulong 3)) :: (_b, (tarray tulong 3)) :: nil);
+Definition f_copy_eight := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_to, (tptr tuint)) :: (_from, (tptr tuint)) :: nil);
+  fn_vars := nil;
   fn_temps := nil;
   fn_body :=
-(Ssequence
-  (Scall None
-    (Evar ___builtin_va_start (Tfunction ((tptr tvoid) :: nil) tvoid
-                                cc_default))
-    ((Evar _a (tarray tulong 3)) :: nil))
-  (Ssequence
-    (Sbuiltin None (EF_memcpy 24 4) ((tptr tvoid) :: (tptr tvoid) :: nil)
-      ((Evar _b (tarray tulong 3)) :: (Evar _a (tarray tulong 3)) :: nil))
-    (Sreturn (Some (Etempvar _n tint)))))
+(Sbuiltin None (EF_memcpy 8 4) ((tptr tuint) :: (tptr tuint) :: nil)
+  ((Etempvar _to (tptr tuint)) :: (Etempvar _from (tptr tuint)) :: nil))
 |}.
 
 Definition f_main := {|
@@ -933,10 +926,11 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_share, Gfun(Internal f_share)) ::
  (_free_shared, Gfun(Internal f_free_shared)) ::
  (_keep, Gfun(Internal f_keep)) :: (_use_keep, Gfun(Internal f_use_keep)) ::
- (_twice, Gfun(Internal f_twice)) :: (_main, Gfun(Internal f_main)) :: nil).
+ (_copy_eight, Gfun(Internal f_copy_eight)) ::
+ (_main, Gfun(Internal f_main)) :: nil).
 
 Definition public_idents : list ident :=
-(_main :: _twice :: _use_keep :: _keep :: _free_shared :: _share ::
+(_main :: _copy_eight :: _use_keep :: _keep :: _free_shared :: _share ::
  _free_when_stopped :: _read_after_free :: _wipe_after_free :: _first_bit ::
  _loudest :: _wipe_then_free :: _wipe :: _send :: _wait_for_stop ::
  _shared :: _level :: _ready :: _stop :: _free :: _malloc ::

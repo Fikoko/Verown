@@ -7,7 +7,7 @@
 From compcert Require Import Coqlib Maps Errors AST Values Globalenvs Smallstep Ctypes Clight.
 From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Contract Checker Frames Escape Bodies Filling Inside Trust Leaks.
-From Verown Require Promises Renewals Plain Jumps.
+From Verown Require Promises Renewals Plain Jumps Copies.
 
 Inductive verdict : Type :=
   | Good
@@ -442,28 +442,33 @@ Qed.
 
 (** ** Making a program from what the parser read
 
-  The tool does not check the program [p] of the file, but another one: without [goto]s where [Jumps.jumpless] can replace them, and
-  written as [Plain.plain] says. Its runs cover those of [p] in which nothing outside the program gives it a pointer to a
-  function of [left_out]: see [Plain.usual_step]. The states have the same memory and variables: see [Jumps.matches] and [Plain.plain_state]. *)
+  The tool does not check the program [p] of the file, but another one: without [goto]s where [Jumps.jumpless] can replace them,
+  with calls for [va_copy], as in [Copies.copied], and written as [Plain.plain] says. Its runs cover those of [p] in which nothing outside the program gives it a pointer to a
+  function of [left_out]: see [Plain.usual_step]. The states have the same memory and variables: see
+  [Jumps.matches], [Copies.copy_state] and [Plain.plain_state]. *)
 
 Definition program_of (types: list composite_definition)
     (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident)
     : option program :=
-  match make_program types defs public main with OK p => Some (Plain.plain (Jumps.jumpless p)) | Error _ => None end.
+  match make_program types defs public main with OK p => Some (Plain.plain (Copies.copied (Jumps.jumpless p))) | Error _ => None end.
 
 Definition left_out (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident) : list ident :=
-  Plain.left_out (Jumps.jumpless_defs defs) public main.
+  Plain.left_out (Copies.copied_defs (Jumps.jumpless_defs defs)) public main.
 
 Theorem program_of_covers: forall types defs public main q,
   program_of types defs public main = Some q ->
   exists p, make_program types defs public main = OK p /\
     let p1 := Jumps.jumpless p in
-    forall s0 t s, initial_state p s0 -> star (Plain.usual_step (Plain.named (Plain.facts_in p1))) (globalenv p) s0 t s ->
+    let p2 := Copies.copied p1 in
+    let names := Copies.also_named p1 ++ Plain.named (Plain.facts_in p2) in
+    forall s0 t s, initial_state p s0 -> star (Plain.usual_step names) (globalenv p) s0 t s ->
       exists q0, initial_state q q0
-      /\ exists s1 t', Jumps.matches s s1 /\ star loose_step (globalenv q) q0 t' (Plain.plain_state p1 s1).
+      /\ exists s1 t', Jumps.matches s s1
+        /\ star loose_step (globalenv q) q0 t' (Plain.plain_state p2 (Copies.copy_state (Copies.copier (prog_defs p1)) s1)).
 Proof.
   unfold program_of; intros types defs public main q Q.
   destruct (make_program types defs public main) as [p | ]; inv Q. exists p. split; auto.
   cbv zeta. intros s0 t s I R. destruct (Jumps.jumpless_covers p _ _ _ _ I R) as (c0 & I1 & s1 & R1 & M).
-  destruct (Plain.plain_covers _ _ _ _ I1 R1) as (I2 & t' & R2). eauto 8.
+  destruct (Copies.copied_covers _ _ _ _ _ I1 R1) as (I2 & R2).
+  destruct (Plain.plain_covers _ _ _ _ I2 R2) as (I3 & t' & R3). eauto 8.
 Qed.

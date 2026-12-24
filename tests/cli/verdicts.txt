@@ -2544,9 +2544,9 @@ exit 1
 $ verown --entry ok_main tests/cli/detached.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig tests/cli/detached.sig
 ok        ok_main (entry point)
 
-Trusted signatures: __builtin_va_start, bad_append_dangling, bad_append_late, bad_append_shared, bad_append_wrong, bad_copy, bad_free, free, malloc, memcpy, strlen, text_append, text_append_early, text_append_format, text_copy, text_free, text_init, vsnprintf.
+Trusted signatures: bad_append_dangling, bad_append_late, bad_append_shared, bad_append_wrong, bad_copy, bad_free, free, malloc, memcpy, strlen, text_append, text_append_early, text_append_format, text_copy, text_free, text_init, vsnprintf, and 6 compiler builtins (--verbose lists them).
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_append_dangling, bad_append_late, bad_append_shared, bad_append_wrong, free, malloc, text_append, text_append_early, text_append_format, text_copy, text_free, text_init.
-Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_start, memcpy, strlen, vsnprintf.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, strlen, vsnprintf, and 6 compiler builtins (--verbose lists them).
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           bad_copy, because of: return t'2;
           bad_free, because the variable that it writes to may keep an old pointer
@@ -2557,7 +2557,7 @@ Could not be proved to access a resource only if it is given to them to use, and
           bad_copy, not checked because of the failure above
           bad_free, not checked because of the failure above
           bad_grow, because of: return 1;
-Assumed to leave only valid pointers behind: __builtin_va_start, bad_append_late, bad_append_wrong, bad_copy, bad_free, bad_grow, memcpy, strlen, vsnprintf.
+Assumed to leave only valid pointers behind: bad_append_late, bad_append_wrong, bad_copy, bad_free, bad_grow, memcpy, strlen, vsnprintf, and 6 compiler builtins (--verbose lists them).
 Proved to release what they replace in the variable that they update: bad_append_dangling, bad_append_late, bad_append_shared, text_append, text_append_early, text_append_format.
 Assumed to release what they replace in the variable that they update: bad_append_wrong.
 Proved to leave new memory only where their signatures say, if the next ones do: bad_append_dangling, bad_append_late, bad_append_shared, bad_append_wrong, text_append, text_append_early, text_append_format, text_init.
@@ -2578,9 +2578,9 @@ leak      bad_leak (entry point)
           the resource from `text_copy(&t)` may never be released
           at: return s != 0;
 
-Trusted signatures: __builtin_va_start, bad_append_dangling, bad_append_late, bad_append_shared, bad_append_wrong, bad_copy, bad_free, free, malloc, memcpy, strlen, text_append, text_append_early, text_append_format, text_copy, text_free, text_init, vsnprintf.
+Trusted signatures: bad_append_dangling, bad_append_late, bad_append_shared, bad_append_wrong, bad_copy, bad_free, free, malloc, memcpy, strlen, text_append, text_append_early, text_append_format, text_copy, text_free, text_init, vsnprintf, and 6 compiler builtins (--verbose lists them).
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_append_dangling, bad_append_late, bad_append_shared, bad_append_wrong, free, malloc, text_append, text_append_early, text_append_format, text_copy, text_free, text_init.
-Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_start, memcpy, strlen, vsnprintf.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, strlen, vsnprintf, and 6 compiler builtins (--verbose lists them).
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           bad_copy, because of: return t'2;
           bad_free, because the variable that it writes to may keep an old pointer
@@ -2591,7 +2591,7 @@ Could not be proved to access a resource only if it is given to them to use, and
           bad_copy, not checked because of the failure above
           bad_free, not checked because of the failure above
           bad_grow, because of: return 1;
-Assumed to leave only valid pointers behind: __builtin_va_start, bad_append_late, bad_append_wrong, bad_copy, bad_free, bad_grow, memcpy, strlen, vsnprintf.
+Assumed to leave only valid pointers behind: bad_append_late, bad_append_wrong, bad_copy, bad_free, bad_grow, memcpy, strlen, vsnprintf, and 6 compiler builtins (--verbose lists them).
 Proved to release what they replace in the variable that they update: bad_append_dangling, bad_append_late, bad_append_shared, text_append, text_append_early, text_append_format.
 Assumed to release what they replace in the variable that they update: bad_append_wrong.
 Proved to leave new memory only where their signatures say, if the next ones do: bad_append_dangling, bad_append_late, bad_append_shared, bad_append_wrong, text_append, text_append_early, text_append_format, text_init.
@@ -2609,9 +2609,9 @@ rejected  bad_stale (entry point)
           `p` is used after it was released or given away
           at: p[0] = 74;
 
-Trusted signatures: __builtin_va_start, bad_append_dangling, bad_append_late, bad_append_shared, bad_append_wrong, bad_copy, bad_free, free, malloc, memcpy, strlen, text_append, text_append_early, text_append_format, text_copy, text_free, text_init, vsnprintf.
+Trusted signatures: bad_append_dangling, bad_append_late, bad_append_shared, bad_append_wrong, bad_copy, bad_free, free, malloc, memcpy, strlen, text_append, text_append_early, text_append_format, text_copy, text_free, text_init, vsnprintf, and 6 compiler builtins (--verbose lists them).
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_append_dangling, bad_append_late, bad_append_shared, bad_append_wrong, free, malloc, text_append, text_append_early, text_append_format, text_copy, text_free, text_init.
-Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_start, memcpy, strlen, vsnprintf.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, strlen, vsnprintf, and 6 compiler builtins (--verbose lists them).
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           bad_copy, because of: return t'2;
           bad_free, because the variable that it writes to may keep an old pointer
@@ -2622,7 +2622,7 @@ Could not be proved to access a resource only if it is given to them to use, and
           bad_copy, not checked because of the failure above
           bad_free, not checked because of the failure above
           bad_grow, because of: return 1;
-Assumed to leave only valid pointers behind: __builtin_va_start, bad_append_late, bad_append_wrong, bad_copy, bad_free, bad_grow, memcpy, strlen, vsnprintf.
+Assumed to leave only valid pointers behind: bad_append_late, bad_append_wrong, bad_copy, bad_free, bad_grow, memcpy, strlen, vsnprintf, and 6 compiler builtins (--verbose lists them).
 Proved to release what they replace in the variable that they update: bad_append_dangling, bad_append_late, bad_append_shared, text_append, text_append_early, text_append_format.
 Assumed to release what they replace in the variable that they update: bad_append_wrong.
 Proved to leave new memory only where their signatures say, if the next ones do: bad_append_dangling, bad_append_late, bad_append_shared, bad_append_wrong, text_append, text_append_early, text_append_format, text_init.
@@ -4353,6 +4353,9 @@ Proved without trusting any signature: when main returns, free has taken back ev
 exit 0
 
 $ verown --functions-only --guess --verbose tests/cli/volatiles.v signatures/libc.sig signatures/builtins.sig signatures/stdarg.sig
+no claim  copy_eight
+          `__builtin_memcpy_aligned` is not supported
+          at: <builtin>(to, from);
 no claim  free_shared
           a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
           at: free(p);
@@ -4365,9 +4368,6 @@ no claim  read_after_free
 no claim  share
           a tracked pointer is stored outside a local variable
           at: shared = p;
-no claim  twice
-          `va_copy` and `__builtin_memcpy_aligned` are not supported
-          at: <builtin>(b, a);
 no claim  use_keep
           a tracked pointer is passed as an `untracked` argument, or a signature asks for something impossible
           at: keep(p);
@@ -4384,11 +4384,11 @@ guessed   8 claims
           claim wipe(borrow data, untracked n)
           claim wipe_then_free()
 
-Trusted signatures: __builtin_bswap, __builtin_bswap16, __builtin_bswap32, __builtin_bswap64, __builtin_clz, __builtin_clzl, __builtin_clzll, __builtin_ctz, __builtin_ctzl, __builtin_ctzll, __builtin_expect, __builtin_fabs, __builtin_fabsf, __builtin_fmadd, __builtin_fmax, __builtin_fmin, __builtin_fmsub, __builtin_fnmadd, __builtin_fnmsub, __builtin_fsqrt, __builtin_membar, __builtin_sqrt, __builtin_unreachable, __builtin_va_start, free, malloc.
+Trusted signatures: __builtin_bswap, __builtin_bswap16, __builtin_bswap32, __builtin_bswap64, __builtin_clz, __builtin_clzl, __builtin_clzll, __builtin_ctz, __builtin_ctzl, __builtin_ctzll, __builtin_expect, __builtin_fabs, __builtin_fabsf, __builtin_fmadd, __builtin_fmax, __builtin_fmin, __builtin_fmsub, __builtin_fnmadd, __builtin_fnmsub, __builtin_fsqrt, __builtin_membar, __builtin_sqrt, __builtin_unreachable, __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
-Assumed to keep no copies of pointers and release only what their signatures say: __builtin_bswap, __builtin_bswap16, __builtin_bswap32, __builtin_bswap64, __builtin_clz, __builtin_clzl, __builtin_clzll, __builtin_ctz, __builtin_ctzl, __builtin_ctzll, __builtin_expect, __builtin_fabs, __builtin_fabsf, __builtin_fmadd, __builtin_fmax, __builtin_fmin, __builtin_fmsub, __builtin_fnmadd, __builtin_fnmsub, __builtin_fsqrt, __builtin_membar, __builtin_sqrt, __builtin_unreachable, __builtin_va_start.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_bswap, __builtin_bswap16, __builtin_bswap32, __builtin_bswap64, __builtin_clz, __builtin_clzl, __builtin_clzll, __builtin_ctz, __builtin_ctzl, __builtin_ctzll, __builtin_expect, __builtin_fabs, __builtin_fabsf, __builtin_fmadd, __builtin_fmax, __builtin_fmin, __builtin_fmsub, __builtin_fnmadd, __builtin_fnmsub, __builtin_fsqrt, __builtin_membar, __builtin_sqrt, __builtin_unreachable, __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64.
 Proved to release, return or store the resource as their signatures say: free.
-Not examined: 7 functions without a signature: free_shared, free_when_stopped, read_after_free, share, twice, use_keep, wipe_after_free.
+Not examined: 7 functions without a signature: copy_eight, free_shared, free_when_stopped, read_after_free, share, use_keep, wipe_after_free.
 The functions fit their claims. This says nothing about a program that uses them.
 No leaks: the functions release, give away or return what they own.
 exit 0
@@ -4542,6 +4542,146 @@ Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
 Proved to release, return or store the resource as their signatures say: free.
 Not examined: 11 functions without a signature: bad_again, bad_leak, bad_twice, bad_use, clear, main, ok_into_if, ok_no_value, ok_out_of_loops, ok_out_of_switch, ok_stages.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry ok_print tests/cli/variadic.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig
+guessed   2 claims
+          claim print_new(borrow format) -> owned
+          claim report(borrow out, borrow format)
+ok        ok_print (entry point)
+
+Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, free, malloc, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 14 functions without a signature: area, bad_after_free, bad_argument, bad_extra, bad_free_twice, bad_leak, free_and_report, free_argument, longest, main, ok_arguments, ok_release, ok_sum, sum.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_print returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_print returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_sum tests/cli/variadic.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig
+guessed   1 claim
+          claim sum(untracked n)
+ok        ok_sum (entry point)
+
+Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, free, malloc, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 15 functions without a signature: area, bad_after_free, bad_argument, bad_extra, bad_free_twice, bad_leak, free_and_report, free_argument, longest, main, ok_arguments, ok_print, ok_release, print_new, report.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_sum returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_sum returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_arguments tests/cli/variadic.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig
+guessed   2 claims
+          claim area(untracked n)
+          claim longest(untracked n)
+ok        ok_arguments (entry point)
+
+Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, free, malloc, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 14 functions without a signature: bad_after_free, bad_argument, bad_extra, bad_free_twice, bad_leak, free_and_report, free_argument, main, ok_print, ok_release, ok_sum, print_new, report, sum.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_arguments returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_arguments returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_release tests/cli/variadic.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig
+guessed   1 claim
+          claim free_and_report(drop p, borrow format)
+ok        ok_release (entry point)
+
+Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, free, malloc, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 15 functions without a signature: area, bad_after_free, bad_argument, bad_extra, bad_free_twice, bad_leak, free_argument, longest, main, ok_arguments, ok_print, ok_sum, print_new, report, sum.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_release returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_release returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry bad_leak tests/cli/variadic.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig
+guessed   1 claim
+          claim print_new(borrow format) -> owned
+ok        bad_leak (entry point)
+leak      bad_leak (entry point)
+          the resource from `print_new(__stringlit_7, 1)` may never be released
+          at: return text != 0;
+
+Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, free, malloc, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 15 functions without a signature: area, bad_after_free, bad_argument, bad_extra, bad_free_twice, free_and_report, free_argument, longest, main, ok_arguments, ok_print, ok_release, ok_sum, report, sum.
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --verbose --entry bad_free_twice tests/cli/variadic.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig
+guessed   1 claim
+          claim free_and_report(drop p, borrow format)
+rejected  bad_free_twice (entry point)
+          `p` is released or given away a second time
+          at: free(p);
+
+Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, free, malloc, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 15 functions without a signature: area, bad_after_free, bad_argument, bad_extra, bad_leak, free_argument, longest, main, ok_arguments, ok_print, ok_release, ok_sum, print_new, report, sum.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_after_free tests/cli/variadic.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig
+guessed   0 claims
+rejected  bad_after_free (entry point)
+          `p` is used after it was released or given away
+          at: printf(__stringlit_4, 1, *p);
+
+Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, free, malloc, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 16 functions without a signature: area, bad_argument, bad_extra, bad_free_twice, bad_leak, free_and_report, free_argument, longest, main, ok_arguments, ok_print, ok_release, ok_sum, print_new, report, sum.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_extra tests/cli/variadic.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig
+guessed   1 claim
+          claim report(borrow out, borrow format)
+rejected  bad_extra (entry point)
+          the arguments do not fit the function's signature. It has a variable number of them, and those that the signature does not list must not be tracked pointers
+          at: report(stdout, __stringlit_8, p);
+
+Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, free, malloc, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 15 functions without a signature: area, bad_after_free, bad_argument, bad_free_twice, bad_leak, free_and_report, free_argument, longest, main, ok_arguments, ok_print, ok_release, ok_sum, print_new, sum.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_argument tests/cli/variadic.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig
+no claim  free_argument
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(t'1);
+guessed   0 claims
+rejected  bad_argument (entry point)
+          `free_argument` has no signature
+          at: t'1 = free_argument(1, 0);
+
+Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, free, malloc, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 16 functions without a signature: area, bad_after_free, bad_extra, bad_free_twice, bad_leak, free_and_report, free_argument, longest, main, ok_arguments, ok_print, ok_release, ok_sum, print_new, report, sum.
 Rejected.
 exit 1
 

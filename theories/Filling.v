@@ -536,12 +536,13 @@ Qed.
 Section CALL.
 
 Variables (m: mem) (le: temp_env) (optid: option ident) (a: expr) (al: list expr).
-Variables (tys: list type) (tres: type) (cc: calling_convention) (args: list val).
+Variables (tys tl: list type) (tres: type) (cc: calling_convention) (args: list val).
 Variables (fd': fundef) (sg': fsig).
 Hypothesis MO: mem_ok m.
 Hypothesis TO: tmp_ok m le.
 Hypothesis FO: fresh_ok m le.
-Hypothesis EA: eval_exprlist ge e le m al tys args.
+Hypothesis EA: eval_exprlist ge e le m al tl args.
+Hypothesis TL: extends tys tl.
 Hypothesis TF: type_of_fundef fd' = Tfunction tys tres cc.
 Hypothesis WC': well_called ge nothing (private_here P e) nums fd' sg' args m.
 Hypothesis FC: fill_call sg parms vars temps dirty optid tys tres al sg' = true.
@@ -564,9 +565,9 @@ Proof.
 - intros i b o targs0 tres0 cc0 ty N0 TY NT LO. split; [ | eapply (co_number _ _ _ _ _ _ _ _ WC'); eauto].
   intros (_ & NW & _). apply NW. assert (targs0 = tys) by congruence. subst targs0.
   destruct (eval_arg _ _ _ _ _ _ _ EA _ _ N0) as (aj & ty' & v1 & N1 & N2 & EX & CV).
-  apply cast_ptr in CV. assert (ty' = ty) by congruence. subst ty'.
+  apply cast_ptr in CV. pose proof (TL _ _ NT) as NT'. assert (ty' = ty) by congruence. subst ty'.
   rewrite forallb_forall in LG. specialize (LG (ty, aj)). simpl in LG. rewrite LO in LG. simpl in LG.
-  eapply (proj1 (old_ok _ _ MO TO FO)); eauto. apply LG. clear - N1 N2.
+  eapply (proj1 (old_ok _ _ MO TO FO)); eauto. apply LG. clear - N1 NT. rename NT into N2.
   revert i al N1 N2. induction tys as [ | x l IH]; intros [ | i] [ | y l'] N1 N2; try discriminate; simpl in *;
   [left; congruence | right; eauto].
 Qed.
@@ -586,7 +587,7 @@ Proof.
 - destruct an; try discriminate. destruct an; try discriminate.
   destruct (vars i0) as [d | ] eqn:VX; [ | discriminate].
   destruct (nth_error tys i) as [ty' | ] eqn:NT; [ | discriminate].
-  destruct ty'; try discriminate. apply andb_true_iff in C1. destruct C1 as [DI C1]. apply proj_sumbool_true in C1. subst t0. inv N2.
+  destruct ty'; try discriminate. apply andb_true_iff in C1. destruct C1 as [DI C1]. apply proj_sumbool_true in C1. subst t0. pose proof (TL _ _ NT) as NT'. rewrite N2 in NT'. inv NT'.
   inv EX; [ | match goal with X: eval_lvalue _ _ _ _ (Eaddrof _ _) _ _ _ |- _ => inv X end].
   match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end;
     [ | match goal with X: e!_ = None |- _ => apply VARS in X; congruence end].
@@ -1039,8 +1040,8 @@ Proof.
   + intros. eapply alloc_keeps; eauto.
   + intros b' b x _ _ [].
 - eapply params_fit; eauto.
-  { intros i x t b o X Y. destruct (co_types _ _ _ _ _ _ _ _ WC _ _ _ _ _ _ Y eq_refl) as (t' & Z1 & Z2).
-    simpl in Z1. rewrite (param_type _ _ _ _ X) in Z1. congruence. }
+  { intros i x t b o X Y. eapply (co_types _ _ _ _ _ _ _ _ WC); [exact Y | reflexivity | ].
+    apply (param_type _ _ _ _ X). }
   { intros i x t b o LG X Y. eapply (co_number _ _ _ _ _ _ _ _ WC); eauto. reflexivity.
     apply (param_type _ _ _ _ X). }
   intros id b o X. apply undef_temps in X. discriminate.

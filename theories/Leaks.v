@@ -960,7 +960,7 @@ Lemma meets_pay_exact: forall ge e m E le h b al tys vl,
   meets E le D h b ->
   meets E le (pay_exact ml al tys D) h b \/ passed ml (map (handle_of E) al) vl h b.
 Proof.
-  induction 1; intros ml D M; destruct ml as [ | md ml]; simpl; auto.
+  induction 1; intros ml D M; destruct ml as [ | md ml]; simpl; auto; [destruct al; auto | ].
   destruct (IHeval_exprlist ml D M) as [M' | (i & m1 & o & X)];
     [ | right; exists (S i), m1, o; exact X].
   destruct (hands_over md && is_pointer ty) eqn:HM; auto.
@@ -1577,7 +1577,7 @@ Proof.
       { econstructor; eauto. }
       eapply accounted_imp; [eapply accounted_uses; eauto | auto | ].
       intros h b (E0 & le0 & D0 & [I | I] & X).
-      { inv I.
+      { inv I. match goal with C: converted_to (Internal _) _ _ |- _ => apply converted_inside in C; subst end.
         match goal with Y: classify_fun _ = _ |- _ => rewrite (arg_types_of _ _ _ _ Y) in RC |- * end.
         match goal with Y: eval_exprlist _ _ _ _ _ _ _ |- _ =>
           destruct (meets_pay_exact _ _ _ _ _ _ _ _ _ _ Y (sig_params sg) _ X) end; auto.

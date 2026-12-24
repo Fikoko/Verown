@@ -240,7 +240,7 @@ let () =
       not (has_signature i) && (o.functions_only || i <> entry)) defined in
   (* clightgen declares all of CompCert's builtins in every program. *)
   let list l =
-    let is_builtin = String.starts_with ~prefix:"__builtin_" in
+    let is_builtin x = List.exists (fun prefix -> String.starts_with ~prefix x) ["__builtin_"; "__compcert_"] in
     let (builtins, l) = if o.verbose then ([], l) else List.partition is_builtin l in
     let n = List.length builtins in
     let (builtins, l) = if n > 3 then (["and " ^ string_of_int n ^ " compiler builtins (--verbose lists them)"], l)

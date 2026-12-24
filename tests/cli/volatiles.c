@@ -1,5 +1,4 @@
 /* Volatile variables and compiler builtins. */
-#include <stdarg.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -106,13 +105,8 @@ int use_keep(void) {
 }
 
 /* Not supported. */
-int twice(int n, ...) {
-  va_list a, b;
-  va_start(a, n);
-  va_copy(b, a);
-  va_end(b);
-  va_end(a);
-  return n;
+void copy_eight(unsigned *to, const unsigned *from) {
+  __builtin_memcpy_aligned(to, from, 8, 4);
 }
 
 int main(void) {

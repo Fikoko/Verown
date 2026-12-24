@@ -16,8 +16,12 @@
   There is one more kind of expression with a value here: [outside], for what is read from a [volatile] variable. It only
   occurs in programs that [Plain] has rewritten.
 
+  CompCert's semantics also stops at a call with more arguments than the type of the function lists, as in [printf("%d", x)]. That
+  is how [clightgen] writes every such call. [full_step] adds these calls. A function without a body gets all arguments. One with a body gets
+  those that it has names for: it finds the others with [va_start], which has no body.
+
   All other steps are CompCert's own. [loose_step] replaces the expressions that have no
-  meaning by constants, or by an operand that is moved to another offset, and then takes a step of [Clight.step2]. The runs of CompCert's
+  meaning by constants, or by an operand that is moved to another offset, and then takes a step of [full_step]. The runs of CompCert's
   semantics are among these runs: [step2_loose].
 
   The results of [*], [/], [%], [<<] and [>>] are never pointers. A run stops where it uses such a number to access memory. *)
@@ -150,9 +154,53 @@ End READS.
 
 (** ** Steps *)
 
+(** What a function gets of the arguments [vl], if its type lists the types [tys]. *)
+
+Definition received (fd: fundef) (tys: list type) (vl: list val) : list val :=
+  match fd with Internal _ => firstn (length tys) vl | External _ _ _ _ => vl end.
+
+Definition calling (s: state) : bool := match s with State _ (Scall _ _ _) _ _ _ _ => true | _ => false end.
+
+(** CompCert's steps, and calls with more arguments, which are converted to types [more]. *)
+
+Inductive full_step (ge: genv) : state -> trace -> state -> Prop :=
+  | full_call: forall f optid a al k e le m tyargs tyres cconv more vf vl fd,
+      classify_fun (typeof a) = fun_case_f tyargs tyres cconv ->
+      Clight.eval_expr ge e le m a vf ->
+      Clight.eval_exprlist ge e le m al (tyargs ++ more) vl ->
+      Genv.find_funct ge vf = Some fd ->
+      type_of_fundef fd = Tfunction tyargs tyres cconv ->
+      more = nil \/ cc_vararg cconv <> None ->
+      full_step ge (State f (Scall optid a al) k e le m) E0
+        (Callstate fd (received fd tyargs vl) (Kcall optid f e le k) m)
+  | full_other: forall s t s', calling s = false -> step2 ge s t s' -> full_step ge s t s'.
+
+(** Takes a step of [full_step] apart, with the cases in the order that they have in [step2]. *)
+
+Ltac inv_full ST :=
+  let N := fresh "NC" in let ST2 := fresh "ST" in
+  inversion ST as [ | ? ? ? N ST2]; subst; clear ST;
+  [ | unfold step2 in ST2; inversion ST2; subst; clear ST2; try discriminate N; clear N]; swap 1 2; swap 2 3.
+
+Lemma evals_length: forall ge e le m al tys vl, Clight.eval_exprlist ge e le m al tys vl -> length vl = length tys.
+Proof. induction 1; simpl; auto. Qed.
+
+Lemma received_all: forall fd tys vl, length vl = length tys -> received fd tys vl = vl.
+Proof. intros * L. destruct fd; simpl; auto. rewrite <- L. apply firstn_all. Qed.
+
+Lemma step2_full: forall ge s t s', step2 ge s t s' -> full_step ge s t s'.
+Proof.
+  intros * ST. destruct (calling s) eqn:C; [ | apply full_other; auto].
+  destruct s as [f s k e le m | | ]; try discriminate. destruct s; try discriminate.
+  unfold step2 in ST. inv ST; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end).
+  match goal with X: Clight.eval_exprlist _ _ _ _ _ ?tys ?vl, F: Genv.find_funct _ _ = Some ?fd |- _ =>
+    rewrite <- (received_all fd tys vl) by (eapply evals_length; eassumption);
+    eapply full_call with (more := nil); rewrite ?app_nil_r; eauto end.
+Qed.
+
 Inductive loose_step (ge: genv) : state -> trace -> state -> Prop :=
   | loose_state: forall f s s1 k e le m t s',
-      reads_in ge e le m s s1 -> step2 ge (State f s1 k e le m) t s' ->
+      reads_in ge e le m s s1 -> full_step ge (State f s1 k e le m) t s' ->
       loose_step ge (State f s k e le m) t s'
   | loose_call: forall fd args k m t s',
       step2 ge (Callstate fd args k m) t s' -> loose_step ge (Callstate fd args k m) t s'
@@ -161,8 +209,11 @@ Inductive loose_step (ge: genv) : state -> trace -> state -> Prop :=
 
 (** Every step of CompCert's semantics is one of these. *)
 
+Theorem full_loose: forall ge s t s', full_step ge s t s' -> loose_step ge s t s'.
+Proof. intros ge s t s' ST. destruct s; [eapply loose_state; [constructor | auto] | inv ST; constructor; auto | inv ST; constructor; auto]. Qed.
+
 Theorem step2_loose: forall ge s t s', step2 ge s t s' -> loose_step ge s t s'.
-Proof. intros ge s t s' ST. destruct s; econstructor; eauto. constructor. Qed.
+Proof. intros. apply full_loose, step2_full; auto. Qed.
 
 Corollary star_loose: forall ge s t s', star step2 ge s t s' -> star loose_step ge s t s'.
 Proof. induction 1; [constructor | econstructor; eauto using step2_loose]. Qed.
@@ -221,7 +272,7 @@ Scheme eval_expr_both := Minimality for eval_expr Sort Prop
 Combined Scheme eval_expr_lvalue_ind from eval_expr_both, eval_lvalue_both.
 
 Inductive eval_exprlist : list expr -> list type -> list val -> Prop :=
-  | values_nil: eval_exprlist nil nil nil
+  | values_nil: forall al, eval_exprlist al nil nil     (**r there may be more arguments *)
   | values_cons: forall a al ty tys v1 v2 vl, eval_expr a v1 ->
       sem_cast v1 (typeof a) ty m = Some v2 -> eval_exprlist al tys vl ->
       eval_exprlist (a :: al) (ty :: tys) (v2 :: vl).
@@ -376,6 +427,15 @@ Proof.
   rewrite (reads_type _ _ H) in *. destruct (reads_eval _ _ H). econstructor; eauto.
 Qed.
 
+Lemma reads_received: forall al al', list_forall2 (reads ge e le m) al al' ->
+  forall fd tyargs more vl, Clight.eval_exprlist ge e le m al' (tyargs ++ more) vl ->
+  eval_exprlist al (match fd with Internal _ => tyargs | External _ _ _ _ => tyargs ++ more end) (received fd tyargs vl).
+Proof.
+  intros * R fd tyargs more vl X. eapply reads_evals in X; eauto. destruct fd as [f | ]; [ | exact X].
+  simpl. clear R. revert al vl X. induction tyargs; intros al vl X; simpl in *; [constructor | ].
+  inv X. simpl. econstructor; eauto.
+Qed.
+
 Lemma reads_refl_list: forall al, list_forall2 (reads ge e le m) al al.
 Proof. induction al; constructor; auto using reads_same. Qed.
 
@@ -438,11 +498,55 @@ Ltac loosen name :=
       apply (reads_evals _ _ _ _ _ _ R) in X; clear R; name al al'
   end.
 
+(** The types [tl] that the arguments of a call are converted to: those that the function lists, and for a function
+  without a body maybe more. *)
+
+Definition extends (tys tl: list type) : Prop := forall i ty, nth_error tys i = Some ty -> nth_error tl i = Some ty.
+
+Definition converted_to (fd: fundef) (tys tl: list type) : Prop :=
+  extends tys tl /\ forall f, fd = Internal f -> tl = tys.
+
+Lemma extends_refl: forall tys, extends tys tys.
+Proof. intros tys i ty X. exact X. Qed.
+
+Lemma extends_more: forall tys more, extends tys (tys ++ more).
+Proof. intros tys more i ty X. rewrite nth_error_app1; auto. apply nth_error_Some. congruence. Qed.
+
+Lemma converted_extends: forall fd tys tl, converted_to fd tys tl -> extends tys tl.
+Proof. intros * [X _]. exact X. Qed.
+
+#[global] Hint Resolve converted_extends : core.
+
+Lemma converted_inside: forall f tys tl, converted_to (Internal f) tys tl -> tl = tys.
+Proof. intros * [_ X]. eauto. Qed.
+
+(** The arguments of a call. *)
+
+Ltac loosen_call name :=
+  match goal with
+  | R: list_forall2 (reads ?ge ?e ?le ?m) ?al ?al', X: Clight.eval_exprlist ?ge ?e ?le ?m ?al' (?tys ++ ?more) ?vl,
+    F: type_of_fundef ?fd = Tfunction ?tys _ _ |- _ =>
+      apply (reads_received _ _ _ _ _ _ R fd) in X; clear R;
+      let RV := fresh "vargs" in let TY := fresh "TY" in let tl := fresh "tl" in
+      set (RV := received fd tys vl) in *; clearbody RV; clear vl;
+      match type of X with Loose.eval_exprlist _ _ _ _ _ ?tt _ =>
+        assert (TY: converted_to fd tys tt) by (split; [destruct fd; auto using extends_refl, extends_more | intros ? ->; reflexivity]);
+        set (tl := tt) in *; clearbody tl end;
+      repeat match goal with M: _ = nil \/ cc_vararg _ <> None |- _ => clear M end; name al al'
+  end.
+
 Ltac inv_loose H :=
-  let R := fresh "RD" in let ST := fresh "ST" in
+  let R := fresh "RD" in let ST := fresh "ST" in let FS := fresh "FS" in let CG := fresh "CG" in
   let zs := fresh "zs" in let zr := fresh "zr" in let zt := fresh "zt" in let zn := fresh "zn" in
-  inversion H as [? zs zr ? ? ? ? zt zn R ST | ? ? ? ? zt zn ST | ? zr ? zt zn ST]; clear H; subst;
-  unfold step2 in ST; inv ST;
+  inversion H as [? zs zr ? ? ? ? zt zn R FS | ? ? ? ? zt zn ST | ? zr ? zt zn ST]; clear H; subst;
+  lazymatch goal with
+  | FS: full_step _ _ _ _ |- _ =>
+      inversion FS as [ | ? ? ? CG ST]; clear FS; subst;
+      [ | cbn [calling] in CG; unfold step2 in ST; inv ST; try discriminate CG; clear CG ]
+  | _ => unfold step2 in ST; inv ST
+  end;
+  (* the case of a call comes third, as in CompCert's definition *)
+  swap 1 2; swap 2 3;
   try (match type of R with reads_in _ _ _ _ _ ?x => is_var x;
        match goal with D: x = _ \/ x = _ |- _ =>
          apply reads_in_jump in R; [ | first [left; exact D | right; exact D]]; subst end end);
@@ -457,7 +561,7 @@ Ltac inv_loose H :=
          try (match type of R with _ = _ => subst s end);
          repeat match goal with
          | X: reads _ _ _ _ _ _ /\ _ |- _ => destruct X
-         end; loosen named)
+         end; try loosen_call named; loosen named)
       else
         (apply reads_in_both in R; cbn beta iota in R;
          repeat match type of R with
@@ -466,7 +570,7 @@ Ltac inv_loose H :=
          try (match type of R with _ = _ => first [discriminate R | inversion R; clear R; subst] end);
          repeat match goal with
          | X: reads _ _ _ _ _ _ /\ _ |- _ => destruct X
-         end; loosen plain)
+         end; try loosen_call plain; loosen plain)
   | _ => idtac
   end.
 

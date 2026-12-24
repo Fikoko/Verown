@@ -124,6 +124,11 @@ for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/ju
   run --guess --verbose --entry $f tests/cli/jumps.v signatures/libc.sig
 done
 
+# Functions with a variable number of arguments.
+for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/variadic.c); do
+  run --guess --verbose --entry $f tests/cli/variadic.v $std signatures/stdarg.sig
+done
+
 # Calls through pointers of the type of [free], when its address is not taken and when it is.
 run --guess --verbose tests/cli/named.v signatures/libc.sig
 run --guess --verbose tests/cli/taken.v signatures/libc.sig

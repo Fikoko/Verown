@@ -9,7 +9,7 @@
 | `CheckBodies.v` | Proof that the wrappers keep no copies of pointers, release only what their signatures say, and access a resource only while they may |
 | `CheckPromises.v` | Proof that the wrappers release, return or store the pointer as they promise |
 | `CheckFreed.v` | Proof that programs that use the wrappers free everything that `malloc` returned, without trusting a signature |
-| `CheckLoose.v` | Proof that a run goes on after a test of addresses like the one in Canon-C's `mem_copy`, with both answers |
+| `CheckLoose.v` | Proof that a run goes on after a test of addresses like the one in Canon-C's `mem_copy`, with both answers, and after a call with more arguments than the function's type lists |
 | `overlap.c`, `overlap.v` | That test, written again for this file, and the Clight generated from it |
 | `str.c`, `str.v` | Functions that use Canon-C's owned strings, from `util/str`, and the Clight generated from them. They have no claims: `verown --guess` finds them |
 | `str.sig` | Signatures for the strings |

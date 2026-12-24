@@ -1004,27 +1004,27 @@ Proof.
   exists fd; split; auto.
 Qed.
 
-Lemma arg_ok: forall st le m al tys args j, true_in st le m -> eval_exprlist ge e le m al tys args ->
+Lemma arg_ok: forall st le m al tys tl args j, true_in st le m -> eval_exprlist ge e le m al tl args -> extends tys tl ->
   arg (prog_comp_env p) pr (declared f) st al tys j <> Unk ->
   exists v, nth_error args j = Some v /\ is_val (arg (prog_comp_env p) pr (declared f) st al tys j) v.
 Proof.
-  unfold arg; intros * T EV NU. destruct (nth_error al j) as [a | ] eqn:A; [ | congruence].
+  unfold arg; intros * T EV TL NU. destruct (nth_error al j) as [a | ] eqn:A; [ | congruence].
   destruct (nth_error tys j) as [ty | ] eqn:TY; [ | congruence].
   destruct (plain_cast (typeof a) ty) eqn:PC; [ | congruence].
-  destruct (nth_args _ _ _ _ _ EV _ _ _ A TY) as (v & v' & E1 & C & NA).
+  destruct (nth_args _ _ _ _ _ EV _ _ _ A (TL _ _ TY)) as (v & v' & E1 & C & NA).
   exists v'; split; auto. rewrite (plain_cast_same _ _ _ _ _ PC C). eapply look_ok; eauto.
 Qed.
 
-Lemma arg_frees_ok: forall st le m al tys args j, true_in st le m -> eval_exprlist ge e le m al tys args ->
+Lemma arg_frees_ok: forall st le m al tys tl args j, true_in st le m -> eval_exprlist ge e le m al tl args -> extends tys tl ->
   arg_frees (prog_comp_env p) facts pr (declared f) st al tys j = true ->
   exists v fd, nth_error args j = Some v /\ Genv.find_funct ge v = Some fd
     /\ kept_if ge N fd frees (fun _ => True).
 Proof.
-  unfold arg_frees; intros * T EV AF. destruct (nth_error al j) as [a | ] eqn:A; [ | discriminate].
+  unfold arg_frees; intros * T EV TL AF. destruct (nth_error al j) as [a | ] eqn:A; [ | discriminate].
   destruct (nth_error tys j) as [ty | ] eqn:TY; [ | discriminate].
   apply andb_true_iff in AF. destruct AF as [PC AF].
   destruct (in_dec _ _ _) as [IN | ]; [ | discriminate].
-  destruct (nth_args _ _ _ _ _ EV _ _ _ A TY) as (v & v' & E1 & C & NA).
+  destruct (nth_args _ _ _ _ _ EV _ _ _ A (TL _ _ TY)) as (v & v' & E1 & C & NA).
   rewrite (plain_cast_same _ _ _ _ _ PC C) in NA.
   destruct (callee_ok _ _ _ _ _ _ T E1 IN) as (fd & FF & KF). exists v, fd; split; auto. split; auto.
   intros i k args1 m1 v1 m2 a1 b2 o2 LJ KK R N1 CA V TO _. eapply KF; eauto. intros x [].
@@ -1044,41 +1044,41 @@ Local Notation argv := (arg (prog_comp_env p) pr (declared f)).
 
 (** A promise of the callee that applies is kept. *)
 
-Lemma promise_applies: forall st le m a al tys args vf fd q n k v m1, true_in st le m ->
-  eval_expr ge e le m a vf -> eval_exprlist ge e le m al tys args -> Genv.find_funct ge vf = Some fd ->
+Lemma promise_applies: forall st le m a al tys tl args vf fd q n k v m1, true_in st le m ->
+  eval_expr ge e le m a vf -> eval_exprlist ge e le m al tl args -> extends tys tl -> Genv.find_funct ge vf = Some fd ->
   In q (callee (prog_comp_env p) facts pr (declared f) st a) -> use st al tys q = true ->
   (n <= N)%nat -> is_call_cont k -> runs ge k n (Callstate fd args k m) (Returnstate v k m1) ->
   done q args v m1 b o.
 Proof.
-  intros * T EF EA FF IN AP LN KK R.
+  intros * T EF EA TL FF IN AP LN KK R.
   destruct (callee_ok _ _ _ _ _ _ T EF IN) as (fd' & FF' & KF).
   assert (fd' = fd) by congruence. subst fd'.
   unfold applies in AP. rewrite !andb_true_iff in AP. destruct AP as [[A1 A2] A3].
   assert (C: exists x, nth_error args (param q) = Some x /\ carries (how q) m x b o).
   { destruct (how q).
     - apply proj_sumbool_true in A1.
-      edestruct arg_ok as (x & NA & V); [exact T | exact EA | rewrite A1; discriminate | ].
+      edestruct arg_ok as (x & NA & V); [exact T | exact EA | exact TL | rewrite A1; discriminate | ].
       rewrite A1 in V. exists x; auto.
     - destruct (argv st al tys (param q)) as [ | c | | | | ] eqn:AV; try discriminate.
-      edestruct arg_ok as (x & NA & V); [exact T | exact EA | rewrite AV; discriminate | ].
+      edestruct arg_ok as (x & NA & V); [exact T | exact EA | exact TL | rewrite AV; discriminate | ].
       rewrite AV in V. apply has_cell_in in A1. destruct (t_cells _ _ _ T _ A1) as (x1 & C1 & L).
       exists x; split; auto. simpl. rewrite (at_cell_fun _ _ _ V C1). exact L. }
   destruct C as (x & NA & C). eapply KF; eauto.
 - eapply t_old; eauto.
 - unfold target_ok. destruct (does q) as [ | | n0 | ]; auto.
   destruct (writable pr (argv st al tys n0)) as [c | ] eqn:W; [ | discriminate].
-  edestruct arg_ok as (x0 & NA0 & V); [exact T | exact EA | | ].
+  edestruct arg_ok as (x0 & NA0 & V); [exact T | exact EA | exact TL | | ].
   { intros X. rewrite X in W. discriminate. }
   destruct (writable_ok _ _ _ _ _ _ T W V) as (_ & b1 & o1 & -> & VV). eauto.
 - intros i I. rewrite forallb_forall in A2. eapply arg_frees_ok; eauto.
 Qed.
 
-Lemma call_ok: forall st le m a al tys args vf fd optid n k v m1, true_in st le m ->
-  eval_expr ge e le m a vf -> eval_exprlist ge e le m al tys args -> Genv.find_funct ge vf = Some fd ->
+Lemma call_ok: forall st le m a al tys tl args vf fd optid n k v m1, true_in st le m ->
+  eval_expr ge e le m a vf -> eval_exprlist ge e le m al tl args -> extends tys tl -> Genv.find_funct ge vf = Some fd ->
   (n <= N)%nat -> is_call_cont k -> runs ge k n (Callstate fd args k m) (Returnstate v k m1) ->
   true_in (call (prog_comp_env p) facts pr (declared f) st optid a al tys) (set_opttemp optid v le) m1.
 Proof.
-  intros * T EF EA FF LN KK R.
+  intros * T EF EA TL FF LN KK R.
   pose proof (older_runs _ _ _ _ _ R) as OL. simpl in OL.
   destruct (true_older _ _ _ _ T OL) as [T1 T2 T3 T4 T5]. simpl in *.
   assert (AP: forall q, In q (filter (use st al tys) (callee (prog_comp_env p) facts pr (declared f) st a)) ->
@@ -1093,13 +1093,13 @@ Proof.
 - intros c I. apply in_flat_map in I. destruct I as (q & I & J). apply AP in I. destruct I as [U D].
   unfold done in D. destruct (does q) as [ | | n0 | ] eqn:DQ; try contradiction.
   + destruct (writable pr (argv st al tys n0)) as [c1 | ] eqn:W; [ | contradiction].
-    destruct J as [-> | []]. edestruct arg_ok as (x0 & NA0 & V); [exact T | exact EA | | ].
+    destruct J as [-> | []]. edestruct arg_ok as (x0 & NA0 & V); [exact T | exact EA | exact TL | | ].
     { intros X. rewrite X in W. discriminate. }
     destruct (writable_ok _ _ _ _ _ _ T W V) as (AE & _). rewrite AE in V.
     destruct D as (x1 & NA1 & L). assert (x1 = x0) by congruence. subst. eauto.
   + destruct (how q); [contradiction | ].
     destruct (argv st al tys (param q)) as [ | c1 | | | | ] eqn:AV; try contradiction.
-    destruct J as [-> | []]. edestruct arg_ok as (x0 & NA0 & V); [exact T | exact EA | rewrite AV; discriminate | ].
+    destruct J as [-> | []]. edestruct arg_ok as (x0 & NA0 & V); [exact T | exact EA | exact TL | rewrite AV; discriminate | ].
     rewrite AV in V. destruct D as (x1 & NA1 & L). assert (x1 = x0) by congruence. subst. eauto.
 - intros G. apply orb_true_iff in G. destruct G as [G | G]; auto.
   apply existsb_exists in G. destruct G as (q & I & D). apply proj_sumbool_true in D.

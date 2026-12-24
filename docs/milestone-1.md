@@ -15,9 +15,11 @@ A theorem about all runs of a program says nothing about what comes after the po
 stops at `(uintptr_t) p <= (uintptr_t) q`, since the answer depends on where the blocks are. Real code has such comparisons, for
 example to test if two pieces of memory overlap.
 
+It also stops at a call with more arguments than the type of the function lists, such as `printf("%d", x)`: see [_Variable arguments_](#variable-arguments).
+
 So the theorems are not about the steps of `Clight.step2`, but about those of `loose_step`, in [`Loose.v`](../theories/Loose.v). There, an operation
 on a pointer that has no meaning in CompCert has any answer: a comparison is true or false, and any other operation gives some
-64-bit number. All else is CompCert's own step. Every run of CompCert's semantics is one of these runs (`star_loose`),
+64-bit number. All else is CompCert's own step, except for those calls. Every run of CompCert's semantics is one of these runs (`star_loose`),
 so nothing is lost.
 
 - *The answers are free.* Asking the same question twice may give two different answers, and `p < q` and `q < p` can both be true. No real
@@ -393,8 +395,8 @@ program can change it: a read gives any number, or the address of a global varia
 again. If it is ordinary memory that is accessed through a pointer to `volatile`, as when memory is wiped before its
 release, these are an ordinary read and write.
 
-`plain_covers` proves that every run of CompCert's semantics of the original program is a run of the rewritten one, through the same
-memory, up to the two assumptions below and in the next section. So the theorems about the rewritten program hold for the original. If the original stops because it accesses
+`plain_covers` proves that every run of the original program, in CompCert's semantics with [more arguments](#variable-arguments), is a run of the rewritten one, through the same
+memory, up to two assumptions: one below, and one about [functions that are only called by name](#functions-that-are-only-called-by-name). So the theorems about the rewritten program hold for the original. If the original stops because it accesses
 memory that is not there, then the rewritten one can go up to this access, and the theorems say that it is not
 a released resource. `program_of_covers` says this for what the tool does with a file.
 
@@ -405,8 +407,33 @@ a released resource. `program_of_covers` says this for what the tool does with a
 - *Names.* The proof needs that no local variable in memory has the name of a global one that other files can see. `clightgen` gives
   such variables other names. If a file has one anyway, reads of 64-bit `volatile` numbers and pointers are not rewritten there, and the function is rejected.
 
-The other builtins that are statements in Clight stay as they are, and are reasons to reject: `va_copy`, `__builtin_memcpy_aligned`, inline
-assembly, `__builtin_sel` and CompCert's annotations. All others are ordinary calls, and need signatures.
+The other builtins that are statements in Clight stay as they are, and are reasons to reject: `__builtin_memcpy_aligned`, inline
+assembly, `__builtin_sel` and CompCert's annotations. All others are ordinary calls, and need signatures. `va_copy` is
+turned into one: see the next section.
+
+### Variable arguments
+
+`clightgen` writes the call `printf("%d", x)` with two arguments, and with a function type that lists only the first. CompCert's formal semantics
+evaluates exactly as many arguments as the type lists, so it has no step here, and a run stops. (CompCert's compiler does translate such calls.)
+
+**Until this was found, the theorems said nothing about what a program does after its first such call.** The tool did check that code,
+but the proof did not cover it, and this page did not say so. The proof needed one more check, in the bodies of trusted functions. No program
+in the tests that was accepted before is rejected now. Every test program of Canon-C has such calls.
+
+`full_step`, in [`Loose.v`](../theories/Loose.v), adds the missing steps. If the function's type is variadic, a call can have more arguments, and each is
+converted to some type. All theorems are now about runs with these steps. `more_arguments_stuck` and
+`more_arguments_go_on`, in [`CheckLoose.v`](../tests/canon-c/CheckLoose.v), show the difference.
+
+- *A function without a body* gets all the arguments. What is [assumed](#nothing-escapes) about `printf` and the others now includes calls with more arguments.
+- *A function with a body* gets only those that it has names for. It finds the others with `va_start` and `va_arg`, which have no body. So in the theorems,
+  `va_arg` can return anything that the assumptions about functions without a body allow. That it returns what the caller passed is not modeled.
+- *Tracked pointers* cannot be among the additional arguments, so nothing is lost for them. If one is, the call is rejected.
+- *Calls through pointers* are checked only if they have exactly the arguments that the type lists. Others are rejected.
+
+`va_copy(b, a)` is a statement that copies 24 bytes in CompCert, which the checks do not know. [`Copies.v`](../theories/Copies.v) replaces it with a call of
+`__builtin_va_copy`, a function that `clightgen` declares in every file and that nothing calls. In the rewritten program, this function does what the statement did,
+and `copied_covers` proves that every run of the original is a run of the new program, with the same memory. So `va_copy` needs a signature, as
+`va_start` does. That it keeps to it is trusted, not proved, although one could: it only copies those bytes.
 
 ### `goto`
 

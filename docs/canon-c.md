@@ -12,21 +12,25 @@ compilation and the ports to other systems were left out.
 
 | | |
 |---|---|
-| Programs accepted | 46 of 58 |
-| Functions for which a claim was found and checked | 3101 |
-| Functions for which none was found | 111, most of them because they call another one |
+| Programs accepted | 50 of 58 |
+| Functions for which a claim was found and checked | 3158 |
+| Functions for which none was found | 54, most of them because they call another one |
 
 **Accepted:** `any_all`, `arena`, `array`, `bits`, `borrow`, `checked`, `compare`, `const_correctness`, `crc`, `deque`, `diag`,
-`error`, `file`, `filter`, `find`, `fold`, `hashmap_multi`, `header_combination`, `intern`, `lifetime`, `map`, `memory`, `option`, `ownership`, `pool`,
+`error`, `file`, `filter`, `find`, `fold`, `hashmap`, `hashmap_multi`, `header_combination`, `intern`, `lifetime`, `log`, `map`, `memory`, `option`, `ownership`, `pool`,
 `priority_queue`, `queue`, `random`, `range`, `region`, `result`, `reverse`, `saturating`, `scope`, `search`, `sizes`, `slice`, `sort`, `stack`, `str`, `str_join`,
-`str_split`, `str_view`, `types`, `unique` and `vec`.
+`str_split`, `str_view`, `stringbuf`, `types`, `unique`, `vec` and `vec_fmt`.
 
 The first run accepted 13. [Calls through function pointers](command-line.md#function-pointers) made it 23, and
 [joining paths](milestone-1.md#many-paths) made it 34. With signatures for
 [structures that own memory](command-line.md#structures-that-own-memory) it was 35, and with
 [`switch`](milestone-1.md#switch) it was 38. With [`volatile` variables](milestone-1.md#volatile-variables) it was 42. Since
 functions like `free` [only count as targets](command-line.md#function-pointers) of calls through pointers if their address is taken, it was 44, and with
-[`goto`](milestone-1.md#goto) it is 46. The number of functions is smaller than in the first run, because those of three containers are now trusted, not checked.
+[`goto`](milestone-1.md#goto) it was 46. With functions that have
+[variable arguments](milestone-1.md#variable-arguments) it is 50. The number of functions is smaller than in the first run, because those of three containers are now trusted, not checked.
+
+All 58 programs call functions like `printf` with more arguments than the type of the function lists. At first, the theorems covered a run only up to
+[the first such call](milestone-1.md#variable-arguments). Now they cover what comes after it, too.
 
 Most of these own nothing: they work on memory that the caller provides. For them, the verdict says little. The
 ones that own something are more interesting.
@@ -104,12 +108,11 @@ The reasons for the functions that fail by themselves, not because of a function
 
 | Functions | Reason |
 |---|---|
-| 21 | A function without a body that has no signature, such as `setjmp` or `va_start` |
-| 3 | `va_copy`: the same function, in three programs |
+| 14 | A function without a body that has no signature: `setjmp` in 11 of them, and `strtoll`, `nanosleep` and `clock_gettime` |
 | 2 | Releasing a pointer that was read from memory, such as `free(v->items)` |
 | 2 | Storing a tracked pointer on the heap or in a structure of the caller |
 | 2 | Appending a container to itself |
-| 1 | Others |
+| 1 | Passing a tracked pointer to `fprintf` as one of the variable arguments |
 
 The rows about memory look small, but only because `vec`, `dynvec` and `dynstring` are trusted here. Without their
 signatures, these reasons are the ones that stop them. That is the first checker, which programs go through. The code of the
@@ -125,7 +128,7 @@ clightgen -fstruct-passing -I "$CANON_C" -I "$CANON_C/test" -o str_test.v "$CANO
 ```
 
 ```bash
-build/verown --guess str_test.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/canon-c/str.sig
+build/verown --guess str_test.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig tests/canon-c/str.sig
 ```
 
 [`str.c`](../tests/canon-c/str.c) is a smaller program that uses the same functions. It is already translated, and
