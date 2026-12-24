@@ -49,6 +49,11 @@ for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/pa
   run --entry $f tests/cli/paths.v signatures/libc.sig signatures/stdio.sig
 done
 
+# Memory that a structure owns through a field.
+for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/fields.c); do
+  run --entry $f tests/cli/fields.v signatures/libc.sig tests/cli/fields.sig
+done
+
 # Calls through function pointers.
 for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/pointers.c); do
   run --guess --verbose --entry $f tests/cli/pointers.v signatures/libc.sig
@@ -83,6 +88,9 @@ bad 'trust f(borrow p) -> move p'
 bad 'trust f(borrow p) -> borrow q'
 bad 'trust f(out)'
 bad 'claim f(out) -> owned'
+bad 'claim f(update p)'
+bad 'trust f(update p) -> owned'
+bad 'trust f(clear p, out) -> owned'
 bad 'claim missing(untracked)'
 bad 'claim abs(untracked)'
 bad 'free(drop)'

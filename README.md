@@ -7,7 +7,7 @@ proved correct, in the [Rocq](https://rocq-prover.org/) proof assistant.
 
 > **Status: early research.** There is a first checker, proved sound in Rocq, and a
 > [command-line tool](docs/command-line.md) made from it. But it handles only a small part of C: functions,
-> loops included, that keep tracked pointers in local variables. It accepts 34 of the 58 test programs of
+> loops included, that keep tracked pointers in local variables. It accepts 35 of the 58 test programs of
 > Canon-C that it was [tried on](docs/canon-c.md), and says why it rejects the others.
 
 ## The problem
@@ -95,7 +95,8 @@ not carry over to compiled code.
 - [x] Claims found by the tool, instead of written by hand
 - [x] [A first run on real code](docs/canon-c.md): the tests of Canon-C
 - [x] Calls through function pointers
-- [ ] Memory that is owned through a field of a structure
+- [x] Programs that use containers, which own memory through a field
+- [ ] The containers themselves: proof that their code handles the field correctly
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs

@@ -88,6 +88,10 @@ Limits:
 - **A new resource is related to a block only if it is the primitive's return value.** If it is
   delivered in a structure, as `trust f(out) -> owned` says, the theorems do not cover its
   memory. Theorem A still does cover its handles.
+- **A function that changes what a variable owns is not honest either,** such as `vec_push`. For the ledger, it
+  releases the old resource and puts a new one into the variable. If the memory did not move, the new resource has
+  the old memory. So the three theorems say nothing about programs with such functions. The soundness theorem and the
+  one about leaks still apply.
 - **An allocator that hands out the same memory again is not honest,** because blocks of
   memory have to be new. This concerns pools and arenas.
 - The first two are about accesses after a release. Accesses after a move are covered by Theorem A, not
@@ -343,7 +347,12 @@ by zero or run off the end of an array.
 ([`tests/canon-c/`](../tests/canon-c)). CompCert rewrites a function that returns a
 structure into one that writes it through an extra first argument, so
 `o = owned_T_wrap(p)` becomes `owned_T_wrap(&tmp, p); o = tmp`. A signature can
-therefore say that the result goes into a given argument (`sig_out`).
+therefore say that the result goes into a given argument (`sig_out`). The argument
+may also be a constant such as `NULL`. Then nothing is stored: the caller keeps what it knew about its variables.
+
+The same field describes functions that work on a variable in place. `vec_push(&v, x)` drops what `v` owns and
+returns a new resource into `v`, so pointers borrowed from the old one are dead. `vec_free(&v)` drops it and
+returns nothing, so `v` is empty and may be used again.
 
 This also means that signatures must be written for the function as CompCert compiles
 it, not as the header declares it. A generator from headers will have to account for

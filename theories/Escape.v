@@ -390,6 +390,7 @@ Record pending (L: ledger) (B: block -> option resource) (H: homes) (m: mem)
   p_out: (sig_out sg = None /\ E1 = E /\ r = res0)
     \/ (exists n id b ty, sig_out sg = Some n /\ E1 = set_var id res0 E /\ r = None
           /\ e!id = Some (b, ty) /\ nth_error vargs n = Some (Vptr b Ptrofs.zero))
+    \/ (E1 = E /\ r = None /\ sig_out sg <> None /\ forall b, ~ target sg vargs b)
 }.
 
 Lemma set_opt_temps: forall optid r E id,
@@ -431,8 +432,8 @@ Proof.
   { intros b r0 X. unfold B', learned in X. destruct v as [ | | | | | b0 o0]; auto.
     destruct r as [h | ]; auto. destruct (acquired L h) eqn:AC; auto.
     destruct (eq_block b b0); auto. inv X. right. exists o0.
-    destruct (p_out _ _ _ _ _ _ _ _ _ _ _ PD) as [(SO & _ & RE) | (n & id & b & ty & _ & _ & RE & _)];
-      [ | discriminate].
+    destruct (p_out _ _ _ _ _ _ _ _ _ _ _ PD) as [(SO & _ & RE) | [(n & id & b & ty & _ & _ & RE & _) | (_ & RE & _)]];
+      [ | discriminate | discriminate].
     destruct (rp_new _ _ _ _ _ _ _ RP _ _ eq_refl
                (p_new _ _ _ _ _ _ _ _ _ _ _ PD _ (eq_sym RE) AC) SO) as (N1 & N2).
     repeat split; auto. unfold acquired in AC. unfold res.
@@ -443,8 +444,8 @@ Proof.
     unfold B', learned. destruct v as [ | | | | | b0 o0]; auto.
     destruct r as [h | ] eqn:RR; auto. destruct (acquired L h) eqn:AC; auto.
     destruct (eq_block b b0); auto. subst b0. exfalso.
-    destruct (p_out _ _ _ _ _ _ _ _ _ _ _ PD) as [(SO & _ & RE) | (n & id & b1 & ty & _ & _ & RE & _)];
-      [ | discriminate].
+    destruct (p_out _ _ _ _ _ _ _ _ _ _ _ PD) as [(SO & _ & RE) | [(n & id & b1 & ty & _ & _ & RE & _) | (_ & RE & _)]];
+      [ | discriminate | discriminate].
     destruct (rp_new _ _ _ _ _ _ _ RP _ _ eq_refl
                (p_new _ _ _ _ _ _ _ _ _ _ _ PD _ (eq_sym RE) AC) SO) as (N1 & N2). auto. }
   assert (BV: forall b, Mem.valid_block m b -> B' b = B b).
@@ -458,7 +459,8 @@ Proof.
   assert (TP: forall n b, sig_out sg = Some n -> target sg vargs b ->
               nth_error vargs n = Some (Vptr b Ptrofs.zero) /\ private H b).
   { intros n b SO (n' & o & SO' & N). assert (n' = n) by congruence. subst n'.
-    destruct (co_target _ _ _ _ _ _ _ WC _ SO) as (b1 & _ & _ & _ & _ & _ & N1 & P1 & _).
+    destruct (co_target _ _ _ _ _ _ _ WC _ SO) as [Q | (b1 & _ & _ & _ & _ & _ & N1 & P1 & _)];
+      [exfalso; eapply Q; eauto | ].
     assert (b1 = b) by congruence. subst b1. auto. }
   assert (U: unchanged B H m B' H m').
   { constructor. intros b V. split; [eapply rp_valid; eauto | auto]. eapply rp_perm; eauto. }
@@ -495,22 +497,22 @@ Proof.
   + intros id w X. rewrite set_opt_temps. rewrite set_opttemp_get in X.
     assert (OLD: le!id = Some w -> value_ok L B' H m' w (ptemps E1)!id).
     { intros Y. assert (ptemps E1 = ptemps E) as ->.
-      { destruct (p_out _ _ _ _ _ _ _ _ _ _ _ PD) as [(_ & -> & _) | (n & i & b & ty & _ & -> & _)]; auto. }
+      { destruct (p_out _ _ _ _ _ _ _ _ _ _ _ PD) as [(_ & -> & _) | [(n & i & b & ty & _ & -> & _) | (-> & _)]]; auto. }
       eapply value_moves; eauto using keeps_refl. eapply f_temps; eauto. }
     destruct optid as [i | ]; auto. destruct (peq id i); auto. inv X.
     intros b o ->. destruct (rp_result _ _ _ _ _ _ _ RP _ _ eq_refl) as (Y1 & Y2 & Y3).
     split; auto. split; auto. intros r0 BB.
     destruct (BN _ _ BB) as [Z | (o' & _ & RE & RR & _)]; [ | eauto].
     destruct Y3 as (SO & IS). unfold tracked; congruence.
-    destruct (p_out _ _ _ _ _ _ _ _ _ _ _ PD) as [(_ & _ & ->) | (n & i' & b' & ty & SO' & _)];
-      [ | congruence].
+    destruct (p_out _ _ _ _ _ _ _ _ _ _ _ PD) as [(_ & _ & ->) | [(n & i' & b' & ty & SO' & _) | (_ & _ & SO' & _)]];
+      [ | congruence | congruence].
     eapply p_source; eauto.
   + intros id b ty X. rewrite set_opt_vars.
     destruct (f_vars _ _ _ _ _ _ _ _ _ _ _ F _ _ _ X) as (F1 & F2 & F3). split; auto. split.
     { intros x P. apply F2. eapply rp_perm; eauto. eapply w_homes; eauto. congruence. }
     intros b' r0 P BB.
     destruct (p_out _ _ _ _ _ _ _ _ _ _ _ PD)
-      as [(SO & -> & _) | (n & i & bt & t & SO & -> & _ & EB & N)].
+      as [(SO & -> & _) | [(n & i & bt & t & SO & -> & _ & EB & N) | (-> & _ & _ & NT)]].
     * destruct (PI _ _ _ P BB) as [O | (n & SO' & _)]; [ | congruence]. eapply F3; eauto.
     * destruct (f_vars _ _ _ _ _ _ _ _ _ _ _ F _ _ _ EB) as (G1 & _).
       destruct (rp_memory _ _ _ _ _ _ _ RP _ _ P) as (_ & _ & Z).
@@ -524,12 +526,15 @@ Proof.
         assert (i = id) by congruence. subst i.
         destruct (p_source _ _ _ _ _ _ _ _ _ _ _ PD _ _ IS BB0) as (h & -> & Z).
         exists h; split; auto. simpl. apply PTree.gss. }
+    * destruct (PI _ _ _ P BB) as [O | (n & _ & TG & _)]; [ | exfalso; eapply NT; eauto].
+      eapply F3; eauto.
 - eapply frames_move; eauto using keeps_refl.
   intros b d id h b' r0 X LT P BB.
   destruct (PI _ _ _ P BB) as [O | (n & SO & TG & _)]; auto.
   destruct (TP _ _ SO TG) as (N & _). exfalso.
   destruct (p_out _ _ _ _ _ _ _ _ _ _ _ PD)
-    as [(SO' & _) | (n' & i & bt & t & SO' & _ & _ & EB & N')]; [congruence | ].
+    as [(SO' & _) | [(n' & i & bt & t & SO' & _ & _ & EB & N') | (_ & _ & _ & NT)]];
+    [congruence | | eapply NT; eauto].
   destruct (f_vars _ _ _ _ _ _ _ _ _ _ _ F _ _ _ EB) as (G1 & _).
   assert (n' = n) by congruence. subst n'. assert (bt = b) by congruence. subst bt.
   assert (d = length fl) by congruence. lia.
@@ -658,14 +663,32 @@ Qed.
 
 Hypothesis OS: forall n j aj, sig_out sg = Some n -> source (sig_result sg) = Some j ->
   nth_error al j = Some aj -> open (hidden_of sp f) (addrs false aj).
-Hypothesis OUT: forall n, sig_out sg = Some n ->
+Hypothesis OUT: forall n, sig_out sg = Some n -> no_variable al n = true \/
   exists id, out_var e al n = Some id /\ hidden_of sp f id = true /\ out_fits a al n = true.
 
-Lemma out_target: forall n, sig_out sg = Some n -> exists id b ty att,
+Lemma constant_value: forall x v, constant x = true -> eval_expr ge e le m x v ->
+  forall b o, v <> Vptr b o.
+Proof.
+  induction x; simpl; intros v C X b0 o0 ->; try discriminate;
+  inv X; try match goal with Y: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Y end.
+  match goal with Y: sem_cast _ _ _ _ = _ |- _ => apply cast_ptr in Y; subst end.
+  eapply IHx; eauto.
+Qed.
+
+Lemma out_target: forall n, sig_out sg = Some n ->
+  (no_variable al n = true /\ out_var e al n = None /\ forall b o, nth_error vargs n <> Some (Vptr b o)) \/
+  exists id b ty att,
   out_var e al n = Some id /\ e!id = Some (b, ty) /\ hidden_of sp f id = true
   /\ nth_error vargs n = Some (Vptr b Ptrofs.zero) /\ nth_error tys n = Some (Tpointer ty att).
 Proof.
-  intros n SO. destruct (OUT _ SO) as (id & OV & HI & OF).
+  intros n SO. destruct (OUT _ SO) as [NV | (id & OV & HI & OF)].
+  { left. split; auto. unfold no_variable, out_var in *.
+    destruct (nth_error al n) as [an | ] eqn:N; [ | discriminate]. split.
+    - destruct an; auto; discriminate.
+    - intros b o Q. destruct (eval_arg _ _ _ _ _ _ EV _ _ Q) as (aj & ty & v1 & N1 & _ & EX & CV).
+      assert (aj = an) by congruence. subst aj. apply cast_ptr in CV. subst v1.
+      eapply constant_value; eauto. }
+  right.
   unfold out_fits in OF. destruct (typeof a) eqn:TA; try discriminate.
   simpl in FT. inv FT.
   destruct (nth_error al n) as [an | ] eqn:N; [ | discriminate].
@@ -694,7 +717,8 @@ Proof.
 - intros id b X. split. eapply w_globals; eauto. eapply globals_public; eauto.
 - intros i b o N. destruct (eval_arg _ _ _ _ _ _ EV _ _ N) as (aj & ty & v1 & _ & _ & EX & CV).
   apply cast_ptr in CV. eapply (proj1 (eval_valid sp ge L B H m K d f e le E W F)); eauto.
-- intros n SO. destruct (out_target _ SO) as (id & b & ty & att & _ & EB & HI & N & NT).
+- intros n SO. destruct (out_target _ SO) as [(_ & _ & Q) | (id & b & ty & att & _ & EB & HI & N & NT)];
+  [left; exact Q | right].
   destruct (f_vars _ _ _ _ _ _ _ _ _ _ _ F _ _ _ EB) as (Y1 & Y2 & _). rewrite HI in Y1.
   exists b, tys, tres, cc, ty, att. split; auto. split; auto. exists d, id; auto.
 - intros n j b o SO SR N. destruct (eval_arg _ _ _ _ _ _ EV _ _ N) as (aj & ty & v1 & N1 & _ & EX & CV).
@@ -721,8 +745,10 @@ Proof.
 - assert (Q: sig_out sg = None \/ exists n, sig_out sg = Some n)
     by (destruct (sig_out sg); eauto).
   unfold deliver. destruct Q as [SO | (n & SO)]; rewrite SO; [left; auto | right].
-  destruct (out_target _ SO) as (id & b & ty & att & OV & EB & _ & N & _).
-  exists n, id, b, ty. rewrite OV. auto.
+  destruct (out_target _ SO) as [(_ & OV & NT) | (id & b & ty & att & OV & EB & _ & N & _)].
+  { right. rewrite OV. split; auto. split; auto. split; [congruence | ].
+    intros b (n' & o & SO' & N). assert (n' = n) by congruence. subst n'. eapply NT; eauto. }
+  left. exists n, id, b, ty. rewrite OV. auto.
 Qed.
 
 End CALL.

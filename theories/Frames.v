@@ -421,6 +421,7 @@ Record well_called (fd: fundef) (sg: fsig) (vargs: list val) (m: mem) : Prop := 
     Mem.valid_block m b /\ ~ T b /\ ~ P b;
   co_args: forall i b o, nth_error vargs i = Some (Vptr b o) -> Mem.valid_block m b;
   co_target: forall n, sig_out sg = Some n ->
+    (forall b o, nth_error vargs n <> Some (Vptr b o)) \/
     exists b targs tres cc ty a, nth_error vargs n = Some (Vptr b Ptrofs.zero) /\ P b
       /\ type_of_fundef fd = Tfunction targs tres cc
       /\ nth_error targs n = Some (Tpointer ty a)
@@ -487,6 +488,7 @@ Definition tight (sp: spec) (hid: ident -> bool) (e: env) (E: penv) (s: statemen
             | Some sg =>
                 names_function a = true /\ fits_result sg = true
                 /\ forall n, sig_out sg = Some n ->
+                   no_variable al n = true \/
                    exists id, out_var e al n = Some id /\ hid id = true
                               /\ out_fits a al n = true
             | None => True
@@ -647,7 +649,8 @@ Proof.
     eapply sure_unique; eauto.
   + rewrite <- (agree_callee _ _ _ _ AG).
     destruct (callee (trusted J) (local_env J) e0) as [sg | ]; auto. split_checks.
-    split; auto. split; auto. intros n SO. rewrite SO in *. split_checks.
+    split; auto. split; auto. intros n SO. rewrite SO in *.
+    destruct (no_variable l n) eqn:NV; [left; auto | right]. split_checks. simpl in *. split_checks.
     rewrite <- (agree_out_var _ _ _ _ AG).
     destruct (out_var (local_env J) l n) as [id | ]; [eauto | discriminate].
 - destruct o; auto. split_checks. eapply sure_unique; eauto.

@@ -88,6 +88,8 @@ to a rejection, never to a wrong acceptance.
 | `drop` | takes the resource, to release it |
 | `untracked` | gets something that is not a tracked resource, such as a number |
 | `out` | writes its result through this pointer. Only with `trust` |
+| `update` | gets the address of a variable, and may replace what the variable owns. Only with `trust` |
+| `clear` | gets the address of a variable, releases what it owns and leaves nothing there. Only with `trust` |
 
 | Result | |
 |---|---|
@@ -101,6 +103,32 @@ C code.
 
 A function that returns a structure has one more parameter than in C, because CompCert makes
 it write the result through a pointer. It comes first: `trust wrap(out, move p) -> move p`.
+
+### Structures that own memory
+
+A structure such as `struct { int *items; size_t len, cap; }` can own memory through a field. For the checker, the
+variable owns it as a whole. The functions that change it say what they do:
+
+```
+trust vec_init(out) -> owned
+trust vec_push(update v, untracked)
+trust vec_at(borrow v, untracked) -> borrow v
+trust vec_free(clear v)
+```
+
+- After an `update`, pointers that were borrowed before are not good any more, because `vec_push` may have moved the
+  items. Using one is reported, as is freeing or changing a copy of the structure.
+- After a `clear`, the variable is empty. It may be read, cleared again, or filled again.
+- An empty structure counts as owned as well, so `vec_init` has `-> owned`. A vector that is never freed is reported
+  as a leak, even if it is always empty. Without `-> owned`, a vector that is filled in a loop is rejected.
+- The argument must be the address of a local variable, such as `&v`, or `NULL`. A function that gets a `vec *` from
+  its caller cannot be checked if it calls `vec_push` with it.
+- An `update` cannot be given a pointer into the same structure, as in `vec_extend(&v, v.items, v.len)`, even if the
+  function allows this.
+
+These functions are trusted. The tool cannot prove yet that `vec_push` handles the field correctly, and it says so.
+If a program has a function with `update`, then `report_no_access` and `report_live_not_released` do not apply to it: see
+[below](#what-a-verdict-means).
 
 [`signatures/libc.sig`](../signatures/libc.sig) has `malloc`, `calloc` and `free`,
 [`string.sig`](../signatures/string.sig) has `memcpy`, `strlen` and so on, and
@@ -166,7 +194,7 @@ right. [The design](milestone-1.md) explains what that covers. In particular:
 
 - Only **tracked pointers** are covered: those that come from a function whose signature says
   so, or from a claimed parameter that is not `untracked`. A caller that passes a tracked pointer
-  to an `untracked` parameter is rejected.
+  to an `untracked` parameter is rejected, also if the function is trusted.
 - Pointers that are **read from memory** are not tracked. A program may use them, but not release them or
   give them away: nothing is known about who owns them. The same holds for pointers made from integers,
   for `untracked` parameters, and for what a function returns if its signature does not say what it is.

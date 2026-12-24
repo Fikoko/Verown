@@ -367,6 +367,19 @@ Definition store_hidden (hidden: ident -> bool) (E: penv) (L: ledger) (a1 a2: ex
   arguments, such as [printf], may have more. The monitor does not look at those, so they must
   not be tracked. *)
 
+(** No tracked pointer is passed as an argument that the signature calls [untracked], except for
+  the address of the variable for the result. The soundness proof does not need this, but such a
+  signature is a mistake: the function would get a pointer that nobody checks. Numbers that were
+  read from a tracked structure, such as a length, are fine. *)
+
+Definition none_ignored (sg: fsig) (E: penv) (al: list expr) : bool :=
+  forallb (fun j => match nth_error (sig_params sg) j, nth_error al j, sig_out sg with
+                    | Some PIgnore, Some a, out =>
+                        match out with Some n => Nat.eqb n j | None => false end
+                        || match typeof a, handle_of E a with Tpointer _ _, Some _ => false | _, _ => true end
+                    | _, _, _ => true
+                    end) (seq 0 (length al)).
+
 Definition enough_args (sg: fsig) (a: expr) (E: penv) (al: list expr) : bool :=
   Nat.eqb (length (sig_params sg)) (length al)
   || match typeof a with
@@ -391,6 +404,19 @@ Definition out_fits (a: expr) (al: list expr) (n: nat) : bool :=
       end
   | _, _ => false
   end.
+
+(** The call [a(al)] gives a constant such as [NULL] instead of a variable for the result, which
+  the function must not write then. *)
+
+Fixpoint constant (a: expr) : bool :=
+  match a with
+  | Econst_int _ _ | Econst_long _ _ => true
+  | Ecast a _ => constant a
+  | _ => false
+  end.
+
+Definition no_variable (al: list expr) (n: nat) : bool :=
+  match nth_error al n with Some a => constant a | None => false end.
 
 Definition none_hidden (hidden: ident -> bool) (l: list ident) : bool :=
   forallb (fun id => negb (hidden id)) l.
@@ -424,8 +450,9 @@ Definition contained (sp: spec) (e: env) (hidden: ident -> bool) (E: penv) (L: l
           match sig_out sg with
           | None => true
           | Some n =>
-              match out_var e al n with Some id => hidden id | None => false end
-              && out_fits a al n
+              no_variable al n
+              || match out_var e al n with Some id => hidden id | None => false end
+                 && out_fits a al n
           end
       | None => true
       end
@@ -662,6 +689,7 @@ Definition why_not_assign (E: penv) (a1 a2: expr) : reason :=
   else LoadsPointer.
 
 Definition why_not_call (E: penv) (sg: fsig) (al: list expr) : reason :=
+  if negb (none_ignored sg E al) then Violation Malformed else
   if Nat.leb (length (sig_params sg)) (length al)
   then if forallb (plain E false) al
        then if forallb (single E) al then WrongArguments else SeveralPointers
@@ -702,11 +730,12 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) :
   | Scall optid a al =>
       match callee (trusted J) e a with
       | Some sg =>
-          guard (enough_args sg a E al
+          guard (enough_args sg a E al && none_ignored sg E al
                  && forallb (plain E false) al && forallb (single E) al
                  && match sig_out sg with
                     | None => true
-                    | Some i => match out_var e al i with Some _ => true | None => false end
+                    | Some i => no_variable al i
+                                || match out_var e al i with Some _ => true | None => false end
                     end) (bad (why_not_call E sg al))
           (guard (typed_addresses E a al) (bad Leaks)
           (guard (gives_known e (strangers J) E (sig_params sg) al) (bad UnknownPointer)

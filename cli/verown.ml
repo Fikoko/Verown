@@ -207,10 +207,12 @@ let () =
   (* Whether the trusted functions do what their signatures say. *)
   let print_bodies () =
     let what = "keep no copies of pointers and release only what their signatures say" in
-    let assumed = List.map fst (assumptions sp cl p) in
+    let updating = updating sp p in
+    let assumed = List.filter (fun id -> not (List.mem id updating))
+        (List.map fst (assumptions sp cl p)) in
     let is_trusted id = PTree.get id sp <> None in
     let proved = List.filter_map (fun (_, id, _) ->
-        if List.mem id assumed then None else Some (name id)) trusted in
+        if List.mem id assumed || List.mem id updating then None else Some (name id)) trusted in
     let has_body id = match definition id with Some (Gfun (Internal _)) -> true | _ -> false in
     let (unproved, unknown) = List.partition (fun id -> is_trusted id && has_body id) assumed in
     if proved <> [] then
@@ -227,9 +229,9 @@ let () =
     end;
     (* Whether they use memory correctly inside. *)
     let what = "access a resource only if it is given to them to use, and not after releasing it" in
-    let careless = careless_in sp cl p in
+    let careless = List.filter (fun id -> not (List.mem id updating)) (careless_in sp cl p) in
     let careful = List.filter_map (fun (_, id, _) ->
-        if has_body id && not (List.mem id careless) then Some (name id) else None) trusted in
+        if has_body id && not (List.mem id careless || List.mem id updating) then Some (name id) else None) trusted in
     if careful <> [] then
       Printf.printf "Proved to %s%s: %s.\n" what
         (if careless = [] then "" else ", if the next ones do") (list careful);
@@ -240,6 +242,12 @@ let () =
           Printf.printf "          %s%s\n" x
             (match why with Some s -> ", because of: " ^ Show.stmt file.names s
                           | None -> ", not checked because of the failure above"))
+    end;
+    if updating <> [] then begin
+      Printf.printf "Assumed to release what they replace, and to keep the rest in the variable \
+                     that they update: %s.\n" (list (List.map name updating));
+      print_endline "          Because of them, there is no proof that released memory is never \
+                     accessed. The verdict relies on the signatures"
     end in
   (* Whether they do what they promise. Some only do if a function that they are given
      releases its argument: [good] and [bad] are those that they are given in this file. *)

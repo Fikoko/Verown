@@ -307,7 +307,12 @@ Fixpoint walk (J: setting) (d: nat) (q: bool) (s: statement) (K Kb Kc: next_debt
                   held_after s (without (PVar id) D1) (fun D2 =>
                     receive optid false s
                       (if gains sg then owes_by (PVar id) (From s) :: D2 else D2) K)
-              | None => Leaky (mk_leak NotFollowed None (Some s))
+              | None =>
+                  (* [NULL] instead of a variable: nothing new can be stored there *)
+                  match no_variable al i, sig_result sg with
+                  | true, RMoveOf _ | false, _ => Leaky (mk_leak NotFollowed None (Some s))
+                  | true, _ => receive optid false s D1 K
+                  end
               end
           end
       | None =>
@@ -570,7 +575,7 @@ Lemma call_owner: forall E sg a al L y L' h r,
   released L' r
   \/ (owner L' h r /\ forall i m, nth_error (sig_params sg) i = Some m ->
         nth_error (map (handle_of E) al) i = Some (Some h) -> hands_over m = false)
-  \/ (gains sg = true /\ exists h', y = Some h' /\ owner L' h' r)
+  \/ (gains sg = true /\ sig_result sg <> ROwned /\ exists h', y = Some h' /\ owner L' h' r)
   \/ (exists hl L0 L1 i h', use_places E (uses false a ++ flat_map (uses false) al) L = Ok (tt, L0)
         /\ pass (sig_params sg) (map (handle_of E) al) L0 = Ok (hl, L1)
         /\ nth_error (sig_params sg) i = Some PMove /\ sig_result sg <> RMoveOf i
@@ -586,7 +591,7 @@ Proof.
 - destruct (sig_result sg) eqn:R;
   try (right; right; right; exists hl, L0, L1, i, h'; repeat split; auto; congruence).
   destruct (Nat.eq_dec n i).
-  + subst n. right; right; left. unfold gains. rewrite R. split; auto.
+  + subst n. right; right; left. unfold gains. rewrite R. split; auto. split; [discriminate | ].
     simpl in C. inv C. exists h'; split; auto. eapply nth_error_nth in X2. eauto.
   + right; right; right; exists hl, L0, L1, i, h'; repeat split; auto; congruence.
 Qed.
@@ -1353,22 +1358,30 @@ Proof.
       assert (AC': accounted L' B (fun r => G r \/ handed sp
           (State f (Scall optid a al0) k e le m, mk_ghost (Followed E) fl al rs, L) r)
           (fun h b => somewhere ((E, le, pay (sig_params sg) al0 D) :: W) h b
-                      \/ (gains sg = true /\ y = Some h))).
+                      \/ (gains sg = true /\ sig_result sg <> ROwned /\ y = Some h))).
       { intros b r X. destruct (AC _ _ X) as [Y | [Y | (h & Y1 & Y2)]]; auto.
         - left. eapply released_fades; eauto.
         - destruct (call_owner _ _ _ _ _ _ _ _ _ CF Y1)
-            as [Z | [[Z1 Z2] | [(Z1 & h' & Z2 & Z3) | (hl & L0 & L1 & i & h' & Z1 & Z2 & Z3 & Z4 & Z5 & Z6)]]];
+            as [Z | [[Z1 Z2] | [(Z1 & Z0 & h' & Z2 & Z3) | (hl & L0 & L1 & i & h' & Z1 & Z2 & Z3 & Z4 & Z5 & Z6)]]];
             auto.
           + right; right. exists h; split; auto. left. eapply somewhere_here; [ | exact Y2].
             apply meets_pay; auto.
           + right; right. exists h'; split; auto.
           + right; left; right. econstructor; eauto. }
       destruct (sig_out sg) as [i | ] eqn:SO.
-      { destruct (out_var e0 al0 i) as [id | ] eqn:OV; [ | discriminate].
+      { destruct (out_var e0 al0 i) as [id | ] eqn:OV.
+        2: { rewrite (agree_out_var _ _ _ _ AG) in OV. unfold deliver. rewrite SO, OV. simpl.
+             destruct (no_variable al0 i); [ | discriminate].
+             assert (WK': receive optid false (Scall optid a al0) (pay (sig_params sg) al0 D) K = Fine
+                          /\ forall n, sig_result sg <> RMoveOf n)
+               by (destruct (sig_result sg); [ | | discriminate | ]; split; auto; intros; discriminate).
+             destruct WK' as [WK' NM]. eapply in_first; eauto. discriminate.
+             eapply accounted_imp; [exact AC' | auto | ]. intros h b [X | (GN & NO & _)]; [left; exact X | ].
+             exfalso. unfold gains in GN. destruct (sig_result sg); try discriminate; congruence. }
         rewrite (agree_out_var _ _ _ _ AG) in OV.
         apply held_after_fine in WK. unfold deliver. rewrite SO, OV. simpl.
         eapply in_first; eauto. discriminate.
-        eapply accounted_imp; [exact AC' | auto | ]. intros h b [X | [GN ->]]; left.
+        eapply accounted_imp; [exact AC' | auto | ]. intros h b [X | (GN & _ & ->)]; left.
         - eapply somewhere_here; [ | exact X]. intros M.
           assert (M': meets (set_var id y E) le (without (PVar id) (pay (sig_params sg) al0 D)) h b).
           { eapply meets_map; eauto. intros l Z q I. apply in_remove in I. destruct I.
@@ -1378,7 +1391,7 @@ Proof.
           intros q [<- | []]. apply held_var_new. }
       { unfold deliver. rewrite SO. simpl. eapply in_first; eauto.
         - intros h r -> O. eapply result_owner; eauto.
-        - eapply accounted_imp; [exact AC' | auto | ]. intros h b [X | [_ X]]; auto. }
+        - eapply accounted_imp; [exact AC' | auto | ]. intros h b [X | (_ & _ & X)]; auto. }
     * (* to a function with a claim *)
       rewrite (agree_callee _ _ _ _ AG) in CE.
       assert (CALL: exists fc sg, fd = Internal fc

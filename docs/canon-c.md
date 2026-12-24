@@ -12,17 +12,19 @@ compilation and the ports to other systems were left out.
 
 | | |
 |---|---|
-| Programs accepted | 34 of 58 |
-| Functions for which a claim was found and checked | 3093 |
-| Functions for which none was found | 263, most of them because they call another one |
+| Programs accepted | 35 of 58 |
+| Functions for which a claim was found and checked | 3007 |
+| Functions for which none was found | 205, most of them because they call another one |
 
 **Accepted:** `any_all`, `array`, `bits`, `borrow`, `checked`, `compare`, `const_correctness`, `crc`, `deque`, `diag`,
 `file`, `filter`, `find`, `fold`, `hashmap_multi`, `header_combination`, `intern`, `lifetime`, `option`, `ownership`,
 `priority_queue`, `queue`, `range`, `result`, `reverse`, `search`, `sizes`, `slice`, `sort`, `stack`, `str`, `str_join`,
-`types` and `unique`.
+`types`, `unique` and `vec`.
 
 The first run accepted 13. [Calls through function pointers](command-line.md#function-pointers) made it 23, and
-[joining paths](milestone-1.md#many-paths) made it 34.
+[joining paths](milestone-1.md#many-paths) made it 34. With signatures for
+[structures that own memory](command-line.md#structures-that-own-memory) it is 35. The number of functions is smaller
+than before, because those of three containers are now trusted, not checked.
 
 Most of these own nothing: they work on memory that the caller provides. For them, the verdict says little. The
 ones that own something are more interesting.
@@ -41,6 +43,19 @@ tool reports it. It also reports the leak when `fclose` is removed.
 - It also reports three leaks that are not there. In these tests the function returns no string, and
   the tool does not understand `option_charp_is_none`.
 
+**`vec`, `dynvec` and `dynstring`** are containers that own memory through a field:
+
+- Their functions are trusted, with signatures written by hand from Canon-C's headers:
+  [`vec.sig`](../tests/canon-c/vec.sig), [`dynvec.sig`](../tests/canon-c/dynvec.sig) and
+  [`dynstring.sig`](../tests/canon-c/dynstring.sig). What is checked is the code that uses them.
+- All functions of `vec_test.c` are accepted, and all but one of `dynvec_test.c` and of `dynstring_test.c`. These two
+  append a container to itself, which Canon-C allows and the signatures cannot express.
+- Mistakes were added to `test_push_basic` of `dynvec_test.c`, without the test that is rejected anyway: a pointer to an
+  element that is used after a push or after the vector is freed, freeing a copy, pushing to a copy, and leaving out the
+  free. The tool reports each. In `vec_test.c`, it reports a use after free, freeing a copy, and a leak.
+- It reports leaks in 11 more test functions. Some never free a container because they know that it is empty. Others
+  return early, without freeing it, when a check of the test fails.
+
 No mistake was found in Canon-C.
 
 ## What stops it
@@ -49,17 +64,19 @@ The reasons for the functions that fail by themselves, not because of a function
 
 | Functions | Reason |
 |---|---|
-| 22 | A function without a body that has no signature, such as `setjmp`, `va_start` or `realloc` |
+| 18 | A function without a body that has no signature, such as `setjmp`, `va_start` or `realloc` |
 | 16 | A compiler builtin, or a `volatile` access |
-| 9 | Releasing a pointer that was read from memory, such as `free(v->items)` |
-| 6 | Storing a tracked pointer on the heap or in a structure of the caller |
+| 2 | Releasing a pointer that was read from memory, such as `free(v->items)` |
+| 2 | Storing a tracked pointer on the heap or in a structure of the caller |
 | 6 | `switch`, `goto` |
 | 3 | A call through a function pointer that could reach a function without a claim, such as a builtin |
-| 4 | Others |
+| 2 | Appending a container to itself |
+| 2 | Others |
 
-The rows about memory look small, but they are the ones that decide
-whether `vec`, `dynvec`, `dynstring` and `smallvec` can be checked from the inside. These containers own
-memory through a field, which the checker does not support. It can only trust them.
+The rows about memory look small, but only because `vec`, `dynvec` and `dynstring` are trusted here. Without their
+signatures, these reasons are the ones that stop them. So the checker can check programs that use the containers, but not
+yet the containers themselves. `smallvec` has no signatures: it can keep its elements in the structure itself, and its test
+does more with it than the signatures can express.
 
 ## Try it
 

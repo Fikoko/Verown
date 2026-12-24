@@ -355,7 +355,7 @@ Hypothesis FRESH: forall b, own_var b -> ~ Mem.valid_block m0 b.
 Lemma target_private: forall b, target sg vargs b -> P b.
 Proof.
   intros b (n & o & S & N). destruct (co_target _ _ _ _ _ _ _ WC _ S)
-    as (b1 & targs & tres & cc & ty & a & N1 & P1 & _). congruence.
+    as [Q | (b1 & targs & tres & cc & ty & a & N1 & P1 & _)]; [exfalso; eapply Q; eauto | congruence].
 Qed.
 
 Lemma arg_outside: forall j b o, nth_error vargs j = Some (Vptr b o) -> ~ own_var b.
@@ -598,7 +598,8 @@ Proof.
   apply proj_sumbool_true in W2. subst ty'.
   pose proof (proj2 (class_ok m le MO TO) _ _ _ _ LV) as (_ & FL). simpl in FL. rewrite CL in FL.
   destruct (co_target _ _ _ _ _ _ _ WC _ W1)
-    as (b1 & targs & tres & cc & ty & a' & N1 & P1 & TY & N2 & BD).
+    as [Q | (b1 & targs & tres & cc & ty & a' & N1 & P1 & TY & N2 & BD)].
+  { exfalso. destruct TG as (n & o & Q1 & Q2). assert (n = j) by congruence. subst n. eapply Q; eauto. }
   rewrite BODY in TY. unfold type_of_function in TY. inv TY.
   assert (ty = t) by congruence. subst ty.
   simpl in FL. rewrite N1 in FL. inv FL.
@@ -774,7 +775,7 @@ Proof.
   split. eapply mo_valid; eauto. split; auto. intros [Y | Y]; auto. eapply FRESH; eauto.
 - intros i b o N. destruct (arg_class _ _ _ N) as (aj & _ & V & _). exact V.
 - intros n SO. destruct (call_target _ SO) as (x & b & ty & d & att & X & VX & N & NT & _).
-  exists b, tys, tres, cc, ty, att. split; auto. split; [right; exists x, ty; auto | ].
+  right. exists b, tys, tres, cc, ty, att. split; auto. split; [right; exists x, ty; auto | ].
   split; auto. split; auto. eapply mo_vars; eauto.
 - intros n j b o SO SR N. destruct (call_target _ SO) as (x & b' & ty & d & att & _ & _ & _ & _ & _ & Z & _).
   destruct (arg_class _ _ _ N) as (aj & N1 & _ & F).

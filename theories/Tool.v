@@ -6,6 +6,7 @@
 
 From compcert Require Import Coqlib Maps Errors AST Values Globalenvs Smallstep Ctypes Clight.
 From Verown Require Import Ownership ClightMonitor Contract Checker Frames Escape Bodies Inside Trust Leaks.
+From Verown Require Promises.
 
 Inductive verdict : Type :=
   | Good
@@ -217,6 +218,16 @@ Definition promising (sp: spec) (p: program) : list ident :=
                             | RMoveOf _, None, Some (Gfun _) => true
                             | _, _, _ => false
                             end) (PTree.elements sp)).
+
+(** The trusted functions of the program that change what a variable owns. The new resource may be
+  the same memory as the old one, which is not [honest]. So [report_no_access],
+  [report_live_not_released] and [report_touches_only_live] say nothing about a program with such
+  a function. The other theorems do. *)
+
+Definition updating (sp: spec) (p: program) : list ident :=
+  map fst (filter (fun x => existsb (Promises.updates (snd x)) (seq 0 (length (sig_params (snd x))))
+                            && match (prog_defmap p)!(fst x) with Some (Gfun _) => true | _ => false end)
+                  (PTree.elements sp)).
 
 (** Do any functions without a body, other than [malloc], return new resources? What
   [everything_freed] says is only about [malloc]. *)

@@ -1275,10 +1275,21 @@ Qed.
 (** ** What signatures promise *)
 
 (** What a signature says that a function does: release its [PDrop] parameters, and give back what
-  its result owns. *)
+  its result owns.
+
+  A function that changes what a variable owns, such as one that adds to a vector, drops the old
+  resource and puts a new one into the same variable. It need not release anything: the new
+  resource may be the same memory. *)
+
+Definition updates (sg: fsig) (j: nat) : bool :=
+  match sig_out sg, sig_result sg, nth_error (sig_params sg) j with
+  | Some n, ROwned, Some PDrop => Nat.eqb n j
+  | _, _, _ => false
+  end.
 
 Definition duties (sg: fsig) : list (act * nat) :=
-  flat_map (fun j => match nth_error (sig_params sg) j with Some PDrop => (Releases, j) :: nil | _ => nil end)
+  flat_map (fun j => if updates sg j then nil else
+                     match nth_error (sig_params sg) j with Some PDrop => (Releases, j) :: nil | _ => nil end)
     (seq 0 (length (sig_params sg)))
   ++ match sig_result sg with
      | RMoveOf j => (match sig_out sg with Some n => Stores n | None => Returns end, j) :: nil

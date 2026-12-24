@@ -2,6 +2,7 @@
 
      trust malloc(untracked) -> owned
      claim widget_name(borrow w) -> borrow w
+     trust vec_push(update v, untracked)
      # a comment
 
    The grammar is described in docs/command-line.md. *)
@@ -38,7 +39,11 @@ let tokens line s =
 
 let rec nat k = if k = 0 then O else S (nat (k - 1))
 
-let modes = ["untracked", PIgnore; "borrow", PBorrow; "move", PMove; "drop", PDrop; "out", PIgnore]
+(* The last three are for the address of a variable that the function writes to. [update] drops
+   what the variable owned and leaves something new there, [clear] leaves nothing. *)
+let modes = ["untracked", PIgnore; "borrow", PBorrow; "move", PMove; "drop", PDrop;
+             "out", PIgnore; "update", PDrop; "clear", PDrop]
+let writes m = List.mem m ["out"; "update"; "clear"]
 
 (* Parameters: the word for the mode, the mode, and the parameter's name if it has one. *)
 let rec params line acc = function
@@ -53,7 +58,7 @@ let rec params line acc = function
        | Sym ")" :: rest -> (List.rev acc, rest)
        | _ -> fail line "expected `,` or `)` after a parameter")
   | Word m :: _ ->
-      fail line "unknown mode %s: use untracked, borrow, move, drop or out" m
+      fail line "unknown mode %s: use untracked, borrow, move, drop, out, update or clear" m
   | _ -> fail line "expected a parameter"
 
 let index p l =
@@ -86,15 +91,19 @@ let parse_line line toks =
         | [Sym "->"; Word "move"; Word x] -> RMoveOf (param x PMove "move")
         | [Sym "->"; Word "borrow"; Word x] -> RBorrowOf (param x PBorrow "borrow")
         | _ -> fail line "expected nothing, `-> owned`, `-> move x` or `-> borrow x` after the parameters" in
-      let is_out (m, _, _) = m = "out" in
-      let out = match List.length (List.filter is_out pl) with
-        | 0 -> None
-        | 1 ->
+      let is_out (m, _, _) = writes m in
+      let (result, out) = match List.filter is_out pl with
+        | [] -> (result, None)
+        | [(m, _, _)] ->
             if kind = Claim then
-              fail line "claims about functions that return a structure (`out`) are not supported";
-            if result = RNone then fail line "`out` says where the result goes, but there is no result";
-            Option.map nat (index is_out pl)
-        | _ -> fail line "only one parameter can be `out`" in
+              fail line "claims about functions that write to a variable of their caller (`%s`) are \
+                         not supported" m;
+            if m = "out" && result = RNone then
+              fail line "`out` says where the result goes, but there is no result";
+            if m <> "out" && result <> RNone then
+              fail line "a function with `%s` cannot have a result as well" m;
+            ((if m = "update" then ROwned else result), Option.map nat (index is_out pl))
+        | _ -> fail line "only one parameter can be `out`, `update` or `clear`" in
       Some { line; kind; name;
              signature = { sig_params = List.map (fun (_, m, _) -> m) pl;
                            sig_result = result; sig_out = out } }
