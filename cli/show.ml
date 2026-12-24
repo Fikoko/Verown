@@ -145,7 +145,7 @@ let reason names either err = match err.why with
         (ident names f)
   | Unsupported ->
       (match err.at_stmt with
-       | Some (Sgoto _ | Slabel _) -> "`goto` and labels are not supported"
+       | Some (Sgoto _ | Slabel _) -> "a function with a `goto` is only supported if each goes to a later label, outside of loops and `switch`"
        | Some (Sbuiltin (_, (EF_vload _ | EF_vstore _), _, _)) -> "this access to a `volatile` variable is not supported"
        | Some (Sbuiltin (_, EF_inline_asm _, _, _)) -> "inline assembly is not supported"
        | Some (Sbuiltin (_, EF_memcpy _, _, _)) ->

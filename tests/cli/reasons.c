@@ -39,7 +39,7 @@ int from_integer(long x) { struct list *p = (struct list *) x; return p->value; 
 int no_signature(void) { return abs(-1); }
 int through_pointer(int (*f)(void)) { return f(); }
 int uses_switch(int x) { switch (x) { case 1: return 2; } return 3; }
-int uses_goto(void) { goto end; end: return 0; }
+int uses_goto(void) { again: goto again; }
 int keeps_last(void)
 {
     struct list *p = malloc(16);

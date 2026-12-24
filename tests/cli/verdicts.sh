@@ -119,6 +119,11 @@ run $w tests/cli/volatiles.sig
 run --functions-only --guess --verbose $w signatures/stdarg.sig
 run --entry use_keep $w tests/cli/volatiles-trust.sig
 
+# goto.
+for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/jumps.c); do
+  run --guess --verbose --entry $f tests/cli/jumps.v signatures/libc.sig
+done
+
 # Calls through pointers of the type of [free], when its address is not taken and when it is.
 run --guess --verbose tests/cli/named.v signatures/libc.sig
 run --guess --verbose tests/cli/taken.v signatures/libc.sig

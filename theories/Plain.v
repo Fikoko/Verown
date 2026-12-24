@@ -250,19 +250,51 @@ Definition proper (t: trace) : Prop := Forall proper_event t.
 
 (** A call reaches a function that is only called by name if it names it. *)
 
-Definition by_name (p: program) (s s': state) : Prop :=
+Definition by_name (l: list external_function) (s s': state) : Prop :=
   match s, s' with
   | State _ (Scall _ a _) _ e _ _, Callstate fd _ _ _ =>
-      is_in (named (facts_in p)) fd = true -> exists x tys ty cc, a = Evar x (Tfunction tys ty cc) /\ e!x = None
+      is_in l fd = true -> exists x tys ty cc, a = Evar x (Tfunction tys ty cc) /\ e!x = None
   | _, _ => True
   end.
 
-(** A step of CompCert's semantics for which both hold. *)
+(** A step of CompCert's semantics for which both hold. [l] are the functions that are only called by name. *)
 
-Definition usual_step (p: program) (ge: genv) (s: state) (t: trace) (s': state) : Prop :=
-  step2 ge s t s' /\ proper t /\ by_name p s s'.
+Definition usual_step (l: list external_function) (ge: genv) (s: state) (t: trace) (s': state) : Prop :=
+  step2 ge s t s' /\ proper t /\ by_name l s s'.
 
 (** ** Its states *)
+
+(** Two programs with the same structures, and with their variables and functions at the same places. *)
+
+Section SAME.
+
+Variables ge tge: genv.
+Hypothesis CENV: genv_cenv tge = genv_cenv ge.
+Hypothesis SYMBOLS: forall x, Genv.find_symbol tge x = Genv.find_symbol ge x.
+
+Lemma keep_eval: forall e le m,
+  (forall a v, Clight.eval_expr ge e le m a v -> Clight.eval_expr tge e le m a v)
+  /\ (forall a b o bf, Clight.eval_lvalue ge e le m a b o bf -> Clight.eval_lvalue tge e le m a b o bf).
+Proof.
+  intros e le m. apply Clight.eval_expr_lvalue_ind; intros;
+    repeat match goal with X: context [genv_cenv ge] |- _ => lazymatch type of X with _ = genv_cenv ge => fail | _ => rewrite <- CENV in X end end;
+    rewrite <- ?CENV; try (econstructor; eauto; fail).
+  apply Clight.eval_Evar_global; auto. rewrite SYMBOLS; auto.
+Qed.
+
+Lemma keep_evals: forall e le m al tys vl, Clight.eval_exprlist ge e le m al tys vl ->
+  Clight.eval_exprlist tge e le m al tys vl.
+Proof. induction 1; econstructor; eauto. apply keep_eval; auto. Qed.
+
+Lemma keep_alloc: forall e m l e' m', alloc_variables ge e m l e' m' -> alloc_variables tge e m l e' m'.
+Proof. induction 1; econstructor; eauto. rewrite CENV; eauto. Qed.
+
+Lemma keep_assign: forall ty m b o bf v m', assign_loc ge ty m b o bf v m' -> assign_loc tge ty m b o bf v m'.
+Proof.
+  intros * A. inv A; [eapply assign_loc_value | eapply assign_loc_copy | eapply assign_loc_bitfield]; rewrite ?CENV; eauto.
+Qed.
+
+End SAME.
 
 Section PLAIN.
 
@@ -320,25 +352,10 @@ Proof. exact (match_transform_program fdef (program_of_program p)). Qed.
 Lemma same_symbols: forall x, Genv.find_symbol tge x = Genv.find_symbol ge x.
 Proof. exact (Genv.find_symbol_transf progmatch). Qed.
 
-Lemma same_eval: forall e le m,
-  (forall a v, Clight.eval_expr ge e le m a v -> Clight.eval_expr tge e le m a v)
-  /\ (forall a b o bf, Clight.eval_lvalue ge e le m a b o bf -> Clight.eval_lvalue tge e le m a b o bf).
-Proof.
-  intros e le m. apply Clight.eval_expr_lvalue_ind; intros; try (econstructor; eauto; fail).
-- exact (Clight.eval_Esizeof tge e le m ty1 ty).
-- exact (Clight.eval_Ealignof tge e le m ty1 ty).
-- apply Clight.eval_Evar_global; auto. rewrite same_symbols; auto.
-Qed.
-
-Lemma same_evals: forall e le m al tys vl, Clight.eval_exprlist ge e le m al tys vl ->
-  Clight.eval_exprlist tge e le m al tys vl.
-Proof. induction 1; econstructor; eauto. apply same_eval; auto. Qed.
-
-Lemma same_alloc: forall e m l e' m', alloc_variables ge e m l e' m' -> alloc_variables tge e m l e' m'.
-Proof. induction 1; econstructor; eauto. Qed.
-
-Lemma same_assign: forall ty m b o bf v m', assign_loc ge ty m b o bf v m' -> assign_loc tge ty m b o bf v m'.
-Proof. intros * A. inv A; [eapply assign_loc_value | eapply assign_loc_copy | eapply assign_loc_bitfield]; eauto. Qed.
+Definition same_eval := keep_eval ge tge eq_refl same_symbols.
+Definition same_evals := keep_evals ge tge eq_refl same_symbols.
+Definition same_alloc := keep_alloc ge tge eq_refl.
+Definition same_assign := keep_assign ge tge eq_refl.
 
 Lemma same_free: forall e, blocks_of_env tge e = blocks_of_env ge e.
 Proof. reflexivity. Qed.
@@ -603,7 +620,7 @@ Proof.
 - constructor; auto. apply same_alloc; auto.
 Qed.
 
-Theorem plain_step: forall s t s', step2 ge s t s' -> fine s -> proper t -> by_name p s s' ->
+Theorem plain_step: forall s t s', step2 ge s t s' -> fine s -> proper t -> by_name (named w) s s' ->
   fine s' /\ exists t', star loose_step tge (plain_state s) t' (plain_state s').
 Proof.
   assert (ONE: forall s t s', step2 tge s t s' -> exists t', star loose_step tge s t' s').
@@ -649,7 +666,7 @@ Qed.
 
 (** ** Each run *)
 
-Lemma plain_star: forall s t s', star (usual_step p) ge s t s' -> fine s ->
+Lemma plain_star: forall s t s', star (usual_step (named w)) ge s t s' -> fine s ->
   exists t', star loose_step tge (plain_state s) t' (plain_state s').
 Proof.
   induction 1; intros G; [exists E0; constructor | ]. subst t. destruct H as (ST & PR & BN).
@@ -657,7 +674,7 @@ Proof.
   exists (t3 ** t4). eapply star_trans; eauto.
 Qed.
 
-Theorem plain_covers: forall s0 t s, initial_state p s0 -> star (usual_step p) ge s0 t s ->
+Theorem plain_covers: forall s0 t s, initial_state p s0 -> star (usual_step (named w)) ge s0 t s ->
   initial_state (plain p) (plain_state s0)
   /\ exists t', star loose_step tge (plain_state s0) t' (plain_state s).
 Proof.

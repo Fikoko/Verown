@@ -474,7 +474,7 @@ It reports a leak that is not there for `if (n > 0 && p == NULL) return 1;`, for
 kept in a variable, and for a pointer whose address is taken.
 
 **Rejected** does not mean that the program is wrong. The checker handles a small part of C:
-no `goto`, no tracked pointers in global variables or on the heap, and none in a
+no [`goto`](milestone-1.md#goto) back to an earlier label or into a loop, no tracked pointers in global variables or on the heap, and none in a
 local variable whose address is stored or passed to a function with a claim. Calls through
 [function pointers](#function-pointers) have limits too. [Running it on Canon-C](canon-c.md) shows what matters most in practice.
 

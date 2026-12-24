@@ -6,7 +6,6 @@
 From Stdlib Require Extraction ExtrOcamlBasic ExtrOcamlString.
 From compcert Require Import Coqlib Maps Integers Floats AST Ctypes Cop Clight Ctypesdefs.
 From Verown Require Import Ownership ClightMonitor Checker Trust Leaks Promises Freed Renewals Tool.
-From Verown Require Plain.
 
 (* For reading numbers. *)
 Definition add_digit (z d: Z) : Z := z * 10 + d.
@@ -20,7 +19,7 @@ Set Extraction Output Directory "build".
 
 Extraction "core.ml"
   (* the tool *)
-  report judge_containers all_proved leaks_of_container judge_claims all_good accepted program_of Plain.left_out assumptions explain careless_in explain_inside
+  report judge_containers all_proved leaks_of_container judge_claims all_good accepted program_of left_out assumptions explain careless_in explain_inside
   unsettled_in either_in followed_in fill_assumptions explain_filling
   find_leaks leak_free promising keepers delivery passed_in
   all_freed other_sources updating renewed_in movers_in packing fits_result judge_claim is_good leaks_of_claim mk_fsig through

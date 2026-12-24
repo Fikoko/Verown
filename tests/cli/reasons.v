@@ -15,7 +15,7 @@ Module Info.
   Definition abi := "standard".
   Definition bitsize := 64.
   Definition big_endian := false.
-  Definition source_file := "tests/cli/reasons.c".
+  Definition source_file := "reasons.c".
   Definition normalized := false.
 End Info.
 
@@ -76,11 +76,11 @@ Definition ___compcert_va_float64 : ident := $"__compcert_va_float64".
 Definition ___compcert_va_int32 : ident := $"__compcert_va_int32".
 Definition ___compcert_va_int64 : ident := $"__compcert_va_int64".
 Definition _abs : ident := $"abs".
+Definition _again : ident := $"again".
 Definition _argc : ident := $"argc".
 Definition _argv : ident := $"argv".
 Definition _c : ident := $"c".
 Definition _double_free : ident := $"double_free".
-Definition _end : ident := $"end".
 Definition _f : ident := $"f".
 Definition _free : ident := $"free".
 Definition _free_in_loop : ident := $"free_in_loop".
@@ -458,9 +458,7 @@ Definition f_uses_goto := {|
   fn_vars := nil;
   fn_temps := nil;
   fn_body :=
-(Ssequence
-  (Sgoto _end)
-  (Slabel _end (Sreturn (Some (Econst_int (Int.repr 0) tint)))))
+(Slabel _again (Sgoto _again))
 |}.
 
 Definition f_keeps_last := {|

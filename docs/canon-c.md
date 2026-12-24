@@ -12,20 +12,21 @@ compilation and the ports to other systems were left out.
 
 | | |
 |---|---|
-| Programs accepted | 44 of 58 |
-| Functions for which a claim was found and checked | 3098 |
-| Functions for which none was found | 114, most of them because they call another one |
+| Programs accepted | 46 of 58 |
+| Functions for which a claim was found and checked | 3101 |
+| Functions for which none was found | 111, most of them because they call another one |
 
 **Accepted:** `any_all`, `arena`, `array`, `bits`, `borrow`, `checked`, `compare`, `const_correctness`, `crc`, `deque`, `diag`,
 `error`, `file`, `filter`, `find`, `fold`, `hashmap_multi`, `header_combination`, `intern`, `lifetime`, `map`, `memory`, `option`, `ownership`, `pool`,
-`priority_queue`, `queue`, `random`, `range`, `result`, `reverse`, `saturating`, `search`, `sizes`, `slice`, `sort`, `stack`, `str`, `str_join`,
+`priority_queue`, `queue`, `random`, `range`, `region`, `result`, `reverse`, `saturating`, `scope`, `search`, `sizes`, `slice`, `sort`, `stack`, `str`, `str_join`,
 `str_split`, `str_view`, `types`, `unique` and `vec`.
 
 The first run accepted 13. [Calls through function pointers](command-line.md#function-pointers) made it 23, and
 [joining paths](milestone-1.md#many-paths) made it 34. With signatures for
 [structures that own memory](command-line.md#structures-that-own-memory) it was 35, and with
 [`switch`](milestone-1.md#switch) it was 38. With [`volatile` variables](milestone-1.md#volatile-variables) it was 42. Since
-functions like `free` [only count as targets](command-line.md#function-pointers) of calls through pointers if their address is taken, it is 44. The number of functions is smaller than in the first run, because those of three containers are now trusted, not checked.
+functions like `free` [only count as targets](command-line.md#function-pointers) of calls through pointers if their address is taken, it was 44, and with
+[`goto`](milestone-1.md#goto) it is 46. The number of functions is smaller than in the first run, because those of three containers are now trusted, not checked.
 
 Most of these own nothing: they work on memory that the caller provides. For them, the verdict says little. The
 ones that own something are more interesting.
@@ -108,7 +109,6 @@ The reasons for the functions that fail by themselves, not because of a function
 | 2 | Releasing a pointer that was read from memory, such as `free(v->items)` |
 | 2 | Storing a tracked pointer on the heap or in a structure of the caller |
 | 2 | Appending a container to itself |
-| 2 | `goto` |
 | 1 | Others |
 
 The rows about memory look small, but only because `vec`, `dynvec` and `dynstring` are trusted here. Without their

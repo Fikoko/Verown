@@ -288,7 +288,7 @@ one that was wrapped is a matter of the whole program: see [Leaks in memory](#le
 
 The check knows little about memory. After an assignment, it only remembers what was written there, so
 a wrapper that first stores the pointer in its result and then changes something else
-cannot be proved. Nor can one with `goto`.
+cannot be proved. Nor can one with a `goto` that is [not replaced](#goto).
 
 #### Updates
 
@@ -354,9 +354,9 @@ this for a pointer in a local variable.
 each function, and finds an invariant for each loop. It can do so because the ghost state never
 depends on memory.
 
-- **Accepted:** assignments, `if`, [`switch`](#switch), loops with `break` and `continue`, `return`, and
+- **Accepted:** assignments, `if`, [`switch`](#switch), most uses of [`goto`](#goto), loops with `break` and `continue`, `return`, and
   direct calls to functions that have a signature.
-- **Rejected:** `goto`, and calls to functions without a signature.
+- **Rejected:** `goto` back to an earlier label or into a loop, and calls to functions without a signature.
 - **Rejected because the monitor cannot follow it:** storing a tracked pointer
   anywhere but in a local variable, storing it in a local variable whose address leaks, loading a pointer
   from the memory of a tracked resource, and keeping two resources in one structure.
@@ -407,6 +407,23 @@ a released resource. `program_of_covers` says this for what the tool does with a
 
 The other builtins that are statements in Clight stay as they are, and are reasons to reject: `va_copy`, `__builtin_memcpy_aligned`, inline
 assembly, `__builtin_sel` and CompCert's annotations. All others are ordinary calls, and need signatures.
+
+### `goto`
+
+The checks do not follow `goto`. Instead, [`Jumps.v`](../theories/Jumps.v) replaces each one with a copy of the code from its label to the end of
+the function, before anything else is done with the program:
+
+| In C | What is checked |
+|---|---|
+| `if (bad) goto done;`<br>`use(p);`<br>`done: free(p); return r;` | `if (bad) { free(p); return r; }`<br>`use(p);`<br>`free(p); return r;` |
+
+This works if every `goto` of the function goes to a later label that is not in a loop or a `switch`. A `goto` can leave loops
+and `switch`es, and copies can contain copies, as in clean-up code with several labels. Otherwise the function stays as it is, and is rejected.
+So these are not supported: a `goto` back to an earlier label, as in `again: ... goto again;`, and one to a label in a loop, even from
+the same loop. The copies are also limited in size, so that a function with many labels cannot make the program much too large.
+
+`jumpless_covers` proves that every run of the original program is a run of the one with copies, with the same variables and the same memory.
+It needs no assumption, except for those that the rewriting above and below makes.
 
 ### Functions that are only called by name
 
@@ -499,7 +516,7 @@ What limits it:
 - The pointer must be in a variable, or at the start of a structure in a local variable. A new block that a
   function returns inside a structure is not followed, nor one that is stored on the heap.
 - After an assignment to a field of a structure, the check no longer knows what is in that structure.
-- `goto`, and the builtins that are [not supported](#volatile-variables), are reasons not to accept.
+- `goto`s that are [not replaced](#goto), and the builtins that are [not supported](#volatile-variables), are reasons not to accept.
 
 ### Functions
 
