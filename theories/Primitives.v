@@ -80,11 +80,6 @@ Qed.
 
 (** So nothing is assumed about a program whose only primitives are these two. *)
 
-Definition fsig_eq (x y: fsig) : {x = y} + {x <> y}.
-Proof.
-  repeat decide equality.
-Defined.
-
 Definition only_malloc_free (sp: spec) (p: program) : bool :=
   forallb (fun x =>
     match (prog_defmap p)!(fst x) with

@@ -14,6 +14,7 @@ Inductive verdict : Type :=
   | WrongCount            (**r the claim has too few or too many parameters *)
   | IllFormed             (**r the claimed result refers to no fitting parameter *)
   | WrongType             (**r the entry point is not [int f(void)] *)
+  | SameName              (**r two definitions have the same name *)
   | Rejected (e: error).
 
 Definition of_answer (a: answer) : verdict :=
@@ -36,7 +37,7 @@ Definition judge_claim (sp cl: spec) (p: program) (x: ident * fsig) : verdict :=
           else if negb (borrows_well ml r) then IllFormed
           else match strange_result sp cl f r lp with
           | Some s => Rejected (mk_error UnknownPointer (Some s) penv_empty ledger_init)
-          | None => of_answer (check_body max_iterations sp cl f (pinned r lp)
+          | None => of_answer (check_body max_iterations sp cl (pointed cl p) f (pinned r lp)
                             (returns r (pinned r lp)) lp (snd (enter_params ml ledger_init)))
           end
       end
@@ -50,7 +51,9 @@ Definition judge_entry (sp cl: spec) (p: program) : verdict :=
   match (prog_defmap p)!(prog_main p) with
   | Some (Gfun (Internal f)) =>
       if type_eq (type_of_function f) (Tfunction nil type_int32s cc_default)
-      then of_answer (check_body max_iterations sp cl f None (fun _ _ => Pass) nil ledger_init)
+      then if unique_names p
+           then of_answer (check_body max_iterations sp cl (pointed cl p) f None (fun _ _ => Pass) nil ledger_init)
+           else SameName
       else WrongType
   | _ => NotDefined
   end.
@@ -79,7 +82,7 @@ Proof. destruct a; simpl; auto. Qed.
 
 Lemma judge_claim_good: forall sp cl p x, is_good (judge_claim sp cl p x) = true ->
   match (prog_defmap p)!(fst x) with
-  | Some (Gfun (Internal f)) => check_claim max_iterations sp cl f (snd x)
+  | Some (Gfun (Internal f)) => check_claim max_iterations sp cl (pointed cl p) f (snd x)
   | _ => false
   end = true.
 Proof.
@@ -95,14 +98,18 @@ Lemma report_checks: forall sp cl p,
   accepted (report sp cl p) = true -> check cl sp p = true.
 Proof.
   unfold accepted, report; simpl; intros sp cl p G. apply andb_true_iff in G. destruct G as [G1 G2].
+  assert (U: unique_names p = true).
+  { unfold judge_entry in G2. destruct ((prog_defmap p)!(prog_main p)) as [[[f | ] | ] | ]; try discriminate G2.
+    destruct (type_eq _ _); [ | discriminate G2]. destruct (unique_names p); [auto | discriminate G2]. }
   unfold check. apply andb_true_iff; split.
-- unfold check_claims. apply forallb_forall; intros x IN. apply judge_claim_good.
+- unfold check_claims. rewrite U. apply forallb_forall; intros x IN. apply judge_claim_good.
   unfold all_good, judge_claims in G1. rewrite forallb_forall in G1.
   apply (G1 (fst x, judge_claim sp cl p x)). apply (in_map (fun x => (fst x, judge_claim sp cl p x))).
   exact IN.
 - unfold judge_entry in G2.
   destruct ((prog_defmap p)!(prog_main p)) as [[[f | ] | ] | ]; try discriminate G2.
-  destruct (type_eq _ _); [ | discriminate G2]. apply of_answer_good in G2. exact G2.
+  destruct (type_eq _ _); [ | discriminate G2]. rewrite U in G2.
+  apply of_answer_good in G2. exact G2.
 Qed.
 
 Theorem report_sound: forall sp cl p,
@@ -180,13 +187,13 @@ Qed.
 
 Definition leaks_of_claim (sp cl: spec) (p: program) (x: ident * fsig) : finding :=
   match (prog_defmap p)!(fst x) with
-  | Some (Gfun (Internal f)) => walk_claim sp cl f (snd x)
+  | Some (Gfun (Internal f)) => walk_claim sp cl (pointed cl p) f (snd x)
   | _ => Leaky (mk_leak NotFollowed None None)
   end.
 
 Definition leaks_of_entry (sp cl: spec) (p: program) : finding :=
   match (prog_defmap p)!(prog_main p) with
-  | Some (Gfun (Internal f)) => walk_main sp cl f
+  | Some (Gfun (Internal f)) => walk_main sp cl (pointed cl p) f
   | _ => Leaky (mk_leak NotFollowed None None)
   end.
 
@@ -226,7 +233,8 @@ Lemma report_leak_free: forall sp cl p,
   no_leaks sp cl p = true.
 Proof.
   intros sp cl p A F. apply report_checks in A. unfold check, check_claims in A.
-  apply andb_true_iff in A. destruct A as [A _]. rewrite forallb_forall in A.
+  apply andb_true_iff in A. destruct A as [A _]. apply andb_true_iff in A. destruct A as [_ A].
+  rewrite forallb_forall in A.
   unfold leak_free, find_leaks in F; simpl in F. apply andb_true_iff in F. destruct F as [F1 F2].
   rewrite forallb_forall in F1. unfold no_leaks. apply andb_true_iff; split.
 - apply forallb_forall. intros x IN. specialize (A x IN).

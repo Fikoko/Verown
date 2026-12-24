@@ -12,15 +12,23 @@ compilation and the ports to other systems were left out.
 
 | | |
 |---|---|
-| Programs accepted | 13 of 58 |
-| Functions for which a claim was found and checked | 2497 |
-| Functions for which none was found | 673, most of them because they call another one |
+| Programs accepted | 23 of 58 |
+| Functions for which a claim was found and checked | 3047 |
+| Functions for which none was found | 309, most of them because they call another one |
 
-**Accepted:** `bits`, `borrow`, `const_correctness`, `diag`, `hashmap_multi`, `header_combination`, `intern`,
-`lifetime`, `range`, `sizes`, `slice`, `str` and `str_join`.
+**Accepted:** `any_all`, `bits`, `borrow`, `const_correctness`, `crc`, `diag`, `file`, `filter`, `find`,
+`hashmap_multi`, `header_combination`, `intern`, `lifetime`, `ownership`, `range`, `reverse`, `search`, `sizes`,
+`slice`, `sort`, `str`, `str_join` and `unique`. Before Verown could follow
+[calls through function pointers](command-line.md#function-pointers), there were 13.
 
 Most of these own nothing: they work on memory that the caller provides. For them, the verdict says little. The
-ones that own memory are the more interesting ones, above all `str` and `str_join`:
+ones that own something are more interesting.
+
+**`file`** opens and closes files. The signatures of `fopen` and `fclose` are in
+[`stdio.sig`](../signatures/stdio.sig). When a second `fclose` or a use after `fclose` is added to `open_error`, the
+tool reports it. It also reports the leak when `fclose` is removed.
+
+**`str` and `str_join`** allocate strings:
 
 - 112 functions, checked in less than a second.
 - Nine signatures were written by hand, for `option_charp` and the `cstr_alloc_` functions: see
@@ -38,16 +46,16 @@ The reasons for the functions that fail by themselves, not because of a function
 
 | Functions | Reason |
 |---|---|
-| 85 | A call through a function pointer, such as a comparison or a callback |
-| 58 | A function without a body that has no signature, such as `setjmp` or `va_start` |
-| 31 | Too many paths. The number can double with each `if` |
+| 46 | Too many paths. The number can double with each `if`, and these are nearly all tests with many assertions |
+| 22 | A function without a body that has no signature, such as `setjmp`, `va_start` or `realloc` |
 | 16 | A compiler builtin, or a `volatile` access |
 | 9 | Releasing a pointer that was read from memory, such as `free(v->items)` |
 | 6 | Storing a tracked pointer on the heap or in a structure of the caller |
 | 6 | `switch`, `goto` |
+| 3 | A call through a function pointer that could reach a function without a claim, such as a builtin |
 | 4 | Others |
 
-So function pointers matter most. The rows about memory look small, but they are the ones that decide
+The rows about memory look small, but they are the ones that decide
 whether `vec`, `dynvec`, `dynstring` and `smallvec` can be checked from the inside. These containers own
 memory through a field, which the checker does not support. It can only trust them.
 

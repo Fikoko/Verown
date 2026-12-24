@@ -148,7 +148,7 @@ Fixpoint pay_exact (ml: list pmode) (al: list expr) (tys: list type) (D: debts) 
   end.
 
 Definition arg_types (a: expr) : list type :=
-  match typeof a with Tfunction tys _ _ => tys | _ => nil end.
+  match typeof a with Tfunction tys _ _ | Tpointer (Tfunction tys _ _) _ => tys | _ => nil end.
 
 (** Whether the result comes with ownership. *)
 
@@ -246,10 +246,14 @@ Arguments search : simpl never.
 
 Definition stray : next_debts := fun _ => Leaky (mk_leak NotFollowed None None).
 
+Fixpoint all_fine {A} (f: A -> finding) (l: list A) : finding :=
+  match l with nil => Fine | x :: l' => also (f x) (all_fine f l') end.
+
 Record setting : Type := mk_setting {
   tries : nat;
   prims : spec;
   known_claims : spec;
+  via_pointer : type -> targets;
   vars : env;
   returns_owned : bool;
   returned : type
@@ -288,7 +292,17 @@ Fixpoint walk (J: setting) (d: nat) (s: statement) (K Kb Kc: next_debts) : next_
           if is_function a
           then receive optid (gains sg) s (pay_exact (sig_params sg) al (arg_types a) D) K
           else Leaky (mk_leak NotFollowed None (Some s))
+      | None =>
+      match through a with
       | None => Leaky (mk_leak NotFollowed None (Some s))
+      | Some ty =>
+      match via_pointer J ty with
+      | MayReach _ => Leaky (mk_leak NotFollowed None (Some s))
+      | Reaches l =>
+          all_fine (fun sg => receive optid (gains sg) s
+                                (pay_exact (sig_params sg) al (arg_types a) D) K) l
+      end
+      end
       end
       end
   | Ssequence s1 s2 => walk J d s1 (walk J d s2 K Kb Kc) Kb Kc D
@@ -315,26 +329,27 @@ Fixpoint inherited (ml: list pmode) (params: list (ident * type)) : debts :=
   | _, _ => nil
   end.
 
-Definition walk_body (sp cl: spec) (own: bool) (ml: list pmode) (f: function) : finding :=
-  let J := mk_setting max_iterations sp cl (locals (fn_vars f) empty_env) own (fn_return f) in
+Definition walk_body (sp cl: spec) (pt: type -> targets) (own: bool) (ml: list pmode) (f: function) : finding :=
+  let J := mk_setting max_iterations sp cl pt (locals (fn_vars f) empty_env) own (fn_return f) in
   walk J O (fn_body f) (nothing_owed None) stray stray (inherited ml (fn_params f)).
 
-Definition walk_claim (sp cl: spec) (f: function) (sg: fsig) : finding :=
-  walk_body sp cl (gains sg) (sig_params sg) f.
+Definition walk_claim (sp cl: spec) (pt: type -> targets) (f: function) (sg: fsig) : finding :=
+  walk_body sp cl pt (gains sg) (sig_params sg) f.
 
-Definition walk_main (sp cl: spec) (f: function) : finding := walk_body sp cl false nil f.
+Definition walk_main (sp cl: spec) (pt: type -> targets) (f: function) : finding :=
+  walk_body sp cl pt false nil f.
 
 Definition is_fine (a: finding) : bool := match a with Fine => true | _ => false end.
 
 Definition no_leaks (sp cl: spec) (p: program) : bool :=
   forallb (fun x => match (prog_defmap p)!(fst x) with
                     | Some (Gfun (Internal f)) =>
-                        is_fine (walk_claim sp cl f (snd x))
+                        is_fine (walk_claim sp cl (pointed cl p) f (snd x))
                         && Nat.eqb (length (sig_params (snd x))) (length (fn_params f))
                     | _ => false
                     end) (PTree.elements cl)
   && match (prog_defmap p)!(prog_main p) with
-     | Some (Gfun (Internal f)) => is_fine (walk_main sp cl f)
+     | Some (Gfun (Internal f)) => is_fine (walk_main sp cl (pointed cl p) f)
      | _ => false
      end.
 
@@ -963,7 +978,7 @@ Hypothesis NL: no_leaks sp cl p = true.
 Hypothesis GB: gives_back sp p.
 
 Definition setting_of (f: function) (e: env) (own: bool) : setting :=
-  mk_setting max_iterations sp cl e own (fn_return f).
+  mk_setting max_iterations sp cl (pointed cl p) e own (fn_return f).
 
 Definition after_body (J: setting) (d: nat) (s2: statement) (K: next_debts) (I: debts) : next_debts :=
   walk J (S d) s2 (head d I) K stray.
@@ -1032,7 +1047,7 @@ Inductive settled (B: block -> option resource) (G: resource -> Prop) : mstate -
       settled B G (State f (Sloop s1 s2) k e le m, mk_ghost (Followed E) fl al rs, L)
   | settled_call: forall f vargs k m E fl al rs L own W ml,
       is_call_cont k -> callers_owe own k fl W ->
-      walk_body sp cl own ml f = Fine -> length ml = length (fn_params f) ->
+      walk_body sp cl (pointed cl p) own ml f = Fine -> length ml = length (fn_params f) ->
       accounted L B G (fun h b => somewhere W h b \/ passed ml al vargs h b) ->
       settled B G (Callstate (Internal f) vargs k m, mk_ghost (Followed E) fl al rs, L)
   | settled_return: forall v k m E fl al rs L own W,
@@ -1113,7 +1128,7 @@ Proof. intros * P I. inv P; auto; contradiction. Qed.
 Lemma claim_walked: forall e le m a vf fd sg,
   callee cl e a = Some sg -> is_function a = true ->
   eval_expr (globalenv p) e le m a vf -> Genv.find_funct (globalenv p) vf = Some fd ->
-  exists f, fd = Internal f /\ walk_claim sp cl f sg = Fine
+  exists f, fd = Internal f /\ walk_claim sp cl (pointed cl p) f sg = Fine
             /\ length (sig_params sg) = length (fn_params f).
 Proof.
   intros * CE IF EV FF. destruct a; try discriminate. simpl in IF, CE.
@@ -1128,14 +1143,31 @@ Proof.
   specialize (NC (i, sg) (PTree.elements_correct _ _ CE)). simpl in NC.
   rewrite D in NC. destruct fd as [f | ]; try discriminate.
   apply andb_true_iff in NC. destruct NC as [N1 N2]. apply Nat.eqb_eq in N2.
-  exists f; split; auto. split; auto. destruct (walk_claim sp cl f sg); auto; discriminate.
+  exists f; split; auto. split; auto. destruct (walk_claim sp cl (pointed cl p) f sg); auto; discriminate.
 Qed.
 
-Lemma arg_types_of: forall a tys ty cc, is_function a = true ->
+Lemma walked: forall id f sg, (prog_defmap p)!id = Some (Gfun (Internal f)) -> cl!id = Some sg ->
+  walk_claim sp cl (pointed cl p) f sg = Fine /\ length (sig_params sg) = length (fn_params f).
+Proof.
+  intros * D CE.
+  unfold no_leaks in NL. apply andb_true_iff in NL. destruct NL as [NC _].
+  rewrite forallb_forall in NC.
+  specialize (NC (id, sg) (PTree.elements_correct _ _ CE)). simpl in NC.
+  rewrite D in NC. apply andb_true_iff in NC. destruct NC as [N1 N2]. apply Nat.eqb_eq in N2.
+  split; auto. destruct (walk_claim sp cl (pointed cl p) f sg); auto; discriminate.
+Qed.
+
+Lemma all_fine_each: forall A (f: A -> finding) l, all_fine f l = Fine -> forall x, In x l -> f x = Fine.
+Proof.
+  induction l; simpl; intros H x I; [contradiction | ]. apply also_fine in H. destruct H as [H1 H2].
+  destruct I as [<- | I]; auto.
+Qed.
+
+Lemma arg_types_of: forall a tys ty cc,
   classify_fun (typeof a) = fun_case_f tys ty cc -> arg_types a = tys.
 Proof.
-  intros * IF C. destruct a; try discriminate. destruct t; try discriminate.
-  unfold arg_types; simpl in *. congruence.
+  intros * C. unfold arg_types. destruct (typeof a); try discriminate; simpl in C; [ | congruence].
+  destruct t; try discriminate. congruence.
 Qed.
 
 (** The result of a call arrives in the calling function. *)
@@ -1157,7 +1189,7 @@ Proof.
 Qed.
 
 Lemma settled_step: forall B G ms t ms',
-  observed sp p ms B -> good max_iterations sp cl ms ->
+  observed sp p ms B -> good max_iterations sp cl p ms ->
   settled B G ms -> mstep sp (globalenv p) ms t ms' ->
   settled (learn ms B) (fun r => G r \/ handed sp ms r) ms'.
 Proof.
@@ -1240,11 +1272,25 @@ Proof.
         - eapply accounted_imp; [exact AC' | auto | ]. intros h b [X | [_ X]]; auto. }
     * (* to a function with a claim *)
       rewrite (agree_callee _ _ _ _ AG) in CE.
-      destruct (callee cl e0 a) as [sg | ] eqn:CC; try discriminate WK.
-      rewrite (agree_callee _ _ _ _ AG) in CC. destruct (is_function a) eqn:IF; try discriminate WK.
-      apply MORE.
-      match goal with Y: eval_expr _ _ _ _ a _, Z: Genv.find_funct _ _ = _ |- _ =>
-        destruct (claim_walked _ _ _ _ _ _ _ CC IF Y Z) as (fc & -> & CF & LN) end.
+      assert (CALL: exists fc sg, fd = Internal fc
+        /\ walk_claim sp cl (pointed cl p) fc sg = Fine
+        /\ length (sig_params sg) = length (fn_params fc)
+        /\ receive optid (gains sg) (Scall optid a al0)
+             (pay_exact (sig_params sg) al0 (arg_types a) D) K = Fine).
+      { destruct (callee cl e0 a) as [sg | ] eqn:CC.
+        - rewrite (agree_callee _ _ _ _ AG) in CC.
+          destruct (is_function a) eqn:IF; try discriminate WK.
+          match goal with Y: eval_expr _ _ _ _ a _, Z: Genv.find_funct _ _ = _ |- _ =>
+            destruct (claim_walked _ _ _ _ _ _ _ CC IF Y Z) as (fc & -> & CF & LN) end. eauto 6.
+        - destruct (through a) as [ty | ] eqn:TH; [ | discriminate WK].
+          destruct (pointed cl p ty) as [sgs | ] eqn:PT; [ | discriminate WK].
+          pose proof CK as CL. unfold check in CL. apply andb_true_iff in CL. destruct CL as [CL _].
+          match goal with X: classify_fun _ = _, Y: type_of_fundef _ = _, Z: Genv.find_funct _ _ = _ |- _ =>
+            destruct (reached _ _ _ _ CL _ _ _ _ _ _ _ _ TH PT X Y Z)
+              as (id & fc & sg & -> & DM & C & I) end.
+          destruct (walked _ _ _ DM C) as [W1 W2].
+          exists fc, sg. split; auto. split; auto. split; auto. exact (all_fine_each _ _ _ WK _ I). }
+      destruct CALL as (fc & sg & -> & CF & LN & RC). apply MORE.
       destruct (use_places E (uses false a ++ flat_map (uses false) al0) L) as [[[] L1] | ] eqn:U.
       2: { exfalso. simpl in GS. unfold bind in GS. rewrite U in GS. discriminate. }
       erewrite ghost_follow in GS by eauto. inv GS.
@@ -1253,7 +1299,7 @@ Proof.
       eapply accounted_imp; [eapply accounted_uses; eauto | auto | ].
       intros h b (E0 & le0 & D0 & [I | I] & X).
       { inv I.
-        match goal with Y: classify_fun _ = _ |- _ => rewrite (arg_types_of _ _ _ _ IF Y) end.
+        match goal with Y: classify_fun _ = _ |- _ => rewrite (arg_types_of _ _ _ _ Y) in RC |- * end.
         match goal with Y: eval_exprlist _ _ _ _ _ _ _ |- _ =>
           destruct (meets_pay_exact _ _ _ _ _ _ _ _ _ _ Y (sig_params sg) _ X) end; auto.
         left. apply somewhere_head; auto. }
@@ -1389,7 +1435,7 @@ Proof.
 Qed.
 
 Lemma giving_settled: forall ms B G, observed_giving sp p ms B G ->
-  good max_iterations sp cl ms /\ settled B G ms.
+  good max_iterations sp cl p ms /\ settled B G ms.
 Proof.
   pose proof CK as CK'. unfold check in CK'. apply andb_true_iff in CK'. destruct CK' as [CL CM].
   pose proof NL as NL'. unfold no_leaks in NL'. apply andb_true_iff in NL'. destruct NL' as [_ NM].
@@ -1404,7 +1450,7 @@ Proof.
   + eapply settled_call with (own := false) (ml := nil) (W := nil).
     * exact I.
     * constructor.
-    * unfold walk_main in NM. destruct (walk_body _ _ _ _ _); auto; discriminate.
+    * unfold walk_main in NM. destruct (walk_body _ _ _ _ _ _); auto; discriminate.
     * match goal with X: type_of_fundef _ = _ |- _ =>
         simpl in X; unfold type_of_function in X; destruct (fn_params f) as [ | [? ?] ?]; auto;
         discriminate X end.

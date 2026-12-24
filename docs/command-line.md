@@ -111,6 +111,29 @@ For a function with a variable number of arguments, such as `printf`, the signat
 fixed ones. A call may have more, but they must not be tracked pointers. So `printf("%s", s)` is
 rejected if `s` is tracked.
 
+### Function pointers
+
+A call through a function pointer, such as `cmp(a, b)`, needs no signature for `cmp`. In CompCert's
+semantics it can only reach a function of the program that has exactly the pointer's type. So the tool
+looks at **every** function with that type:
+
+- Each must have a body and a claim. `--guess` finds these claims too.
+- The rest of the caller must be right for each of these claims. If one of the functions
+  releases its argument, then the argument may not be used after the call.
+
+This is simple and safe, but strict. A function that is never used as a callback counts as well, if its
+type fits. And a function that is only trusted, or has no body, is a reason to reject:
+
+```
+a call through a pointer could reach `free`, which has the same type and no claim
+```
+
+This always happens for pointers of type `void (*)(void *)`: `free` has this type, and so has a builtin that
+`clightgen` declares in every file.
+
+The whole program has to be in the file. A callback that is defined elsewhere is not considered, and if no
+function has the type, the tool takes it that there is no such call.
+
 ### Guessed claims
 
 Every function that is called needs a signature. With `--guess`, the tool looks for a claim for each
@@ -263,8 +286,8 @@ kept in a variable, and for a pointer whose address is taken.
 
 **Rejected** does not mean that the program is wrong. The checker handles a small part of C:
 no `switch` or `goto`, no tracked pointers in global variables or on the heap, and none in a
-local variable whose address is stored or passed to a function with a claim. It cannot follow calls
-through function pointers either. [Running it on Canon-C](canon-c.md) shows what matters most in practice.
+local variable whose address is stored or passed to a function with a claim. Calls through
+[function pointers](#function-pointers) have limits too. [Running it on Canon-C](canon-c.md) shows what matters most in practice.
 
 The entry point must be `int f(void)`, because CompCert gives no meaning to a program that
 starts in any other way. The theorem would then hold for no reason, so the tool rejects it.

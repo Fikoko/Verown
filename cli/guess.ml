@@ -23,9 +23,10 @@ let rec nat k = if k = 0 then O else S (nat (k - 1))
 
 let pointer = function Tpointer _ -> true | _ -> false
 
-(* The functions that [s] calls by name. *)
+(* The functions that [s] calls by name, and the types of those that it calls through a pointer. *)
 let rec calls s acc = match s with
-  | Scall (_, Evar (f, Tfunction _), _) -> f :: acc
+  | Scall (_, Evar (f, Tfunction _), _) -> Either.Left f :: acc
+  | Scall (_, a, _) -> (match through a with Some ty -> Either.Right ty :: acc | None -> acc)
   | Ssequence (a, b) | Sifthenelse (_, a, b) | Sloop (a, b) -> calls a (calls b acc)
   | Slabel (_, a) -> calls a acc
   | Sswitch (_, l) -> cases l acc
@@ -66,6 +67,9 @@ type failure = Slow | Because of error
 let guess sp cl p defs ~only_called roots =
   let body = Hashtbl.create 97 in
   List.iter (function (i, Gfun (Internal f)) -> Hashtbl.replace body i f | _ -> ()) defs;
+  let with_type ty = List.filter_map (function
+      | (i, Gfun (Internal f)) when type_of_function f = ty -> Some i
+      | _ -> None) defs in
   let known = ref cl and found = ref [] and failed = ref [] in
   let try_one id f =
     let judge sg = judge_claim sp (PTree.set id sg !known) p (id, sg) in
@@ -94,7 +98,9 @@ let guess sp cl p defs ~only_called roots =
     match Hashtbl.find_opt body id with
     | Some f when not (Hashtbl.mem seen id) && PTree.get id sp = None ->
         Hashtbl.add seen id ();
-        List.iter (visit false) (List.rev (calls f.fn_body []));
+        List.rev (calls f.fn_body []) |> List.iter (function
+            | Either.Left g -> visit false g
+            | Either.Right ty -> List.iter (visit false) (with_type ty));
         if not (is_root && only_called) && PTree.get id cl = None then try_one id f
     | _ -> () in
   List.iter (visit true) roots;

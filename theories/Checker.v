@@ -9,7 +9,9 @@
   [main] and the claimed functions may call only functions that have a signature of
   either kind. The checker runs the monitor of [ClightMonitor] on abstract states
   (see [Simulation]) along every path of each body, finds an invariant for each loop
-  (see [Invariant]), and applies signatures at calls (see [Contract]).
+  (see [Invariant]), and applies signatures at calls (see [Contract]). A call through a
+  pointer may reach any function of the program that has the right type, so all of these
+  need claims: see [pointed].
 
   [check_sound] proves Theorem A of the milestone 1 design. It is about a monitor
   that knows the trusted signatures only, and follows every other call into the
@@ -112,7 +114,7 @@ Fixpoint unknown (e: env) (F: marks) (a: expr) : bool :=
 (** Whether the result of calling [a] is a pointer that its signature does not describe. *)
 
 Definition undescribed (sp cl: spec) (e: env) (a: expr) : bool :=
-  match typeof a with Tfunction _ ty _ => is_pointer ty | _ => true end
+  match typeof a with Tfunction _ ty _ | Tpointer (Tfunction _ ty _) _ => is_pointer ty | _ => true end
   && match callee sp e a, callee cl e a with
      | Some sg, _ | None, Some sg => match sig_result sg with RNone => true | _ => false end
      | None, None => true
@@ -430,6 +432,49 @@ Definition contained (sp: spec) (e: env) (hidden: ident -> bool) (E: penv) (L: l
   | _ => true
   end.
 
+(** ** Calls through a pointer
+
+  Clight gives a meaning to such a call only if the function that is called has exactly the type
+  that the pointer has at the call. So it is one of the functions of the program with that type. *)
+
+(** The type of the functions that [a] may point to, if it does not name one. *)
+
+Definition through (a: expr) : option type :=
+  match a, typeof a with
+  | Evar _ (Tfunction _ _ _), _ => None
+  | _, Tfunction tys ty cc | _, Tpointer (Tfunction tys ty cc) _ => Some (Tfunction tys ty cc)
+  | _, _ => None
+  end.
+
+Inductive targets : Type :=
+  | Reaches (l: list fsig)    (**r functions with these claims *)
+  | MayReach (id: ident).     (**r among others this one, which has no claim *)
+
+Fixpoint gather (cl: spec) (ty: type) (defs: list (ident * globdef fundef type)) : targets :=
+  match defs with
+  | nil => Reaches nil
+  | (id, Gfun fd) :: defs =>
+      if type_eq (type_of_fundef fd) ty then
+        match fd, cl!id, gather cl ty defs with
+        | Internal _, Some sg, Reaches l => Reaches (if in_dec fsig_eq sg l then l else sg :: l)
+        | _, _, MayReach id' => MayReach id'   (* the last one: clightgen puts builtins first *)
+        | _, _, _ => MayReach id
+        end
+      else gather cl ty defs
+  | _ :: defs => gather cl ty defs
+  end.
+
+(** If there is no such function, then there is no such call. The check goes on after it all the
+  same, as if it had a result without a handle. *)
+
+Definition pointed (cl: spec) (p: program) (ty: type) : targets :=
+  match gather cl ty (prog_defs p) with
+  | Reaches nil =>
+      let tys := match ty with Tfunction tys _ _ => tys | _ => nil end in
+      Reaches (mk_fsig (map (fun _ => PIgnore) tys) RNone :: nil)
+  | t => t
+  end.
+
 (** ** The checker *)
 
 (** Why a check failed. The proofs do not look at this: it is only for messages. *)
@@ -443,6 +488,7 @@ Inductive reason : Type :=
   | Leaks              (**r a tracked pointer in a variable whose address leaks *)
   | WrongArguments     (**r a call that does not fit the signature *)
   | NoSignature        (**r a call to a function without one *)
+  | MayCall (id: ident)  (**r a call through a pointer, maybe to this function without a claim *)
   | Unsupported        (**r a kind of statement the checker does not handle *)
   | NoInvariant        (**r no invariant found for a loop *)
   | StrayJump          (**r a [break] or [continue] in the wrong place *)
@@ -465,6 +511,11 @@ Inductive answer : Type :=
   | Weaken (d: nat) (ps: list place).
 
 Definition both (a b: answer) : answer := match a with Pass => b | _ => a end.
+(** All of them have to pass. *)
+
+Fixpoint each {A} (f: A -> answer) (l: list A) : answer :=
+  match l with nil => Pass | x :: l' => both (f x) (each f l') end.
+
 Definition guard (b: bool) (e: error) (a: answer) : answer := if b then a else Fail e.
 
 (** Say where a failure is, if it does not say so itself. *)
@@ -551,6 +602,7 @@ Record job : Type := mk_job {
   fuel : nat;                  (**r how often to look for a loop invariant *)
   trusted : spec;
   claims : spec;
+  by_pointer : type -> targets;   (**r what a call through a pointer may reach *)
   local_env : env;
   hidden : ident -> bool;      (**r the variables that may hold tracked pointers *)
   strangers : marks;           (**r and those that may hold pointers of unknown origin *)
@@ -628,7 +680,22 @@ Fixpoint exec (J: job) (d: nat) (s: statement) (K Kb Kc: check_cont) : check_con
                 (bad (why_not_call E sg al))
           (guard (gives_known e (strangers J) E (sig_params sg) al) (bad UnknownPointer)
           (check_after (claim_effect E sg a al L) s E L (fun res => K (set_opt optid res E))))
+      | None =>
+      match through a with
       | None => Fail (bad NoSignature)
+      | Some ty =>
+      match by_pointer J ty with
+      | MayReach id => Fail (bad (MayCall id))
+      | Reaches l =>
+          guard (forallb (fun sg => Nat.eqb (length (sig_params sg)) (length al)) l
+                 && forallb (plain E false) al && forallb (single E) al)
+                (bad (why_not_call E (hd (mk_fsig nil RNone) l) al))
+          (guard (forallb (fun sg => gives_known e (strangers J) E (sig_params sg) al) l)
+                 (bad UnknownPointer)
+          (each (fun sg => check_after (claim_effect E sg a al L) s E L
+                                       (fun res => K (set_opt optid res E))) l))
+      end
+      end
       end
       end
   | Ssequence s1 s2 => exec J d s1 (exec J d s2 K Kb Kc) Kb Kc E L
@@ -655,44 +722,64 @@ Fixpoint exec (J: job) (d: nat) (s: statement) (K Kb Kc: check_cont) : check_con
 (** Check a function's body, given its parameters [lp] and what must hold on
   return. *)
 
-Definition check_body (n: nat) (sp cl: spec) (f: function) (pin: option resource)
+Definition check_body (n: nat) (sp cl: spec) (pt: type -> targets) (f: function) (pin: option resource)
     (R: option handle -> ledger -> answer) (lp: list (option handle)) (A: ledger) : answer :=
   let e := locals (fn_vars f) empty_env in
-  exec (mk_job n sp cl e (hidden_in sp e (fn_body f))
+  exec (mk_job n sp cl pt e (hidden_in sp e (fn_body f))
                (marks_of sp cl e (fn_body f) (param_marks (fn_params f) lp)) pin R) O (fn_body f)
        (fun _ => R None) fail_cont fail_cont
        (bind_params (fn_params f) lp penv_empty) A.
 
 Definition passes (a: answer) : bool := match a with Pass => true | _ => false end.
 
-Definition check_function (sp cl: spec) (f: function) : bool :=
-  passes (check_body max_iterations sp cl f None (fun _ _ => Pass) nil ledger_init).
+Definition check_function (sp cl: spec) (pt: type -> targets) (f: function) : bool :=
+  passes (check_body max_iterations sp cl pt f None (fun _ _ => Pass) nil ledger_init).
 
 (** Check a function against its claim. *)
 
 Definition returns (r: rmode) (pin: option resource) (oh: option handle) (A: ledger) : answer :=
   guard (owes r pin oh A) (mk_error WrongResult None penv_empty A) Pass.
 
-Definition check_claim (n: nat) (sp cl: spec) (f: function) (sg: fsig) : bool :=
+Definition check_claim (n: nat) (sp cl: spec) (pt: type -> targets) (f: function) (sg: fsig) : bool :=
   let ml := sig_params sg in
   let r := sig_result sg in
   let lp := fst (enter_params ml ledger_init) in
   match sig_out sg with None => true | Some _ => false end
   && Nat.eqb (length ml) (length (fn_params f)) && borrows_well ml r
   && match strange_result sp cl f r lp with None => true | Some _ => false end
-  && passes (check_body n sp cl f (pinned r lp) (returns r (pinned r lp)) lp
+  && passes (check_body n sp cl pt f (pinned r lp) (returns r (pinned r lp)) lp
                         (snd (enter_params ml ledger_init))).
 
+(** No name is defined twice. *)
+
+Fixpoint distinct (seen: PTree.t unit) (l: list ident) : bool :=
+  match l with
+  | nil => true
+  | x :: l => match seen!x with Some _ => false | None => distinct (PTree.set x tt seen) l end
+  end.
+
+Lemma distinct_norepet: forall l seen, distinct seen l = true ->
+  list_norepet l /\ forall x, In x l -> seen!x = None.
+Proof.
+  induction l as [ | x l]; simpl; intros seen D. split; [constructor | contradiction].
+  destruct (seen!x) eqn:X; [discriminate | ]. apply IHl in D. destruct D as [N D]. split.
+- constructor; auto. intros I. apply D in I. rewrite PTree.gss in I. discriminate.
+- intros y [<- | I]; auto. apply D in I. rewrite PTree.gsspec in I. destruct (peq y x); [congruence | auto].
+Qed.
+
+Definition unique_names (p: program) : bool := distinct (PTree.empty _) (map fst (prog_defs p)).
+
 Definition check_claims (n: nat) (sp cl: spec) (p: program) : bool :=
+  unique_names p &&
   forallb (fun x => match (prog_defmap p)!(fst x) with
-                    | Some (Gfun (Internal f)) => check_claim n sp cl f (snd x)
+                    | Some (Gfun (Internal f)) => check_claim n sp cl (pointed cl p) f (snd x)
                     | _ => false
                     end) (PTree.elements cl).
 
 Definition check (cl: spec) (sp: spec) (p: program) : bool :=
   check_claims max_iterations sp cl p
   && match (prog_defmap p)!(prog_main p) with
-     | Some (Gfun (Internal f)) => check_function sp cl f
+     | Some (Gfun (Internal f)) => check_function sp cl (pointed cl p) f
      | _ => false
      end.
 
@@ -786,7 +873,7 @@ Definition hidden_of (f: function) : ident -> bool :=
 
 Definition job_of (f: function) (e0: env) (C: context) (R: option handle -> ledger -> answer)
                   (F: marks) : job :=
-  mk_job n sp cl e0 (hidden_of f) F (pin_of C) R.
+  mk_job n sp cl (pointed cl p) e0 (hidden_of f) F (pin_of C) R.
 
 (** What the checker verified about a loop: from the invariant [I], the body is
   accepted, where [K] is what follows the loop. *)
@@ -878,7 +965,7 @@ Inductive good : mstate -> Prop :=
       is_call_cont k ->
       stack L C R k fl ->
       rel C rh rr A L -> Forall2 (vrel rh A) lp al ->
-      check_body n sp cl f (pin_of C) R lp A = Pass ->
+      check_body n sp cl (pointed cl p) f (pin_of C) R lp A = Pass ->
       good (Callstate (Internal f) vargs k m, mk_ghost (Followed penv_empty) fl al None, L)
   | good_return: forall v k m E al res L A C R fl rh rr oa,
       stack L C R k fl ->
@@ -1033,7 +1120,7 @@ Qed.
 Lemma claim_found: forall e le m a vf fd sg,
   callee cl e a = Some sg -> is_function a = true ->
   eval_expr (globalenv p) e le m a vf -> Genv.find_funct (globalenv p) vf = Some fd ->
-  exists f, fd = Internal f /\ check_claim n sp cl f sg = true.
+  exists f, fd = Internal f /\ check_claim n sp cl (pointed cl p) f sg = true.
 Proof.
   intros * CE IF EV FF. destruct a; try discriminate. simpl in IF, CE.
   destruct t; try discriminate. destruct (e!i) eqn:EI; try discriminate.
@@ -1042,9 +1129,77 @@ Proof.
   assert (D: (prog_defmap p)!i = Some (Gfun fd)).
   { apply Genv.find_def_symbol. exists loc; split; auto.
     apply Genv.find_funct_ptr_iff. simpl in FF. rewrite dec_eq_true in FF. exact FF. }
-  unfold check_claims in CLAIMS. rewrite forallb_forall in CLAIMS.
-  specialize (CLAIMS (i, sg) (PTree.elements_correct _ _ CE)). simpl in CLAIMS.
-  rewrite D in CLAIMS. destruct fd as [f | ]; try discriminate. eauto.
+  unfold check_claims in CLAIMS. apply andb_true_iff in CLAIMS. destruct CLAIMS as [_ CL].
+  rewrite forallb_forall in CL.
+  specialize (CL (i, sg) (PTree.elements_correct _ _ CE)). simpl in CL.
+  rewrite D in CL. destruct fd as [f | ]; try discriminate. eauto.
+Qed.
+
+(** The same for a call through a pointer. *)
+
+Lemma gathered: forall ty id fd defs l, gather cl ty defs = Reaches l ->
+  In (id, Gfun fd) defs -> type_of_fundef fd = ty ->
+  exists f sg, fd = Internal f /\ cl!id = Some sg /\ In sg l.
+Proof.
+  intros * G I T. revert l G I. induction defs as [ | [i [fi | v]] defs]; simpl; intros l G I;
+    [contradiction | | destruct I as [I | I]; [discriminate | eauto]].
+  destruct (type_eq (type_of_fundef fi) ty) as [TY | TY].
+- destruct (gather cl ty defs) as [l' | ];
+    [ | destruct fi; [destruct (cl!i) | ]; discriminate].
+  destruct fi as [f | ]; [ | discriminate]. destruct (cl!i) as [sg | ] eqn:CI; [ | discriminate].
+  inv G. destruct I as [I | I].
+  + inv I. exists f, sg. split; auto. split; auto. destruct (in_dec _ _ _); simpl; auto.
+  + destruct (IHdefs _ eq_refl I) as (f1 & sg1 & A & B & C). exists f1, sg1.
+    split; auto. split; auto. destruct (in_dec _ _ _); simpl; auto.
+- destruct I as [I | I]; [inv I; contradiction | eauto].
+Qed.
+
+Lemma reached: forall a ty l vf fd tys tres cc,
+  through a = Some ty -> pointed cl p ty = Reaches l ->
+  classify_fun (typeof a) = fun_case_f tys tres cc -> type_of_fundef fd = Tfunction tys tres cc ->
+  Genv.find_funct (globalenv p) vf = Some fd ->
+  exists id f sg, fd = Internal f /\ (prog_defmap p)!id = Some (Gfun (Internal f))
+    /\ cl!id = Some sg /\ In sg l.
+Proof.
+  intros * TH PT CF TF FF.
+  assert (TY: ty = Tfunction tys tres cc).
+  { unfold through in TH. destruct a; simpl in *;
+    match goal with X: classify_fun ?t = _ |- _ => destruct t; try discriminate end; simpl in CF;
+    try match goal with X: match ?t with _ => _ end = fun_case_f _ _ _ |- _ =>
+          destruct t; try discriminate end;
+    congruence. }
+  destruct (Genv.find_funct_inversion p _ FF) as (id & I).
+  unfold pointed in PT. destruct (gather cl ty (prog_defs p)) as [l' | ] eqn:G; [ | discriminate].
+  destruct (gathered _ _ _ _ _ G I) as (f & sg & -> & C & IN); [congruence | ].
+  destruct l' as [ | x l']; [contradiction | ]. inv PT.
+  exists id, f, sg. split; auto. split; auto.
+  apply andb_true_iff in CLAIMS. destruct CLAIMS as [U _].
+  apply distinct_norepet in U. apply (prog_defmap_norepet (program_of_program p)); [apply U | exact I].
+Qed.
+
+Lemma reached_claim: forall a ty l vf fd tys tres cc,
+  through a = Some ty -> pointed cl p ty = Reaches l ->
+  classify_fun (typeof a) = fun_case_f tys tres cc -> type_of_fundef fd = Tfunction tys tres cc ->
+  Genv.find_funct (globalenv p) vf = Some fd ->
+  exists f sg, fd = Internal f /\ In sg l /\ check_claim n sp cl (pointed cl p) f sg = true.
+Proof.
+  intros * TH PT CF TF FF.
+  destruct (reached _ _ _ _ _ _ _ _ TH PT CF TF FF) as (id & f & sg & -> & D & C & I).
+  exists f, sg. split; auto. split; auto.
+  unfold check_claims in CLAIMS. apply andb_true_iff in CLAIMS. destruct CLAIMS as [_ CL].
+  rewrite forallb_forall in CL. specialize (CL (id, sg) (PTree.elements_correct _ _ C)). simpl in CL.
+  rewrite D in CL. exact CL.
+Qed.
+
+Lemma pointed_some: forall ty l, pointed cl p ty = Reaches l -> exists sg, In sg l.
+Proof.
+  unfold pointed; intros * P. destruct (gather _ _ _) as [[ | x l'] | ]; inv P; eexists; left; reflexivity.
+Qed.
+
+Lemma each_pass: forall A (f: A -> answer) l, each f l = Pass -> forall x, In x l -> f x = Pass.
+Proof.
+  induction l; simpl; intros H x I; [contradiction | ]. apply both_pass in H. destruct H as [H1 H2].
+  destruct I as [<- | I]; auto.
 Qed.
 
 Lemma known_handles: forall rh A la l, Forall2 (vrel rh A) la l ->
@@ -1075,8 +1230,14 @@ Proof.
       destruct (call_ok _ _ _ _ _ _ _ _ _ _ SF S ABS) as (y & L' & rh & rr & U & _) end.
     rewrite (ghost_call _ _ _ _ _ _ _ _ _ _ _ _ _ _ CE U). discriminate.
   + rewrite (agree_callee _ _ _ _ AG) in CE.
-    destruct (callee cl e0 e1) as [sg | ]; try discriminate. split_checks.
-    unfold claim_effect, bind in ABS.
+    assert (EFF: exists sg z, claim_effect Ea sg e1 l A = Ok z).
+    { destruct (callee cl e0 e1) as [sg | ]; [split_checks; eauto | ].
+      destruct (through e1); [ | discriminate].
+      destruct (pointed cl p t) as [sgs | ] eqn:PT; [ | discriminate].
+      destruct (pointed_some _ _ PT) as (sg & I). split_checks.
+      match goal with X: each _ _ = Pass |- _ => pose proof (each_pass _ _ _ X _ I) as Y end.
+      simpl in Y. split_checks. eauto. }
+    destruct EFF as (sg & [y A2] & ABS). unfold claim_effect, bind in ABS.
     destruct (use_places _ _ A) as [[u A1] | ] eqn:UA; try discriminate.
     destruct (uses_ok _ _ _ _ _ _ _ _ SF UA) as (L' & rh & rr & U & _).
     rewrite (ghost_follow _ _ _ _ _ _ _ _ _ _ _ _ CE U). discriminate.
@@ -1113,7 +1274,7 @@ Lemma good_claim_call: forall C R Fm fl optid f0 e0 e le k E Ea A L K Kb Kc a al
   agree e0 e -> stack L C R (call_cont k) fl -> follows (job_of f0 e0 C R Fm) k K Kb Kc ->
   stands_for C Ea A E L ->
   length (sig_params sg) = length al -> forallb (single Ea) al = true ->
-  check_claim n sp cl f sg = true ->
+  check_claim n sp cl (pointed cl p) f sg = true ->
   claim_effect Ea sg a al A = Ok (res, A') -> K (set_opt optid res Ea) A' = Pass ->
   forall x L', use_places E (uses false a ++ flat_map (uses false) al) L = Ok (x, L') ->
   good (Callstate (Internal f) vargs (Kcall optid f0 e le k) m,
@@ -1191,12 +1352,26 @@ Proof.
       exists rh, rr; split; auto. apply erel_set_opt; eauto.
     * (* to a function with a claim *)
       rewrite (agree_callee _ _ _ _ AG) in CE.
-      destruct (callee cl e0 a) as [sg | ] eqn:CC; try discriminate CK.
-      rewrite (agree_callee _ _ _ _ AG) in CC. split_checks.
-      match goal with X: is_function _ = true, Y: eval_expr _ _ _ _ _ _,
-                      Z: Genv.find_funct _ _ = _ |- _ =>
-        destruct (claim_found _ _ _ _ _ _ _ CC X Y Z) as (fc & -> & CF) end.
-      match goal with X: Nat.eqb _ _ = true |- _ => apply Nat.eqb_eq in X; rename X into LEN end.
+      assert (CALL: exists f1 sg res A', fd = Internal f1
+        /\ check_claim n sp cl (pointed cl p) f1 sg = true
+        /\ length (sig_params sg) = length al0 /\ forallb (single Ea) al0 = true
+        /\ claim_effect Ea sg a al0 A = Ok (res, A') /\ K (set_opt optid res Ea) A' = Pass).
+      { destruct (callee cl e0 a) as [sg | ] eqn:CC.
+        - rewrite (agree_callee _ _ _ _ AG) in CC. split_checks.
+          match goal with X: is_function _ = true, Y: eval_expr _ _ _ _ _ _,
+                          Z: Genv.find_funct _ _ = _ |- _ =>
+            destruct (claim_found _ _ _ _ _ _ _ CC X Y Z) as (fc & -> & CF) end.
+          match goal with X: Nat.eqb _ _ = true |- _ => apply Nat.eqb_eq in X; rename X into LEN end.
+          eauto 12.
+        - destruct (through a) as [ty | ] eqn:TH; [ | discriminate CK].
+          destruct (pointed cl p ty) as [sgs | ] eqn:PT; [ | discriminate CK]. split_checks.
+          match goal with X: classify_fun _ = _, Y: type_of_fundef _ = _, Z: Genv.find_funct _ _ = _ |- _ =>
+            destruct (reached_claim _ _ _ _ _ _ _ _ TH PT X Y Z) as (fc & sg & -> & I & CF) end.
+          match goal with X: each _ _ = Pass |- _ => pose proof (each_pass _ _ _ X _ I) as Y end.
+          match goal with X: forallb (fun sg => Nat.eqb _ _) _ = true |- _ =>
+            rewrite forallb_forall in X; specialize (X _ I); apply Nat.eqb_eq in X; rename X into LEN end.
+          simpl in Y. split_checks. eauto 12. }
+      destruct CALL as (fc & sg & res & A' & -> & CF & LEN & SG & ABS & NEXT).
       pose proof ABS as ABS'. unfold claim_effect, bind in ABS'.
       destruct (use_places _ _ A) as [[u A1] | ] eqn:UA; try discriminate.
       destruct (uses_ok _ _ _ _ _ _ _ _ SF UA) as (L1 & rh & rr & U & _).

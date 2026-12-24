@@ -902,7 +902,7 @@ Notation frame_ok := (Frames.frame_ok sp ge).
 Notation frames := (Frames.frames sp ge).
 
 Lemma safe_step: forall B ms t ms',
-  safe B ms -> good n sp cl ms -> good n sp cl ms' -> mstep sp ge ms t ms' ->
+  safe B ms -> good n sp cl p ms -> good n sp cl p ms' -> mstep sp ge ms t ms' ->
   safe (learn ms B) ms'.
 Proof.
   intros * SF G G' S. inv S.
@@ -920,7 +920,7 @@ Proof.
   match goal with X: Frames.frames _ _ _ _ _ _ _ _ |- _ => rename X into FS end.
   match goal with X: Escape.held _ _ _ _ |- _ => rename X into HD end.
   assert (HD': held B L' m) by (eapply held_moves; eauto).
-  pose proof (good_tight _ _ _ _ _ _ _ _ _ _ _ _ _ _ G) as TI.
+  pose proof (good_tight _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ G) as TI.
   assert (F': Frames.frame_ok sp ge L' B H m (length fl) f e le E) by (eapply frame_keeps with (L := L); eauto).
   assert (FS': Frames.frames sp ge L' B H m (call_cont k) fl) by (eapply frames_keep with (L := L); eauto).
   assert (RET: forall v oh al1 m', Mem.free_list m (blocks_of_env ge e) = Some m' ->
@@ -1208,7 +1208,7 @@ Hypothesis CK: check cl sp p = true.
 Hypothesis HN: honest sp p.
 
 Lemma observed_safe: forall ms B, observed sp p ms B ->
-  good max_iterations sp cl ms /\ safe sp (globalenv p) nothing_kept B ms.
+  good max_iterations sp cl p ms /\ safe sp (globalenv p) nothing_kept B ms.
 Proof.
   unfold check in CK. apply andb_true_iff in CK. destruct CK as [CL CM].
   induction 1.
@@ -1232,7 +1232,7 @@ Proof.
     * constructor.
     * constructor; [intros; discriminate | intros * []].
 - destruct IHobserved as [G SF].
-  assert (G': good max_iterations sp cl ms') by (eapply good_step; eauto).
+  assert (G': good max_iterations sp cl p ms') by (eapply good_step; eauto).
   split; auto. eapply safe_step; eauto.
 Qed.
 
@@ -1291,14 +1291,14 @@ Theorem live_not_released: forall f s k e le m E fl al rs L B f' s' k' e' le' m'
 Proof.
   intros * O LT X LV x kd q PE.
   set (Keep := fun b0 r0 x0 k0 q0 => B b0 = Some r0 /\ Mem.perm m b0 x0 k0 q0).
-  assert (Y: good max_iterations sp cl ms' /\ safe sp (globalenv p) Keep B' ms').
+  assert (Y: good max_iterations sp cl p ms' /\ safe sp (globalenv p) Keep B' ms').
   { clear LV. induction LT.
     - destruct (observed_safe _ _ O) as [G SF]. split; auto. unfold ms in *. inv SF.
       match goal with Z: held _ _ _ _ |- _ => destruct Z as [K1 _] end.
       eapply safe_body with (H := H); eauto. constructor; auto.
       intros b0 r0 x0 k0 q0 [Z1 Z2]. split; auto. eapply Mem.perm_valid_block; eauto.
     - destruct IHLT as [G SF].
-      assert (G': good max_iterations sp cl ms2).
+      assert (G': good max_iterations sp cl p ms2).
       { eapply good_step; eauto. unfold check in CK. apply andb_true_iff in CK. apply CK. }
       split; auto. eapply safe_step; eauto. }
   destruct Y as [_ SF]. unfold ms' in SF. inv SF.

@@ -135,6 +135,9 @@ let reason names err = match err.why with
        | Some (Scall (_, Evar (f, Tfunction _), _)) ->
            Printf.sprintf "`%s` has no signature" (ident names f)
        | _ -> "a call through a pointer has no signature")
+  | MayCall f ->
+      Printf.sprintf "a call through a pointer could reach `%s`, which has the same type and no claim"
+        (ident names f)
   | Unsupported ->
       (match err.at_stmt with
        | Some (Sswitch _) -> "`switch` is not supported"

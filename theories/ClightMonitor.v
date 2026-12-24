@@ -43,6 +43,11 @@ Record fsig : Type := mk_fsig_out {
 Definition mk_fsig (params: list pmode) (res: rmode) : fsig :=
   mk_fsig_out params res None.
 
+Definition fsig_eq (x y: fsig) : {x = y} + {x <> y}.
+Proof.
+  repeat decide equality.
+Defined.
+
 (** Functions with a signature are _primitives_: the signature is trusted and
   their bodies are not examined. All other functions are followed step by step. *)
 

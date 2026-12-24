@@ -590,7 +590,9 @@ Proof.
       repeat match goal with Y: _ = true |- _ => rewrite Y; clear Y end. auto.
     - split_checks. eexists; split; [ | reflexivity].
       match goal with Y: single _ _ = true |- _ => rewrite Y end. auto.
-    - destruct (callee (trusted J) (local_env J) e0); [ | destruct (callee (claims J) _ _)];
+    - destruct (callee (trusted J) (local_env J) e0);
+        [ | destruct (callee (claims J) _ _);
+            [ | destruct (through e0); [ | discriminate]; destruct (by_pointer J _)]];
       try discriminate; split_checks; (eexists; split; [ | reflexivity]);
       match goal with Y: forallb (single _) _ = true |- _ => rewrite Y end; auto.
     - destruct o; [ | exists Pass; auto]. split_checks. eexists; split; [ | reflexivity].
@@ -651,8 +653,8 @@ Proof.
 - destruct o; auto. split_checks. eapply sure_unique; eauto.
 Qed.
 
-Lemma good_tight: forall n sp cl f s k e le m E fl al rs L,
-  good n sp cl (State f s k e le m, mk_ghost (Followed E) fl al rs, L) ->
+Lemma good_tight: forall n sp cl p f s k e le m E fl al rs L,
+  good n sp cl p (State f s k e le m, mk_ghost (Followed E) fl al rs, L) ->
   tight sp (hidden_of sp f) e E s.
 Proof.
   intros * G. inv G.

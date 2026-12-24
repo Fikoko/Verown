@@ -831,7 +831,7 @@ rejected  returns_other
           what is returned does not fit the claim
           at: return q;
 rejected  through_pointer
-          a call through a pointer has no signature
+          a call through a pointer could reach `passes_as_untracked`, which has the same type and no claim
           at: t'1 = f();
 rejected  uses_switch
           `switch` is not supported
@@ -1408,6 +1408,175 @@ Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
 Proved to release, return or store the resource as their signatures say: free.
 Not examined: 22 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry ok_apply tests/cli/pointers.v signatures/libc.sig
+guessed   3 claims
+          claim apply(borrow f, untracked x)
+          claim next(untracked x)
+          claim twice(untracked x)
+ok        ok_apply (entry point)
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 20 functions without a signature: ask, bad_ask_after_free, bad_different, bad_discard_global, bad_discard_twice, bad_forgotten, bad_free_by_pointer, bad_use_after_discard, discard, finish, is_big, look, main, make, never, ok_borrow, ok_never, ok_table, use_twice, value.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_apply returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_apply returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_never tests/cli/pointers.v signatures/libc.sig
+guessed   1 claim
+          claim never(borrow f)
+ok        ok_never (entry point)
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 22 functions without a signature: apply, ask, bad_ask_after_free, bad_different, bad_discard_global, bad_discard_twice, bad_forgotten, bad_free_by_pointer, bad_use_after_discard, discard, finish, is_big, look, main, make, next, ok_apply, ok_borrow, ok_table, twice, use_twice, value.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_never returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_never returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_borrow tests/cli/pointers.v signatures/libc.sig
+guessed   3 claims
+          claim ask(borrow n, borrow f)
+          claim is_big(borrow n)
+          claim value(borrow n)
+ok        ok_borrow (entry point)
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 20 functions without a signature: apply, bad_ask_after_free, bad_different, bad_discard_global, bad_discard_twice, bad_forgotten, bad_free_by_pointer, bad_use_after_discard, discard, finish, look, main, make, never, next, ok_apply, ok_never, ok_table, twice, use_twice.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_borrow returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_borrow returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry bad_ask_after_free tests/cli/pointers.v signatures/libc.sig
+guessed   3 claims
+          claim ask(borrow n, borrow f)
+          claim is_big(borrow n)
+          claim value(borrow n)
+rejected  bad_ask_after_free (entry point)
+          `n` is used after it was released or given away
+          at: t'2 = ask(n, value);
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 20 functions without a signature: apply, bad_different, bad_discard_global, bad_discard_twice, bad_forgotten, bad_free_by_pointer, bad_use_after_discard, discard, finish, look, main, make, never, next, ok_apply, ok_borrow, ok_never, ok_table, twice, use_twice.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry ok_table tests/cli/pointers.v signatures/libc.sig
+guessed   2 claims
+          claim discard(drop n)
+          claim make(untracked value__1) -> owned
+ok        ok_table (entry point)
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 21 functions without a signature: apply, ask, bad_ask_after_free, bad_different, bad_discard_global, bad_discard_twice, bad_forgotten, bad_free_by_pointer, bad_use_after_discard, finish, is_big, look, main, never, next, ok_apply, ok_borrow, ok_never, twice, use_twice, value.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_table returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --verbose --entry bad_discard_twice tests/cli/pointers.v signatures/libc.sig
+guessed   2 claims
+          claim discard(drop n)
+          claim make(untracked value__1) -> owned
+rejected  bad_discard_twice (entry point)
+          `n` is released or given away a second time
+          at: ops__1.discard(n);
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 21 functions without a signature: apply, ask, bad_ask_after_free, bad_different, bad_discard_global, bad_forgotten, bad_free_by_pointer, bad_use_after_discard, finish, is_big, look, main, never, next, ok_apply, ok_borrow, ok_never, ok_table, twice, use_twice, value.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_use_after_discard tests/cli/pointers.v signatures/libc.sig
+guessed   2 claims
+          claim discard(drop n)
+          claim make(untracked value__1) -> owned
+rejected  bad_use_after_discard (entry point)
+          `n` is used after it was released or given away
+          at: return n->value;
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 21 functions without a signature: apply, ask, bad_ask_after_free, bad_different, bad_discard_global, bad_discard_twice, bad_forgotten, bad_free_by_pointer, finish, is_big, look, main, never, next, ok_apply, ok_borrow, ok_never, ok_table, twice, use_twice, value.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_forgotten tests/cli/pointers.v signatures/libc.sig
+guessed   1 claim
+          claim make(untracked value__1) -> owned
+ok        bad_forgotten (entry point)
+leak      bad_forgotten (entry point)
+          the resource from `ops__1.make(1)` may never be released
+          at: return n == 0;
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 22 functions without a signature: apply, ask, bad_ask_after_free, bad_different, bad_discard_global, bad_discard_twice, bad_free_by_pointer, bad_use_after_discard, discard, finish, is_big, look, main, never, next, ok_apply, ok_borrow, ok_never, ok_table, twice, use_twice, value.
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --verbose --entry bad_discard_global tests/cli/pointers.v signatures/libc.sig
+guessed   1 claim
+          claim discard(drop n)
+rejected  bad_discard_global (entry point)
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: ops__1.discard(global);
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 22 functions without a signature: apply, ask, bad_ask_after_free, bad_different, bad_discard_twice, bad_forgotten, bad_free_by_pointer, bad_use_after_discard, finish, is_big, look, main, make, never, next, ok_apply, ok_borrow, ok_never, ok_table, twice, use_twice, value.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_different tests/cli/pointers.v signatures/libc.sig
+no claim  use_twice
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: t'1 = f(n, 1);
+guessed   3 claims
+          claim finish(drop n, untracked how)
+          claim look(borrow n, untracked how)
+          claim make(untracked value__1) -> owned
+rejected  bad_different (entry point)
+          `use_twice` has no signature
+          at: t'2 = use_twice(n, look);
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 20 functions without a signature: apply, ask, bad_ask_after_free, bad_discard_global, bad_discard_twice, bad_forgotten, bad_free_by_pointer, bad_use_after_discard, discard, is_big, main, never, next, ok_apply, ok_borrow, ok_never, ok_table, twice, use_twice, value.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_free_by_pointer tests/cli/pointers.v signatures/libc.sig
+guessed   0 claims
+rejected  bad_free_by_pointer (entry point)
+          a call through a pointer could reach `free`, which has the same type and no claim
+          at: f(p);
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 23 functions without a signature: apply, ask, bad_ask_after_free, bad_different, bad_discard_global, bad_discard_twice, bad_forgotten, bad_use_after_discard, discard, finish, is_big, look, main, make, never, next, ok_apply, ok_borrow, ok_never, ok_table, twice, use_twice, value.
 Rejected.
 exit 1
 

@@ -58,8 +58,8 @@ Two choices made in the Rocq definition:
 through another pointer and loaded back is no longer tracked, so its misuse is not
 seen (`escape_through_memory` in `Examples.v`). The same holds for global variables
 and for calls to a primitive through a function pointer. Theorem A is therefore about
-tracked pointers only. The checker rejects code that would create untracked copies, and
-the next section says what is proved about that.
+tracked pointers only. The checker rejects code that would create untracked copies, and calls
+through a pointer that could reach a primitive. The next section says what is proved about that.
 
 ### Nothing escapes
 
@@ -420,8 +420,12 @@ structures, `realloc`, arenas and pools, and separate compilation.
   The checker should still require sound handling of that branch.
 - **Only `malloc` and `free` are built in.** `realloc`, `calloc` and other external
   functions have unspecified semantics, so each needs an assumption.
-- **`owned_T_drop` calls through a function pointer.** The checker must know the
-  target; milestone 1 can require a named function.
+- **`owned_T_drop` calls through a function pointer.** In a trusted function this is fine, see
+  [Trusted bodies](#trusted-bodies). In a checked one, a call through a pointer may reach every
+  function of the program with that type, because CompCert gives no meaning to a call with another
+  type. All of them need claims, and the rest of the caller must be right for each claim
+  (`pointed` and `reached` in [`Checker.v`](../theories/Checker.v)). So a pointer of type
+  `void (*)(void *)` cannot be called there: `free` has this type, and is only trusted.
 - **C to Clight is not covered.** The theorem is about the Clight program the
   checker is given. Preprocessing and parsing remain trusted.
 

@@ -7,7 +7,7 @@ proved correct, in the [Rocq](https://rocq-prover.org/) proof assistant.
 
 > **Status: early research.** There is a first checker, proved sound in Rocq, and a
 > [command-line tool](docs/command-line.md) made from it. But it handles only a small part of C: functions,
-> loops included, that keep tracked pointers in local variables. It accepts 13 of the 58 test programs of
+> loops included, that keep tracked pointers in local variables. It accepts 23 of the 58 test programs of
 > Canon-C that it was [tried on](docs/canon-c.md), and says why it rejects the others.
 
 ## The problem
@@ -94,7 +94,8 @@ not carry over to compiled code.
 - [x] Proof for whole programs, with no signature trusted, that `free` has taken back everything that `malloc` returned
 - [x] Claims found by the tool, instead of written by hand
 - [x] [A first run on real code](docs/canon-c.md): the tests of Canon-C
-- [ ] Calls through function pointers
+- [x] Calls through function pointers
+- [ ] Memory that is owned through a field of a structure
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs

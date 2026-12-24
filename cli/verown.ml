@@ -133,6 +133,7 @@ let () =
     | ReturnsStructure -> reject "claims about functions that return a structure are not supported"
     | WrongCount -> reject "the claim has another number of parameters"
     | IllFormed -> reject "the claimed result does not fit the claimed parameters"
+    | SameName -> reject "two functions or variables of the program have the same name"
     | WrongType -> reject "the entry point must be `int f(void)`: CompCert gives no meaning to others"
     | Rejected err ->
         reject (Show.reason file.names err);
@@ -155,6 +156,7 @@ let () =
     (* Functions that fail only because of one that they call are not worth a message. *)
     let (indirect, direct) = List.partition (function
         | (_, Guess.Because { why = NoSignature; at_stmt = Some (Scall (_, Evar (f, _), _)); _ }) -> failed f
+        | (_, Guess.Because { why = MayCall f; _ }) -> failed f
         | _ -> false) unguessed in
     direct |> List.map (fun (id, e) -> (name id, e)) |> List.sort compare
     |> List.iter (fun (x, e) ->

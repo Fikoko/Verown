@@ -21,7 +21,7 @@ Extraction "core.ml"
   (* the tool *)
   report judge_claims all_good accepted program_of assumptions explain careless_in explain_inside
   find_leaks leak_free promising keepers delivery passed_in
-  all_freed other_sources judge_claim is_good leaks_of_claim mk_fsig
+  all_freed other_sources judge_claim is_good leaks_of_claim mk_fsig through
   (* constants *)
   Int.repr Int.signed Int64.repr Int64.signed Ptrofs.repr Ptrofs.signed
   Float.of_bits Float.to_bits Float32.of_bits Float32.to_bits

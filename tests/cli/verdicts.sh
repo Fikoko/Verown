@@ -43,6 +43,12 @@ for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/re
   run --guess --verbose --entry $f tests/cli/reads.v $std
 done
 run --guess tests/cli/reasons.v signatures/libc.sig
+
+# Calls through function pointers.
+for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/pointers.c); do
+  run --guess --verbose --entry $f tests/cli/pointers.v signatures/libc.sig
+done
+
 run --guess --functions-only --verbose tests/cli/unfreed.v signatures/libc.sig tests/cli/unfreed.sig
 
 # Canon-C's owned strings, also with guessed claims.
