@@ -264,6 +264,7 @@ Lemma path_value: forall a loc ofs, access_mode (typeof a) = By_copy \/ access_m
   exists bf, eval_lvalue ge e le m a loc ofs bf.
 Proof.
   intros a loc ofs AM EV r d ex P. inv EV; try discriminate P.
+  2: match goal with X: fits_type _ _ |- _ => destruct X as (c & Y & _) end; destruct AM; simpl in *; congruence.
   match goal with X: deref_loc _ _ _ _ _ _ |- _ => inv X end;
   try (destruct AM; congruence); eauto.
   match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end.

@@ -13,7 +13,10 @@
   So the answer of an addition, a subtraction, [&], [|] or [^] can also be a pointer to the block that an operand
   points to, at any offset. It never is a pointer to another block.
 
-  All other steps are CompCert's own. [loose_step] replaces the operations that have no
+  There is one more kind of expression with a value here: [outside], for what is read from a [volatile] variable. It only
+  occurs in programs that [Volatile] has rewritten.
+
+  All other steps are CompCert's own. [loose_step] replaces the expressions that have no
   meaning by constants, or by an operand that is moved to another offset, and then takes a step of [Clight.step2]. The runs of CompCert's
   semantics are among these runs: [step2_loose].
 
@@ -72,6 +75,28 @@ Definition constant (v: val) (ty: type) : option expr :=
   | _ => None
   end.
 
+(** ** Values from outside
+
+  A [volatile] variable can be changed by something outside the program, so reading it gives any number, or the
+  address of a global variable, that fits its type. [Volatile] rewrites the program so that all these reads are
+  explicit. For the value it writes an expression that has no meaning in CompCert's semantics: a load from [0]. *)
+
+Definition outside (ty0 ty: type) : expr := Ederef (Econst_long Int64.zero ty0) ty.
+
+Definition fits_type (ty: type) (v: val) : Prop :=
+  exists chunk, access_mode ty = By_value chunk /\ Val.load_result chunk v = v.
+
+Definition literal (v: val) (ty: type) : option expr :=
+  match v with
+  | Vint n => Some (Econst_int n ty)
+  | Vlong n => Some (Econst_long n ty)
+  | Vfloat x => Some (Econst_float x ty)
+  | Vsingle x => Some (Econst_single x ty)
+  | _ => None
+  end.
+
+Definition address_of (id: ident) : expr := Eaddrof (Evar id chars) (Tpointer chars noattr).
+
 (** ** Replacing them *)
 
 Section READS.
@@ -94,6 +119,9 @@ Inductive reads : expr -> expr -> Prop :=
       sem_binary_operation ge op v1 (typeof a1) v2 (typeof a2) m = None ->
       In a (sources op (typeof a1) (typeof a2) a1' a2') ->
       reads (Ebinop op a1 a2 ty) (shifted a n ty)
+  | reads_number: forall ty0 ty v c, fits_type ty v -> literal v ty = Some c -> reads (outside ty0 ty) c
+  | reads_address: forall ty0 ty id n, access_mode ty = By_value Mptr -> e!id = None ->
+      reads (outside ty0 ty) (shifted (address_of id) n ty)
   | reads_binop: forall op a1 a2 ty a1' a2',
       reads a1 a1' -> reads a2 a2' -> reads (Ebinop op a1 a2 ty) (Ebinop op a1' a2' ty)
   | reads_unop: forall op a ty a', reads a a' -> reads (Eunop op a ty) (Eunop op a' ty)
@@ -170,6 +198,8 @@ Inductive eval_expr : expr -> val -> Prop :=
   | value_answer: forall op a1 a2 ty v1 v2 v, eval_expr a1 v1 -> eval_expr a2 v2 ->
       sem_binary_operation ge op v1 (typeof a1) v2 (typeof a2) m = None ->
       any_answer op (typeof a1) (typeof a2) v1 v2 v -> eval_expr (Ebinop op a1 a2 ty) v
+  | value_outside: forall ty0 ty v, fits_type ty v ->
+      (forall b o, v = Vptr b o -> exists id, Genv.find_symbol ge id = Some b) -> v <> Vundef -> eval_expr (Ederef (Econst_long Int64.zero ty0) ty) v
 
 with eval_lvalue : expr -> block -> ptrofs -> bitfield -> Prop :=
   | place_local: forall id l ty, e!id = Some (l, ty) ->
@@ -224,8 +254,10 @@ Qed.
 
 Lemma reads_type: forall a a', reads ge e le m a a' -> typeof a' = typeof a.
 Proof.
-  intros * R. inv R; auto. unfold constant in *. destruct v; try discriminate;
+  intros * R. inv R; auto.
+- unfold constant in *. destruct v; try discriminate;
   match goal with X: Some _ = Some _ |- _ => inv X end; auto.
+- destruct v; try discriminate; match goal with X: literal _ _ = _ |- _ => inv X end; auto.
 Qed.
 
 Lemma shifted_eval: forall a n ty w, Clight.eval_expr ge e le m (shifted a n ty) w ->
@@ -303,6 +335,16 @@ Proof.
     [destruct (classify_add _ _) | destruct (classify_sub _ _) | .. ]; simpl in Y;
     intuition (subst; simpl; auto). }
   unfold sources in Y |- *. destruct op; try contradiction; right; exists b, o, o'; auto.
+- (* a number from outside *)
+  split; [intros w X | intros * X]; (destruct v; inv H0; inv X;
+    try (match goal with Z: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end));
+  (eapply value_outside; [assumption | intros; discriminate | discriminate]).
+- (* an address *)
+  split; [ | intros * X; inv X]. intros w X. apply shifted_eval in X. destruct X as (b & o & o' & X & ->).
+  eapply value_outside; [exists Mptr; split; auto | | discriminate].
+  intros b1 o1 Y. inv Y. unfold address_of in X.
+  inv X; [ | match goal with Z: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end].
+  match goal with Z: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end; [congruence | eauto].
 - pose proof (reads_type _ _ H). pose proof (reads_type _ _ H0).
   destruct IHreads1 as [V1 _], IHreads2 as [V2 _].
   split; intros * X; inv X; [ | match goal with Z: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end].

@@ -4322,6 +4322,85 @@ The functions fit their claims. This says nothing about a program that uses them
 Leaks: 4 of the functions above may leak.
 exit 0
 
+$ verown tests/cli/volatiles.v signatures/libc.sig signatures/builtins.sig tests/cli/volatiles.sig
+ok        first_bit
+ok        loudest
+ok        send
+ok        wait_for_stop
+ok        wipe
+ok        wipe_then_free
+ok        main (entry point)
+
+Trusted signatures: free, malloc, and 23 compiler builtins (--verbose lists them).
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: 23 compiler builtins (--verbose lists them).
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 8 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when main returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when main returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --functions-only --guess --verbose tests/cli/volatiles.v signatures/libc.sig signatures/builtins.sig signatures/stdarg.sig
+no claim  free_shared
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(p);
+no claim  free_when_stopped
+          `p` is released or given away a second time
+          at: free(p);
+no claim  read_after_free
+          `p` is used after it was released or given away
+          at: t'2 = *p;
+no claim  share
+          a tracked pointer is stored outside a local variable
+          at: shared = p;
+no claim  twice
+          `va_copy` and `__builtin_memcpy_aligned` are not supported
+          at: <builtin>(b, a);
+no claim  use_keep
+          a tracked pointer is passed as an `untracked` argument, or a signature asks for something impossible
+          at: keep(p);
+no claim  wipe_after_free
+          `p` or `q` is used after it was released or given away
+          at: *q = 0;
+guessed   8 claims
+          claim first_bit(untracked x)
+          claim keep(untracked p)
+          claim loudest(untracked x)
+          claim main()
+          claim send(borrow port__1, borrow data, untracked n)
+          claim wait_for_stop()
+          claim wipe(borrow data, untracked n)
+          claim wipe_then_free()
+
+Trusted signatures: __builtin_bswap, __builtin_bswap16, __builtin_bswap32, __builtin_bswap64, __builtin_clz, __builtin_clzl, __builtin_clzll, __builtin_ctz, __builtin_ctzl, __builtin_ctzll, __builtin_expect, __builtin_fabs, __builtin_fabsf, __builtin_fmadd, __builtin_fmax, __builtin_fmin, __builtin_fmsub, __builtin_fnmadd, __builtin_fnmsub, __builtin_fsqrt, __builtin_membar, __builtin_sqrt, __builtin_unreachable, __builtin_va_start, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_bswap, __builtin_bswap16, __builtin_bswap32, __builtin_bswap64, __builtin_clz, __builtin_clzl, __builtin_clzll, __builtin_ctz, __builtin_ctzl, __builtin_ctzll, __builtin_expect, __builtin_fabs, __builtin_fabsf, __builtin_fmadd, __builtin_fmax, __builtin_fmin, __builtin_fmsub, __builtin_fnmadd, __builtin_fnmsub, __builtin_fsqrt, __builtin_membar, __builtin_sqrt, __builtin_unreachable, __builtin_va_start.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 7 functions without a signature: free_shared, free_when_stopped, read_after_free, share, twice, use_keep, wipe_after_free.
+The functions fit their claims. This says nothing about a program that uses them.
+No leaks: the functions release, give away or return what they own.
+exit 0
+
+$ verown --entry use_keep tests/cli/volatiles.v signatures/libc.sig signatures/builtins.sig tests/cli/volatiles-trust.sig
+ok        use_keep (entry point)
+
+Trusted signatures: free, keep, malloc, wipe, and 23 compiler builtins (--verbose lists them).
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, wipe.
+Assumed to keep no copies of pointers and release only what their signatures say: 23 compiler builtins (--verbose lists them).
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          keep, because of: shared = p;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: wipe.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          keep, not checked because of the failure above
+Assumed to leave only valid pointers behind: keep, and 23 compiler builtins (--verbose lists them).
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 12 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when use_keep returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when use_keep returns, free has taken back everything that malloc returned.
+exit 0
+
 $ verown 
 Usage: verown [options] PROGRAM.v SIGNATURES...
 

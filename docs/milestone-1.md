@@ -378,6 +378,36 @@ There is one limit. A trusted function with an `out` parameter must write all of
 `switch` does that, each way through it has to do so. If only some cases do, the function cannot be proved, unless
 all of the variable was written before the `switch`, or is after it. [`switches.c`](../tests/cli/switches.c) has examples.
 
+### Volatile variables
+
+CompCert turns each access to a `volatile` variable into a call of a builtin. The checks do not know these builtins. Instead,
+[`Volatile.v`](../theories/Volatile.v) rewrites the program before it is checked. With `?` for any value from outside:
+
+| In C | What is checked |
+|---|---|
+| `t = x;` | `if (?) t = x; else t = ?;` |
+| `x = v;` | `if (?) x = v;` |
+
+The two ways are the two things that CompCert's builtin can do. If the variable is declared `volatile`, something outside the
+program can change it: a read gives any number, or the address of a global variable that other files can see, and a write is not seen
+again. If it is ordinary memory that is accessed through a pointer to `volatile`, as when memory is wiped before its
+release, these are an ordinary read and write.
+
+`plain_covers` proves that every run of CompCert's semantics of the original program is a run of the rewritten one, through the same
+memory. So the theorems about the rewritten program hold for the original. If the original stops because it accesses
+memory that is not there, then the rewritten one can go up to this access, and the theorems say that it is not
+a released resource. `program_of_covers` says this for what the tool does with a file.
+
+- *Reads of a `volatile bool`* are assumed to give 0 or 1. The theorem covers a run up to the first one that does not. C gives
+  such a value no meaning either.
+- *A value from outside is never tracked.* A tracked pointer cannot be stored in a `volatile` global variable, and what is read
+  from any `volatile` variable cannot be released. So `int *volatile p = malloc(4); free(p);` is rejected, although it is right.
+- *Names.* The proof needs that no local variable in memory has the name of a global one that other files can see. `clightgen` gives
+  such variables other names. If a file has one anyway, reads of 64-bit `volatile` numbers and pointers are not rewritten there, and the function is rejected.
+
+The other builtins that are statements in Clight stay as they are, and are reasons to reject: `va_copy`, `__builtin_memcpy_aligned`, inline
+assembly, `__builtin_sel` and CompCert's annotations. All others are ordinary calls, and need signatures.
+
 ### Many paths
 
 A function with 40 `if`s, one after another, has 2<sup>40</sup> paths. So the checker does not follow each to the
@@ -456,7 +486,7 @@ What limits it:
 - The pointer must be in a variable, or at the start of a structure in a local variable. A new block that a
   function returns inside a structure is not followed, nor one that is stored on the heap.
 - After an assignment to a field of a structure, the check no longer knows what is in that structure.
-- `goto` and CompCert's builtins are not supported.
+- `goto`, and the builtins that are [not supported](#volatile-variables), are reasons not to accept.
 
 ### Functions
 

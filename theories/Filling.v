@@ -387,6 +387,7 @@ Proof.
         match goal with X: access_mode _ = _ |- _ => rewrite X in LD; discriminate end |
         match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end].
 - (* an answer *) subst v. apply (BIN op a1 a2 ty v1 v2 b o); [eapply value_answer; eauto | eauto | eauto | right; eauto | auto].
+- (* from outside *) destruct (H0 _ _ H2) as (id & G). eapply co_globals; eauto.
 - (* local variable *)
   cbn [Filling.old] in H0. apply orb_true_iff in H0. destruct H0 as [A | A].
   { eapply ADR; [ | exact A]; apply place_local; eauto. }

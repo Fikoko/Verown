@@ -1062,6 +1062,10 @@ Proof.
     destruct (contents_ok _ _ _ _ _ MO F LP); auto.
   + exfalso. match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end.
 - (* an answer *) subst. eapply BIN; eauto. right; eauto.
+- (* from outside *)
+  destruct (H0 _ _ H2) as (id & G). destruct (global_ok _ _ G) as (V & F). split; auto.
+  replace (class sg vars temps false (Ederef (Econst_long Int64.zero ty0) ty)) with Clean; auto.
+  simpl. unfold got. simpl. destruct (loads ty), (may_point ty); reflexivity.
 - (* local variable *)
   simpl. destruct (vars id) eqn:VX; [ | apply VARS in VX; congruence].
   split; [ | simpl; eauto]. eapply mo_vars; eauto.
@@ -2513,6 +2517,8 @@ Proof using GLOB.
     subst loc. split; auto. intros E. apply X. destruct a; simpl in *; auto; rewrite LD in E; exact E.
 - subst v. destruct (binary_ptr ge _ _ _ _ _ m _ _ (or_intror H4)) as [(o1 & ->) | (o2 & ->)]; simpl;
   [destruct (H0 _ _ eq_refl) | destruct (H2 _ _ eq_refl)]; split; auto; intros E; apply orb_false_iff in E; tauto.
+- destruct (H0 _ _ H2) as (id & G). pose proof (GLOB _ _ G) as V. split; [eapply nm_old; eauto | ].
+  intros _ X. apply (nm_new _ _ _ OK) in X. tauto.
 - assert (L: own_var e l) by (exists id, ty; auto). destruct (nm_env _ _ _ OK _ L). auto.
 - pose proof (GLOB _ _ H0) as V. split; [eapply nm_old; eauto | ]. intros _ X. apply (nm_new _ _ _ OK) in X. tauto.
 - destruct (H0 _ _ eq_refl). auto.

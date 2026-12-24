@@ -12,19 +12,19 @@ compilation and the ports to other systems were left out.
 
 | | |
 |---|---|
-| Programs accepted | 38 of 58 |
-| Functions for which a claim was found and checked | 3034 |
-| Functions for which none was found | 178, most of them because they call another one |
+| Programs accepted | 42 of 58 |
+| Functions for which a claim was found and checked | 3059 |
+| Functions for which none was found | 153, most of them because they call another one |
 
-**Accepted:** `any_all`, `array`, `bits`, `borrow`, `checked`, `compare`, `const_correctness`, `crc`, `deque`, `diag`,
-`error`, `file`, `filter`, `find`, `fold`, `hashmap_multi`, `header_combination`, `intern`, `lifetime`, `option`, `ownership`,
-`priority_queue`, `queue`, `range`, `result`, `reverse`, `search`, `sizes`, `slice`, `sort`, `stack`, `str`, `str_join`,
+**Accepted:** `any_all`, `arena`, `array`, `bits`, `borrow`, `checked`, `compare`, `const_correctness`, `crc`, `deque`, `diag`,
+`error`, `file`, `filter`, `find`, `fold`, `hashmap_multi`, `header_combination`, `intern`, `lifetime`, `memory`, `option`, `ownership`, `pool`,
+`priority_queue`, `queue`, `random`, `range`, `result`, `reverse`, `search`, `sizes`, `slice`, `sort`, `stack`, `str`, `str_join`,
 `str_split`, `str_view`, `types`, `unique` and `vec`.
 
 The first run accepted 13. [Calls through function pointers](command-line.md#function-pointers) made it 23, and
 [joining paths](milestone-1.md#many-paths) made it 34. With signatures for
 [structures that own memory](command-line.md#structures-that-own-memory) it was 35, and with
-[`switch`](milestone-1.md#switch) it is 38. The number of functions is smaller than in the first run, because those of three containers are now trusted, not checked.
+[`switch`](milestone-1.md#switch) it was 38. With [`volatile` variables](milestone-1.md#volatile-variables) it is 42. The number of functions is smaller than in the first run, because those of three containers are now trusted, not checked.
 
 Most of these own nothing: they work on memory that the caller provides. For them, the verdict says little. The
 ones that own something are more interesting.
@@ -102,13 +102,13 @@ The reasons for the functions that fail by themselves, not because of a function
 
 | Functions | Reason |
 |---|---|
-| 19 | A function without a body that has no signature, such as `setjmp` or `va_start` |
-| 16 | A compiler builtin, or a `volatile` access |
+| 21 | A function without a body that has no signature, such as `setjmp` or `va_start` |
+| 3 | `va_copy`: the same function, in three programs |
 | 2 | Releasing a pointer that was read from memory, such as `free(v->items)` |
 | 2 | Storing a tracked pointer on the heap or in a structure of the caller |
 | 3 | A call through a function pointer that could reach a function without a claim, such as a builtin |
 | 2 | Appending a container to itself |
-| 1 | `goto` |
+| 2 | `goto` |
 | 1 | Others |
 
 The rows about memory look small, but only because `vec`, `dynvec` and `dynstring` are trusted here. Without their

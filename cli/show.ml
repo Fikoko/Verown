@@ -33,6 +33,7 @@ let rec expr names a =
   | Econst_float _ | Econst_single _ -> "<float>"
   | Efield (Ederef (a, _), f, _) -> inner names a ^ "->" ^ x f
   | Efield (a, f, _) -> inner names a ^ "." ^ x f
+  | Ederef (Econst_long (Z0, _), _) -> "<any value>"
   | Ederef (Ebinop (Oadd, a, b, _), _) -> inner names a ^ "[" ^ e b ^ "]"
   | Ederef (a, _) -> "*" ^ inner names a
   | Eaddrof (a, _) -> "&" ^ inner names a
@@ -145,6 +146,11 @@ let reason names either err = match err.why with
   | Unsupported ->
       (match err.at_stmt with
        | Some (Sgoto _ | Slabel _) -> "`goto` and labels are not supported"
+       | Some (Sbuiltin (_, (EF_vload _ | EF_vstore _), _, _)) -> "this access to a `volatile` variable is not supported"
+       | Some (Sbuiltin (_, EF_inline_asm _, _, _)) -> "inline assembly is not supported"
+       | Some (Sbuiltin (_, EF_memcpy _, _, _)) ->
+           "`va_copy` and `__builtin_memcpy_aligned` are not supported"
+       | Some (Sbuiltin _) -> "this compiler builtin is not supported"
        | _ -> "this statement is not supported")
   | NoInvariant -> "no invariant was found for a loop"
   | StrayJump -> "`break` or `continue` where it is not supported"

@@ -113,6 +113,12 @@ for f in $(sed -n 's/^int \(\(ok\|bad\|leak\)_[a-z_]*\)(void).*/\1/p' tests/cli/
 done
 run --guess --verbose --functions-only $w
 
+# Volatile variables and compiler builtins.
+w="tests/cli/volatiles.v signatures/libc.sig signatures/builtins.sig"
+run $w tests/cli/volatiles.sig
+run --functions-only --guess --verbose $w signatures/stdarg.sig
+run --entry use_keep $w tests/cli/volatiles-trust.sig
+
 # Input that cannot be checked.
 t=build/bad-input; rm -rf $t; mkdir -p $t
 good=tests/cli/reasons.v

@@ -1090,6 +1090,7 @@ Proof.
       apply loadv_load in X; apply load_ptr in X; eapply w_memory in X; eauto; tauto end.
   + match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end.
 - apply (fun x => binary_ptr ge _ _ _ _ _ m _ _ (or_intror x)) in H5. destruct H5 as [(o1 & ->) | (o2 & ->)]; eauto.
+- destruct (H1 _ _ eq_refl) as (id & G). eapply w_globals; eauto.
 - eapply w_homes; eauto. eapply f_vars in H0; eauto. destruct H0; congruence.
 - eapply w_globals; eauto.
 Qed.

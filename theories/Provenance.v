@@ -580,6 +580,14 @@ Proof.
   simpl in L; first [discriminate L | contradiction L].
 Qed.
 
+Lemma fits_loads: forall ty v, fits_type ty v -> loads ty = true.
+Proof. intros ty v (c & A & _). unfold loads. rewrite A. auto. Qed.
+
+Lemma fits_points: forall ty b o, fits_type ty (Vptr b o) -> may_point ty = true.
+Proof.
+  intros ty b o (c & A & L). destruct ty; auto; exfalso; simpl in A; [destruct i, s | destruct f]; inv A; discriminate L.
+Qed.
+
 (** ** Expressions *)
 
 (** The l-values that are read when [a] is evaluated. *)
@@ -729,6 +737,11 @@ Proof.
   + match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end.
 - (* an answer *)
   eapply BIN; eauto. right. subst. eauto.
+- (* from outside *)
+  destruct (H0 _ _ H3) as (id & G). apply GLOBALS in G. split; [ | split].
+  + intros X. tauto.
+  + intros X. tauto.
+  + destruct H as (c & AM & _). simpl. unfold loads. rewrite AM. discriminate.
 - (* local variable *)
   split; [ | split].
   + intros X. apply VARS in H. tauto.

@@ -154,8 +154,8 @@ let () =
   (* Guessed claims are checked below like the others: nothing is taken for granted. *)
   let (sp, cl, given, guessed, unguessed) =
     if not o.guess then (sp, cl, [], [], [])
-    else if o.functions_only then Guess.guess sp cl p file.defs ~only_called:false defined
-    else Guess.guess sp cl p file.defs ~only_called:true [entry] in
+    else if o.functions_only then Guess.guess sp cl p p.prog_defs0 ~only_called:false defined
+    else Guess.guess sp cl p p.prog_defs0 ~only_called:true [entry] in
   let containers = List.map fst containers @ given in
   let not_given = List.filter (fun id -> not (List.mem id containers)) in
   let is_guessed id = List.exists (fun (i, _, _) -> i = id) guessed in
@@ -238,7 +238,16 @@ let () =
   let has_signature id = PTree.get id sp <> None || PTree.get id cl <> None in
   let skipped = List.filter (fun i ->
       not (has_signature i) && (o.functions_only || i <> entry)) defined in
-  let list l = String.concat ", " (List.sort compare l) in
+  (* clightgen declares all of CompCert's builtins in every program. *)
+  let list l =
+    let is_builtin = String.starts_with ~prefix:"__builtin_" in
+    let (builtins, l) = if o.verbose then ([], l) else List.partition is_builtin l in
+    let n = List.length builtins in
+    let (builtins, l) = if n > 3 then (["and " ^ string_of_int n ^ " compiler builtins (--verbose lists them)"], l)
+      else ([], builtins @ l) in
+    match List.sort compare l @ builtins with
+    | [_] when n > 3 -> string_of_int n ^ " compiler builtins (--verbose lists them)"
+    | l -> String.concat ", " l in
   (* Whether the trusted functions do what their signatures say. *)
   let print_bodies () =
     let what = "keep no copies of pointers and release only what their signatures say" in

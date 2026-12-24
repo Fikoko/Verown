@@ -186,11 +186,23 @@ it returns `NULL`. **This is false for `realloc(p, 0)`** in some C libraries, su
 [`signatures/libc.sig`](../signatures/libc.sig) has `malloc`, `calloc`, `realloc` and `free`,
 [`string.sig`](../signatures/string.sig) has `memcpy`, `strlen` and so on, and
 [`stdio.sig`](../signatures/stdio.sig) has files and `printf`, and [`stdarg.sig`](../signatures/stdarg.sig) has
-`va_start`. Nothing is trusted unless a file says so.
+`va_start`. [`builtins.sig`](../signatures/builtins.sig) has the compiler's builtins that only compute with numbers, such as
+`__builtin_clz` and `__builtin_fabs`. Nothing is trusted unless a file says so.
+
+`clightgen` declares all these builtins in every file, so the last file adds many trusted signatures. The tool only prints how many, unless
+it gets `--verbose`. Add the file only if the program uses them.
 
 For a function with a variable number of arguments, such as `printf`, the signature lists the
 fixed ones. A call may have more, but they must not be tracked pointers. So `printf("%s", s)` is
 rejected if `s` is tracked.
+
+### Volatile variables
+
+Accesses to `volatile` variables need no signature. The tool takes it that a read can give any number, and that a write can
+be lost: see [the design](milestone-1.md#volatile-variables). A `volatile` access to a released resource is reported like any other.
+
+These are not supported, and a reason to reject the function that uses them: `va_copy`, `__builtin_memcpy_aligned`, inline assembly,
+`__builtin_sel` and CompCert's annotations. A trusted function that uses them cannot be proved.
 
 ### Function pointers
 

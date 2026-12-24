@@ -156,6 +156,7 @@ Proof.
     match a with Evar _ _ | Ederef _ _ | Efield _ _ _ => True | _ => False end ->
     forall b o, v = Vptr b o -> False).
   { intros a v EV SM LV b o ->. inv EV; try contradiction.
+    2: { match goal with X: fits_type _ _ |- _ => apply fits_points in X end. simpl in SM. destruct ty; discriminate. }
     match goal with X: deref_loc _ _ _ _ _ _ |- _ => inv X end;
     try (match goal with X: access_mode _ = _ |- _ => destruct (typeof a) as [ | [] [] | | [] | | | | | ]; discriminate end).
     - match goal with X: Mem.loadv _ _ _ = _ |- _ => apply load_points with (ty := typeof a) in X; [ | assumption] end.

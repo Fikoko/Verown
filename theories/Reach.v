@@ -157,6 +157,8 @@ Proof.
 - intros b1 o1 ->. apply (fun x => binary_ptr ge _ _ _ _ _ m _ _ (or_intror x)) in H4. destruct H4 as [(o2 & ->) | (o2 & ->)].
   + destruct (H0 _ _ eq_refl) as (? & ? & A). split; auto. split; auto. intros Z. rewrite A; auto.
   + destruct (H2 _ _ eq_refl) as (? & ? & A). split; auto. split; auto. intros Z. rewrite A; auto. apply orb_true_r.
+- intros b1 o1 Z. destruct (H0 _ _ Z) as (id & G). destruct (w_globals W _ _ G) as (? & ? & ?).
+  split; auto. split; auto. congruence.
 - split; [ | intros ->; reflexivity]. intros b1 o1 Z. inv Z. eapply E; eauto.
 - split; [ | intros ->; reflexivity]. intros b1 o1 Z. inv Z. destruct (w_globals W _ _ H0) as (? & ? & ?).
   split; auto. split; auto. congruence.

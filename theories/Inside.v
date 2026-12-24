@@ -376,6 +376,8 @@ Proof.
   apply (summed_ptr (lasts sg vars temps l false a1) (lasts sg vars temps l false a2)
     (lasts sg vars temps l false a1 && lasts sg vars temps l false a2) false) in SB.
   destruct SB as [((o1 & ->) & [SB | SB]) | ((o2 & ->) & [SB | SB])]; rewrite SB in L; try (apply andb_true_iff in L; destruct L); eauto.
+- (* from outside *) exfalso. match goal with X: forall b o, v = Vptr b o -> _, Y: v = Vptr _ _ |- _ => destruct (X _ _ Y) as (id & G) end.
+  destruct (co_globals _ _ _ _ _ _ _ _ WC _ _ G) as (_ & NT & _). contradiction.
 - eauto.
 - eauto.
 - eauto.
@@ -479,6 +481,7 @@ Proof.
   apply or_intror with (A := sem_binary_operation ge op v1 (typeof a1) v2 (typeof a2) m = Some (Vptr b o)) in SB.
   apply (summed_ptr (live false a1) (live false a2) (live false a1 && live false a2) false) in SB.
   destruct SB as [((o1 & ->) & [SB | SB]) | ((o2 & ->) & [SB | SB])]; rewrite SB in L; try (apply andb_true_iff in L; destruct L); eauto.
+- (* from outside *) match goal with X: fits_type _ _ |- _ => rewrite (fits_loads _ _ X) in L; discriminate L end.
 - eauto.
 - eauto.
 - eauto.
