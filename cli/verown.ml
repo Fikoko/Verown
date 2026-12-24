@@ -111,7 +111,12 @@ let () =
           stop "%s: %s takes %d argument(s) in %s. A function that returns a structure has one \
                 more than in C, for the result: `out`, before the others" here e.name n program
       | _ -> ()) signatures;
-  let sp = spec trusted and cl = spec claimed in
+  let sp = spec trusted in
+  let containers = Containers.select sp (List.map (fun (_, id, (e : Signature_file.entry)) -> (id, e.signature)) claimed)
+      file.defs in
+  (* For the monitor, a function that gets a container is a primitive, but its claim has to be proved. *)
+  let sp = List.fold_left (fun t (id, sg) -> PTree.set id sg t) sp containers in
+  let cl = spec (List.filter (fun (_, id, _) -> not (List.mem_assoc id containers)) claimed) in
   let p = match program_of file.types file.defs file.public entry with
     | Some p -> p
     | None -> stop "%s: the structure definitions are not well formed" program in
@@ -147,10 +152,12 @@ let () =
   let defined = List.filter_map (fun (i, d) -> match d with
       | Gfun (Internal _) -> Some i | _ -> None) file.defs in
   (* Guessed claims are checked below like the others: nothing is taken for granted. *)
-  let (cl, guessed, unguessed) =
-    if not o.guess then (cl, [], [])
+  let (sp, cl, given, guessed, unguessed) =
+    if not o.guess then (sp, cl, [], [], [])
     else if o.functions_only then Guess.guess sp cl p file.defs ~only_called:false defined
     else Guess.guess sp cl p file.defs ~only_called:true [entry] in
+  let containers = List.map fst containers @ given in
+  let not_given = List.filter (fun id -> not (List.mem id containers)) in
   let is_guessed id = List.exists (fun (i, _, _) -> i = id) guessed in
   if o.guess then begin
     let failed id = List.mem_assoc id unguessed in
@@ -182,6 +189,8 @@ let () =
       let l = judge_claims sp cl p in (l, None, all_good l)
     else
       let r = report sp cl p in (r.on_claims, Some r.on_entry, accepted r) in
+  let on_containers = judge_containers sp cl p containers in
+  let all = all && all_proved on_containers in
   (* Leaks are only looked for in functions that are accepted. *)
   let found = find_leaks sp cl p in
   let leaking = ref 0 in
@@ -199,6 +208,31 @@ let () =
   |> List.iter (fun (x, v, l, guessed) ->
       if not (guessed && v = Good) then print_verdict x v;
       print_leak x v l);
+  on_containers |> List.map (fun (i, v) -> (name i, v, i)) |> List.sort (fun (x, _, _) (y, _, _) -> compare x y)
+  |> List.iter (fun (x, v, i) ->
+      let because = function Some s -> ", because of: " ^ Show.stmt file.names s | None -> "" in
+      let reject m = Printf.printf "rejected  %s\n          %s\n" x m in
+      match v with
+      | Proved ->
+          if not (is_guessed i) then Printf.printf "ok        %s\n" x;
+          print_leak x Good (leaks_of_container sp cl p i)
+      | NoBody -> print_verdict x NotDefined
+      | OtherCount -> print_verdict x WrongCount
+      | OwnFault e -> print_verdict x (Rejected e)
+      | KeepsCopy why ->
+          reject ("it could not be proved to keep no copies of pointers and release only what its claim says"
+                  ^ (match why with
+                      | Statement s -> because (Some s)
+                      | Unwritten -> ", because the variable that it writes to may keep an old pointer"
+                      | Unknown -> ""))
+      | UsesReleased s ->
+          reject ("it could not be proved to use only live memory that is given to it"
+                  ^ (if s <> None then because s
+                     else ", because its caller's variable may hold a pointer to released memory at the end"))
+      | LosesTrack s ->
+          reject ("it could not be proved to leave new memory only where its claim says" ^ because s)
+      | MayNotRelease ->
+          reject "it could not be proved to release, return or store what its claim says");
   main |> Option.iter (fun v ->
       let x = name entry ^ " (entry point)" in print_verdict x v; print_leak x v found.in_entry);
   let has_signature id = PTree.get id sp <> None || PTree.get id cl <> None in
@@ -208,8 +242,8 @@ let () =
   (* Whether the trusted functions do what their signatures say. *)
   let print_bodies () =
     let what = "keep no copies of pointers and release only what their signatures say" in
-    let updating = updating sp p in
-    let assumed = List.map fst (assumptions sp cl p) in
+    let updating = not_given (updating sp p) in
+    let assumed = not_given (List.map fst (assumptions sp cl p)) in
     let is_trusted id = PTree.get id sp <> None in
     let proved = List.filter_map (fun (_, id, _) ->
         if List.mem id assumed then None else Some (name id)) trusted in
@@ -232,7 +266,7 @@ let () =
     end;
     (* Whether they use memory correctly inside. *)
     let what = "access a resource only if it is given to them to use, and not after releasing it" in
-    let careless = careless_in sp cl p in
+    let careless = not_given (careless_in sp cl p) in
     let careful = List.filter_map (fun (_, id, _) ->
         if has_body id && not (List.mem id careless) then Some (name id) else None) trusted in
     if careful <> [] then
@@ -250,7 +284,7 @@ let () =
           Printf.printf "          %s%s\n" x why)
     end;
     if careful <> [] then begin
-      let unsettled = unsettled_in sp cl p in
+      let unsettled = not_given (unsettled_in sp cl p) in
       if unsettled <> [] then
         Printf.printf "Assumed to leave only valid pointers behind: %s.\n" (list (List.map name unsettled));
       let either = either_in sp cl p in
@@ -272,10 +306,10 @@ let () =
         Printf.printf "Assumed to %s: %s.\n" what (list (List.map name assumed))
     end;
     (* Whether the proofs above also follow what they leave in structures. *)
-    let filling = packing sp p in
+    let filling = not_given (packing sp p) in
     if filling <> [] then begin
       let what = "leave new memory only where their signatures say" in
-      let assumed_to = fill_assumptions sp cl p in
+      let assumed_to = not_given (fill_assumptions sp cl p) in
       let (followed, lost) = List.partition (followed_in sp cl p) filling in
       let proved = List.filter (fun id -> not (List.mem id assumed_to)) followed in
       if proved <> [] then
@@ -296,7 +330,7 @@ let () =
     end in
   (* Whether they do what they promise. Some only do if a function that they are given
      releases its argument: [good] and [bad] are those that they are given in this file. *)
-  let promised = delivery sp p |> List.map (fun (id, l) ->
+  let promised = delivery sp p |> List.filter (fun (id, _) -> not (List.mem id containers)) |> List.map (fun (id, l) ->
       let needs = List.sort_uniq compare (List.concat_map (function
           | (_, Some pr) -> pr.needs | (_, None) -> []) l) in
       let (good, bad) = List.partition snd (passed_in p id needs) in
@@ -347,7 +381,7 @@ let () =
    | false, _ -> print_endline "Rejected.");
   if all then begin
     let kept id = List.exists (fun ((i, _, _, _, _) as x) -> i = id && is_kept x) promised in
-    let promising = List.map name (List.filter (fun id -> not (kept id)) (promising sp p)) in
+    let promising = List.map name (List.filter (fun id -> not (kept id)) (not_given (promising sp p))) in
     let boxed = List.filter_map (fun (id, l, _, _, _) ->
         if List.exists (function (_, Some pr) -> pr.how = Boxed | _ -> false) l
         then Some (name id) else None) promised in

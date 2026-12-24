@@ -95,9 +95,6 @@ let parse_line line toks =
       let (result, out) = match List.filter is_out pl with
         | [] -> (result, None)
         | [(m, _, _)] ->
-            if kind = Claim then
-              fail line "claims about functions that write to a variable of their caller (`%s`) are \
-                         not supported" m;
             if m = "out" && result = RNone then
               fail line "`out` says where the result goes, but there is no result";
             if m <> "out" && result <> RNone then

@@ -339,12 +339,13 @@ Definition firm (K: know) : bool :=
   | Some n => match nth_error parms n with Some (Tpointer ty _) => full ce (sound K) ty | _ => false end
   | None => true end.
 
-(** What [a] gives access to can be used at any time. *)
+(** What [a] gives access to can be used now. The variable for the result can be given to another function that
+  updates it, as long as all pointers in it are valid: also after an earlier update. *)
 
 Definition lent_still (K: know) (a: expr) : bool :=
   access_ok Whole (gives a) && firm K &&
   match class sg vars temps false a with
-  | At j | Within j => untaken j
+  | At j | Within j => untaken j || is_out sg j
   | Mixed j => untaken j && alive K false a
   | _ => false end.
 
@@ -415,8 +416,10 @@ Definition calm (al: list expr) (sg': fsig) : bool :=
                     | Mixed _ | Top => false
                     | _ => true end) (combine (seq 0 (length al)) al).
 
-Definition releases_none (sg': fsig) : bool :=
-  forallb (fun m => match m with PDrop => false | _ => true end) (sig_params sg').
+(** It releases nothing, or only what is not tracked, such as memory that this function allocated. *)
+
+Definition releases_none (al: list expr) (sg': fsig) : bool :=
+  forallb (fun x => match fst x with PDrop => cle (gives (snd x)) Clean | _ => true end) (combine (sig_params sg') al).
 
 Definition not_set (optid: option ident) (x: ident) : bool :=
   match optid with Some y => negb (Pos.eqb x y) | None => true end.
@@ -497,7 +500,7 @@ Definition after_call (optid: option ident) (a: expr) (al: list expr) (l: list e
   let M := freed_all (rel K) al l in
   let N := notes_call optid a al l K in
   noted N (and_valid (lasting N)
-  (if forallb (fun x => releases_none (fst x)) l then
+  (if forallb (fun x => releases_none al (fst x)) l then
     mk_know M (filter (not_set optid) (valid K)) (if forallb (fun x => calm al (fst x)) l
          || (match sig_out sg with Some _ => true | None => false end && firm K && forallb (fun x => no_out (fst x)) l) then sound K else nil)
       (match spared K with Some x => if not_set optid x then Some x else None | None => None end) nil
@@ -654,9 +657,14 @@ Fixpoint flow (s: statement) (M: know) : option outcome :=
       match try M with
       | Some r => Some r
       | None => match try (mk_know InnerGone nil nil None (notes M)) with
-                | Some r => Some r
-                | None => match try (mk_know Gone (valid M) (sound M) None (notes M)) with
-                          | Some r => Some r | None => try (mk_know Gone nil nil None nil) end end
+      | Some r => Some r
+      | None => match try (mk_know InnerGone nil own_slots None (notes M)) with
+      | Some r => Some r
+      | None => match try (mk_know Gone (valid M) (sound M) None (notes M)) with
+      | Some r => Some r
+      | None => match try (mk_know Gone nil own_slots None (notes M)) with
+      | Some r => Some r
+      | None => try (mk_know Gone nil nil None nil) end end end end
       end
   | _ => None
   end.

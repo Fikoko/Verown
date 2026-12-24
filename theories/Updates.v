@@ -91,8 +91,17 @@ Definition upholds (ge: genv) (N: nat) (fd: fundef) (x: entry) (u: update) : Pro
 
 Record endings : Type := mk_endings { e_nrm: list know; e_brk: list know; e_cnt: list know }.
 
-Definition meet_all (l: list know) : list know :=
-  match l with nil => nil | s :: l => fold_left meet l s :: nil end.
+(** Two states that agree on where the resource is, or that it is gone. Merging others would lose this. *)
+
+Definition alike (a b: know) : bool :=
+  Bool.eqb (gone a) (gone b) && forallb (has_cell b) (cells a) && forallb (has_cell a) (cells b).
+
+Fixpoint gather (s: know) (l: list know) : list know :=
+  match l with
+  | nil => s :: nil
+  | s' :: l => if alike s s' then meet s' s :: l else s' :: gather s l end.
+
+Definition meet_all (l: list know) : list know := fold_right gather nil l.
 
 (** Without states that say more than another one, and not too many. *)
 
@@ -487,13 +496,25 @@ Proof.
   apply has_cell_in; auto.
 Qed.
 
+Lemma may_gather: forall s l le m, holds s le m \/ may l le m -> may (gather s l) le m.
+Proof.
+  intros s l le m. induction l as [ | s' l]; simpl; intros H.
+- destruct H as [H | (st & [] & _)]. exists s. split; [left; auto | auto].
+- destruct (alike s s').
+  + destruct H as [H | (st & [<- | I] & H)].
+    * eexists. split; [left; reflexivity | apply holds_meet_r; auto].
+    * eexists. split; [left; reflexivity | apply holds_meet_l; auto].
+    * exists st. split; [right; auto | auto].
+  + destruct H as [H | (st & [<- | I] & H)].
+    * destruct IHl as (st & I & H'); [left; auto | ]. exists st. split; [right; auto | auto].
+    * exists s'. split; [left; auto | auto].
+    * destruct IHl as (st' & I' & H'); [right; exists st; auto | ]. exists st'. split; [right; auto | auto].
+Qed.
+
 Lemma may_meet_all: forall l le m, may l le m -> may (meet_all l) le m.
 Proof.
-  intros l le m (st & I & H). destruct l as [ | s l]; [contradiction | ]. eexists. split; [left; reflexivity | ].
-  assert (KEEP: forall l s, holds s le m -> holds (fold_left meet l s) le m).
-  { clear. induction l; simpl; intros; auto. apply IHl. apply holds_meet_l; auto. }
-  destruct I as [-> | I]; auto. revert s I. induction l as [ | s1 l]; intros s I; [contradiction | ].
-  simpl. destruct I as [-> | I]; auto. apply KEEP. apply holds_meet_r; auto.
+  intros l le m (st & I & H). induction l as [ | s l]; [contradiction | ]. simpl. apply may_gather.
+  destruct I as [-> | I]; auto.
 Qed.
 
 Lemma may_tidy: forall l le m, may l le m -> may (tidy l) le m.

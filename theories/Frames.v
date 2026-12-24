@@ -776,9 +776,10 @@ Qed.
 
 Lemma exec_tight: forall J d q s K Kb Kc C Ea A E L e,
   exec J d q s K Kb Kc Ea A = Pass -> agree (local_env J) e -> stands_for C Ea A E L ->
-  tight (structures (by_pointer J)) (trusted J) (hidden J) e E s.
+  inner J = false -> tight (structures (by_pointer J)) (trusted J) (hidden J) e E s.
 Proof.
-  intros * CK AG (rh & rr & _ & X).
+  intros * CK AG (rh & rr & _ & X) IJ.
+  assert (PP: forall s, passes_place J Ea A s = false) by (intros; unfold passes_place; rewrite IJ; reflexivity).
   assert (CO: contained (structures (by_pointer J)) (trusted J) (local_env J) (hidden J) Ea A s = true
               /\ exists a, a = Pass /\ a = match s with
                  | Sset _ a | Sreturn (Some a) => guard (single Ea a) (mk_error Leaks None Ea A) Pass
@@ -786,7 +787,8 @@ Proof.
                                           (mk_error Leaks None Ea A) Pass
                  | Scall _ _ al => guard (forallb (single Ea) al) (mk_error Leaks None Ea A) Pass
                  | _ => Pass end).
-  { destruct s; simpl in CK; apply guard_pass in CK; destruct CK as [CO CK]; split; auto;
+  { destruct s; simpl in CK; apply guard_pass in CK; destruct CK as [CO CK];
+    try rewrite PP, orb_false_r in CO; split; auto;
     try (exists Pass; split; auto; fail).
     - split_checks. eexists; split; [ | reflexivity].
       repeat match goal with Y: _ = true |- _ => rewrite Y; clear Y end. auto.
@@ -866,7 +868,7 @@ Lemma good_tight: forall n sp cl p f s k e le m E fl al rs L,
   tight (prog_comp_env p) sp (hidden_of sp f) e E s.
 Proof.
   intros * G. inv G.
-- match goal with X: exec _ _ _ _ _ _ _ _ _ = Pass |- _ => eapply exec_tight in X; eauto end.
+- match goal with X: exec _ _ _ _ _ _ _ _ _ = Pass |- _ => eapply exec_tight in X; eauto; simpl; apply andb_false_r end.
 - repeat split; auto. intros id [].
 Qed.
 

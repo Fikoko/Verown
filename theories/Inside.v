@@ -914,6 +914,16 @@ Proof.
   apply mem_steadfast; auto. eapply untaken_safe; eauto.
 Qed.
 
+(** The same for the variable for the result. *)
+
+Lemma target_kept: forall j b1 o b, is_out sg j = true -> nth_error vargs j = Some (Vptr b1 o) ->
+  firm sg ps ge Q = true -> b1 = b \/ (private_here P e b1 /\ ptr_in m b1 b) -> T b -> kept m0 m b.
+Proof.
+  intros j b1 o b U N1 FM R TB. assert (TG: target sg vargs b1) by (exists j, o; split; auto; apply is_out_true; auto).
+  destruct R as [-> | [_ I]]; [ | eapply firm_ok; eauto].
+  exfalso. destruct (co_tracked _ _ _ _ _ _ _ _ WC _ TB) as [_ NP]. apply NP. eapply target_private; eauto.
+Qed.
+
 Lemma handed_fine: forall b, hands_ok sg ps vars temps ge Q al sg' = true ->
   lent (private_here P e) sg' args m b -> T b -> fine m b.
 Proof.
@@ -943,8 +953,8 @@ Proof.
     apply X.
   + destruct (arg_value _ _ _ _ N2 N3) as (F & v2 & ty2 & EV & CV).
     destruct (cl false aj) eqn:CJ; try discriminate; simpl in F.
-    * eapply borrowed_kept; eauto.
-    * destruct F as (o' & F). eapply borrowed_kept; eauto.
+    * apply orb_true_iff in A3. destruct A3; [eapply borrowed_kept | eapply target_kept]; eauto.
+    * destruct F as (o' & F). apply orb_true_iff in A3. destruct A3; [eapply borrowed_kept | eapply target_kept]; eauto.
     * apply andb_true_iff in A3. destruct A3 as [A3 A4].
       destruct F as [(o' & F) | (F1 & F2 & _)]; [eapply borrowed_kept; eauto | ].
       destruct R as [-> | [PR _]]; [ | unfold private_here in PR; tauto].
@@ -1252,12 +1262,15 @@ Proof.
   unfold after_call in *. cbn [noted notes] in LS. apply knows_noted. apply knows_and_valid.
   2: { intros x b o I X TB. apply mem_steadfast; auto. eapply LS; eauto. apply lasting_in; exact I. }
   clear LS.
-  destruct (forallb (fun x => releases_none (fst x)) l) eqn:RN.
+  destruct (forallb (fun x => releases_none sg vars temps al (fst x)) l) eqn:RN.
 - (* nothing is released *)
   rewrite forallb_forall in RN. specialize (RN _ IN). cbn [fst] in RN.
   assert (KE: forall b, T b -> kept m m1 b).
-  { intros b TB x k q PE. eapply rp_frees; eauto. intros (j & b1 & o & N1 & _).
-    unfold releases_none in RN. rewrite forallb_forall in RN. apply nth_error_In in N1. apply RN in N1. discriminate. }
+  { intros b TB x k q PE. eapply rp_frees; eauto. intros (j & b1 & o & N1 & N2 & R).
+    destruct (arg_expr _ _ _ N2) as (aj & N3). pose proof (gives_ok _ _ _ _ _ N2 N3 R TB) as A.
+    unfold releases_none in RN. rewrite forallb_forall in RN.
+    specialize (RN _ (in_combine_nth _ _ _ _ _ _ _ N1 N3)). cbn [fst snd] in RN.
+    assert (A': allows T P sg vargs m0 Clean b) by (eapply le_allows; eauto). exact (A' TB). }
   assert (OTHER: forall x, not_set optid x = true -> (set_opttemp optid v le)!x = le!x).
   { intros x NS. destruct optid as [y | ]; simpl in *; auto. apply negb_true_iff, Pos.eqb_neq in NS. apply PTree.gso; auto. }
   constructor; cbn [rel valid sound spared]; auto.
@@ -1419,6 +1432,10 @@ Proof.
   { inv FL. exact (TRY _ X2). }
   match type of FL with match ?a with _ => _ end = _ => destruct a eqn:X3 end.
   { inv FL. exact (TRY _ X3). }
+  match type of FL with match ?a with _ => _ end = _ => destruct a eqn:X4 end.
+  { inv FL. exact (TRY _ X4). }
+  match type of FL with match ?a with _ => _ end = _ => destruct a eqn:X5 end.
+  { inv FL. exact (TRY _ X5). }
   exact (TRY _ FL).
 Qed.
 

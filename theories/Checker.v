@@ -743,10 +743,50 @@ Record job : Type := mk_job {
   by_pointer : outlook;        (**r what a call through a pointer may reach *)
   local_env : env;
   hidden : ident -> bool;      (**r the variables that may hold tracked pointers *)
+  inner : bool;                (**r see [passes_place] *)
   strangers : marks;           (**r and those that may hold pointers of unknown origin *)
   pinned_res : option resource;
   on_return : option handle -> ledger -> answer
 }.
+
+(** *** The resources of a function that is given a container
+
+  A function such as [bool fill(vec *v, int n)] gets the address of a variable of its caller. What it does to that
+  variable is proved by looking at memory, in [Bodies] and [Inside]. But these proofs say nothing
+  about what the function allocates for itself. For that, the checker looks at the body as well, with [inner]: nothing
+  that comes from the parameters is tracked, and the function may pass such an address on, as in [push(v, i)]. *)
+
+Definition untracked_address (hid: ident -> bool) (E: penv) (al: list expr) (n: nat) : bool :=
+  match nth_error al n with
+  | Some a => match handle_of E a with None => none_hidden hid (addrs false a) | Some _ => false end
+  | None => false
+  end.
+
+(** For this call, the signature of the callee [a] says nothing about a variable for the result. *)
+
+Definition without_out (sp: spec) (a: expr) : spec :=
+  match a with
+  | Evar id _ => match sp!id with Some sg => PTree.set id (mk_fsig (sig_params sg) RNone) sp | None => sp end
+  | _ => sp
+  end.
+
+Definition passes_place (J: job) (E: penv) (L: ledger) (s: statement) : bool :=
+  inner J &&
+  match s with
+  | Scall _ a al =>
+      match callee (trusted J) (local_env J) a with
+      | Some sg =>
+          match sig_out sg with
+          | Some n => untracked_address (hidden J) E al n && fits_result sg
+                      && contained (structures (by_pointer J)) (without_out (trusted J) a) (local_env J) (hidden J) E L s
+          | None => false
+          end
+      | None => false
+      end
+  | _ => false
+  end.
+
+Arguments passes_place : simpl never.
 
 (** The reason why the conditions on an assignment or a call do not hold. *)
 
@@ -788,7 +828,7 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) :
   let e := local_env J in
   let ce := structures (by_pointer J) in
   let bad w := mk_error w (Some s) E L in
-  guard (contained (structures (by_pointer J)) (trusted J) e (hidden J) E L s) (bad (why_not_contained ce e E L s))
+  guard (contained (structures (by_pointer J)) (trusted J) e (hidden J) E L s || passes_place J E L s) (bad (why_not_contained ce e E L s))
   match s with
   | Sskip => K E L
   | Sset id a =>
@@ -809,9 +849,10 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) :
                     | None => true
                     | Some i => no_variable al i
                                 || match out_var e al i with Some _ => true | None => false end
+                                || inner J
                     end) (bad (why_not_call ce E sg al))
           (guard (typed_addresses E a al) (bad Leaks)
-          (guard (gives_known e (strangers J) E (sig_params sg) al) (bad UnknownPointer)
+          (guard (inner J || gives_known e (strangers J) E (sig_params sg) al) (bad UnknownPointer)
           (check_after (strict_effect E sg a al L) s E L
                        (fun res => K (set_opt optid (snd (deliver sg E e al res))
                                               (fst (deliver sg E e al res)))))))
@@ -822,7 +863,7 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) :
                  && Nat.eqb (length (sig_params sg)) (length al)
                  && forallb (plain ce E false) al && forallb (single E) al)
                 (bad (why_not_call ce E sg al))
-          (guard (gives_known e (strangers J) E (sig_params sg) al) (bad UnknownPointer)
+          (guard (inner J || gives_known e (strangers J) E (sig_params sg) al) (bad UnknownPointer)
           (check_after (claim_effect E sg a al L) s E L (fun res => K (set_opt optid res E))))
       | None =>
       match through a with
@@ -868,13 +909,15 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) :
 (** Check a function's body, given its parameters [lp] and what must hold on
   return. *)
 
-Definition check_body (n: nat) (sp cl: spec) (pt: outlook) (f: function) (pin: option resource)
+Definition check_body_in (inside: bool) (n: nat) (sp cl: spec) (pt: outlook) (f: function) (pin: option resource)
     (R: option handle -> ledger -> answer) (lp: list (option handle)) (A: ledger) : answer :=
   let e := locals (fn_vars f) empty_env in
-  exec (mk_job n sp cl pt e (hidden_in sp e (fn_body f))
+  exec (mk_job n sp cl pt e (hidden_in sp e (fn_body f)) inside
                (marks_of sp cl e (fn_body f) (param_marks (fn_params f) lp)) pin R) O true (fn_body f)
        (fun _ => R None) fail_cont fail_cont
        (bind_params (fn_params f) lp penv_empty) A.
+
+Definition check_body := check_body_in false.
 
 Definition passes (a: answer) : bool := match a with Pass => true | _ => false end.
 
@@ -895,6 +938,15 @@ Definition check_claim (n: nat) (sp cl: spec) (pt: outlook) (f: function) (sg: f
   && match strange_result sp cl f r lp with None => true | Some _ => false end
   && passes (check_body n sp cl pt f (pinned r lp) (returns r (pinned r lp)) lp
                         (snd (enter_params ml ledger_init))).
+
+(** Check what a function does with the resources that are not its caller's. It may only return
+  one if its signature says that the result is new. *)
+
+Definition own_result (sg: fsig) : rmode :=
+  match sig_result sg, sig_out sg with ROwned, None => ROwned | _, _ => RNone end.
+
+Definition check_own (n: nat) (sp cl: spec) (pt: outlook) (f: function) (sg: fsig) : answer :=
+  check_body_in true n sp cl pt f None (returns (own_result sg) None) (map (fun _ => None) (fn_params f)) ledger_init.
 
 (** No name is defined twice. *)
 
@@ -1005,6 +1057,12 @@ Proof. destruct k; simpl; intros; auto; contradiction. Qed.
 
 Section SOUNDNESS.
 
+(** The run starts with a call whose continuation is [Base]. [Inner] says that it may be that of a function
+  checked with [inner]. *)
+
+Variable Base: cont.
+Variable Inner: bool.
+
 Variable n: nat.
 Variables (sp cl: spec).
 Variable p: program.
@@ -1017,9 +1075,9 @@ Definition pin_of (C: context) : option resource := option_map fst (pin C).
 Definition hidden_of (f: function) : ident -> bool :=
   hidden_in sp (locals (fn_vars f) empty_env) (fn_body f).
 
-Definition job_of (f: function) (e0: env) (C: context) (R: option handle -> ledger -> answer)
+Definition job_of (i: bool) (f: function) (e0: env) (C: context) (R: option handle -> ledger -> answer)
                   (F: marks) : job :=
-  mk_job n sp cl (pointed cl p) e0 (hidden_of f) F (pin_of C) R.
+  mk_job n sp cl (pointed cl p) e0 (hidden_of f) (i && Inner) F (pin_of C) R.
 
 (** What the checker verified about a loop: from the invariant [I], the body is
   accepted, where [K] is what follows the loop. *)
@@ -1069,11 +1127,11 @@ Inductive follows (J: job) : cont -> check_cont -> check_cont -> check_cont -> P
 Inductive stack (L: ledger) :
     context -> (option handle -> ledger -> answer) -> cont -> list frame -> Prop :=
   | stack_main: forall R,
-      stack L no_context R Kstop nil
-  | stack_call: forall C R Fm fl optid f e0 e le k E Ea A2 rh rr K Kb Kc r la pn oc A3,
+      stack L no_context R Base nil
+  | stack_call: forall i C R Fm fl optid f e0 e le k E Ea A2 rh rr K Kb Kc r la pn oc A3,
       agree e0 e ->
       stack L C R (call_cont k) fl ->
-      follows (job_of f e0 C R Fm) k K Kb Kc ->
+      follows (job_of i f e0 C R Fm) k K Kb Kc ->
       rel C rh rr A2 L -> erel rh A2 Ea E ->
       Forall (fun oh => match oh with Some h => known A2 h | None => True end) la ->
       pin_means rh rr A2 la r pn ->
@@ -1086,10 +1144,10 @@ Inductive stack (L: ledger) :
   down to the call made by a function that is being followed. *)
 
 Inductive nested (L: ledger) : cont -> list frame -> Prop :=
-  | nested_first: forall optid f e0 e le k r E Ea A K Kb Kc C R Fm fl,
+  | nested_first: forall i optid f e0 e le k r E Ea A K Kb Kc C R Fm fl,
       agree e0 e ->
       stack L C R (call_cont k) fl ->
-      follows (job_of f e0 C R Fm) k K Kb Kc ->
+      follows (job_of i f e0 C R Fm) k K Kb Kc ->
       stands_for C Ea A (set_opt optid r E) L ->
       K Ea A = Pass ->
       nested L (Kcall optid f e le k) (Primitive r :: Followed E :: fl)
@@ -1100,35 +1158,35 @@ Inductive nested (L: ledger) : cont -> list frame -> Prop :=
 Definition cont_of (s: state) : cont :=
   match s with State _ _ k _ _ _ => k | Callstate _ _ k _ => k | Returnstate _ k _ => k end.
 
-Inductive good : mstate -> Prop :=
-  | good_body: forall f s k e0 e le m E al L Ea A d q K Kb Kc C R Fm fl,
+Inductive good_in : mstate -> Prop :=
+  | good_body: forall i f s k e0 e le m E al L Ea A d q K Kb Kc C R Fm fl,
       agree e0 e ->
       stack L C R (call_cont k) fl ->
-      follows (job_of f e0 C R Fm) k K Kb Kc ->
+      follows (job_of i f e0 C R Fm) k K Kb Kc ->
       stands_for C Ea A E L ->
-      exec (job_of f e0 C R Fm) d q s K Kb Kc Ea A = Pass ->
-      good (State f s k e le m, mk_ghost (Followed E) fl al None, L)
-  | good_loop: forall f s1 s2 k e0 e le m E al L d K Kb Kc I C R Fm fl,
+      exec (job_of i f e0 C R Fm) d q s K Kb Kc Ea A = Pass ->
+      good_in (State f s k e le m, mk_ghost (Followed E) fl al None, L)
+  | good_loop: forall i f s1 s2 k e0 e le m E al L d K Kb Kc I C R Fm fl,
       agree e0 e ->
       stack L C R (call_cont k) fl ->
-      follows (job_of f e0 C R Fm) k K Kb Kc ->
+      follows (job_of i f e0 C R Fm) k K Kb Kc ->
       stands_for C (fst I) (snd I) E L ->
-      loop_accepted (job_of f e0 C R Fm) d s1 s2 K I ->
-      good (State f (Sloop s1 s2) k e le m, mk_ghost (Followed E) fl al None, L)
-  | good_call: forall f vargs k m al L A C R fl lp rh rr,
+      loop_accepted (job_of i f e0 C R Fm) d s1 s2 K I ->
+      good_in (State f (Sloop s1 s2) k e le m, mk_ghost (Followed E) fl al None, L)
+  | good_call: forall i f vargs k m al L A C R fl lp rh rr,
       is_call_cont k ->
       stack L C R k fl ->
       rel C rh rr A L -> Forall2 (vrel rh A) lp al ->
-      check_body n sp cl (pointed cl p) f (pin_of C) R lp A = Pass ->
-      good (Callstate (Internal f) vargs k m, mk_ghost (Followed penv_empty) fl al None, L)
+      check_body_in (i && Inner) n sp cl (pointed cl p) f (pin_of C) R lp A = Pass ->
+      good_in (Callstate (Internal f) vargs k m, mk_ghost (Followed penv_empty) fl al None, L)
   | good_return: forall v k m E al res L A C R fl rh rr oa,
       stack L C R k fl ->
       rel C rh rr A L -> vrel rh A oa res ->
       R oa A = Pass ->
-      good (Returnstate v k m, mk_ghost (Followed E) fl al res, L)
+      good_in (Returnstate v k m, mk_ghost (Followed E) fl al res, L)
   | good_primitive: forall s r fl al res L,
       nested L (call_cont (cont_of s)) (Primitive r :: fl) ->
-      good (s, mk_ghost (Primitive r) fl al res, L).
+      good_in (s, mk_ghost (Primitive r) fl al res, L).
 
 (** What the current function does leaves its callers' states as they were. *)
 
@@ -1433,7 +1491,7 @@ Proof. induction 1; constructor; auto. destruct x; auto. apply H. Qed.
 (** ** In a good state, the next step is not a violation *)
 
 Lemma good_no_violation: forall s g L v,
-  good (s, g, L) -> ghost_step sp g s L <> Bad v.
+  good_in (s, g, L) -> ghost_step sp g s L <> Bad v.
 Proof.
   intros s g L v G. inv G;
     [ rewrite ghost_step_followed | rewrite ghost_step_followed; discriminate
@@ -1460,7 +1518,7 @@ Proof.
       destruct (pointed cl p t) as [sgs | ] eqn:PT; [ | discriminate].
       destruct (pointed_some _ _ PT) as (sg & I). split_checks.
       match goal with X: join (pin_of C) _ _ _ = Pass |- _ =>
-        change (pin_of C) with (pinned_res (job_of f e0 C R Fm)) in X;
+        change (pin_of C) with (pinned_res (job_of i f e0 C R Fm)) in X;
         apply join_pass in X; destruct X as (q' & K' & X & _) end.
       match goal with X: each _ _ = Pass |- _ => pose proof (each_pass _ _ _ X _ I) as Y end.
       simpl in Y. split_checks. eauto. }
@@ -1493,14 +1551,14 @@ Proof. induction k; simpl; auto. Qed.
 
 (** The call itself: the callee starts in a good state. *)
 
-Lemma good_claim_call: forall C R Fm fl optid f0 e0 e le k E Ea A L K Kb Kc a al sg f res A' vargs m,
-  agree e0 e -> stack L C R (call_cont k) fl -> follows (job_of f0 e0 C R Fm) k K Kb Kc ->
+Lemma good_claim_call: forall i C R Fm fl optid f0 e0 e le k E Ea A L K Kb Kc a al sg f res A' vargs m,
+  agree e0 e -> stack L C R (call_cont k) fl -> follows (job_of i f0 e0 C R Fm) k K Kb Kc ->
   stands_for C Ea A E L ->
   length (sig_params sg) = length al -> forallb (single Ea) al = true ->
   check_claim n sp cl (pointed cl p) f sg = true ->
   claim_effect Ea sg a al A = Ok (res, A') -> K (set_opt optid res Ea) A' = Pass ->
   forall x L', use_places E (uses false a ++ flat_map (uses false) al) L = Ok (x, L') ->
-  good (Callstate (Internal f) vargs (Kcall optid f0 e le k) m,
+  good_in (Callstate (Internal f) vargs (Kcall optid f0 e le k) m,
         mk_ghost (Followed penv_empty) (Followed E :: fl) (map (handle_of E) al) None, L').
 Proof.
   intros * AG ST F SF LEN SG CC EFF NEXT x L' U'.
@@ -1519,7 +1577,7 @@ Proof.
     as (rhk & rrk & RK & VK). fold lp in RK, VK.
   set (pn := pin_for (sig_result sg) lp (map (handle_of E) al) L') in *.
   assert (PN: option_map fst pn = pinned (sig_result sg) lp) by apply pin_for_pinned.
-  eapply good_call with (C := callee_context C rh rr A2 pn)
+  eapply good_call with (i := false) (C := callee_context C rh rr A2 pn)
     (R := returns (sig_result sg) (option_map fst pn)); eauto.
 - exact I.
 - eapply stack_call with (Ea := Ea) (la := map (handle_of Ea) al);
@@ -1530,10 +1588,10 @@ Proof.
 - unfold pin_of. simpl pin. rewrite PN. apply passes_pass; auto.
 Qed.
 
-Lemma good_step: forall ms t ms',
-  good ms -> mstep sp (globalenv p) ms t ms' -> good ms'.
+Lemma good_step_in: forall ms t ms',
+  good_in ms -> (forall v m, fst (fst ms) <> Returnstate v Base m) -> mstep sp (globalenv p) ms t ms' -> good_in ms'.
 Proof.
-  intros ms t ms' G S. inv S.
+  intros ms t ms' G NB S. inv S. simpl in NB.
   match goal with X: loose_step _ _ _ _ |- _ => rename X into ST end.
   match goal with X: ghost_step _ _ _ _ = _ |- _ => rename X into GS end.
   inv G; [ rewrite ghost_step_followed in GS | rewrite ghost_step_followed in GS
@@ -1579,7 +1637,7 @@ Proof.
         /\ check_claim n sp cl (pointed cl p) f1 sg = true
         /\ length (sig_params sg) = length al0 /\ forallb (single Ea) al0 = true
         /\ claim_effect Ea sg a al0 A = Ok (res, A')
-        /\ exists K', follows (job_of f e0 C R Fm) k K' Kb Kc /\ K' (set_opt optid res Ea) A' = Pass).
+        /\ exists K', follows (job_of i f e0 C R Fm) k K' Kb Kc /\ K' (set_opt optid res Ea) A' = Pass).
       { destruct (callee cl e0 a) as [sg | ] eqn:CC.
         - rewrite (agree_callee _ _ _ _ AG) in CC. split_checks.
           match goal with X: is_function _ = true, Y: eval_expr _ _ _ _ _ _,
@@ -1592,7 +1650,7 @@ Proof.
           match goal with X: classify_fun _ = _, Y: type_of_fundef _ = _, Z: Genv.find_funct _ _ = _ |- _ =>
             destruct (reached_claim _ _ _ _ _ _ _ _ TH PT X Y Z) as (fc & sg & -> & I & CF) end.
           match goal with X: join _ _ _ _ = Pass |- _ =>
-            change (pin_of C) with (pinned_res (job_of f e0 C R Fm)) in X;
+            change (pin_of C) with (pinned_res (job_of i f e0 C R Fm)) in X;
             apply join_pass in X; destruct X as (q' & K' & X & LD); pose proof (each_pass _ _ _ X _ I) as Y end.
           match goal with X: forallb (fun sg => Nat.eqb _ _) _ = true |- _ =>
             rewrite forallb_forall in X; specialize (X _ I); apply Nat.eqb_eq in X; rename X into LEN end.
@@ -1619,13 +1677,13 @@ Proof.
     split_checks. destruct (uses_ok _ _ _ _ _ _ _ _ SF ABS) as (L1 & rh & rr & U & R1 & X & RS).
     simpl in GS. unfold bind, ret in GS. rewrite U in GS. inv GS.
     match goal with X: join _ _ _ _ = Pass |- _ => rename X into JP end.
-    change (pin_of C) with (pinned_res (job_of f e0 C R Fm)) in JP.
+    change (pin_of C) with (pinned_res (job_of i f e0 C R Fm)) in JP.
     apply join_pass in JP. destruct JP as (q' & K' & JP & LD). split_checks.
     assert (SK': stack L' C R (call_cont k) fl) by (eapply stack_respects; eauto; apply R1).
     destruct b; (eapply good_body with (d := d) (K := K'); eauto;
                  [eapply follows_join; eauto | exists rh, rr; auto]).
   + (* loop: enter the body from the invariant *)
-    inv GS. change (pin_of C) with (pinned_res (job_of f e0 C R Fm)) in CK.
+    inv GS. change (pin_of C) with (pinned_res (job_of i f e0 C R Fm)) in CK.
     apply join_pass in CK. destruct CK as (q' & K' & CK & LD).
     apply iterate_pass in CK. destruct CK as (I & B & CK).
     eapply good_body with (d := S d) (Ea := fst I) (A := snd I); eauto.
@@ -1679,6 +1737,7 @@ Proof.
   + exists rh, rr; split; auto. apply bind_params_erel; auto using erel_empty.
 - (* returning from a function *)
   inv_loose ST. inv GS. match goal with X: stack _ _ _ _ _ |- _ => inv X end.
+  { exfalso. match goal with X: Base = _ |- _ => eapply NB; rewrite X; reflexivity | X: _ = Base |- _ => eapply NB; rewrite <- X; reflexivity end. }
   match goal with X: returns _ _ _ _ = Pass |- _ => apply guard_pass in X; destruct X as [OW _] end.
   match goal with
   | X1: rel C0 _ _ A2 _, X2: Forall _ la, X3: rel (callee_context _ _ _ _ _) _ _ _ _,
@@ -1710,13 +1769,21 @@ Proof.
 Unshelve. all: exact true.
 Qed.
 
-Lemma good_star: forall ms t ms',
-  star (mstep sp) (globalenv p) ms t ms' -> good ms -> good ms'.
+End SOUNDNESS.
+
+Definition good := good_in Kstop false.
+
+Lemma good_step: forall n sp cl p, check_claims n sp cl p = true -> forall ms t ms',
+  good n sp cl p ms -> mstep sp (globalenv p) ms t ms' -> good n sp cl p ms'.
 Proof.
-  induction 1; intros; auto. eauto using good_step.
+  intros n sp cl p CC ms t ms' G S. eapply good_step_in; eauto.
+  intros v m E. inv S. simpl in E. subst.
+  match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end.
 Qed.
 
-End SOUNDNESS.
+Lemma good_star: forall n sp cl p, check_claims n sp cl p = true -> forall ms t ms',
+  star (mstep sp) (globalenv p) ms t ms' -> good n sp cl p ms -> good n sp cl p ms'.
+Proof. induction 2; intros; auto. eauto using good_step. Qed.
 
 (** ** Soundness *)
 
@@ -1743,6 +1810,34 @@ Proof.
   unfold check_function in CM. apply passes_pass in CM.
   eapply good_star with (n := max_iterations) (cl := cl) in S; eauto.
 - eapply good_no_violation; eauto.
-- eapply good_call with (C := no_context) (R := fun _ _ => Pass) (lp := nil); eauto.
+- eapply good_call with (i := false) (C := no_context) (R := fun _ _ => Pass) (lp := nil); eauto.
   exact I. constructor. apply rel_init.
+Qed.
+
+(** The same for a call of a function that is checked with [inner]: whatever its arguments and
+  the memory are, no run of this call reaches a violation. The monitor starts at the call, and knows nothing about
+  the arguments. So this is about the resources that the function gets from others. *)
+
+Inductive own_run (sp: spec) (ge: genv) (k: cont) (ms: mstate) : mstate -> Prop :=
+  | own_start: own_run sp ge k ms ms
+  | own_more: forall ms1 t ms2, own_run sp ge k ms ms1 ->
+      (forall v m, fst (fst ms1) <> Returnstate v k m) -> mstep sp ge ms1 t ms2 -> own_run sp ge k ms ms2.
+
+Definition minds_its_own (sp: spec) (p: program) (f: function) : Prop :=
+  forall k vargs m s g L v, is_call_cont k ->
+    own_run sp (globalenv p) k
+      (Callstate (Internal f) vargs k m, mk_ghost (Followed penv_empty) nil (map (fun _ => None) (fn_params f)) None, ledger_init)
+      (s, g, L) -> ghost_step sp g s L <> Bad v.
+
+Theorem check_own_sound: forall n sp cl p f sg, check_claims n sp cl p = true ->
+  passes (check_own n sp cl (pointed cl p) f sg) = true -> minds_its_own sp p f.
+Proof.
+  intros n sp cl p f sg CC CK k vargs m s g L v KC R. apply passes_pass in CK.
+  assert (G: good_in k true n sp cl p (s, g, L)); [ | eapply good_no_violation; eauto].
+  remember (s, g, L) as ms. clear Heqms. induction R.
+- eapply good_call with (i := true) (C := no_context); eauto.
+  + constructor.
+  + apply rel_init.
+  + clear. induction (fn_params f); simpl; constructor; auto. reflexivity.
+- eapply good_step_in; eauto.
 Qed.

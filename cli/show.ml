@@ -156,14 +156,20 @@ let reason names either err = match err.why with
 (* As in a signature file. *)
 let claim names id (f : function0) sg =
   let param (i, _) = ident names i in
-  let mode = function
+  let rec int = function O -> 0 | S n -> 1 + int n in
+  let out = Option.map int sg.sig_out in
+  let update = out <> None && List.nth_opt sg.sig_params (Option.get out) = Some PDrop in
+  let mode i m = if out = Some i then
+      (if not update then "out" else if sg.sig_result = ROwned then "update" else "clear")
+    else match m with
     | PIgnore -> "untracked" | PBorrow -> "borrow" | PMove -> "move" | PDrop -> "drop" in
   let rec nth l n = match l, n with
     | x :: _, O -> param x | _ :: r, S n -> nth r n | [], _ -> "?" in
   Printf.sprintf "claim %s(%s)%s" (ident names id)
-    (String.concat ", " (List.map2 (fun m x -> mode m ^ " " ^ param x) sg.sig_params f.fn_params))
+    (String.concat ", " (List.mapi (fun i (m, x) -> mode i m ^ " " ^ param x)
+                          (List.combine sg.sig_params f.fn_params)))
     (match sg.sig_result with
-     | RNone -> "" | ROwned -> " -> owned"
+     | RNone -> "" | ROwned when update -> "" | ROwned -> " -> owned"
      | RMoveOf n -> " -> move " ^ nth f.fn_params n
      | RBorrowOf n -> " -> borrow " ^ nth f.fn_params n)
 

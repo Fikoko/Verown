@@ -2041,7 +2041,7 @@ Proof.
     apply Genv.find_funct_ptr_iff; auto. }
   rewrite D in CM. destruct f as [f | ]; try discriminate.
   unfold check_function in CM. apply passes_pass in CM. split.
-  + eapply good_call with (C := no_context) (R := fun _ _ => Pass) (lp := nil); eauto.
+  + eapply good_call with (i := false) (C := no_context) (R := fun _ _ => Pass) (lp := nil); eauto.
     exact I. constructor. apply rel_init.
   + eapply safe_call with (H := mk_homes (fun _ => None) (fun _ _ => False)).
     * apply inv_init.

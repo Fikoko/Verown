@@ -108,6 +108,7 @@ not carry over to compiled code.
 - [x] Proofs that cover code that compares pointers as numbers, which CompCert's semantics gives no meaning
 - [x] Proofs that follow new memory that a function puts inside a structure, as constructors and `push` do
 - [x] Proofs that cover code that turns a number that it computed from an address back into a pointer, as to align it
+- [x] Checked claims, instead of trust, for functions that get a container from their caller and use it, such as one that calls `push` in a loop
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs

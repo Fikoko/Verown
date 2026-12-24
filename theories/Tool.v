@@ -7,7 +7,7 @@
 From compcert Require Import Coqlib Maps Errors AST Values Globalenvs Smallstep Ctypes Clight.
 From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Contract Checker Frames Escape Bodies Filling Inside Trust Leaks.
-From Verown Require Promises.
+From Verown Require Promises Renewals.
 
 Inductive verdict : Type :=
   | Good
@@ -195,6 +195,107 @@ Proof.
   - eapply trust_careful; eauto.
 Qed.
 
+(** ** Functions that get a container
+
+  A claim such as [fill(update v, untracked n)] is about the address of a variable of the caller. The monitor cannot
+  follow this variable into the function. So for the monitor these functions are primitives, and [report] gets their
+  claims among the trusted signatures [sp]. But nothing is trusted: everything that would be assumed of
+  such a function has to be proved, or the claim is rejected. *)
+
+Inductive container_verdict : Type :=
+  | Proved
+  | NoBody
+  | OtherCount                          (**r of parameters *)
+  | KeepsCopy (r: Trust.reason)         (**r it may keep a copy of a pointer, or release too much *)
+  | UsesReleased (s: option statement)  (**r it may use what is not given to it, or was released *)
+  | LosesTrack (s: option statement)    (**r it may leave new memory where its signature does not say *)
+  | MayNotRelease                       (**r what its signature says that it releases or gives back *)
+  | OwnFault (e: error).                (**r it does not respect the ownership of what it does not get from its caller *)
+
+Definition listed (id: ident) (l: list ident) : bool := proj_sumbool (in_dec peq id l).
+
+(** It is proved to release, give back or store what its signature says. *)
+
+Definition keeps_word (sp cl: spec) (p: program) (id: ident) (sg: fsig) : bool :=
+  fits_result sg
+  && negb (keeps_one (sig_result sg) 0 (sig_params sg))
+  && (negb (renews sg) || listed id (Renewals.renewed_in sp cl p))
+  && forallb (fun x => negb (Pos.eqb (fst x) id)
+       || forallb (fun d => match snd d with Some pr => match Promises.needs pr with nil => true | _ => false end
+                                        | None => false end) (snd x)) (Promises.delivery sp p).
+
+Definition judge_containers (sp cl: spec) (p: program) (l: list ident) : list (ident * container_verdict) :=
+  match l with nil => nil | _ =>
+  let assumed := map fst (assumptions sp cl p) in
+  let careless := careless_in sp cl p in
+  let unsettled := unsettled_in sp cl p in
+  let loose := fill_assumptions sp cl p in
+  let fol := followed_in sp cl p in
+  map (fun id => (id,
+    match sp!id, (prog_defmap p)!id with
+    | Some sg, Some (Gfun (Internal f)) =>
+        if negb (Nat.eqb (length (sig_params sg)) (length (fn_params f))) then OtherCount
+        else if listed id assumed then KeepsCopy (explain sp cl p id)
+        else if listed id careless || listed id unsettled then UsesReleased (explain_inside sp cl p id)
+        else if listed id loose
+                || (match sig_result sg, sig_out sg with ROwned, Some _ => negb (fol id) | _, _ => false end)
+             then LosesTrack (explain_filling sp cl p id)
+        else if negb (keeps_word sp cl p id sg) then MayNotRelease
+        else match check_own max_iterations sp cl (pointed cl p) f sg with
+             | Pass => Proved
+             | Fail e => OwnFault e
+             | _ => OwnFault (mk_error NoInvariant None penv_empty ledger_init)
+             end
+    | _, _ => NoBody
+    end)) l
+  end.
+
+Definition all_proved (l: list (ident * container_verdict)) : bool :=
+  forallb (fun x => match snd x with Proved => true | _ => false end) l.
+
+(** None of these functions is in a list of functions that the theorems above assume something about. So
+  they hold without assuming anything of these functions. And they mind their own resources, in every call. *)
+
+Theorem containers_proved: forall sp cl p l,
+  accepted (report sp cl p) = true -> all_proved (judge_containers sp cl p l) = true ->
+  forall id, In id l ->
+  (forall sg, ~ In (id, sg) (assumptions sp cl p)) /\ ~ In id (careless_in sp cl p)
+  /\ ~ In id (unsettled_in sp cl p) /\ ~ In id (fill_assumptions sp cl p)
+  /\ exists sg f, sp!id = Some sg /\ (prog_defmap p)!id = Some (Gfun (Internal f))
+     /\ (sig_result sg = ROwned -> sig_out sg <> None -> followed_in sp cl p id = true)
+     /\ minds_its_own sp p f
+     /\ (renews sg = true -> In id (Renewals.renewed_in sp cl p))
+     /\ (forall ds d o, In (id, ds) (Promises.delivery sp p) -> In (d, o) ds ->
+           exists pr, o = Some pr /\ Promises.needs pr = nil).
+Proof.
+  intros sp cl p l A G id I.
+  assert (CC: check_claims max_iterations sp cl p = true).
+  { apply report_checks in A. unfold check in A. apply andb_true_iff in A. tauto. }
+  assert (NL: forall l, listed id l = false -> ~ In id l).
+  { unfold listed; intros l0 X Y. destruct (in_dec peq id l0); [discriminate | contradiction]. }
+  unfold all_proved in G. rewrite forallb_forall in G. unfold judge_containers in G.
+  destruct l as [ | i0 l0]; [contradiction | ]. cbv zeta in G.
+  specialize (G _ (in_map _ _ _ I)). cbn [snd] in G.
+  destruct (sp!id) as [sg | ] eqn:SP; [ | discriminate].
+  destruct ((prog_defmap p)!id) as [[[f | ] | ] | ] eqn:D; try discriminate.
+  destruct (Nat.eqb _ _); [ | discriminate].
+  destruct (listed id (map fst _)) eqn:L1; [discriminate | ].
+  destruct (listed id (careless_in sp cl p) || _) eqn:L2; [discriminate | ]. apply orb_false_iff in L2. destruct L2 as [L2 L3].
+  destruct (listed id (fill_assumptions sp cl p) || _) eqn:L4; [discriminate | ]. apply orb_false_iff in L4. destruct L4 as [L4 L5].
+  split. { intros sg0 X. apply (NL _ L1). apply (in_map fst) in X. exact X. }
+  split; [auto | ]. split; [auto | ]. split; [auto | ]. exists sg, f. split; auto. split; auto. split.
+- intros RO SO. rewrite RO in L5. destruct (sig_out sg); [ | congruence]. apply negb_false_iff in L5. exact L5.
+- destruct (keeps_word sp cl p id sg) eqn:KW; [ | discriminate]. simpl negb in G. cbv iota in G.
+  destruct (check_own max_iterations sp cl (pointed cl p) f sg) eqn:CO; try discriminate G.
+  split. { eapply check_own_sound; eauto. rewrite CO. reflexivity. }
+  unfold keeps_word in KW. apply andb_true_iff in KW. destruct KW as [KW K3].
+  apply andb_true_iff in KW. destruct KW as [_ K2]. split.
+  + intros RN. rewrite RN in K2. simpl in K2. unfold listed in K2. eapply proj_sumbool_true; eauto.
+  + intros ds d o ID IO. rewrite forallb_forall in K3. specialize (K3 _ ID). simpl in K3.
+    rewrite Pos.eqb_refl in K3. simpl in K3. rewrite forallb_forall in K3. specialize (K3 _ IO). simpl in K3.
+    destruct o as [pr | ]; [ | discriminate]. exists pr. split; auto. destruct (Promises.needs pr); auto. discriminate.
+Qed.
+
 (** ** Leaks
 
   These do not count for [accepted]: a program that leaks respects the discipline. *)
@@ -209,6 +310,14 @@ Definition leaks_of_entry (sp cl: spec) (p: program) : finding :=
   match (prog_defmap p)!(prog_main p) with
   | Some (Gfun (Internal f)) => walk_main sp cl (pointed cl p) f
   | _ => Leaky (mk_leak NotFollowed None None)
+  end.
+
+(** Whether a function that gets a container leaks what it does not get from its caller. *)
+
+Definition leaks_of_container (sp cl: spec) (p: program) (id: ident) : finding :=
+  match sp!id, (prog_defmap p)!id with
+  | Some sg, Some (Gfun (Internal f)) => walk_own sp cl (pointed cl p) f sg
+  | _, _ => Leaky (mk_leak NotFollowed None None)
   end.
 
 Record leak_report : Type := mk_leak_report {

@@ -314,10 +314,11 @@ Fixpoint walk (J: setting) (d: nat) (q: bool) (s: statement) (K Kb Kc: next_debt
                     receive optid false s
                       (if gains sg then owes_by (PVar id) (From s) :: D2 else D2) K)
               | None =>
-                  (* [NULL] instead of a variable: nothing new can be stored there *)
-                  match no_variable al i, sig_result sg with
-                  | true, RMoveOf _ | false, _ => Leaky (mk_leak NotFollowed None (Some s))
-                  | true, _ => receive optid false s D1 K
+                  (* [NULL] instead of a variable: nothing new can be stored there. Or a variable of the
+                     caller, for [walk_own]: what is stored there is the caller's. *)
+                  match sig_result sg with
+                  | RMoveOf _ => Leaky (mk_leak NotFollowed None (Some s))
+                  | _ => receive optid false s D1 K
                   end
               end
           end
@@ -377,6 +378,11 @@ Definition walk_claim (sp cl: spec) (pt: outlook) (f: function) (sg: fsig) : fin
 
 Definition walk_main (sp cl: spec) (pt: outlook) (f: function) : finding :=
   walk_body sp cl pt false nil f.
+
+(** For a function that gets a container: see [check_own]. What it gets belongs to the caller. *)
+
+Definition walk_own (sp cl: spec) (pt: outlook) (f: function) (sg: fsig) : finding :=
+  walk_body sp cl pt (match own_result sg with ROwned => true | _ => false end) nil f.
 
 Definition is_fine (a: finding) : bool := match a with Fine => true | _ => false end.
 
@@ -1431,7 +1437,6 @@ Proof.
       destruct (sig_out sg) as [i | ] eqn:SO.
       { destruct (out_var e0 al0 i) as [id | ] eqn:OV.
         2: { rewrite (agree_out_var _ _ _ _ AG) in OV. unfold deliver. rewrite SO, OV. simpl.
-             destruct (no_variable al0 i); [ | discriminate].
              assert (WK': receive optid false (Scall optid a al0) (pay (sig_params sg) al0 D) K = Fine
                           /\ forall n, sig_result sg <> RMoveOf n)
                by (destruct (sig_result sg); [ | | discriminate | ]; split; auto; intros; discriminate).
@@ -1666,7 +1671,7 @@ Proof.
     apply Genv.find_funct_ptr_iff; auto. }
   rewrite D in CM, NM. destruct f as [f | ]; try discriminate.
   unfold check_function in CM. apply passes_pass in CM. split.
-  + eapply good_call with (C := no_context) (R := fun _ _ => Pass) (lp := nil); eauto.
+  + eapply good_call with (i := false) (C := no_context) (R := fun _ _ => Pass) (lp := nil); eauto.
     exact I. constructor. apply rel_init.
   + eapply settled_call with (own := false) (ml := nil) (W := nil).
     * exact I.

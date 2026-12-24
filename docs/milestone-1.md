@@ -322,6 +322,24 @@ primitives may call and gives them signatures, and gives up on what fails. `trus
 only the functions it lists are assumed to be honest, and `trust_careful` says the same of the
 second pass.
 
+#### Functions that get a container
+
+A function such as `bool fill(vec *v, int n)`, which calls `push(v, i)` in a loop, gets the address of a variable of its caller. The monitor cannot
+follow this variable into the function, because it tracks variables and not addresses. So for the monitor such a function is a primitive, as
+trusted ones are. But nothing is assumed of it. `judge_containers` in [`Tool.v`](../theories/Tool.v) accepts its claim only if two things hold:
+
+- All the checks above succeed for it, so that it is in no list of assumptions.
+- `check_own` succeeds. The checks above are about the caller's resources. They do not see a function that uses its own buffer after freeing
+  it. So the first checker also goes through the body, and takes everything that comes from the parameters for untracked. It has a flag, `inner`, which allows
+  the function to pass such an address on to be updated, and to give away what it got.
+
+`check_own_sound` says that then no run of a call reaches a violation, whatever the arguments and the memory are. Its proof is that of `check_sound`, for runs that
+start at any call instead of at `main`. `containers_proved` puts both together.
+
+What the memory checks needed for this: an update of the same variable after another one, also in loops; that freeing memory that the function allocated itself
+leaves the container valid; that a function that passes its variable to `vec_free` leaves no old pointer in it; and in `Updates.v`, to merge only states that agree on
+where the old memory is. [`helpers.c`](../tests/cli/helpers.c) has examples.
+
 ### The first checker
 
 `check` in [`Checker.v`](../theories/Checker.v) runs the monitor along every path of

@@ -224,7 +224,7 @@ Definition explain (sp cl: spec) (p: program) (id: ident) : reason :=
       let vars := known (prog_comp_env p) f st in
       match first_bad (body_ok sg (type_of_params (fn_params f)) vars (get_temp st) (callees_in tab p vars)) (fn_body f) with
       | Some s => Statement s
-      | None => if fully_written sg vars (get_temp st) p f then Unknown else Unwritten
+      | None => if fully_written sg vars (get_temp st) (callees_in tab p vars) p f then Unknown else Unwritten
       end
   | _, _ => Unknown
   end.

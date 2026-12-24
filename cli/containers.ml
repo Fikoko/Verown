@@ -1,0 +1,95 @@
+(* Which functions get a container from their caller: `fill(vec *v, int n)` that calls `push(v, ..)`, or
+   `sum(const vec *v)` that is called with `&v`. Their claims go to [judge_containers] in theories/Tool.v,
+   the others to [judge_claims]. A wrong choice here can only cause a rejection. *)
+
+open Core
+
+let rec int_of_nat = function O -> 0 | S n -> 1 + int_of_nat n
+
+(* All calls by name in a statement. *)
+let rec calls s acc = match s with
+  | Scall (_, Evar (f, Tfunction _), al) -> (f, al) :: acc
+  | Ssequence (a, b) | Sifthenelse (_, a, b) | Sloop (a, b) -> calls a (calls b acc)
+  | Slabel (_, a) -> calls a acc
+  | Sswitch (_, l) -> cases l acc
+  | _ -> acc
+and cases l acc = match l with
+  | LSnil -> acc
+  | LScons (_, s, l) -> calls s (cases l acc)
+
+let rec bare = function Ecast (a, _) -> bare a | a -> a
+
+type roles = {
+  writes : (ident * int, unit) Hashtbl.t;    (* the function and the parameter that it passes on to be written *)
+  reads : (ident * int, unit) Hashtbl.t      (* it gets the address of a container, and is not in [writes] *)
+}
+
+(* [sp]: the signatures of the functions that are known to write to a variable of their caller. *)
+let roles sp defs =
+  let bodies = List.filter_map (function
+      | (i, Gfun (Internal f)) -> Some (i, f, calls f.fn_body []) | _ -> None) defs in
+  let writes = Hashtbl.create 17 and reads = Hashtbl.create 17 in
+  let out g = match PTree.get g sp with
+    | Some { sig_out = Some n; _ } -> Some (int_of_nat n) | _ -> None in
+  let is_write g i = out g = Some i || Hashtbl.mem writes (g, i) in
+  let add t x changed = if not (Hashtbl.mem t x) then (Hashtbl.add t x (); changed := true) in
+  let rec repeat step = let changed = ref false in step changed; if !changed then repeat step in
+  repeat (fun changed ->
+      bodies |> List.iter (fun (id, (f : function0), cs) ->
+          if PTree.get id sp = None then
+            cs |> List.iter (fun (g, al) -> al |> List.iteri (fun i a -> match bare a with
+                | Etempvar (x, _) when is_write g i ->
+                    List.iteri (fun j (y, _) -> if x = y then add writes (id, j) changed) f.fn_params
+                | _ -> ()))));
+  let borrows g i = match PTree.get g sp with
+    | Some sg -> List.nth_opt sg.sig_params i = Some PBorrow | None -> false in
+  bodies |> List.iter (fun (_, _, cs) ->
+      let taken p = List.concat_map (fun (g, al) ->
+          List.mapi (fun i a -> match bare a with
+              | Eaddrof (Evar (x, _), _) when p g i -> [(x, g, i)] | _ -> []) al |> List.concat) cs in
+      let vars = List.map (fun (x, _, _) -> x) (taken (fun g i -> is_write g i || borrows g i)) in
+      taken (fun g i -> PTree.get g sp = None && not (is_write g i))
+      |> List.iter (fun (x, g, i) -> if List.mem x vars then Hashtbl.replace reads (g, i) ()));
+  { writes; reads }
+
+let concerns r id =
+  let mem t = Hashtbl.fold (fun (g, _) () b -> b || g = id) t false in
+  mem r.writes || mem r.reads
+
+(* The claims in [claimed] that are about functions that get a container. *)
+let select sp claimed defs =
+  let direct = List.filter (fun (_, sg) -> sg.sig_out <> None) claimed in
+  let sp = List.fold_left (fun t (id, sg) -> PTree.set id sg t) sp direct in
+  let r = roles sp defs in
+  List.filter (fun (id, sg) ->
+      sg.sig_out <> None
+      || List.exists Fun.id (List.mapi (fun i m -> m = PBorrow && Hashtbl.mem r.reads (id, i)) sg.sig_params)) claimed
+
+(* What such a function may do, the likeliest first. *)
+let candidates r sp defs id (f : function0) =
+  let params = List.mapi (fun i (_, ty) -> (i, ty)) f.fn_params in
+  let written = List.filter (fun (i, _) -> Hashtbl.mem r.writes (id, i)) params in
+  let rest = List.map (fun (i, ty) -> (i, match ty with Tpointer _ -> [PBorrow; PIgnore] | _ -> [PIgnore])) params in
+  let rec all = function
+    | [] -> [[]]
+    | (_, l) :: r -> let r = all r in List.concat_map (fun m -> List.map (fun x -> m :: x) r) l in
+  let rec nat k = if k = 0 then O else S (nat (k - 1)) in
+  match written with
+  | [] ->
+      let results l = match f.fn_return with
+        | Tpointer _ -> RNone :: List.concat (List.mapi (fun i m -> if m = PBorrow then [RBorrowOf (nat i)] else []) l)
+        | _ -> [RNone] in
+      List.concat_map (fun l -> List.map (fun r -> { sig_params = l; sig_result = r; sig_out = None }) (results l)) (all rest)
+  | [(n, _)] ->
+      (* [out] only makes sense if something that this calls creates the container. *)
+      let creates = List.exists (function
+          | (i, Gfun (Internal f)) when i = id ->
+              List.exists (fun (g, _) -> match PTree.get g sp with
+                  | Some { sig_out = Some k; sig_params; _ } -> List.nth_opt sig_params (int_of_nat k) = Some PIgnore
+                  | _ -> false) (calls f.fn_body [])
+          | _ -> false) defs in
+      let ways = [(PDrop, RNone)] @ (if creates then [(PIgnore, ROwned)] else []) @ [(PDrop, ROwned)] in
+      List.concat_map (fun (m, r) ->
+          all (List.map (fun (i, l) -> (i, if i = n then [m] else l)) rest)
+          |> List.map (fun l -> { sig_params = l; sig_result = r; sig_out = Some (nat n) })) ways
+  | _ -> []

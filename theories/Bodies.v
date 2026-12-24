@@ -511,6 +511,18 @@ Fixpoint tested (a: expr) : option bool :=
 Definition may_set (id: ident) : bool :=
   match vp with Some y => negb (Pos.eqb id y) | None => true end.
 
+(** The call gives the variable to functions that write their own result to it, and so leave no old pointer there. *)
+
+Definition fills_own (a: expr) (al: list expr) : bool :=
+  match callees a, typeof a with
+  | Some l, Tfunction targs _ _ =>
+      forallb (fun x => match sig_out (fst x) with
+                        | Some n => match nth_error al n, nth_error targs n, vp with
+                                    | Some (Etempvar x (Tpointer _ _)), Some (Tpointer _ _), Some y => Pos.eqb x y
+                                    | _, _, _ => false end
+                        | None => false end) l
+  | _, _ => false end.
+
 (** What is written after [s], if [w] was before. A called function could write to the variable too,
   so parts do not count after a call. In a loop each iteration starts with what was written before
   the loop. *)
@@ -520,7 +532,8 @@ Fixpoint writes (s: statement) (w: written_part) : option written_part :=
   | Sskip => Some w
   | Sset id a => if may_set id then Some (note_set id a w) else None
   | Sassign a1 _ => Some (add_store a1 w)
-  | Scall optid _ _ => if match optid with Some id => may_set id | None => true end then Some (base w) else None
+  | Scall optid a al => if match optid with Some id => may_set id | None => true end
+                        then Some (if fills_own a al then All else base w) else None
   | Ssequence s1 s2 => match writes s1 w with Some w1 => writes s2 w1 | None => None end
   | Sifthenelse a s1 s2 =>
       match writes s1 (match tested a with Some false => All | _ => refine true a w end),
@@ -544,7 +557,7 @@ Lemma writes_from_all: forall s w, writes s All = Some w -> w = All.
 Proof using.
   induction s; simpl; intros w W; try discriminate; try (inv W; auto; fail).
 - destruct (may_set i); inv W; auto.
-- destruct o as [i | ]; [destruct (may_set i) | ]; inv W; auto.
+- destruct o as [i | ]; [destruct (may_set i) | ]; inv W; destruct (fills_own _ _); auto.
 - destruct (writes s1 All) as [w1 | ]; [ | discriminate]. rewrite (IHs1 _ eq_refl) in W. auto.
 - replace (match tested e with Some false => All | _ => All end) with All in W by (destruct (tested e) as [[] | ]; auto).
   replace (match tested e with Some true => All | _ => All end) with All in W by (destruct (tested e) as [[] | ]; auto).
@@ -1847,7 +1860,8 @@ Proof.
 Qed.
 
 Lemma call_keeps: forall v m1, respects_pointers T private_here numbers_here sg' args m v m1 ->
-  memory_ok m1 /\ temps_ok m1 (set_opttemp optid v le) /\ (written_ok m -> written_ok m1).
+  memory_ok m1 /\ temps_ok m1 (set_opttemp optid v le) /\ (written_ok m -> written_ok m1)
+  /\ ((forall b', target sg vargs b' -> target sg' args b') -> written_ok m1).
 Proof.
   intros v m1 RP. pose proof call_outside as CO1.
   assert (TG': forall b', target sg' args b' ->
@@ -1857,7 +1871,7 @@ Proof.
   assert (NL': forall b' x ty, target sg vargs b' -> e!x = Some (b', ty) -> False).
   { intros b' x ty TG X. eapply FRESH. exists x, ty; eauto.
     apply target_private in TG. eapply co_private; eauto. }
-  split; [ | split].
+  split; [ | split; [ | split]].
 - constructor.
   + intros. eapply rp_valid; eauto. eapply mo_valid; eauto.
   + intros. eapply mo_perm; eauto. eapply rp_perm; eauto. eapply mo_valid; eauto.
@@ -1907,6 +1921,10 @@ Proof.
     destruct (from_source sg vars temps sg' al); try discriminate C; simpl in *; tauto.
 - intros WO b' b TG I TB. destruct (rp_memory _ _ _ _ _ _ _ _ RP _ _ I) as (_ & _ & Z).
   destruct (Z TB) as [[_ O] | [TG1 SR]]; [eapply WO; eauto | ].
+  destruct (TG' _ TG1) as [(d & (x & ty & X & _) & _) | [_ LE]]; [exfalso; eauto | ].
+  apply (le_allows _ _ _ LE (from_source_ok _ SR TB) TB).
+- intros ALL b' b TG I TB. destruct (rp_memory _ _ _ _ _ _ _ _ RP _ _ I) as (_ & _ & Z).
+  destruct (Z TB) as [[NT _] | [TG1 SR]]; [exfalso; auto | ].
   destruct (TG' _ TG1) as [(d & (x & ty & X & _) & _) | [_ LE]]; [exfalso; eauto | ].
   apply (le_allows _ _ _ LE (from_source_ok _ SR TB) TB).
 Qed.
@@ -1990,7 +2008,7 @@ Hypothesis CALLEES: forall a l le m vf fd' tys tres cc,
 
 Local Notation ok := (body_ok sg (type_of_params (fn_params f)) vars temps callees).
 Variable vp: option ident.
-Local Notation wr := (writes sg (type_of_params (fn_params f)) vars temps ge vp).
+Local Notation wr := (writes sg (type_of_params (fn_params f)) vars temps callees ge vp).
 Local Notation holds := (written_in T P sg vargs m0).
 
 Inductive cont_ok : cont -> Prop :=
@@ -2188,7 +2206,7 @@ Proof.
       replace (Nat.ltb j (length al)) with true; auto. symmetry. apply Nat.ltb_lt. apply nth_error_Some. congruence. }
     apply AO in I. simpl in I. unfold is_out in NO. simpl in NO. rewrite NO in I. simpl in I. rename I into N1'. clear N1. rename N1' into N1. apply (cle_fits _ _ _ _ _ _ _ _ _ _ N1) in F1.
     unfold private_here. simpl in F1. tauto. }
-  edestruct (call_keeps ge T P sg vargs m0 vars temps e) with (m := m) (le := le) as (A & B & C); eauto.
+  edestruct (call_keeps ge T P sg vargs m0 vars temps e) with (m := m) (le := le) as (A & B & C & D); eauto.
   destruct (runs_return _ _ _ _ _ _ _ _ _ _ _ _ R2 (cont_over _ CK)) as (n3 & -> & X3).
   eapply IH; [ | | exact X3 | | | | | | | ]; eauto; try lia.
   + destruct WO as (j & w & w1 & w2 & _ & _ & W & _). specialize (W eq_refl). simpl in W.
@@ -2197,8 +2215,25 @@ Proof.
     unfold may_set in MS. rewrite E in MS. intros <-. rewrite Pos.eqb_refl in MS. discriminate.
   + eapply written_next; [exact WO | reflexivity | ]. simpl. intros w w1 W HW.
     destruct (match optid with Some id => may_set vp id | None => true end); inv W.
-    exists (base w). split. { destruct w; [apply C; exact HW | apply written_nothing]. }
-    split; [intros ->; reflexivity | eauto].
+    exists (if fills_own callees vp a al then All else base w). split.
+    { destruct (fills_own callees vp a al) eqn:FO; [ | destruct w; [apply C; exact HW | apply written_nothing]].
+      apply D. intros b' TG. unfold fills_own in FO. rewrite CE in FO.
+      match goal with X: classify_fun (typeof a) = _ |- _ => rename X into CF end.
+      destruct (typeof a) as [ | | | | | | targs tres0 cc0 | | ] eqn:TA; try discriminate. simpl in CF. inv CF.
+      rewrite forallb_forall in FO. specialize (FO _ IN). cbn [fst] in FO.
+      destruct (sig_out sg') as [n | ] eqn:SO; [ | discriminate].
+      destruct (nth_error al n) as [[ | | | | | y ty0 | | | | | | | | ] | ] eqn:AN; try discriminate.
+      destruct ty0 as [ | | | | ty0 at0 | | | | ]; try discriminate.
+      match goal with X: eval_exprlist _ _ _ _ _ ?tl _ |- _ => rename X into EA;
+        destruct (nth_error tl n) as [[ | | | | ty att | | | | ] | ] eqn:TN; try discriminate end.
+      destruct vp as [z | ] eqn:VP; [ | discriminate]. apply Pos.eqb_eq in FO. subst z.
+      destruct (PK y VP _ TG) as (o3 & LY). exists n, o3. split; auto.
+      clear - EA AN TN LY. revert n AN TN. induction EA; intros [ | n] AN TN; simpl in *; try discriminate; eauto.
+      inv AN. inv TN. match goal with X: eval_expr _ _ _ _ _ _ |- _ => inv X end;
+        [ | match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
+      match goal with X: _ ! y = Some _ |- _ => rewrite LY in X; inv X end.
+      match goal with X: sem_cast _ _ _ _ = _ |- _ => unfold sem_cast in X; simpl in X; destruct Archi.ptr64; inv X end; reflexivity. }
+    split; [intros ->; destruct (fills_own _ _ _ _); reflexivity | eauto].
 - (* sequence *)
   apply andb_true_iff in OK. destruct OK as [O1 O2].
   eapply GO; eauto. constructor; auto.
@@ -2690,12 +2725,12 @@ Definition out_param (sg: fsig) (f: function) : option ident :=
   | None => None
   end.
 
-Definition fully_written (sg: fsig) (vars: locals) (temps: ident -> cls)
+Definition fully_written (sg: fsig) (vars: locals) (temps: ident -> cls) (callees: expr -> option (list entry))
     (p: program) (f: function) : bool :=
   let ps := type_of_params (fn_params f) in
   let ce := prog_comp_env p in
-  writes_all sg ps vars temps ce (out_param sg f) (fn_body f)
-  || writes_all sg ps vars temps ce None (fn_body f).
+  writes_all sg ps vars temps callees ce (out_param sg f) (fn_body f)
+  || writes_all sg ps vars temps callees ce None (fn_body f).
 
 Definition function_ok (tab: table) (p: program) (x: entry) (f: function) : bool :=
   let (sg, helper) := x in
@@ -2704,7 +2739,7 @@ Definition function_ok (tab: table) (p: program) (x: entry) (f: function) : bool
   let temps := get_temp st in
   body_ok sg (type_of_params (fn_params f)) vars temps (callees_in tab p vars) (fn_body f)
   && params_checked sg helper temps O (fn_params f)
-  && fully_written sg vars temps p f
+  && fully_written sg vars temps (callees_in tab p vars) p f
   && match sig_result sg, sig_out sg with ROwned, None => new_result (callees_in tab p vars) f | _, _ => true end
   && forallb (fun x => match vars (fst x) with Some _ => true | None => false end) (fn_vars f)
   && forallb (fun x => existsb (fun y => Pos.eqb (fst x) (fst y)) (fn_vars f)) (PTree.elements (fst st)).
@@ -2966,7 +3001,7 @@ Proof.
     - intros VX. split; auto. intros IN. unfold var_names in IN. apply in_map_iff in IN.
       destruct IN as ([y ty] & EQ & IN). simpl in EQ. subst y. apply O5 in IN. simpl in IN.
       change (vars x) with (get_vars st x) in VX. rewrite VX in IN. discriminate. }
-  assert (W: exists vp, writes_all sg (type_of_params (fn_params f)) vars temps ge vp (fn_body f) = true
+  assert (W: exists vp, writes_all sg (type_of_params (fn_params f)) vars temps (callees_in tab p vars) ge vp (fn_body f) = true
                /\ (vp = None \/ vp = out_param sg f)).
   { unfold fully_written in O3. apply orb_true_iff in O3. destruct O3 as [O3 | O3]; eauto. }
   destruct W as (vp & W & VP).
@@ -3004,7 +3039,7 @@ Proof.
   unfold out_param in E. rewrite SO in E. destruct (nth_error _ n0) as [[y ty] | ] eqn:NP; inv E.
   exists o. match goal with X: bind_parameter_temps _ _ _ = _ |- _ => rewrite (bind_param _ _ _ _ _ _ _ X ltac:(auto) NP); auto end.
 - unfold writes_all in W. set (w := match sig_out sg with Some _ => if renews sg || moving sg then All else Part nil None | None => All end) in *.
-  destruct (writes _ _ _ _ _ _ _ w) as [[ | l c] | ] eqn:WR; try discriminate.
+  destruct (writes _ _ _ _ _ _ _ _ w) as [[ | l c] | ] eqn:WR; try discriminate.
   exists (Part nil None), w, All, All. split.
   { unfold w. destruct (sig_out sg) as [n0 | ] eqn:SO; [destruct (renews sg || moving sg) eqn:RN; [ | apply written_nothing] | ].
     { intros b' b TG I TB. pose proof (target_private _ _ _ _ _ _ _ _ WC _ TG) as PB.

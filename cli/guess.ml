@@ -83,14 +83,27 @@ type failure = Slow | Because of error
 (* Guesses claims for the functions that [roots] call, directly or not, and for [roots] unless
    [only_called]. Callees come first, as a claim is checked with the claims of what it calls.
    With [addresses], numbers are taken for possible addresses. *)
-let guess_with ~addresses sp cl p defs ~only_called roots =
+let guess_with ~addresses ~containers sp cl p defs ~only_called roots =
   let body = Hashtbl.create 97 in
   List.iter (function (i, Gfun (Internal f)) -> Hashtbl.replace body i f | _ -> ()) defs;
   let with_type ty = List.filter_map (function
       | (i, Gfun (Internal f)) when type_of_function f = ty -> Some i
       | _ -> None) defs in
   let known = ref cl and found = ref [] and failed = ref [] in
+  let sp = ref sp and given = ref [] in
+  let roles = if containers then Some (Containers.roles !sp defs) else None in
+  (* First as a function that gets a container, if it looks like one. *)
+  let try_container id f = match roles with
+    | Some r when Containers.concerns r id ->
+        let proved sg = match judge_containers (PTree.set id sg !sp) !known p [id] with
+          | [(_, Proved)] -> true | _ -> false in
+        within 2.0 (fun () -> List.find_opt proved (Containers.candidates r !sp defs id f)) |> Option.join
+    | _ -> None in
   let try_one id f =
+    match try_container id f with
+    | Some sg -> sp := PTree.set id sg !sp; given := id :: !given; found := (id, f, sg) :: !found
+    | None ->
+    let sp = !sp in
     let judge sg = judge_claim sp (PTree.set id sg !known) p (id, sg) in
     let leaks sg = match leaks_of_claim sp (PTree.set id sg !known) p (id, sg) with
       | Fine -> false | _ -> true in
@@ -120,7 +133,7 @@ let guess_with ~addresses sp cl p defs ~only_called roots =
   let seen = Hashtbl.create 97 in
   let rec visit is_root id =
     match Hashtbl.find_opt body id with
-    | Some f when not (Hashtbl.mem seen id) && PTree.get id sp = None ->
+    | Some f when not (Hashtbl.mem seen id) && PTree.get id !sp = None ->
         Hashtbl.add seen id ();
         List.rev (calls f.fn_body []) |> List.iter (function
             | Either.Left g -> visit false g
@@ -128,18 +141,26 @@ let guess_with ~addresses sp cl p defs ~only_called roots =
         if not (is_root && only_called) && PTree.get id cl = None then try_one id f
     | _ -> () in
   List.iter (visit true) roots;
-  (!known, List.rev !found, List.rev !failed)
+  (!sp, !known, !given, List.rev !found, List.rev !failed)
 
-(* Most numbers are no addresses. So this only takes them for some if that helps. *)
+(* Most numbers are no addresses. So this only takes them for some if that helps. The same goes for functions
+   that get a container, as it takes much longer to prove something about them. The result also has the
+   signatures of these functions, added to [sp], and their list. *)
 let guess sp cl p defs ~only_called roots =
-  let go addresses =
-    let (known, _, failed) as r = guess_with ~addresses sp cl p defs ~only_called roots in
+  let go addresses containers =
+    let (sp, known, _, _, failed) as r = guess_with ~addresses ~containers sp cl p defs ~only_called roots in
     let fails id = match List.assoc_opt id defs with
       | Some (Gfun (Internal f)) -> not (is_good (judge_claim sp known p (id, weakest f)))
       | _ -> false in
     (List.length failed + (if only_called then List.length (List.filter fails roots) else 0), r) in
-  let (n, first) = go false in
+  let (n, first) = go false false in
   if n = 0 then first else
-    let (n', second) = go true in
+    let (n', second) = go true false in
     (* If the entry point fails both times, the second reason says more. *)
-    if n' < n || n' = n && only_called then second else first
+    let (n, best) = if n' < n || n' = n && only_called then (n', second) else (n, first) in
+    if n = 0 then best else
+      let r = Containers.roles sp defs in
+      if Hashtbl.length r.writes + Hashtbl.length r.reads = 0 then best else
+        let better (n, r) (n', r') = if n' < n then (n', r') else (n, r) in
+        let (n, best) = better (n, best) (go false true) in
+        if n = 0 then best else snd (better (n, best) (go true true))

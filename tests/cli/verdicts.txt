@@ -1948,7 +1948,7 @@ Could not be proved to keep no copies of pointers and release only what their si
           bad_push_keeps, because of: kept = v->items;
           bad_push_keeps_new, because of: kept = v->items;
           bad_share, because of: v->items = w->items;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: empty, push, push_copy, release, shrink, sum_of.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: empty, push, push_copy, push_twice, release, shrink, sum_of.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           bad_first, not checked because of the failure above
           bad_push_all, not checked because of the failure above
@@ -1958,8 +1958,7 @@ Could not be proved to access a resource only if it is given to them to use, and
           bad_share, not checked because of the failure above
           bad_shrink_forgets, because the variable that it updates may hold a pointer to released memory at the end
           bad_shrink_reads, because of: return *old;
-          push_twice, because of: t'3 = push(v, x);
-Assumed to leave only valid pointers behind: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, push_twice, realloc.
+Assumed to leave only valid pointers behind: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: bad_push_old, bad_shrink_forgets, bad_shrink_reads, push, push_copy, push_twice, shrink.
 Assumed to return NULL or their argument, or to release it: realloc.
@@ -1994,7 +1993,7 @@ Could not be proved to keep no copies of pointers and release only what their si
           bad_push_keeps, because of: kept = v->items;
           bad_push_keeps_new, because of: kept = v->items;
           bad_share, because of: v->items = w->items;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: empty, push, push_copy, release, shrink, sum_of.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: empty, push, push_copy, push_twice, release, shrink, sum_of.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           bad_first, not checked because of the failure above
           bad_push_all, not checked because of the failure above
@@ -2004,8 +2003,7 @@ Could not be proved to access a resource only if it is given to them to use, and
           bad_share, not checked because of the failure above
           bad_shrink_forgets, because the variable that it updates may hold a pointer to released memory at the end
           bad_shrink_reads, because of: return *old;
-          push_twice, because of: t'3 = push(v, x);
-Assumed to leave only valid pointers behind: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, push_twice, realloc.
+Assumed to leave only valid pointers behind: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: bad_push_old, bad_shrink_forgets, bad_shrink_reads, push, push_copy, push_twice, shrink.
 Assumed to return NULL or their argument, or to release it: realloc.
@@ -2037,7 +2035,7 @@ Could not be proved to keep no copies of pointers and release only what their si
           bad_push_keeps, because of: kept = v->items;
           bad_push_keeps_new, because of: kept = v->items;
           bad_share, because of: v->items = w->items;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: empty, push, push_copy, release, shrink, sum_of.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: empty, push, push_copy, push_twice, release, shrink, sum_of.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           bad_first, not checked because of the failure above
           bad_push_all, not checked because of the failure above
@@ -2047,8 +2045,7 @@ Could not be proved to access a resource only if it is given to them to use, and
           bad_share, not checked because of the failure above
           bad_shrink_forgets, because the variable that it updates may hold a pointer to released memory at the end
           bad_shrink_reads, because of: return *old;
-          push_twice, because of: t'3 = push(v, x);
-Assumed to leave only valid pointers behind: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, push_twice, realloc.
+Assumed to leave only valid pointers behind: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: bad_push_old, bad_shrink_forgets, bad_shrink_reads, push, push_copy, push_twice, shrink.
 Assumed to return NULL or their argument, or to release it: realloc.
@@ -2645,12 +2642,10 @@ ok        ok_main (entry point)
 Trusted signatures: bad_loop, bad_push_leaks, bad_push_sometimes, bad_realloc, bad_replace_forgets, bad_replace_misled, bad_replace_returns, free, malloc, memcpy, push, push_all, realloc, replace, reserve, vec_free, vec_init.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_loop, bad_push_leaks, bad_push_sometimes, bad_realloc, bad_replace_forgets, bad_replace_misled, bad_replace_returns, free, malloc, push, push_all, replace, reserve, vec_free, vec_init.
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, realloc.
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: bad_push_leaks, bad_push_sometimes, bad_realloc, bad_replace_forgets, bad_replace_misled, bad_replace_returns, push, replace, vec_free, vec_init.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: bad_loop, bad_push_leaks, bad_push_sometimes, bad_realloc, bad_replace_forgets, bad_replace_misled, bad_replace_returns, push, push_all, replace, vec_free, vec_init.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
-          bad_loop, because of: return 0;
-          push_all, because of: t'1 = push(v, items[i]);
           reserve, because of: return 0;
-Assumed to leave only valid pointers behind: bad_loop, memcpy, push_all, realloc, reserve.
+Assumed to leave only valid pointers behind: memcpy, realloc, reserve.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: push, push_all, replace, reserve.
 Assumed to return NULL or their argument, or to release it: realloc.
@@ -2898,6 +2893,199 @@ Proved to release, return or store the resource as their signatures say: free, v
 Not examined: 4 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
+
+$ verown --entry ok_main tests/cli/helpers.v signatures/libc.sig tests/cli/helpers.sig tests/cli/helpers-claims.sig
+ok        between
+ok        done
+ok        fill
+ok        leaky
+leak      leaky
+          the resource from `malloc(sizeof(...))` may never be released
+          at: the end of the function
+ok        sum
+ok        through_copy
+ok        twice
+ok        ok_main (entry point)
+
+Trusted signatures: empty, free, malloc, push, realloc, vec_free.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: empty, free, malloc, push, vec_free.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: empty, push, vec_free.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: empty, push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Not examined: 14 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+Proved without trusting any signature: when ok_main returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --functions-only tests/cli/helpers.v signatures/libc.sig tests/cli/helpers.sig tests/cli/helpers-bad.sig
+rejected  bad_sum
+          a pointer is read from the memory of a tracked resource, and may not outlive it
+          at: free(v->data);
+rejected  append
+          it could not be proved to use only live memory that is given to it, because of: t'1 = push(to, from->data[i]);
+rejected  bad_between
+          it could not be proved to use only live memory that is given to it, because of: *p = 3;
+rejected  bad_done
+          a tracked pointer is stored outside a local variable
+          at: v->data = t'1;
+rejected  bad_free
+          it could not be proved to use only live memory that is given to it, because its caller's variable may hold a pointer to released memory at the end
+rejected  bad_keep
+          it could not be proved to keep no copies of pointers and release only what its claim says, because of: kept = v->data;
+rejected  bad_local
+          `p` is used after it was released or given away
+          at: push(v, *p);
+rejected  bad_loop
+          it could not be proved to use only live memory that is given to it, because of: *p = i;
+rejected  bad_stale
+          it could not be proved to use only live memory that is given to it, because of: *p = 2;
+rejected  bad_twice
+          `p` is released or given away a second time
+          at: free(p);
+
+Trusted signatures: empty, free, malloc, push, realloc, vec_free.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: empty, free, malloc, push, vec_free.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: empty, push, vec_free.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: empty, push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Not examined: 12 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry ok_main tests/cli/helpers.v signatures/libc.sig tests/cli/helpers.sig
+guessed   6 claims
+          claim between(update v)
+          claim done(clear v)
+          claim fill(update v, untracked n)
+          claim sum(borrow v)
+          claim through_copy(update v, untracked n)
+          claim twice(update v)
+ok        ok_main (entry point)
+
+Trusted signatures: empty, free, malloc, push, realloc, vec_free.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: empty, free, malloc, push, vec_free.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: empty, push, vec_free.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: empty, push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Not examined: 15 functions without a signature: append, bad_after_done, bad_after_fill, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_no_done, bad_stale, bad_sum, bad_twice, leaky, ok_leaky.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_main returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_main returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_leaky tests/cli/helpers.v signatures/libc.sig tests/cli/helpers.sig
+guessed   1 claim
+          claim leaky(update v)
+leak      leaky
+          the resource from `malloc(sizeof(...))` may never be released
+          at: the end of the function
+ok        ok_leaky (entry point)
+
+Trusted signatures: empty, free, malloc, push, realloc, vec_free.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: empty, free, malloc, push, vec_free.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: empty, push, vec_free.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: empty, push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Not examined: 20 functions without a signature: append, bad_after_done, bad_after_fill, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_no_done, bad_stale, bad_sum, bad_twice, between, done, fill, ok_main, sum, through_copy, twice.
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --verbose --entry bad_after_fill tests/cli/helpers.v signatures/libc.sig tests/cli/helpers.sig
+guessed   1 claim
+          claim fill(update v, untracked n)
+rejected  bad_after_fill (entry point)
+          `p` is used after it was released or given away
+          at: if (p) ...
+
+Trusted signatures: empty, free, malloc, push, realloc, vec_free.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: empty, free, malloc, push, vec_free.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: empty, push, vec_free.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: empty, push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Not examined: 20 functions without a signature: append, bad_after_done, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_no_done, bad_stale, bad_sum, bad_twice, between, done, leaky, ok_leaky, ok_main, sum, through_copy, twice.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_after_done tests/cli/helpers.v signatures/libc.sig tests/cli/helpers.sig
+guessed   2 claims
+          claim done(clear v)
+          claim fill(update v, untracked n)
+rejected  bad_after_done (entry point)
+          `p` is used after it was released or given away
+          at: if (p) ...
+
+Trusted signatures: empty, free, malloc, push, realloc, vec_free.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: empty, free, malloc, push, vec_free.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: empty, push, vec_free.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: empty, push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Not examined: 19 functions without a signature: append, bad_after_fill, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_no_done, bad_stale, bad_sum, bad_twice, between, leaky, ok_leaky, ok_main, sum, through_copy, twice.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_no_done tests/cli/helpers.v signatures/libc.sig tests/cli/helpers.sig
+guessed   2 claims
+          claim fill(update v, untracked n)
+          claim sum(borrow v)
+ok        bad_no_done (entry point)
+leak      bad_no_done (entry point)
+          the resource from `fill(&v, 3)` may never be released
+          at: return t'1;
+
+Trusted signatures: empty, free, malloc, push, realloc, vec_free.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: empty, free, malloc, push, vec_free.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: empty, push, vec_free.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: empty, push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Not examined: 19 functions without a signature: append, bad_after_done, bad_after_fill, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_stale, bad_sum, bad_twice, between, done, leaky, ok_leaky, ok_main, through_copy, twice.
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+Proved without trusting any signature: when bad_no_done returns, free has taken back everything that malloc returned.
+exit 0
 
 $ verown --guess --verbose --entry ok_align tests/cli/addresses.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/addresses.sig
 guessed   1 claim
@@ -3710,11 +3898,11 @@ verown: build/bad-input/bad.sig:1: `out` says where the result goes, but there i
 exit 2
 
 $ verown tests/cli/reasons.v build/bad-input/bad.sig
-verown: build/bad-input/bad.sig:1: claims about functions that write to a variable of their caller (`out`) are not supported
+verown: build/bad-input/bad.sig:1: tests/cli/reasons.v does not define f
 exit 2
 
 $ verown tests/cli/reasons.v build/bad-input/bad.sig
-verown: build/bad-input/bad.sig:1: claims about functions that write to a variable of their caller (`update`) are not supported
+verown: build/bad-input/bad.sig:1: tests/cli/reasons.v does not define f
 exit 2
 
 $ verown tests/cli/reasons.v build/bad-input/bad.sig

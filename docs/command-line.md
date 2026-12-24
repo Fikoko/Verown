@@ -87,9 +87,9 @@ to a rejection, never to a wrong acceptance.
 | `move` | takes the resource |
 | `drop` | takes the resource, to release it |
 | `untracked` | gets something that is not a tracked resource, such as a number |
-| `out` | writes its result through this pointer. Only with `trust` |
-| `update` | gets the address of a variable, and may replace what the variable owns. Only with `trust` |
-| `clear` | gets the address of a variable, releases what it owns and leaves nothing there. Only with `trust` |
+| `out` | writes its result through this pointer |
+| `update` | gets the address of a variable, and may replace what the variable owns |
+| `clear` | gets the address of a variable, releases what it owns and leaves nothing there |
 
 | Result | |
 |---|---|
@@ -122,7 +122,7 @@ trust vec_free(clear v)
 - An empty structure counts as owned as well, so `vec_init` has `-> owned`. A vector that is never freed is reported
   as a leak, even if it is always empty. Without `-> owned`, a vector that is filled in a loop is rejected.
 - The argument must be the address of a local variable, such as `&v`, or `NULL`. A function that gets a `vec *` from
-  its caller cannot be checked if it calls `vec_push` with it.
+  its caller can pass it on: see [below](#functions-that-get-a-container).
 - An `update` cannot be given a pointer into the same structure, as in `vec_extend(&v, v.items, v.len)`, even if the
   function allows this.
 
@@ -138,11 +138,42 @@ other copy. The limits:
 - The function may leave the release of the old memory to its own caller, as in `if (!grow(v, n, &old)) return 0; ... free(old);`.
   But `old` must be a local variable, whose address is passed, and `grow` must not leave the old pointer in `v`.
 - A function that uses the items after a call that may have moved them, as `vec_push` does, can be proved to use only
-  live memory. But after one `update`, the tool cannot prove a second one of the same variable in the same function, as in
-  `push(v, x) && push(v, y)`.
+  live memory, also if it does so several times, as in `push(v, x) && push(v, y)` or in a loop.
 - In `vec_extend(v, src, n)`, the function may use `src` after the items have moved. The first checker rejects a program that
   passes a pointer to the old items there, so the proof takes for granted that it is not one. This needs the `update` to come
   before the `borrow` in the list of parameters.
+
+#### Functions that get a container
+
+The functions above are the container's own. Those of your program that only use them need no trust:
+
+```c
+bool fill(vec *v, int n) {
+  for (int i = 0; i < n; i++) if (!vec_push(v, i)) return false;
+  return true;
+}
+```
+
+```
+claim fill(update v, untracked)
+claim sum(borrow v)
+```
+
+Such a claim counts only if everything that would otherwise be [assumed of a trusted function](#what-a-verdict-means) is proved for it, and if
+the function also handles its own resources correctly, such as a buffer that it allocates for itself. If one of these fails, the claim
+is **rejected**, with the reason. So nothing is added to trust, except what the proofs already take for granted: the signatures of
+functions without a body, and that no other argument points to a variable that is updated.
+
+- `claim` with `out`, `update` or `clear` is always checked this way. One with `borrow` is if the function is called with the
+  address of a container, as in `sum(&v)`.
+- `containers_proved` says that such functions are in none of the lists of assumptions. `check_own_sound` says that in every call, the
+  monitor finds no violation with the resources that the function does not get from its caller. This second part is about the monitor's
+  rules, as `report_sound` is, not about memory.
+- Leaks of the function's own resources are looked for and reported. But there is no proof that none of these are missed, as there is for other functions.
+- A function that stores a new resource into the container by itself, as in `v->data = malloc(n)`, is rejected. So is one that calls `realloc`. These are
+  the container's own functions: use `trust`, and see what is proved.
+- After an `update` of one container, a pointer that is read from another one cannot be used, as in `push(to, from->data[i])` in a loop. This is right, but cannot be
+  proved yet.
 
 `realloc` itself returns either new memory or the old, so its signature is `trust realloc(drop p, untracked) -> move p`, in
 `libc.sig`. This form, with `drop` and `move` for the same parameter, means **released or given back**. Only
@@ -211,6 +242,9 @@ A structure that is passed as a whole is treated like a pointer here: its parame
 
 Numbers are taken to be `untracked`. If that leads to a rejection, the tool tries again, and allows addresses in 64-bit numbers. So it finds
 `claim align_up(borrow n, untracked align) -> borrow n` for a program that calls `align_up((uintptr_t)p, 16)`.
+
+If a program is still rejected, it also tries claims with `update`, `clear` and `out` for
+[functions that get a container](#functions-that-get-a-container), such as `claim fill(update v, untracked n)`.
 
 ## What a verdict means
 
