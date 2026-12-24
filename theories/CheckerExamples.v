@@ -27,7 +27,7 @@ Definition specs : spec :=
 Definition main_fn (l: list statement) : function :=
   mkfunction int_t cc_default nil ((_o, owned_t) :: (_v, ptr_t) :: nil) nil (seq l).
 
-Definition accepts (l: list statement) : bool := check_function specs no_claims (fun _ => MayReach _main) (main_fn l).
+Definition accepts (l: list statement) : bool := check_function specs no_claims (mk_outlook (fun _ => MayReach _main) (PTree.empty composite)) (main_fn l).
 
 Definition s_alloc (id: ident) := Scall (Some id) (fn _mem_alloc) (num 4 :: nil).
 Definition s_free (id: ident) := Scall None (fn _mem_free) (temp id :: nil).

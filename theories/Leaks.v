@@ -277,7 +277,7 @@ Record setting : Type := mk_setting {
   tries : nat;
   prims : spec;
   known_claims : spec;
-  via_pointer : type -> targets;
+  via_pointer : outlook;
   vars : env;
   returns_owned : bool;
   returned : type
@@ -362,14 +362,14 @@ Fixpoint inherited (ml: list pmode) (params: list (ident * type)) : debts :=
   | _, _ => nil
   end.
 
-Definition walk_body (sp cl: spec) (pt: type -> targets) (own: bool) (ml: list pmode) (f: function) : finding :=
+Definition walk_body (sp cl: spec) (pt: outlook) (own: bool) (ml: list pmode) (f: function) : finding :=
   let J := mk_setting max_iterations sp cl pt (locals (fn_vars f) empty_env) own (fn_return f) in
   walk J O true (fn_body f) (nothing_owed None) stray stray (inherited ml (fn_params f)).
 
-Definition walk_claim (sp cl: spec) (pt: type -> targets) (f: function) (sg: fsig) : finding :=
+Definition walk_claim (sp cl: spec) (pt: outlook) (f: function) (sg: fsig) : finding :=
   walk_body sp cl pt (gains sg) (sig_params sg) f.
 
-Definition walk_main (sp cl: spec) (pt: type -> targets) (f: function) : finding :=
+Definition walk_main (sp cl: spec) (pt: outlook) (f: function) : finding :=
   walk_body sp cl pt false nil f.
 
 Definition is_fine (a: finding) : bool := match a with Fine => true | _ => false end.

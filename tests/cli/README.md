@@ -13,12 +13,13 @@ Run them with `make test`.
 | `fields.c` | A vector that owns its memory through a field, used well and badly |
 | `containers.c` | The code of a vector, right and wrong: which functions are proved to do what their signatures say |
 | `growing.c` | The code of a vector that grows, right and wrong, and programs that use it |
+| `lengths.c` | Functions that return or store the length of a vector, and some that use a pointer as a number |
 | `unfreed.c` | Functions that release everything, and functions that leak |
 | `*.sig` | Signatures, some of them wrong on purpose |
 | `verdicts.sh` | Runs the tool on the tests here and in `../canon-c`, and on invalid input |
 | `verdicts.txt` | What it must print. After an intended change, copy `build/verdicts.txt` over it |
 
-`syntax.v`, `reasons.v`, `unfreed.v`, `reads.v`, `pointers.v`, `paths.v`, `fields.v`, `containers.v` and `growing.v` were generated with CompCert 3.18's `clightgen` for x86_64 Linux:
+`syntax.v`, `reasons.v`, `unfreed.v`, `reads.v`, `pointers.v`, `paths.v`, `fields.v`, `containers.v`, `growing.v` and `lengths.v` were generated with CompCert 3.18's `clightgen` for x86_64 Linux:
 
 ```bash
 clightgen -fstruct-passing -fall -o syntax.v syntax.c
@@ -48,4 +49,5 @@ clightgen -fstruct-passing -o paths.v paths.c
 clightgen -fstruct-passing -o fields.v fields.c
 clightgen -fstruct-passing -o containers.v containers.c
 clightgen -fstruct-passing -o growing.v growing.c
+clightgen -fstruct-passing -o lengths.v lengths.c
 ```

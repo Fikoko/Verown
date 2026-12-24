@@ -236,6 +236,16 @@ Definition ptr_at (m: mem) (b' b: block) (x: Z) : Prop :=
 Lemma ptr_in_at: forall m b' b, ptr_in m b' b <-> exists x, ptr_at m b' b x.
 Proof. intros. unfold ptr_in, ptr_at. split; intros (x & ofs & q & n & A); eauto 6. Qed.
 
+Lemma load_ptr_at: forall chunk m b' o b ofs,
+  Mem.load chunk m b' o = Some (Vptr b ofs) -> ptr_at m b' b o.
+Proof.
+  intros * L. pose proof (Mem.load_valid_access _ _ _ _ _ L) as [RP _].
+  apply Mem.load_result in L. symmetry in L. apply decode_ptr in L.
+  destruct L as (q & n & l & L). exists ofs, q, n; split.
+- apply RP. destruct chunk; simpl; lia.
+- destruct (size_chunk_nat chunk) eqn:SZ; simpl in L; congruence.
+Qed.
+
 Lemma written_at: forall m1 m2 b1 o vl,
   Mem.mem_contents m2 = PMap.set b1 (Mem.setN vl o (Mem.mem_contents m1)!!b1) (Mem.mem_contents m1) ->
   (forall b o, Mem.perm m2 b o Cur Readable -> Mem.perm m1 b o Cur Readable) ->
@@ -285,6 +295,70 @@ Proof.
     as [[X Y] | (-> & ofs & q & j & X)].
   + left; split; auto. intros (_ & Z & _); discriminate.
   + apply encode_ptr in X. discriminate.
+Qed.
+
+(** Where a pointer comes from that was just stored. *)
+
+Lemma setN_nth: forall vl o c x, o <= x < o + Z.of_nat (length vl) ->
+  ZMap.get x (Mem.setN vl o c) = nth (Z.to_nat (x - o)) vl Undef.
+Proof.
+  induction vl as [ | v vl]; intros o c x R; simpl length in R; [simpl in R; lia | ].
+  rewrite Nat2Z.inj_succ in R. simpl Mem.setN. destruct (zeq x o).
+- subst. rewrite Z.sub_diag. simpl. rewrite Mem.setN_outside by lia. apply ZMap.gss.
+- rewrite IHvl by lia. replace (Z.to_nat (x - o)) with (S (Z.to_nat (x - (o + 1)))) by lia. reflexivity.
+Qed.
+
+Lemma getN_nth: forall n o c k, (k < n)%nat -> nth k (Mem.getN n o c) Undef = ZMap.get (o + Z.of_nat k) c.
+Proof.
+  induction n; intros o c k L; [lia | ]. simpl. destruct k.
+- rewrite Z.add_0_r. auto.
+- rewrite IHn by lia. f_equal. lia.
+Qed.
+
+Lemma assign_into: forall ce ty m b1 o bf v m', assign_loc ce ty m b1 o bf v m' ->
+  forall b' b x, ptr_at m' b' b x -> ptr_at m b' b x
+  \/ (b' = b1 /\ Ptrofs.unsigned o <= x < Ptrofs.unsigned o + sizeof ce ty
+     /\ if copied ty then exists b2 o2, v = Vptr b2 o2
+             /\ ptr_at m b2 b (Ptrofs.unsigned o2 + (x - Ptrofs.unsigned o))
+        else exists o2, v = Vptr b o2).
+Proof.
+  intros * A b' b x I. pose proof (assign_perm _ _ _ _ _ _ _ _ A) as [PE _].
+  assert (PR: Mem.perm m b' x Cur Readable) by (destruct I as (? & ? & ? & P & _); apply PE; auto).
+  destruct I as (ofs & q & n & _ & G).
+  assert (OLD: ZMap.get x (Mem.mem_contents m')!!b' = ZMap.get x (Mem.mem_contents m)!!b' -> ptr_at m b' b x).
+  { intros X. exists ofs, q, n. rewrite <- X. auto. }
+  pose proof (sizeof_pos ce ty) as SP.
+  unfold copied. inv A.
+- rewrite H. apply storev_store in H0. rewrite (Mem.store_mem_contents _ _ _ _ _ _ H0), PMap.gsspec in G, OLD.
+  destruct (peq b' b1); [subst b' | auto].
+  destruct (zle (Ptrofs.unsigned o) x); [ | left; apply OLD; apply Mem.setN_outside; lia].
+  destruct (zlt x (Ptrofs.unsigned o + Z.of_nat (length (encode_val chunk v))));
+    [ | left; apply OLD; apply Mem.setN_outside; lia].
+  right. split; auto. rewrite setN_nth in G by lia.
+  assert (IN: In (Fragment (Vptr b ofs) q n) (encode_val chunk v)) by (rewrite <- G; apply nth_In; lia).
+  rewrite encode_val_length, <- size_chunk_conv, (by_value_size ce _ _ H) in l0. split; [lia | ].
+  apply encode_ptr in IN. destruct IN; eauto.
+- rewrite H. rewrite (Mem.storebytes_mem_contents _ _ _ _ _ H4), PMap.gsspec in G, OLD.
+  destruct (peq b' b1); [subst b' | auto].
+  destruct (zle (Ptrofs.unsigned o) x); [ | left; apply OLD; apply Mem.setN_outside; lia].
+  destruct (zlt x (Ptrofs.unsigned o + Z.of_nat (length bytes)));
+    [ | left; apply OLD; apply Mem.setN_outside; lia].
+  right. split; auto. rewrite setN_nth in G by lia.
+  pose proof (Mem.loadbytes_length _ _ _ _ _ H3) as LN. rewrite LN, Z2Nat.id in l0 by lia. split; [lia | ].
+  exists b'0, ofs'. split; auto. unfold Mem.loadbytes in H3.
+  destruct (Mem.range_perm_dec _ _ _ _ _ _) as [RP | ]; inv H3.
+  rewrite getN_nth in G by lia. rewrite Z2Nat.id in G by lia.
+  exists ofs, q, n. split; auto. apply RP. lia.
+- match goal with X: store_bitfield _ _ _ _ _ _ _ _ _ _ |- _ => inv X end.
+  match goal with X: Mem.storev _ _ _ _ = _ |- _ => apply storev_store in X; rename X into ST end.
+  rewrite (Mem.store_mem_contents _ _ _ _ _ _ ST), PMap.gsspec in G, OLD.
+  destruct (peq b' b1); [subst b' | auto].
+  match type of G with ZMap.get _ (Mem.setN ?vl ?p _) = _ =>
+    destruct (zle p x); [ | left; apply OLD; apply Mem.setN_outside; lia];
+    destruct (zlt x (p + Z.of_nat (length vl))); [ | left; apply OLD; apply Mem.setN_outside; lia];
+    exfalso; rewrite setN_nth in G by lia;
+    assert (IN: In (Fragment (Vptr b ofs) q n) vl) by (rewrite <- G; apply nth_In; lia) end.
+  apply encode_ptr in IN. discriminate.
 Qed.
 
 (** ** Operators *)

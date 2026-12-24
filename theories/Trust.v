@@ -42,9 +42,9 @@ Fixpoint reach (n: nat) (p: program) (todo: list ident) (seen: ids) : ids :=
 
   Several are tried for a helper, the ones that say most first. All but those from the claim on say nothing about
   the arguments, so callers may pass what they like: the helper uses pointers and neither keeps nor
-  returns any, or it releases them, or its result comes from one of them. The next one is that of a claim, or says that pointers are not kept
+  returns any, or it releases them, or its result comes from one of them. The next ones say that it may update a structure, and move the
+  memory that the structure owns. The last one is that of a claim, or says that pointers are not kept
   or returned. Callers may then not pass pointers to variables that may hold tracked pointers.
-  Last, it may update a structure, and move the memory that the structure owns.
 
   A claim's [PMove] lets the function release its argument, if it does not give it back.
   Whether a result is new does not matter to those who call a helper. *)
@@ -117,7 +117,7 @@ Definition helper_sigs (cl: spec) (id: ident) (fd: fundef) : list entry :=
       match fd with
       | Internal _ => 
           (mk_fsig (modes PBorrow) RNone, false) :: (mk_fsig (modes PDrop) RNone, false)
-          :: map (fun sg => (sg, false)) from ++ (last, true) :: map (fun sg => (sg, true)) updating
+          :: map (fun sg => (sg, false)) from ++ map (fun sg => (sg, true)) updating ++ (last, true) :: nil
       | External _ _ _ _ => (last, true) :: nil
       end
   end.
@@ -213,10 +213,11 @@ Definition explain (sp cl: spec) (p: program) (id: ident) : reason :=
   | Some sg, Some (Gfun (Internal f)) =>
       let tab := with_helpers sp (snd (prune (rounds p) sp p (PTree.empty unit)
         (helpers_in sp cl p (reach (S (length (prog_defs p))) p (keys sp) (PTree.empty unit))))) in
-      let st := infer_function sg false (callees_in tab p) f in
-      match first_bad (body_ok sg (type_of_params (fn_params f)) (get_vars st) (get_temp st) (callees_in tab p (get_vars st))) (fn_body f) with
+      let st := infer_function sg false (prog_comp_env p) f (callees_in tab p) in
+      let vars := known (prog_comp_env p) f st in
+      match first_bad (body_ok sg (type_of_params (fn_params f)) vars (get_temp st) (callees_in tab p vars)) (fn_body f) with
       | Some s => Statement s
-      | None => if fully_written sg (get_vars st) (get_temp st) p f then Unknown else Unwritten
+      | None => if fully_written sg vars (get_temp st) p f then Unknown else Unwritten
       end
   | _, _ => Unknown
   end.
@@ -258,7 +259,7 @@ Section BLAME.
 
 Variable sg: fsig.
 Variable parms: list type.
-Variable vars: ident -> option cls.
+Variable vars: locals.
 Variable temps: ident -> cls.
 Variable ce: composite_env.
 Variable callees: expr -> option (list entry).
@@ -294,9 +295,10 @@ Definition explain_inside (sp cl: spec) (p: program) (id: ident) : option statem
   match tab id, (prog_defmap p)!id with
   | Some (sg, h), Some (Gfun (Internal f)) =>
       if is_in id assumed then None else
-      let st := infer_function sg h (callees_in tab p) f in
-      blame sg (type_of_params (fn_params f)) (get_vars st) (get_temp st) (prog_comp_env p)
-        (callees_in tab p (get_vars st)) (out_param sg f) (fn_body f) start
+      let st := infer_function sg h (prog_comp_env p) f (callees_in tab p) in
+      let vars := known (prog_comp_env p) f st in
+      blame sg (type_of_params (fn_params f)) vars (get_temp st) (prog_comp_env p)
+        (callees_in tab p vars) (out_param sg f) (fn_body f) start
   | _, _ => None
   end.
 

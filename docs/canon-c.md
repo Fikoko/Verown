@@ -55,9 +55,9 @@ tool reports it. It also reports the leak when `fclose` is removed.
 
   | | Functions | Proved | Could not be proved |
   |---|---|---|---|
-  | `vec` | 28 | 24 | 4 |
-  | `dynvec` | 20 | 16 | 4 |
-  | `dynstring` | 17 | 6 | 11 |
+  | `vec` | 28 | 28 | 0 |
+  | `dynvec` | 20 | 20 | 0 |
+  | `dynstring` | 17 | 12 | 5 |
 
   `vec_int_free` and `dynvec_int_free` are among the proved ones, and also proved to release the items.
 - Among the proved functions of `dynvec` are the ones that can move the items: `dynvec_int_push`, `dynvec_int_insert`,
@@ -66,13 +66,10 @@ tool reports it. It also reports the leak when `fclose` is removed.
   also proved to use the items only while these are live. `dynvec_int_extend` copies from a pointer that its caller
   gives it. The tool cannot prove that this does not point to the old items.
   [More about this](command-line.md#structures-that-own-memory).
-- Four functions of `dynvec` remain: `dynvec_int_len`, `dynvec_int_capacity`, `dynvec_int_reserve` and
-  `dynvec_int_with_capacity`, for the same reason as those of `vec`, below. In `dynstring`, this and other reasons stop 11, such as
-  the ones that append.
-- Four functions of `vec` remain: `vec_int_len`, `vec_int_capacity`, `vec_int_alloc` and `vec_int_extend_from_range`. They
-  return or store a 64-bit number, and Clight allows such a number to be a pointer. The check does not know that a length
-  never is one. For a structure as element type, such as `Point`, more functions remain, because the elements that are
-  copied could contain pointers.
+- One function of `vec` is not proved to use only live memory: `vec_int_extend_from_range`, which gets a structure
+  as an argument. The check for this does not follow such a copy.
+- For a structure as element type, such as `Point`, 12 functions of `vec` and `dynvec` remain. They copy an element, which could contain pointers.
+- In `dynstring`, five functions remain: `dynstring_free`, `dynstring_to_cstr` and three that append.
 - Mistakes were added to `test_push_basic` of `dynvec_test.c`, without the test that is rejected anyway: a pointer to an
   element that is used after a push or after the vector is freed, freeing a copy, pushing to a copy, and leaving out the
   free. The tool reports each. In `vec_test.c`, it reports a use after free, freeing a copy, and a leak.

@@ -151,7 +151,11 @@ theorems about memory do not follow the new resource, because no pointer is retu
 **Containers.** [`containers.c`](../tests/cli/containers.c) has the functions of a small vector, right and wrong. What they needed:
 
 - *Types.* A number of 32 bits or fewer is never a pointer, and in `items + i` only `items` can be. A 64-bit number can be a
-  pointer in Clight, so `return v->len` is refused.
+  pointer in Clight, because `(size_t) p` is `p` itself. So that `return v->len` can be accepted, there is an invariant: the 64-bit number
+  fields of a local structure never hold a tracked pointer. [`Numbers.v`](../theories/Numbers.v) says which bytes these are.
+  Both checkers refuse to store a tracked pointer there, or to pass one as a 64-bit number. Fields of structures inside structures are included.
+  Nothing is known of arrays and unions, or if the structure is read with another type.
+  [`lengths.c`](../tests/cli/lengths.c) has functions that keep to this, and some that do not.
 - *Emptying a structure field by field.* A function that writes to its argument must not leave an old pointer there. So
   `writes` follows which bytes of it have been overwritten, and requires all of them when the function returns. After
   `if (!v) return;` nothing is required, because there is no structure. A call or a loop forgets a part, but not the whole.

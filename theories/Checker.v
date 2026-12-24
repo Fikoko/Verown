@@ -25,7 +25,7 @@
 
 From compcert Require Import Coqlib Maps AST Values Memory Globalenvs Smallstep.
 From compcert Require Import Ctypes Cop Clight.
-From Verown Require Import Ownership ClightMonitor Simulation Invariant Contract.
+From Verown Require Import Ownership ClightMonitor Simulation Invariant Contract Numbers.
 
 (** ** Code the monitor can follow *)
 
@@ -432,21 +432,73 @@ Definition copy_ok (hidden: ident -> bool) (E: penv) (a: expr) : bool :=
   | None, Some _ => false
   end.
 
+(** The 64-bit integer fields of a local structure never hold a tracked pointer: see [Numbers].
+  So [v.len + 1] is a number, even if another field of [v] holds one. *)
+
+Definition number_place (ce: composite_env) (a: expr) : bool :=
+  match path ce a with Some (Evar _ ty, _, true) => is_struct ty | _ => false end.
+
+Fixpoint number_value (ce: composite_env) (hidden: ident -> bool) (E: penv) (a: expr) : bool :=
+  match handle_of E a with None => none_hidden hidden (addrs false a) | Some _ => false end
+  || match a with
+     | Efield _ _ ty => is_long ty && number_place ce a
+     | Ebinop _ a b _ => number_value ce hidden E a && number_value ce hidden E b
+     | Ecast a _ => number_value ce hidden E a
+     | _ => false
+     end.
+
+(** No tracked pointer is stored there. *)
+
+Fixpoint whole_type (a: expr) : type :=
+  match a with Efield a _ _ => whole_type a | _ => typeof a end.
+
+Definition spares_numbers (ce: composite_env) (a1 a2: expr) : bool :=
+  negb (is_struct (whole_type a1)) ||
+  match path ce a1 with
+  | Some (_, _, false) => true
+  | Some (_, _, true) =>
+      if copied (typeof a1)
+      then number_place ce a2 && alike (typeof a2) (typeof a1)
+      else is_pointer (typeof a1)
+  | None => false
+  end.
+
+(** A primitive may rely on that. It gets the address of such a variable only as a pointer to
+  the right type, or a copy of the variable, and no pointers as numbers. *)
+
+Definition number_arg (ce: composite_env) (hidden: ident -> bool) (E: penv) (ty: type) (a: expr) : bool :=
+  match ty with
+  | Tlong _ _ => number_value ce hidden E a
+  | Tpointer (Tstruct _ _ as t) _ =>
+      none_hidden hidden (addrs false a)
+      || match a with Eaddrof p _ => number_place ce p && alike t (typeof p) | _ => false end
+  | Tstruct _ _ => none_hidden hidden (addrs false a) || number_place ce a && alike ty (typeof a)
+  | _ => true
+  end.
+
+Definition number_args (ce: composite_env) (hidden: ident -> bool) (E: penv) (a: expr) (al: list expr) : bool :=
+  match typeof a with
+  | Tfunction targs _ _ => forallb (fun x => number_arg ce hidden E (fst x) (snd x)) (combine targs al)
+  | _ => true
+  end.
+
 (** What [exec] requires of every statement so that no tracked pointer escapes. *)
 
-Definition contained (sp: spec) (e: env) (hidden: ident -> bool) (E: penv) (L: ledger)
+Definition contained (ce: composite_env) (sp: spec) (e: env) (hidden: ident -> bool) (E: penv) (L: ledger)
                      (s: statement) : bool :=
   none_hidden hidden (shown sp e s) && forallb regular (exprs_of s) &&
   match s with
   | Sset _ a | Sreturn (Some a) => sure E L a
   | Sassign a1 a2 =>
       sure E L a2 && store_hidden hidden E L a1 a2 &&
-      (negb (copied (typeof a1)) || copy_ok hidden E a2)
+      (negb (copied (typeof a1)) || copy_ok hidden E a2) &&
+      match handle_of E a2 with None => true
+      | Some _ => spares_numbers ce a1 a2 || negb (copied (typeof a1)) && number_value ce hidden E a2 end
   | Scall _ a al =>
       forallb (sure E L) al &&
       match callee sp e a with
       | Some sg =>
-          names_function a && fits_result sg &&
+          names_function a && fits_result sg && number_args ce hidden E a al &&
           match sig_out sg with
           | None => true
           | Some n =>
@@ -494,13 +546,25 @@ Fixpoint gather (cl: spec) (ty: type) (defs: list (ident * globdef fundef type))
 (** If there is no such function, then there is no such call. The check goes on after it all the
   same, as if it had a result without a handle. *)
 
-Definition pointed (cl: spec) (p: program) (ty: type) : targets :=
+Definition may_reach (cl: spec) (p: program) (ty: type) : targets :=
   match gather cl ty (prog_defs p) with
   | Reaches nil =>
       let tys := match ty with Tfunction tys _ _ => tys | _ => nil end in
       Reaches (mk_fsig (map (fun _ => PIgnore) tys) RNone :: nil)
   | t => t
   end.
+
+(** What the checker needs to know about the rest of the program: this, and the structures. *)
+
+Record outlook : Type := mk_outlook {
+  reaches :> type -> targets;
+  structures : composite_env
+}.
+
+Definition pointed (cl: spec) (p: program) : outlook := mk_outlook (may_reach cl p) (prog_comp_env p).
+
+Arguments pointed : simpl never.
+Arguments reaches : simpl never.
 
 (** ** The checker *)
 
@@ -670,7 +734,7 @@ Record job : Type := mk_job {
   fuel : nat;                  (**r how often to look for a loop invariant *)
   trusted : spec;
   claims : spec;
-  by_pointer : type -> targets;   (**r what a call through a pointer may reach *)
+  by_pointer : outlook;        (**r what a call through a pointer may reach *)
   local_env : env;
   hidden : ident -> bool;      (**r the variables that may hold tracked pointers *)
   strangers : marks;           (**r and those that may hold pointers of unknown origin *)
@@ -715,7 +779,7 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) :
   fun E L =>
   let e := local_env J in
   let bad w := mk_error w (Some s) E L in
-  guard (contained (trusted J) e (hidden J) E L s) (bad (why_not_contained e E L s))
+  guard (contained (structures (by_pointer J)) (trusted J) e (hidden J) E L s) (bad (why_not_contained e E L s))
   match s with
   | Sskip => K E L
   | Sset id a =>
@@ -795,7 +859,7 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) :
 (** Check a function's body, given its parameters [lp] and what must hold on
   return. *)
 
-Definition check_body (n: nat) (sp cl: spec) (pt: type -> targets) (f: function) (pin: option resource)
+Definition check_body (n: nat) (sp cl: spec) (pt: outlook) (f: function) (pin: option resource)
     (R: option handle -> ledger -> answer) (lp: list (option handle)) (A: ledger) : answer :=
   let e := locals (fn_vars f) empty_env in
   exec (mk_job n sp cl pt e (hidden_in sp e (fn_body f))
@@ -805,7 +869,7 @@ Definition check_body (n: nat) (sp cl: spec) (pt: type -> targets) (f: function)
 
 Definition passes (a: answer) : bool := match a with Pass => true | _ => false end.
 
-Definition check_function (sp cl: spec) (pt: type -> targets) (f: function) : bool :=
+Definition check_function (sp cl: spec) (pt: outlook) (f: function) : bool :=
   passes (check_body max_iterations sp cl pt f None (fun _ _ => Pass) nil ledger_init).
 
 (** Check a function against its claim. *)
@@ -813,7 +877,7 @@ Definition check_function (sp cl: spec) (pt: type -> targets) (f: function) : bo
 Definition returns (r: rmode) (pin: option resource) (oh: option handle) (A: ledger) : answer :=
   guard (owes r pin oh A) (mk_error WrongResult None penv_empty A) Pass.
 
-Definition check_claim (n: nat) (sp cl: spec) (pt: type -> targets) (f: function) (sg: fsig) : bool :=
+Definition check_claim (n: nat) (sp cl: spec) (pt: outlook) (f: function) (sg: fsig) : bool :=
   let ml := sig_params sg in
   let r := sig_result sg in
   let lp := fst (enter_params ml ledger_init) in
@@ -1320,7 +1384,7 @@ Proof.
           destruct t; try discriminate end;
     congruence. }
   destruct (Genv.find_funct_inversion p _ FF) as (id & I).
-  unfold pointed in PT. destruct (gather cl ty (prog_defs p)) as [l' | ] eqn:G; [ | discriminate].
+  unfold pointed, reaches, may_reach in PT. destruct (gather cl ty (prog_defs p)) as [l' | ] eqn:G; [ | discriminate].
   destruct (gathered _ _ _ _ _ G I) as (f & sg & -> & C & IN); [congruence | ].
   destruct l' as [ | x l']; [contradiction | ]. inv PT.
   exists id, f, sg. split; auto. split; auto.
@@ -1344,7 +1408,7 @@ Qed.
 
 Lemma pointed_some: forall ty l, pointed cl p ty = Reaches l -> exists sg, In sg l.
 Proof.
-  unfold pointed; intros * P. destruct (gather _ _ _) as [[ | x l'] | ]; inv P; eexists; left; reflexivity.
+  unfold pointed, reaches, may_reach; intros * P. destruct (gather _ _ _) as [[ | x l'] | ]; inv P; eexists; left; reflexivity.
 Qed.
 
 Lemma each_pass: forall A (f: A -> answer) l, each f l = Pass -> forall x, In x l -> f x = Pass.

@@ -99,7 +99,8 @@ not carry over to compiled code.
 - [x] Proof that most of `vec`, a container that never moves its memory, handles the field correctly
 - [x] The same for most of `dynvec`, a container that grows, if `realloc` does what is assumed about it
 - [x] Proof that functions that move the memory of a container, such as `push`, use only live memory
-- [ ] The functions of `vec`, `dynvec` and `dynstring` that remain
+- [x] Proof that functions that return or store a length never handle a pointer that way
+- [ ] The functions of `vec`, `dynvec` and `dynstring` that remain, such as those that get a structure as an argument
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs
@@ -116,6 +117,7 @@ This is expected to take years, not months.
 | [`Invariant.v`](theories/Invariant.v) | Loop invariants: a check that is proved sound, and an unverified search |
 | [`Contract.v`](theories/Contract.v) | What a function's signature means for the function and for its callers, and the proof that the two fit |
 | [`Checker.v`](theories/Checker.v) | The checker, and the proof that it is sound |
+| [`Numbers.v`](theories/Numbers.v) | Which bytes of a structure hold 64-bit numbers, and which expressions refer to them |
 | [`Provenance.v`](theories/Provenance.v), [`Frames.v`](theories/Frames.v) | Where pointer values come from, and what is known about them in memory and in the running functions |
 | [`Escape.v`](theories/Escape.v) | Proof that no pointer to a tracked resource escapes, so that no accepted program accesses the memory of a released one |
 | [`Primitives.v`](theories/Primitives.v) | Proof that `malloc` and `free` meet the assumption that `Escape.v` makes |

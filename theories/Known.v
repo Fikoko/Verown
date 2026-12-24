@@ -213,7 +213,7 @@ Section FLOW.
 
 Variable sg: fsig.
 Variable parms: list type.
-Variable vars: ident -> option cls.
+Variable vars: locals.
 Variable temps: ident -> cls.
 Variable ce: composite_env.
 Variable callees: expr -> option (list entry).

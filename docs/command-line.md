@@ -238,8 +238,9 @@ Assumed to keep no copies of pointers and release only what their signatures say
 
 - A function with `clear v` must overwrite the variable completely on every path, or test that `v` is null. Otherwise the
   tool says that the variable **may keep an old pointer**. Unused bytes between or after the fields count as well.
-- Functions that return a 64-bit number from a structure, such as a length, are not proved: in Clight that number could be
-  a pointer.
+- In Clight, a 64-bit number can be a pointer. So that `return v->len` can be proved, no tracked pointer may be stored in a
+  64-bit number field of a local structure, or be given to a trusted function as a number. The tool rejects a program
+  with `v.len = (size_t) v.items`, and does not prove a trusted function that does this. Functions without a body are assumed not to.
 - **New memory inside a structure is not followed by the proofs**: the theorems learn where a new resource is from the pointer
   that a function returns, and `vec_alloc` returns a structure. `vec_push` puts new memory in one. So `report_no_access` and `report_live_not_released` say
   nothing about the items of that vector. That they are used correctly follows from the signatures only.

@@ -7,7 +7,7 @@
 From Stdlib Require Import Program.Equality.
 From compcert Require Import Coqlib Maps AST Integers Values Memory Memdata Globalenvs Events.
 From compcert Require Import Smallstep Ctypes Cop Clight.
-From Verown Require Import Ownership ClightMonitor Simulation Invariant Contract Checker Provenance.
+From Verown Require Import Ownership ClightMonitor Simulation Invariant Contract Numbers Checker Provenance.
 
 (** ** Handles never change resources *)
 
@@ -423,6 +423,9 @@ Section CONTRACT.
 
 Variable ge: genv.
 Variables T P: block -> Prop.    (**r tracked blocks; variables that may point to them *)
+Variable Nu: block -> Z -> Prop.  (**r the bytes of variables that hold numbers: see [Numbers] *)
+
+Definition numbers_clean (m: mem) : Prop := forall b' b x, Nu b' x -> ptr_at m b' b x -> ~ T b.
 
 (** The variable that the call writes its result to. *)
 
@@ -473,16 +476,28 @@ Record well_called (fd: fundef) (sg: fsig) (vargs: list val) (m: mem) : Prop := 
     exists b targs tres cc ty a, nth_error vargs n = Some (Vptr b Ptrofs.zero) /\ P b
       /\ type_of_fundef fd = Tfunction targs tres cc
       /\ nth_error targs n = Some (Tpointer ty a)
-      /\ forall x, Mem.perm m b x Max Nonempty -> 0 <= x < sizeof ge ty;
+      /\ (forall x, Mem.perm m b x Max Nonempty -> 0 <= x < sizeof ge ty)
+      /\ (forall x, Nu b x -> numeric ge ty x);
   co_source: forall n j b o, sig_out sg = Some n -> source (sig_result sg) = Some j ->
     nth_error vargs j = Some (Vptr b o) -> ~ P b;
   co_types: forall i b o targs tres cc, nth_error vargs i = Some (Vptr b o) ->
     type_of_fundef fd = Tfunction targs tres cc ->
-    exists ty, nth_error targs i = Some ty /\ may_point ty = true
+    exists ty, nth_error targs i = Some ty /\ may_point ty = true;
+  co_numbers: numbers_clean m;
+  co_places: forall b x, Nu b x -> P b;
+  co_number: forall i b o targs tres cc ty, nth_error vargs i = Some (Vptr b o) ->
+    type_of_fundef fd = Tfunction targs tres cc -> nth_error targs i = Some ty ->
+    is_long ty = true -> ~ T b /\ ~ P b;
+  co_fields: forall i b o targs tres cc ty, nth_error vargs i = Some (Vptr b o) -> P b ->
+    type_of_fundef fd = Tfunction targs tres cc -> nth_error targs i = Some ty ->
+    is_struct (pointee ty) = true ->
+    Ptrofs.unsigned o + sizeof ge (pointee ty) <= Ptrofs.max_unsigned
+    /\ forall x, number ge (pointee ty) x -> Nu b (Ptrofs.unsigned o + x)
 }.
 
 (** What the primitive must respect. In short: it keeps no copy of a tracked pointer,
-  hands one back only where its signature says, and releases only what its signature says. *)
+  hands one back only where its signature says, never as a number in a structure, and releases only
+  what its signature says. *)
 
 Record respects_pointers (sg: fsig) (vargs: list val) (m: mem) (v: val) (m': mem) : Prop := {
   rp_valid: forall b, Mem.valid_block m b -> Mem.valid_block m' b;
@@ -495,15 +510,16 @@ Record respects_pointers (sg: fsig) (vargs: list val) (m: mem) (v: val) (m': mem
   rp_new: forall b o, v = Vptr b o -> sig_result sg = ROwned -> sig_out sg = None ->
     ~ Mem.valid_block m b /\ forall b', ~ ptr_in m' b' b;
   rp_frees: forall b x k q, T b -> ~ droppable sg vargs m b ->
-    Mem.perm m b x k q -> Mem.perm m' b x k q
+    Mem.perm m b x k q -> Mem.perm m' b x k q;
+  rp_numbers: numbers_clean m'
 }.
 
 End CONTRACT.
 
 Definition honest_function (ge: genv) (fd: fundef) (sg: fsig) : Prop :=
-  forall T P k vargs m v m', is_call_cont k ->
+  forall T P Nu k vargs m v m', is_call_cont k ->
     run_to ge k (Callstate fd vargs k m) (Returnstate v k m') ->
-    well_called ge T P fd sg vargs m -> respects_pointers T P sg vargs m v m'.
+    well_called ge T P Nu fd sg vargs m -> respects_pointers T P Nu sg vargs m v m'.
 
 (** The primitives of [p] respect their signatures as far as pointers go. *)
 
@@ -520,7 +536,7 @@ Definition honest (sp: spec) (p: program) : Prop :=
 Definition unique (E: penv) (a: expr) : Prop :=
   forall q h, In q (roots false a) -> lookup E q = Some h -> handle_of E a = Some h.
 
-Definition tight (sp: spec) (hid: ident -> bool) (e: env) (E: penv) (s: statement) : Prop :=
+Definition tight (ce: composite_env) (sp: spec) (hid: ident -> bool) (e: env) (E: penv) (s: statement) : Prop :=
   open hid (shown sp e s)
   /\ forallb regular (exprs_of s) = true
   /\ match s with
@@ -533,11 +549,14 @@ Definition tight (sp: spec) (hid: ident -> bool) (e: env) (E: penv) (s: statemen
                    \/ lookup E (PVar id) = None \/ lookup E (PVar id) = Some h))
          /\ (copied (typeof a1) = true ->
                var_base a2 <> None \/ handle_of E a2 = None /\ open hid (addrs false a2))
+         /\ (handle_of E a2 <> None ->
+               spares_numbers ce a1 a2 || negb (copied (typeof a1)) && number_value ce hid E a2 = true)
      | Scall _ a al =>
          Forall (unique E) al
          /\ match callee sp e a with
             | Some sg =>
                 names_function a = true /\ fits_result sg = true
+                /\ number_args ce hid E a al = true
                 /\ forall n, sig_out sg = Some n ->
                    no_variable al n = true \/
                    exists id, out_var e al n = Some id /\ hid id = true
@@ -625,12 +644,43 @@ Ltac split_checks :=
       apply check_after_pass in H; destruct H as (?x & ?A' & ?ABS & H)
   end.
 
+Lemma none_single: forall E a, handle_of E a = None -> single E a = true.
+Proof.
+  unfold single; intros E a HO. apply forallb_forall. intros q I.
+  destruct (lookup E q) eqn:LK; auto. destruct (first_handle_in _ _ _ _ I LK) as (h' & X).
+  unfold handle_of in HO. congruence.
+Qed.
+
+Lemma number_value_known: forall rh A Ea E ce hid a, erel rh A Ea E ->
+  number_value ce hid Ea a = true -> number_value ce hid E a = true.
+Proof.
+  intros rh A Ea E ce hid a X.
+  assert (L: forall a c c', (c = true -> c' = true) ->
+    match handle_of Ea a with None => none_hidden hid (addrs false a) | Some _ => false end || c = true ->
+    match handle_of E a with None => none_hidden hid (addrs false a) | Some _ => false end || c' = true).
+  { intros a0 c c' CC N. apply orb_true_iff in N. apply orb_true_iff. destruct N as [N | N]; [left | auto].
+    destruct (handle_of Ea a0) eqn:HO; [discriminate | ].
+    pose proof (vrel_handle_of _ _ _ _ _ X (none_single _ _ HO)) as V. rewrite HO in V. simpl in V.
+    rewrite V. exact N. }
+  induction a; intros N; cbn [number_value] in N |- *; (eapply L; [ | exact N]); auto.
+  intros Y. apply andb_true_iff in Y. apply andb_true_iff. tauto.
+Qed.
+
+Lemma number_args_known: forall rh A Ea E ce hid a al,
+  erel rh A Ea E ->
+  number_args ce hid Ea a al = true -> number_args ce hid E a al = true.
+Proof.
+  unfold number_args; intros * X N. destruct (typeof a); auto.
+  rewrite forallb_forall in *. intros [ty x] I. specialize (N _ I). simpl in *.
+  destruct ty; auto. cbn [number_arg fst snd] in *. eapply number_value_known; eauto.
+Qed.
+
 Lemma exec_tight: forall J d q s K Kb Kc C Ea A E L e,
   exec J d q s K Kb Kc Ea A = Pass -> agree (local_env J) e -> stands_for C Ea A E L ->
-  tight (trusted J) (hidden J) e E s.
+  tight (structures (by_pointer J)) (trusted J) (hidden J) e E s.
 Proof.
   intros * CK AG (rh & rr & _ & X).
-  assert (CO: contained (trusted J) (local_env J) (hidden J) Ea A s = true
+  assert (CO: contained (structures (by_pointer J)) (trusted J) (local_env J) (hidden J) Ea A s = true
               /\ exists a, a = Pass /\ a = match s with
                  | Sset _ a | Sreturn (Some a) => guard (single Ea a) (mk_error Leaks None Ea A) Pass
                  | Sassign a1 a2 => guard (single Ea a2 && store_ok Ea (local_env J) a1 a2)
@@ -660,7 +710,7 @@ Proof.
   split_checks.
   match goal with Y: store_ok _ _ _ _ = true |- _ => rename Y into SO end.
   match goal with Y: store_hidden _ _ _ _ _ = true |- _ => rename Y into SH end.
-  split; [ | split].
+  split; [ | split; [ | split]].
   + eapply sure_unique; eauto.
   + intros h HO.
     match goal with Y: single _ _ = true |- _ =>
@@ -691,6 +741,13 @@ Proof.
     match goal with Z: single _ _ = true |- _ =>
       pose proof (vrel_handle_of _ _ _ _ _ X Z) as V end.
     rewrite HA in V. exact V.
+  + intros HE. destruct (handle_of Ea e1) eqn:HA.
+    { match goal with Y: spares_numbers _ _ _ || _ = true |- _ => apply orb_true_iff in Y; apply orb_true_iff;
+        destruct Y as [Y | Y]; [left; exact Y | right]; apply andb_true_iff in Y; apply andb_true_iff;
+        destruct Y; split; auto; eapply number_value_known; eauto end. }
+    match goal with Z: single _ _ = true |- _ =>
+      pose proof (vrel_handle_of _ _ _ _ _ X Z) as V end.
+    rewrite HA in V. simpl in V. congruence.
 - (* set *)
   split_checks. eapply sure_unique; eauto.
 - (* call *)
@@ -700,7 +757,9 @@ Proof.
     eapply sure_unique; eauto.
   + rewrite <- (agree_callee _ _ _ _ AG).
     destruct (callee (trusted J) (local_env J) e0) as [sg | ]; auto. split_checks.
-    split; auto. split; auto. intros n SO. rewrite SO in *.
+    split; auto. split; auto. split.
+    { eapply number_args_known; eauto. }
+    intros n SO. rewrite SO in *.
     destruct (no_variable l n) eqn:NV; [left; auto | right]. split_checks. simpl in *. split_checks.
     rewrite <- (agree_out_var _ _ _ _ AG).
     destruct (out_var (local_env J) l n) as [id | ]; [eauto | discriminate].
@@ -709,7 +768,7 @@ Qed.
 
 Lemma good_tight: forall n sp cl p f s k e le m E fl al rs L,
   good n sp cl p (State f s k e le m, mk_ghost (Followed E) fl al rs, L) ->
-  tight sp (hidden_of sp f) e E s.
+  tight (prog_comp_env p) sp (hidden_of sp f) e E s.
 Proof.
   intros * G. inv G.
 - match goal with X: exec _ _ _ _ _ _ _ _ _ = Pass |- _ => eapply exec_tight in X; eauto end.
@@ -721,7 +780,10 @@ Qed.
 (** [homes b = Some (d, id, h)]: the block [b] is, or was, the variable [id] of a function
   at depth [d] in the call stack; [h] tells whether it may hold tracked pointers. *)
 
-Definition homes := block -> option (nat * ident * bool).
+Record homes : Type := mk_homes {
+  home_of :> block -> option (nat * ident * bool);
+  places : block -> Z -> Prop    (**r the bytes that hold numbers *)
+}.
 
 Definition tracked (B: block -> option resource) (b: block) : Prop := B b <> None.
 Definition private (H: homes) (b: block) : Prop := exists d id, H b = Some (d, id, true).
@@ -748,7 +810,9 @@ Record world (B: block -> option resource) (H: homes) (m: mem) (K: cont) : Prop 
   w_tracked: forall b, tracked B b -> Mem.valid_block m b /\ H b = None;
   w_homes: forall b, H b <> None -> Mem.valid_block m b /\ (running K b \/ gone m b);
   w_globals: forall id b, Genv.find_symbol ge id = Some b ->
-    B b = None /\ H b = None /\ Mem.valid_block m b
+    B b = None /\ H b = None /\ Mem.valid_block m b;
+  w_numbers: numbers_clean (tracked B) (places H) m;
+  w_places: forall b x, places H b x -> private H b
 }.
 
 (** The ghost handle [oh] of the value [v] is right. *)
@@ -768,7 +832,9 @@ Record frame_ok (L: ledger) (B: block -> option resource) (H: homes) (m: mem)
     H b = Some (d, id, hidden_of sp f id)
     /\ (forall x, Mem.perm m b x Max Nonempty -> 0 <= x < sizeof ge ty)
     /\ forall b' r, ptr_in m b b' -> B b' = Some r ->
-        exists h, (pvars E)!id = Some h /\ res L h r
+        exists h, (pvars E)!id = Some h /\ res L h r;
+  f_places: forall id b ty x, e!id = Some (b, ty) ->
+    (places H b x <-> hidden_of sp f id = true /\ numeric ge ty x)
 }.
 
 Inductive frames (L: ledger) (B: block -> option resource) (H: homes) (m: mem) :
@@ -786,7 +852,8 @@ Record unchanged (B: block -> option resource) (H: homes) (m: mem)
   u_valid: forall b, Mem.valid_block m b ->
     Mem.valid_block m' b /\ B' b = B b /\ H' b = H b;
   u_perm: forall b x q, Mem.valid_block m b ->
-    Mem.perm m' b x Max q -> Mem.perm m b x Max q
+    Mem.perm m' b x Max q -> Mem.perm m b x Max q;
+  u_places: forall b x, Mem.valid_block m b -> (places H' b x <-> places H b x)
 }.
 
 Lemma value_moves: forall L B H m L' B' H' m' v oh,
@@ -816,6 +883,8 @@ Proof.
     destruct (w_memory _ _ _ _ W _ _ P0) as (V' & _).
     destruct (u_valid _ _ _ _ _ _ U b' V') as (_ & U2' & _). rewrite U2' in T.
     destruct (F3 _ _ P0 T) as (h & Y & Z). eauto.
+- intros id b ty x X. destruct (f_vars _ _ _ _ _ _ _ _ _ F _ _ _ X) as (F1 & _).
+  rewrite (u_places _ _ _ _ _ _ U) by (eapply w_homes; eauto; congruence). eapply f_places; eauto.
 Qed.
 
 Lemma frames_move: forall K0 L B H m L' B' H' m' K fl,

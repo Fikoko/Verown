@@ -1,0 +1,236 @@
+(** * Where structures hold numbers
+
+  In Clight, a variable of a 64-bit integer type can hold a pointer: [(size_t) p] is [p] itself. So
+  the length that a container keeps next to its items could be a pointer to them, as far as
+  the semantics goes. The proofs exclude this with an invariant: the 64-bit integer fields of
+  a variable never hold a pointer to a tracked resource.
+
+  This file defines the bytes of a structure that these fields take, and a way to see
+  from an expression which part of a variable it stands for. *)
+
+From compcert Require Import Coqlib Maps AST Integers Values Memory Memdata Globalenvs Events.
+From compcert Require Import Ctypes Cop Clight.
+
+Definition is_long (ty: type) : bool := match ty with Tlong _ _ => true | _ => false end.
+Definition is_struct (ty: type) : bool := match ty with Tstruct _ _ => true | _ => false end.
+Definition is_pointer (ty: type) : bool := match ty with Tpointer _ _ => true | _ => false end.
+
+(** A parameter of this type refers to a variable of type [pointee ty]: a structure is passed by
+  reference in Clight, and copied by the callee. *)
+
+Definition pointee (ty: type) : type := match ty with Tpointer ty _ => ty | _ => ty end.
+
+Section NUMBERS.
+
+Variable ce: composite_env.
+
+(** Byte [x] of a value of type [ty] belongs to a 64-bit number. Nothing is known of arrays and
+  unions. *)
+
+Inductive number : type -> Z -> Prop :=
+  | number_long: forall s a x, 0 <= x < sizeof ce (Tlong s a) -> number (Tlong s a) x
+  | number_field: forall id a co i d ty x,
+      ce!id = Some co -> field_offset ce i (co_members co) = Errors.OK (d, Full) ->
+      field_type i (co_members co) = Errors.OK ty ->
+      0 <= d -> d + sizeof ce ty <= sizeof ce (Tstruct id a) ->
+      number ty x -> number (Tstruct id a) (d + x).
+
+(** The same for a variable. A variable that is itself a number may hold anything. *)
+
+Definition numeric (ty: type) (x: Z) : Prop := is_struct ty = true /\ number ty x.
+
+Lemma number_range: forall ty x, number ty x -> 0 <= x < sizeof ce ty.
+Proof. induction 1; auto. lia. Qed.
+
+(** The part of a variable that [a] stands for: the expression for the whole variable, and an
+  offset. The last component is false if the part is inside a union. *)
+
+Definition root_ok (r: expr) : bool := sizeof ce (typeof r) <=? Ptrofs.max_unsigned.
+
+Fixpoint path (a: expr) : option (expr * Z * bool) :=
+  match a with
+  | Evar _ _ | Ederef _ _ => if root_ok a then Some (a, 0, true) else None
+  | Efield a i ty =>
+      match path a with
+      | Some (r, d, ex) =>
+          match typeof a with
+          | Tstruct id _ =>
+              match ce!id with
+              | Some co =>
+                  match field_offset ce i (co_members co), field_type i (co_members co) with
+                  | Errors.OK (d', Full), Errors.OK ty' =>
+                      if type_eq ty ty' && (0 <=? d') && (d' + sizeof ce ty <=? sizeof ce (typeof a))
+                      then Some (r, d + d', ex) else None
+                  | _, _ => None end
+              | None => None end
+          | Tunion id _ =>
+              match ce!id with
+              | Some co =>
+                  match union_field_offset ce i (co_members co) with
+                  | Errors.OK (d', Full) =>
+                      if (0 <=? d') && (d' + sizeof ce ty <=? sizeof ce (typeof a))
+                      then Some (r, d + d', false) else None
+                  | _ => None end
+              | None => None end
+          | _ => None end
+      | None => None end
+  | _ => None
+  end.
+
+Lemma path_root: forall a r d ex, path a = Some (r, d, ex) ->
+  root_ok r = true /\ (exists x ty, r = Evar x ty) \/ root_ok r = true /\ (exists p ty, r = Ederef p ty).
+Proof.
+  induction a; simpl; intros r d ex P; try discriminate.
+- destruct (root_ok _) eqn:R; inv P. left; eauto.
+- destruct (root_ok _) eqn:R; inv P. right; eauto.
+- destruct (path a) as [[[r0 d0] ex0] | ]; [ | discriminate].
+  assert (r = r0).
+  { destruct (typeof a); try discriminate; destruct (ce!_); try discriminate.
+    - destruct (field_offset _ _ _) as [[d' []] | ]; try discriminate.
+      destruct (field_type _ _); try discriminate. destruct (_ && _); inv P; auto.
+    - destruct (union_field_offset _ _ _) as [[d' []] | ]; try discriminate.
+      destruct (_ && _); inv P; auto. }
+  subst; eauto.
+Qed.
+
+Lemma path_range: forall a r d ex, path a = Some (r, d, ex) ->
+  0 <= d /\ d + sizeof ce (typeof a) <= sizeof ce (typeof r).
+Proof.
+  induction a; simpl; intros r d ex P; try discriminate.
+- destruct (root_ok _); inv P. simpl. lia.
+- destruct (root_ok _); inv P. simpl. lia.
+- destruct (path a) as [[[r0 d0] ex0] | ]; [ | discriminate]. destruct (IHa _ _ _ eq_refl).
+  destruct (typeof a) eqn:TA; try discriminate; destruct (ce!_); try discriminate.
+  + destruct (field_offset _ _ _) as [[d' []] | ]; try discriminate.
+    destruct (field_type _ _); try discriminate. destruct (_ && _) eqn:C; inv P.
+    rewrite !andb_true_iff, !Z.leb_le in C. lia.
+  + destruct (union_field_offset _ _ _) as [[d' []] | ]; try discriminate.
+    destruct (_ && _) eqn:C; inv P. rewrite !andb_true_iff, !Z.leb_le in C. lia.
+Qed.
+
+(** The numbers of the part are numbers of the whole. *)
+
+Lemma path_number: forall a r d ex x, path a = Some (r, d, ex) -> ex = true ->
+  number (typeof a) x -> number (typeof r) (d + x).
+Proof.
+  induction a; simpl; intros r d ex x P X N; try discriminate.
+- destruct (root_ok _); inv P. exact N.
+- destruct (root_ok _); inv P. exact N.
+- destruct (path a) as [[[r0 d0] ex0] | ]; [ | discriminate].
+  destruct (typeof a) eqn:TA; try discriminate; destruct (ce!_) as [co | ] eqn:CO; try discriminate.
+  + destruct (field_offset _ _ _) as [[d' []] | ] eqn:FO; try discriminate.
+    destruct (field_type _ _) as [ty' | ] eqn:FT; try discriminate.
+    destruct (_ && _) eqn:C; [ | discriminate]. inv P. rewrite !andb_true_iff, !Z.leb_le in C.
+    destruct C as [[C1 C2] C3]. apply proj_sumbool_true in C1. subst ty'.
+    rewrite <- Z.add_assoc. eapply IHa; eauto. econstructor; eauto.
+  + destruct (union_field_offset _ _ _) as [[d' []] | ]; try discriminate.
+    destruct (_ && _); inv P. discriminate.
+Qed.
+
+(** The numbers of the whole that are in the part are numbers of the part. *)
+
+Lemma number_path: forall a r d ex x, path a = Some (r, d, ex) ->
+  0 <= x < sizeof ce (typeof a) -> number (typeof r) (d + x) -> ex = true /\ number (typeof a) x.
+Proof.
+  induction a; simpl; intros r d ex x P R N; try discriminate.
+- destruct (root_ok _); inv P. auto.
+- destruct (root_ok _); inv P. auto.
+- destruct (path a) as [[[r0 d0] ex0] | ]; [ | discriminate].
+  destruct (typeof a) eqn:TA; try discriminate; destruct (ce!_) as [co | ] eqn:CO; try discriminate.
+  + destruct (field_offset _ _ _) as [[d' []] | ] eqn:FO; try discriminate.
+    destruct (field_type _ _) as [ty' | ] eqn:FT; try discriminate.
+    destruct (_ && _) eqn:C; [ | discriminate]. inv P. rewrite !andb_true_iff, !Z.leb_le in C.
+    destruct C as [[C1 C2] C3]. apply proj_sumbool_true in C1. subst ty'.
+    rewrite <- Z.add_assoc in N. destruct (IHa _ _ _ (d' + x) eq_refl) as (EX & M); [lia | exact N | ].
+    split; auto. inv M. assert (co0 = co) by congruence. subst co0.
+    match goal with Y: number ?t ?y |- _ => pose proof (number_range _ _ Y) as RY end.
+    destruct (peq i1 i).
+    * subst i1. assert (d = d') by congruence. assert (ty = t) by congruence. subst.
+      match goal with Y: number ?t ?y |- number _ ?z => replace z with y by lia; auto end.
+    * exfalso.
+      match goal with F1: field_offset _ i1 _ = _, F2: field_type i1 _ = _ |- _ =>
+        destruct (field_offset_no_overlap _ _ _ _ _ _ _ _ _ _ F1 F2 FO FT ltac:(auto)) as [Q | Q] end;
+      unfold layout_start, layout_width, bitsizeof in Q; lia.
+  + destruct (union_field_offset _ _ _) as [[d' []] | ]; try discriminate.
+    destruct (_ && _) eqn:C; [ | discriminate]. inv P. rewrite !andb_true_iff, !Z.leb_le in C.
+    exfalso. rewrite <- Z.add_assoc in N. destruct (IHa _ _ _ (d' + x) eq_refl) as (_ & M); [lia | exact N | ].
+    inv M.
+Qed.
+
+(** Two types with their numbers at the same places. *)
+
+Definition alike (t1 t2: type) : bool :=
+  match t1, t2 with Tstruct i _, Tstruct j _ => proj_sumbool (peq i j) | _, _ => false end.
+
+Lemma alike_number: forall t1 t2 x, alike t1 t2 = true -> number t1 x -> number t2 x.
+Proof.
+  unfold alike; intros t1 t2 x A N. destruct t1; try discriminate. destruct t2; try discriminate.
+  apply proj_sumbool_true in A. subst. inv N. econstructor; eauto.
+Qed.
+
+Lemma alike_size: forall t1 t2, alike t1 t2 = true -> sizeof ce t1 = sizeof ce t2.
+Proof.
+  unfold alike; intros t1 t2 A. destruct t1; try discriminate. destruct t2; try discriminate.
+  apply proj_sumbool_true in A. subst. reflexivity.
+Qed.
+
+Lemma alike_sym: forall t1 t2, alike t1 t2 = alike t2 t1.
+Proof.
+  unfold alike. destruct t1, t2; auto. destruct (peq i i0), (peq i0 i); simpl; congruence.
+Qed.
+
+End NUMBERS.
+
+(** ** Evaluation *)
+
+Section EVAL.
+
+Variables (ge: genv) (e: env) (le: temp_env) (m: mem).
+
+Lemma path_value: forall a loc ofs, access_mode (typeof a) = By_copy \/ access_mode (typeof a) = By_reference ->
+  eval_expr ge e le m a (Vptr loc ofs) -> forall r d ex, path ge a = Some (r, d, ex) ->
+  exists bf, eval_lvalue ge e le m a loc ofs bf.
+Proof.
+  intros a loc ofs AM EV r d ex P. inv EV; try discriminate P.
+  match goal with X: deref_loc _ _ _ _ _ _ |- _ => inv X end;
+  try (destruct AM; congruence); eauto.
+  match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end.
+Qed.
+
+Lemma path_eval: forall a loc ofs bf, eval_lvalue ge e le m a loc ofs bf ->
+  forall r d ex, path ge a = Some (r, d, ex) ->
+  bf = Full /\ exists o0, eval_lvalue ge e le m r loc o0 Full
+    /\ (Ptrofs.unsigned o0 + sizeof ge (typeof r) <= Ptrofs.max_unsigned ->
+        Ptrofs.unsigned ofs = Ptrofs.unsigned o0 + d).
+Proof.
+  induction a; intros loc ofs bf LV r d ex P; try discriminate.
+- simpl in P. destruct (root_ok _ _); inv P. assert (bf = Full) by (inv LV; auto). subst.
+  split; auto. exists ofs. split; auto. lia.
+- simpl in P. destruct (root_ok _ _); inv P. assert (bf = Full) by (inv LV; auto). subst.
+  split; auto. exists ofs. split; auto. lia.
+- pose proof (path_range ge _ _ _ _ P) as RG. simpl in P, RG.
+  destruct (path ge a) as [[[r0 d0] ex0] | ] eqn:PA; [ | discriminate].
+  pose proof (path_range ge _ _ _ _ PA) as RA.
+  pose proof (sizeof_pos ge t) as SP.
+  assert (ADD: forall ofs0 o0 d', Ptrofs.unsigned o0 + sizeof ge (typeof r0) <= Ptrofs.max_unsigned ->
+     Ptrofs.unsigned ofs0 = Ptrofs.unsigned o0 + d0 -> 0 <= d' ->
+     d0 + d' + sizeof ge t <= sizeof ge (typeof r0) ->
+     Ptrofs.unsigned (Ptrofs.add ofs0 (Ptrofs.repr d')) = Ptrofs.unsigned o0 + (d0 + d')).
+  { intros ofs0 o0 d' B1 B2 B3 B4. pose proof (Ptrofs.unsigned_range_2 o0).
+    unfold Ptrofs.add. rewrite (Ptrofs.unsigned_repr d') by lia. rewrite Ptrofs.unsigned_repr; lia. }
+  inv LV; match goal with X: typeof a = _ |- _ => rewrite X in P; rename X into TA end;
+  match goal with X: eval_expr _ _ _ _ a _ |- _ =>
+    destruct (path_value _ _ _ ltac:(rewrite TA; auto) X _ _ _ PA) as (bf0 & LA) end;
+  destruct (IHa _ _ _ LA _ _ _ eq_refl) as (_ & o0 & L0 & O0);
+  match goal with X: _ ! _ = Some _ |- _ => rewrite X in P end;
+  match goal with X: _ = Errors.OK _ |- _ => rewrite X in P end;
+  destruct bf; try discriminate.
+  + destruct (field_type _ _); try discriminate. destruct (_ && _) eqn:C; inv P.
+    rewrite !andb_true_iff, !Z.leb_le in C. split; auto. exists o0. split; auto.
+    intros B. apply ADD; auto; lia.
+  + destruct (_ && _) eqn:C; inv P.
+    rewrite !andb_true_iff, !Z.leb_le in C. split; auto. exists o0. split; auto.
+    intros B. apply ADD; auto; lia.
+Qed.
+
+End EVAL.
