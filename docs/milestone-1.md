@@ -174,7 +174,16 @@ theorems about memory do not follow the new resource, because no pointer is retu
   released since the function was called. After `p = realloc(v->items, n)`, that is `p`, and nothing in `v`, until `v->items = p`. If
   `p` is null, nothing has been released. This is known in the branch after `if (!p)`. A function with `update` must return with
   valid pointers in all pointer fields, or without having released anything. Its callers rely on that. What a function
-  leaves behind is `settles`, in `Inside.v`. For functions without a definition it is assumed.
+  leaves behind is `settles`, in `Known.v`. For functions without a definition it is assumed.
+
+- *Handing out the old memory.* A helper like `grow(t, n, &old)` releases nothing. It puts new memory into `t`, and the old pointer
+  into `old`, which the caller frees later. If `grow` left the pointer in `t` as well, `free(old)` would release
+  what `t` still holds. So `settles` has a clause for such helpers: when one returns, `t` or `old` holds no
+  tracked pointer. The caller only knows that one of them is empty, not which one, and that is enough: `free(old)` either releases
+  nothing, or `t` holds nothing that could be released. In the helper, the second pass shows it with two facts, that `old` is empty,
+  as after `*old = NULL`, or that the fields of `t` have been overwritten by a new pointer. Memory from `malloc` that the function
+  has just allocated is not tracked by its callers.
+  [`detached.c`](../tests/cli/detached.c) has such functions, right and wrong.
 
 #### Promises
 
@@ -186,7 +195,7 @@ theorems about memory do not follow the new resource, because no pointer is retu
 This check follows one pointer through the body: the argument itself, or the one at the start of the
 structure that the argument points to. At each statement it knows which variables and structures
 hold the pointer, and whether it has been released. It knows that the pointer is not null, so
-it does not look at the branch where a precondition fails. That is why no signature needs to be
+it does not look at the branch where a precondition fails. The result of `t && t->data`, which Clight keeps in a number, is followed too. That is why no signature needs to be
 trusted, not even for `abort`. The proof does use two axioms of CompCert that the other theorems do not
 need, `external_functions_properties` and `inline_assembly_properties`. They say that functions without a body
 respect CompCert's memory model, so that memory that was freed does not come back.

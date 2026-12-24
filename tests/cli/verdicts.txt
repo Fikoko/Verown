@@ -2539,6 +2539,99 @@ Not examined: 23 functions without a signature: bad_copy, bad_copy_field, bad_co
 Rejected.
 exit 1
 
+$ verown --entry ok_main tests/cli/detached.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig tests/cli/detached.sig
+ok        ok_main (entry point)
+
+Trusted signatures: __builtin_va_start, bad_append_dangling, bad_append_early, bad_append_late, bad_append_shared, bad_append_wrong, bad_copy, bad_free, free, malloc, memcpy, strlen, text_append, text_append_format, text_copy, text_free, text_init, vsnprintf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_append_dangling, bad_append_early, bad_append_late, bad_append_shared, bad_append_wrong, free, malloc, text_append, text_append_format, text_copy, text_free, text_init.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_start, memcpy, strlen, vsnprintf.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          bad_copy, because of: return t'2;
+          bad_free, because the variable that it writes to may keep an old pointer
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: bad_append_dangling, bad_append_shared, text_append, text_append_format, text_copy, text_free, text_init.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_append_early, because of: memcpy(t->data + t->len, s, n);
+          bad_append_late, because of: t->data[0] = old[0];
+          bad_append_wrong, because of: return 1;
+          bad_copy, not checked because of the failure above
+          bad_free, not checked because of the failure above
+          bad_grow, because of: return 1;
+Assumed to leave only valid pointers behind: __builtin_va_start, bad_append_early, bad_append_late, bad_append_wrong, bad_copy, bad_free, bad_grow, memcpy, strlen, vsnprintf.
+Assumed to release what they replace in the variable that they update: bad_append_dangling, bad_append_early, bad_append_late, bad_append_shared, bad_append_wrong, text_append, text_append_format.
+New memory inside a structure is not followed by the proofs: bad_append_dangling, bad_append_early, bad_append_late, bad_append_shared, bad_append_wrong, text_append, text_append_format, text_init.
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free, text_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          bad_free, to release argument 1
+Not examined: 5 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_main returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+For this, structures given to these are assumed to still hold the pointer that was stored there: text_free.
+exit 0
+
+$ verown --entry bad_leak tests/cli/detached.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig tests/cli/detached.sig
+ok        bad_leak (entry point)
+leak      bad_leak (entry point)
+          the resource from `text_copy(&t)` may never be released
+          at: return s != 0;
+
+Trusted signatures: __builtin_va_start, bad_append_dangling, bad_append_early, bad_append_late, bad_append_shared, bad_append_wrong, bad_copy, bad_free, free, malloc, memcpy, strlen, text_append, text_append_format, text_copy, text_free, text_init, vsnprintf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_append_dangling, bad_append_early, bad_append_late, bad_append_shared, bad_append_wrong, free, malloc, text_append, text_append_format, text_copy, text_free, text_init.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_start, memcpy, strlen, vsnprintf.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          bad_copy, because of: return t'2;
+          bad_free, because the variable that it writes to may keep an old pointer
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: bad_append_dangling, bad_append_shared, text_append, text_append_format, text_copy, text_free, text_init.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_append_early, because of: memcpy(t->data + t->len, s, n);
+          bad_append_late, because of: t->data[0] = old[0];
+          bad_append_wrong, because of: return 1;
+          bad_copy, not checked because of the failure above
+          bad_free, not checked because of the failure above
+          bad_grow, because of: return 1;
+Assumed to leave only valid pointers behind: __builtin_va_start, bad_append_early, bad_append_late, bad_append_wrong, bad_copy, bad_free, bad_grow, memcpy, strlen, vsnprintf.
+Assumed to release what they replace in the variable that they update: bad_append_dangling, bad_append_early, bad_append_late, bad_append_shared, bad_append_wrong, text_append, text_append_format.
+New memory inside a structure is not followed by the proofs: bad_append_dangling, bad_append_early, bad_append_late, bad_append_shared, bad_append_wrong, text_append, text_append_format, text_init.
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free, text_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          bad_free, to release argument 1
+Not examined: 5 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --entry bad_stale tests/cli/detached.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig tests/cli/detached.sig
+rejected  bad_stale (entry point)
+          `p` is used after it was released or given away
+          at: p[0] = 74;
+
+Trusted signatures: __builtin_va_start, bad_append_dangling, bad_append_early, bad_append_late, bad_append_shared, bad_append_wrong, bad_copy, bad_free, free, malloc, memcpy, strlen, text_append, text_append_format, text_copy, text_free, text_init, vsnprintf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_append_dangling, bad_append_early, bad_append_late, bad_append_shared, bad_append_wrong, free, malloc, text_append, text_append_format, text_copy, text_free, text_init.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_start, memcpy, strlen, vsnprintf.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          bad_copy, because of: return t'2;
+          bad_free, because the variable that it writes to may keep an old pointer
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: bad_append_dangling, bad_append_shared, text_append, text_append_format, text_copy, text_free, text_init.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_append_early, because of: memcpy(t->data + t->len, s, n);
+          bad_append_late, because of: t->data[0] = old[0];
+          bad_append_wrong, because of: return 1;
+          bad_copy, not checked because of the failure above
+          bad_free, not checked because of the failure above
+          bad_grow, because of: return 1;
+Assumed to leave only valid pointers behind: __builtin_va_start, bad_append_early, bad_append_late, bad_append_wrong, bad_copy, bad_free, bad_grow, memcpy, strlen, vsnprintf.
+Assumed to release what they replace in the variable that they update: bad_append_dangling, bad_append_early, bad_append_late, bad_append_shared, bad_append_wrong, text_append, text_append_format.
+New memory inside a structure is not followed by the proofs: bad_append_dangling, bad_append_early, bad_append_late, bad_append_shared, bad_append_wrong, text_append, text_append_format, text_init.
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free, text_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          bad_free, to release argument 1
+Not examined: 5 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
 $ verown --guess --verbose --entry ok_apply tests/cli/pointers.v signatures/libc.sig
 guessed   3 claims
           claim apply(borrow f, untracked x)

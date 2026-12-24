@@ -340,7 +340,10 @@ Definition fits_result (sg: fsig) : bool :=
   | RMoveOf n => match nth_error (sig_params sg) n with Some PMove => true | _ => false end
   | RBorrowOf n =>
       match nth_error (sig_params sg) n with Some (PBorrow | PMove) => true | _ => false end
-  | _ => true
+  | ROwned => match sig_out sg with   (* not used for functions that a program calls *)
+              | Some n => match nth_error (sig_params sg) n with Some PMove => false | _ => true end
+              | None => true end
+  | RNone => true
   end.
 
 (** Whether a tracked pointer stored by [a1 = a2] stays in sight. *)

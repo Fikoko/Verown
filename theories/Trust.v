@@ -109,6 +109,12 @@ Definition helper_sigs (cl: spec) (id: ident) (fd: fundef) : list entry :=
                       addresses in
       let updating := map (fun j => mk_fsig_out (map (fun ty => if may_point ty then PDrop else PIgnore) tys)
                                       ROwned (Some j)) points in
+      (* It moves a pointer out of a structure, to a variable that another argument points to. *)
+      let moving := map (fun j => mk_fsig_out (map (fun ty => match ty with Tpointer _ _ => PMove | _ => PIgnore end) tys)
+                                    ROwned (Some j))
+                      (if match points with nil => true | _ => false end then nil else
+                       filter (fun j => match nth_error tys j with Some (Tpointer (Tpointer _ _) _) => true | _ => false end)
+                         addresses) in
       let last := match cl!id with
         | Some sg => if renews sg then sg else mk_fsig_out (may_release O (sig_result sg) (sig_params sg))
                        (match sig_result sg with ROwned => RNone | r => r end) (sig_out sg)
@@ -117,7 +123,7 @@ Definition helper_sigs (cl: spec) (id: ident) (fd: fundef) : list entry :=
       match fd with
       | Internal _ => 
           (mk_fsig (modes PBorrow) RNone, false) :: (mk_fsig (modes PDrop) RNone, false)
-          :: map (fun sg => (sg, false)) from ++ map (fun sg => (sg, true)) updating ++ (last, true) :: nil
+          :: map (fun sg => (sg, false)) from ++ map (fun sg => (sg, false)) moving ++ map (fun sg => (sg, true)) updating ++ (last, true) :: nil
       | External _ _ _ _ => (last, true) :: nil
       end
   end.
@@ -283,7 +289,7 @@ Fixpoint blame (s: statement) (M: know) : option statement :=
                            | None => match flow sg parms vars temps ce callees vp s1 I with
                                      | Some r => blame s2 (middle r) | None => None end
                            end in
-      match try M with Some r => Some r | None => try (mk_know Gone nil nil None) end
+      match try M with Some r => Some r | None => try (mk_know Gone nil nil None nil) end
   | _ => match flow sg parms vars temps ce callees vp s M with Some _ => None | None => Some s end
   end.
 

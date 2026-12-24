@@ -33,16 +33,39 @@ Lemma mmax_r: forall a b, mle b (mmax a b) = true. Proof. destruct a, b; auto. Q
 
   If something may have been released, some pointers can still be known to be _valid_: if they point to a
   tracked block, it has not been released since the function was called. That is what a function relies on
-  after it moved the memory of a container. *)
+  after it moved the memory of a container.
+
+  A function can also move the memory out of a container with a helper that writes the old pointer to a
+  variable of the function. The function then releases what that variable holds. Three facts say that
+  this does not release anything that the container still holds. *)
+
+Inductive fact : Type :=
+  | Bare                (**r the variable for the result holds no tracked pointer *)
+  | Emptied             (**r in a helper: neither does the structure that the pointers were moved from *)
+  | Split (x: ident).   (**r the variable [x] of this function or that for the result holds none *)
+
+Definition fact_eq: forall a b: fact, {a = b} + {a <> b}.
+Proof. decide equality. apply peq. Defined.
 
 Record know : Type := mk_know {
   rel : mode;                  (**r how much may have been released *)
   valid : list ident;          (**r temporaries that hold valid pointers *)
   sound : list (Z * Z);        (**r bytes of the variable for the result that hold valid pointers *)
-  spared : option ident        (**r if this temporary holds no pointer, nothing has been released *)
+  spared : option ident;       (**r if this temporary holds no pointer, nothing has been released *)
+  notes : list fact
 }.
 
-Definition start : know := mk_know Whole nil nil None.
+Definition start : know := mk_know Whole nil nil None nil.
+
+Definition noted (l: list fact) (K: know) : know := mk_know (rel K) (valid K) (sound K) (spared K) l.
+Definition has (l: list fact) (c: fact) : bool := existsb (fun d => proj_sumbool (fact_eq c d)) l.
+
+Lemma has_true: forall l c, has l c = true <-> In c l.
+Proof.
+  unfold has; intros. rewrite existsb_exists. split.
+- intros (y & I & E). apply proj_sumbool_true in E. subst; auto.
+- intros I. exists c. split; auto. destruct (fact_eq c c); auto.
+Qed.
 
 Definition whole_in (K: know) : bool := match rel K with Whole => true | _ => false end.
 Definition id_in (l: list ident) (x: ident) : bool := existsb (Pos.eqb x) l.
@@ -52,17 +75,19 @@ Definition range_in (l: list (Z * Z)) (i: Z * Z) : bool :=
 (** [a] says at least as much as [b]. *)
 
 Definition kle (a b: know) : bool :=
-  whole_in a
+  forallb (has (notes a)) (notes b) &&
+  (whole_in a
   || (mle (rel a) (rel b) && forallb (id_in (valid a)) (valid b) && forallb (range_in (sound a)) (sound b)
       && match spared b, spared a with
-         | None, _ => true | Some x, Some y => Pos.eqb x y | Some _, None => false end).
+         | None, _ => true | Some x, Some y => Pos.eqb x y | Some _, None => false end)).
 
 (** What holds on both of two paths. *)
 
 Definition kjoin (a b: know) : know :=
-  if whole_in a then b else if whole_in b then a else
+  noted (filter (has (notes b)) (notes a))
+  (if whole_in a then b else if whole_in b then a else
   mk_know (mmax (rel a) (rel b)) (filter (id_in (valid b)) (valid a)) (filter (range_in (sound b)) (sound a))
-    (match spared a, spared b with Some x, Some y => if Pos.eqb x y then Some x else None | _, _ => None end).
+    (match spared a, spared b with Some x, Some y => if Pos.eqb x y then Some x else None | _, _ => None end) nil).
 
 Definition omax (a b: option know) : option know :=
   match a, b with Some a, Some b => Some (kjoin a b) | None, x | x, None => x end.
@@ -88,7 +113,8 @@ Lemma kle_cases: forall a b, kle a b = true ->
   rel a = Whole \/ (rel a <> Whole /\ mle (rel a) (rel b) = true /\ (forall x, In x (valid b) -> In x (valid a))
     /\ (forall i, In i (sound b) -> In i (sound a)) /\ (forall x, spared b = Some x -> spared a = Some x)).
 Proof.
-  unfold kle, whole_in; intros a b L. destruct (rel a) eqn:R; auto; right; simpl orb in L;
+  unfold kle, whole_in; intros a b L. apply andb_true_iff in L. destruct L as [_ L].
+  destruct (rel a) eqn:R; auto; right; simpl orb in L;
   rewrite !andb_true_iff, !forallb_forall in L; destruct L as [[[L1 L2] L3] L4];
   (split; [discriminate | ]); (split; [exact L1 | ]);
   (split; [intros x I; apply id_in_true, L2; auto | ]);
@@ -96,11 +122,19 @@ Proof.
   intros x E; rewrite E in L4; destruct (spared a); try discriminate; apply Pos.eqb_eq in L4; congruence.
 Qed.
 
-Lemma kle_intro: forall a b, rel a = Whole \/ (mle (rel a) (rel b) = true /\ (forall x, In x (valid b) -> In x (valid a))
+Lemma kle_notes: forall a b, kle a b = true -> forall c, In c (notes b) -> In c (notes a).
+Proof.
+  unfold kle; intros a b L c I. apply andb_true_iff in L. destruct L as [L _].
+  rewrite forallb_forall in L. apply has_true; auto.
+Qed.
+
+Lemma kle_intro: forall a b, (forall c, In c (notes b) -> In c (notes a)) -> rel a = Whole \/ (mle (rel a) (rel b) = true /\ (forall x, In x (valid b) -> In x (valid a))
     /\ (forall i, In i (sound b) -> In i (sound a)) /\ (forall x, spared b = Some x -> spared a = Some x)) ->
   kle a b = true.
 Proof.
-  unfold kle, whole_in; intros a b [-> | (L1 & L2 & L3 & L4)]; auto. apply orb_true_iff. right.
+  unfold kle, whole_in; intros a b LN L. apply andb_true_iff. split.
+  { apply forallb_forall. intros c I. apply has_true; auto. }
+  destruct L as [-> | (L1 & L2 & L3 & L4)]; auto. apply orb_true_iff. right.
   rewrite !andb_true_iff, !forallb_forall. repeat split; auto.
 - intros x I. apply id_in_true; auto.
 - intros x I. apply range_in_true; auto.
@@ -108,11 +142,13 @@ Proof.
 Qed.
 
 Lemma kle_refl: forall a, kle a a = true.
-Proof. intros. apply kle_intro. right. auto using mle_refl. Qed.
+Proof. intros. apply kle_intro; auto. right. auto using mle_refl. Qed.
 
 Lemma kle_trans: forall a b c, kle a b = true -> kle b c = true -> kle a c = true.
 Proof.
-  intros a b c X Y. apply kle_intro. apply kle_cases in X. destruct X as [X | (X & X1 & X2 & X3 & X4)]; auto.
+  intros a b c X Y. apply kle_intro.
+  { intros d I. eapply kle_notes; eauto. eapply kle_notes; eauto. }
+  apply kle_cases in X. destruct X as [X | (X & X1 & X2 & X3 & X4)]; auto.
   apply kle_cases in Y. destruct Y as [Y | (Y & Y1 & Y2 & Y3 & Y4)].
 - exfalso. rewrite Y in X1. destruct (rel a); try discriminate; congruence.
 - right. split; [exact (mle_trans _ _ _ X1 Y1) | ]. split; [intros x I; apply X2, Y2, I | ].
@@ -121,7 +157,7 @@ Qed.
 
 Lemma kjoin_l: forall a b, kle a (kjoin a b) = true.
 Proof.
-  intros. apply kle_intro. unfold kjoin, whole_in. destruct (rel a) eqn:R; auto; right;
+  intros. apply kle_intro. { intros c I. apply filter_In in I. tauto. } unfold kjoin, noted, whole_in. destruct (rel a) eqn:R; auto; right;
   (destruct (rel b) eqn:Q; [rewrite R; repeat split; auto using mle_refl | | ]);
   (split; [reflexivity | ]); (split; [intros x I; simpl in I; apply filter_In in I; tauto | ]);
   (split; [intros x I; simpl in I; apply filter_In in I; tauto | ]);
@@ -131,7 +167,7 @@ Qed.
 
 Lemma kjoin_r: forall a b, kle b (kjoin a b) = true.
 Proof.
-  intros. apply kle_intro. unfold kjoin, whole_in. destruct (rel b) eqn:R; auto; right;
+  intros. apply kle_intro. { intros c I. apply filter_In in I. apply has_true; tauto. } unfold kjoin, noted, whole_in. destruct (rel b) eqn:R; auto; right;
   (destruct (rel a) eqn:Q; [rewrite R; repeat split; auto using mle_refl | | ]);
   (split; [reflexivity | ]);
   (split; [intros x I; simpl in I; apply filter_In in I; destruct I as [_ I]; apply id_in_true; auto | ]);
@@ -177,6 +213,14 @@ Definition slots (ce: composite_env) (ty: type) : list (Z * Z) :=
   | _ => nil
   end.
 
+(** The structure that the pointers are moved from: the first argument that points to one. *)
+
+Definition partner (sg: fsig) (tys: list type) : option nat :=
+  match sig_out sg with
+  | Some n => find (fun j => negb (Nat.eqb j n) && match nth_error tys j with Some (Tpointer (Tstruct _ _) _) => true | _ => false end)
+                (seq 0 (length tys))
+  | None => None end.
+
 (** [b] has every permission in [m'] that it had in [m]: it has not been released. *)
 
 Definition kept (m m': mem) (b: block) : Prop :=
@@ -198,7 +242,14 @@ Record settles (ge: genv) (T P: block -> Prop) (fd: fundef) (sg: fsig) (vargs: l
   (* it moves no pointers in variables that it was not given to use *)
   se_still: forall b' b x, P b' -> ~ target sg vargs b' ->
     (forall j o, nth_error vargs j = Some (Vptr b' o) -> nth_error (sig_params sg) j = Some PIgnore) ->
-    ptr_at m' b' b x -> T b -> ptr_at m b' b x
+    ptr_at m' b' b x -> T b -> ptr_at m b' b x;
+  (* if it moved tracked pointers to the variable for the result, the structure holds none *)
+  se_split: forall n b1 o1 j b2 o2 targs tres cc ty a, moving sg = true -> sig_out sg = Some n ->
+    nth_error vargs n = Some (Vptr b1 o1) -> type_of_fundef fd = Tfunction targs tres cc ->
+    partner sg targs = Some j -> nth_error targs j = Some (Tpointer ty a) ->
+    nth_error vargs j = Some (Vptr b2 o2) ->
+    (forall b x, ptr_at m' b1 b x -> ~ T b)
+    \/ (forall b x, Ptrofs.unsigned o2 <= x < Ptrofs.unsigned o2 + sizeof ge ty -> ptr_at m' b2 b x -> ~ T b)
 }.
 
 (** ** The check *)
@@ -320,31 +371,123 @@ Definition renewed_slots (a: expr) (al: list expr) (sg': fsig) : list (Z * Z) :=
       | _, _, _ => nil end
   | _, _ => nil end.
 
+(** Whether the callee leaves a fact as it is. *)
+
+Definition stays (al: list expr) (sg': fsig) (c: fact) : bool :=
+  let far (ok: ident -> bool) := match sig_out sg' with
+    | None => true
+    | Some n => match nth_error al n with
+                | Some an => match class sg vars temps false an with Local y => ok y | _ => false end
+                | None => false end end in
+  match c with
+  | Bare => far (fun _ => true)
+  | Split x => far (fun y => negb (Pos.eqb x y))
+  | Emptied => calm al sg'
+  end.
+
+(** The callee moved pointers from the variable for the result of this function to one of its own. *)
+
+Definition splits (a: expr) (al: list expr) (sg': fsig) : list fact :=
+  match moving sg', sig_out sg', typeof a with
+  | true, Some n, Tfunction targs _ _ =>
+      match nth_error al n, nth_error targs n, partner sg' targs with
+      | Some (Eaddrof (Evar x _) (Tpointer _ _)), Some (Tpointer _ _), Some j =>
+          match nth_error al j, nth_error targs j, out_type sg parms, vars x, vp with
+          | Some (Etempvar y (Tpointer _ _)), Some (Tpointer ty _), Some ty', Some _, Some z =>
+              if Pos.eqb y z && proj_sumbool (type_eq ty ty')
+                 && match temps y with At k => is_out sg k | _ => false end then Split x :: nil else nil
+          | _, _, _, _, _ => nil end
+      | _, _, _ => nil end
+  | _, _, _ => nil end.
+
+Definition notes_call (a: expr) (al: list expr) (l: list entry) (K: know) : list fact :=
+  match l with (sg', _) :: nil => splits a al sg' | _ => nil end
+  ++ filter (fun c => forallb (fun x => stays al (fst x) c) l) (notes K).
+
+(** All that the callee releases is what the variable [x] holds. *)
+
+Definition drops_only (al: list expr) (sg': fsig) (x: ident) : bool :=
+  match sig_out sg', vars x with None, Some _ => true | _, _ => false end
+  && forallb (fun y => match fst y with
+                       | PDrop => match snd y with Evar z ty => Pos.eqb x z && loads ty | _ => false end
+                       | _ => true end) (combine (sig_params sg') al).
+
+(** Then what the variable for the result holds is still valid. *)
+
+Definition unharmed (al: list expr) (sg': fsig) (K: know) : bool :=
+  whole_in K && existsb (fun c => match c with Split x => drops_only al sg' x | _ => false end) (notes K).
+
+(** The bytes of the variable that this function updates that must hold valid pointers in the end. *)
+
+Definition own_slots : list (Z * Z) :=
+  match sig_out sg with
+  | Some n => match nth_error parms n with Some (Tpointer ty _) => slots ce ty | _ => nil end
+  | None => nil end.
+
 Definition after_call (optid: option ident) (a: expr) (al: list expr) (l: list entry) (K: know) : know :=
   let M := freed_all (rel K) al l in
-  if forallb (fun x => releases_none (fst x)) l then
+  noted (notes_call a al l K)
+  (if forallb (fun x => releases_none (fst x)) l then
     mk_know M (filter (not_set optid) (valid K)) (if forallb (fun x => calm al (fst x)) l then sound K else nil)
-      (match spared K with Some x => if not_set optid x then Some x else None | None => None end)
+      (match spared K with Some x => if not_set optid x then Some x else None | None => None end) nil
   else match l with
   | (sg', _) :: nil =>
       if either sg' then
         match optid with
-        | Some x => mk_know M (x :: nil) nil (if whole_in K then Some x else None)
-        | None => mk_know M nil nil None end
-      else mk_know M nil (if renews sg' then renewed_slots a al sg' else nil) None
-  | _ => mk_know M nil nil None
-  end.
+        | Some x => mk_know M (x :: nil) nil (if whole_in K then Some x else None) nil
+        | None => mk_know M nil nil None nil end
+      else mk_know M nil (if renews sg' then renewed_slots a al sg'
+                          else if unharmed al sg' K then own_slots else nil) None nil
+  | _ => mk_know M nil nil None nil
+  end).
 
 Definition disjoint (i j: Z * Z) : bool := (snd i <=? fst j) || (snd j <=? fst i).
 
+(** What is stored is certainly not a tracked pointer. *)
+
+Definition tidy (a1 a2: expr) : bool :=
+  negb (copied (typeof a1)) && cle (class sg vars temps false a2) Clean.
+
+(** [a1] is the only field of the structure that can hold a pointer. *)
+
+Definition empties (a1: expr) : bool :=
+  match a1 with
+  | Efield a i ty =>
+      match class sg vars temps false a, typeof a, partner sg parms with
+      | At j, Tstruct id at1, Some j' =>
+          Nat.eqb j j' &&
+          match nth_error parms j, ce!id with
+          | Some (Tpointer ty' _), Some co =>
+              proj_sumbool (type_eq (Tstruct id at1) ty') &&
+              match field_offset ce i (co_members co) with
+              | Errors.OK (d, Full) => (0 <=? d) && (d + sizeof ce ty <=? sizeof ce ty')
+                                       && full ce ((d, d + sizeof ce ty) :: nil) ty'
+              | _ => false end
+          | _, _ => false end
+      | _, _, _ => false end
+  | _ => false
+  end.
+
+Definition notes_assign (a1 a2: expr) (K: know) : list fact :=
+  if tidy a1 a2 then
+    (if whole sg parms vars temps a1 then Bare :: nil else nil)
+    ++ (if empties a1 then Emptied :: nil else nil)
+    ++ match a1 with Evar x _ => match vars x with Some _ => Split x :: nil | None => nil end | _ => nil end
+    ++ notes K
+  else filter (fun c => match class sg vars temps true a1 with
+                        | At _ | Within _ | Top => false
+                        | Local y => match c with Split x => negb (Pos.eqb x y) | _ => true end
+                        | _ => true end) (notes K).
+
 Definition after_assign (a1 a2: expr) (K: know) : know :=
+  noted (notes_assign a1 a2 K)
   match class sg vars temps true a1 with
   | At _ | Within _ | Top =>
       let good := negb (copied (typeof a1)) && alive K false a2 in
       let bytes := match field sg parms vars temps ce a1 with
                    | Some (i, _) => if good then i :: sound K else filter (disjoint i) (sound K)
                    | None => if good then sound K else nil end in
-      mk_know (rel K) (valid K) bytes (spared K)
+      mk_know (rel K) (valid K) bytes (spared K) nil
   | _ => K
   end.
 
@@ -355,25 +498,21 @@ Definition after_set (id: ident) (a: expr) (K: know) : know :=
      | Some x => match Leaks.exact a with
                  | Some y => if Pos.eqb x y then Some id else if Pos.eqb x id then None else Some x
                  | None => if Pos.eqb x id then None else Some x end
-     | None => None end).
+     | None => None end) (notes K).
 
 (** What the condition [a] says if it is [b]. *)
 
 Definition after_test (b: bool) (a: expr) (K: know) : know :=
   match Leaks.null_if b a, spared K with
-  | Some x, Some y => if Pos.eqb x y then start else K
+  | Some x, Some y => if Pos.eqb x y then noted (notes K) start else K
   | _, _ => K
   end.
 
 (** When the function returns, the variable that it updates must hold valid pointers. *)
 
-Definition own_slots : list (Z * Z) :=
-  match sig_out sg with
-  | Some n => match nth_error parms n with Some (Tpointer ty _) => slots ce ty | _ => nil end
-  | None => nil end.
-
 Definition done (K: know) : bool :=
-  negb (renews sg) || whole_in K || forallb (range_in (sound K)) own_slots.
+  (negb (renews sg) || whole_in K || forallb (range_in (sound K)) own_slots)
+  && (negb (moving sg) || match partner sg parms with None => true | Some _ => has (notes K) Bare || has (notes K) Emptied end).
 
 Definition ends_loop (I: know) (r1 r2: outcome) : option outcome :=
   if ole (nrm r2) I then Some (ends (omax (brk r1) (brk r2)) None None) else None.
@@ -430,10 +569,10 @@ Fixpoint flow (s: statement) (M: know) : option outcome :=
         else None in
       match try M with
       | Some r => Some r
-      | None => match try (mk_know InnerGone nil nil None) with
+      | None => match try (mk_know InnerGone nil nil None (notes M)) with
                 | Some r => Some r
-                | None => match try (mk_know Gone (valid M) (sound M) None) with
-                          | Some r => Some r | None => try (mk_know Gone nil nil None) end end
+                | None => match try (mk_know Gone (valid M) (sound M) None (notes M)) with
+                          | Some r => Some r | None => try (mk_know Gone nil nil None nil) end end
       end
   | _ => None
   end.
@@ -442,7 +581,10 @@ End FLOW.
 
 Lemma done_down: forall sg parms ce K K', kle K K' = true -> done sg parms ce K' = true -> done sg parms ce K = true.
 Proof.
-  unfold done; intros * L D. rewrite !orb_true_iff in *. apply kle_cases in L.
+  unfold done; intros * L D. apply andb_true_iff in D. destruct D as [D D2]. apply andb_true_iff. split.
+  2: { rewrite orb_true_iff in *. destruct D2 as [D2 | D2]; auto. right. destruct (partner _ _); auto.
+       rewrite !orb_true_iff, !has_true in *. destruct D2; eauto using kle_notes. }
+  clear D2. rewrite !orb_true_iff in *. apply kle_cases in L.
   destruct D as [[D | D] | D]; auto.
 - destruct L as [L | (N & L & _)]; [unfold whole_in; rewrite L; auto | ].
   unfold whole_in in D. destruct (rel K'); try discriminate. destruct (rel K); try discriminate. congruence.

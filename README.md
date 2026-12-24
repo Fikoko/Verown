@@ -102,7 +102,7 @@ not carry over to compiled code.
 - [x] Proof that functions that return or store a length never handle a pointer that way
 - [x] The same for functions that copy structures, such as the elements of a vector
 - [x] Programs that copy structures out of the memory they own, as in `p = v.items[0]`
-- [ ] The functions of `dynstring` that remain
+- [x] Proof for all functions of `dynstring`, which hands its old memory to the caller to free it later
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs

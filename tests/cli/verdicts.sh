@@ -66,6 +66,9 @@ for f in $(sed -n "s/^int \(ok_[a-z_]*\|bad_[a-z_]*\|strict_[a-z_]*\)(void)$/\1/
   run --entry $f tests/cli/copies.v signatures/libc.sig tests/cli/copies.sig
 done
 run --guess --verbose --entry bad_argument tests/cli/copies.v signatures/libc.sig
+for f in ok_main bad_leak bad_stale; do
+  run --entry $f tests/cli/detached.v $std signatures/stdarg.sig tests/cli/detached.sig
+done
 
 # Calls through function pointers.
 for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/pointers.c); do

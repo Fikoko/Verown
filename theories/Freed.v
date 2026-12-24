@@ -450,7 +450,7 @@ Proof.
   intros * SA [VB T] EL EV CA AS. split.
 { unfold Mem.valid_block. rewrite (proj2 (Provenance.assign_perm _ _ _ _ _ _ _ _ AS)). auto. }
   apply rebase with (m0 := m). eapply retain_ok; [exact T | | ].
-- eapply store_ok; eauto.
+- eapply store_ok with (N := N); eauto using no_known, no_needs.
 - intros x bx ty KP X c z w L. apply andb_true_iff in KP. destruct KP as [P NM].
   destruct (one_var _ _ _ _ _ _ SA X P) as (W1 & E1 & T1).
   destruct (eval_hot _ _ _ _ _ _ _ _ W1 T1 E1) as [_ HL].
@@ -613,7 +613,7 @@ Proof.
   + destruct SA as [W E T]. constructor; auto. apply set_temps; auto.
     eapply value_ok_more; [eapply eval_hot; eauto | ]. intros H. simpl in CM. rewrite H in CM. exact CM.
   + intros S. destruct (M S) as (st & I & VB & T). eexists. split; [apply in_map_iff; eexists; split; [reflexivity | exact I] | ].
-    split; auto. destruct (proj1 (look_ok p frees f nil m b o e NAMES _ _ _ T) _ _ EV) as [V _].
+    split; auto. destruct (proj1 (look_ok p frees f nil m b o e N NAMES (no_known m) no_needs _ _ _ T) _ _ EV) as [V _].
     destruct T. constructor; auto. intros x w. unfold get; simpl. rewrite !PTree.gsspec.
     destruct (peq x i); [ | apply t_tmp]. intros X; inv X. exact V.
 - (* call *)
@@ -722,7 +722,7 @@ Proof.
     apply proj_sumbool_true in F3. right. split; auto.
     match goal with X: sem_cast _ _ _ _ = _ |- _ => rewrite (plain_cast_same _ _ _ _ _ F2 X) end.
     match goal with X: eval_expr _ _ _ _ _ _ |- _ =>
-      destruct (proj1 (look_ok p frees f nil m b o e NAMES _ _ _ T) _ _ X) as [V _] end.
+      destruct (proj1 (look_ok p frees f nil m b o e N NAMES (no_known m) no_needs _ _ _ T) _ _ X) as [V _] end.
     rewrite F3 in V. exact V.
   + destruct fl; [contradiction | discriminate].
 Qed.

@@ -57,9 +57,9 @@ tool reports it. It also reports the leak when `fclose` is removed.
   |---|---|---|---|
   | `vec`, for each of two element types | 28 | 28 | 0 |
   | `dynvec`, the same | 20 | 20 | 0 |
-  | `dynstring` | 17 | 12 | 5 |
+  | `dynstring` | 17 | 17 | 0 |
 
-  `vec_int_free` and `dynvec_int_free` are among the proved ones, and also proved to release the items.
+  `vec_int_free`, `dynvec_int_free` and `dynstring_free` are among the proved ones, and also proved to release the memory.
 - Among the proved functions of `dynvec` are the ones that can move the items: `dynvec_int_push`, `dynvec_int_insert`,
   `dynvec_int_extend` and `dynvec_int_shrink_to_fit`. This relies on an assumption about `realloc`, which has no body: that it
   releases its argument or gives it back, and has released nothing if it returns `NULL`. All but `dynvec_int_extend` are
@@ -68,7 +68,12 @@ tool reports it. It also reports the leak when `fclose` is removed.
   [More about this](command-line.md#structures-that-own-memory).
 - The element types are `int` and `Point`, a structure of two numbers. An element with a pointer in it could not be
   copied like that: the check would refuse `v->items[i] = value`.
-- In `dynstring`, five functions remain: `dynstring_free`, `dynstring_to_cstr` and three that append.
+- All functions of `dynstring` are also proved to use the text only while it is live. `dynstring_append` can append a part of
+  the text to itself. So when the text has to move, the function does not free the old memory before it has copied from it:
+  a helper hands it out, and `dynstring_append` frees it in the end. The tool proves that
+  this frees nothing that the string still holds. [More about this](milestone-1.md#trusted-bodies).
+  `dynstring_append_fmt` relies on two more assumptions, about `va_start` and `vsnprintf`: these have no body.
+  The signature of the first is in [`stdarg.sig`](../signatures/stdarg.sig).
 - Mistakes were added to `test_push_basic` of `dynvec_test.c`, without the test that is rejected anyway: a pointer to an
   element that is used after a push or after the vector is freed, freeing a copy, pushing to a copy, and leaving out the
   free. The tool reports each. In `vec_test.c`, it reports a use after free, freeing a copy, and a leak.

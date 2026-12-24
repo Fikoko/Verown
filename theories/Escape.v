@@ -1036,8 +1036,11 @@ Lemma primitive_pending: forall L1 L2 hl' res0,
 Proof.
   intros * I FR PS PR. constructor.
 - intros b r IS X. destruct (source_handle _ _ IS X) as (j & h & CF & N & RS).
-  destruct (comes_from_cases _ _ CF) as [SR | (_ & RN & _)];
-    [ | exfalso; apply renewed in IS; auto; rewrite (FG RN _ IS) in X; discriminate].
+  destruct (comes_from_cases _ _ CF) as [SR | (_ & md & MJ & RN)].
+  2: { exfalso. destruct md; try discriminate RN; simpl in RN.
+    - unfold fits_result, moving in FR, RN. destruct (sig_result sg); try discriminate; destruct (sig_out sg); try discriminate.
+      destruct (nth_error (sig_params sg) n) as [[] | ]; discriminate.
+    - apply renewed in IS; auto. rewrite (FG RN _ IS) in X. discriminate. }
   assert (MD: nth_error (sig_params sg) j = Some PMove \/ nth_error (sig_params sg) j = Some PBorrow).
   { unfold fits_result in FR. destruct (sig_result sg); inv SR;
     destruct (nth_error (sig_params sg) j) as [[] | ]; try discriminate; auto. }

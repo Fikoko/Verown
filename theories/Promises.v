@@ -87,7 +87,9 @@ Definition kept_for (ge: genv) (N: nat) (fd: fundef) (pr: promise) : Prop :=
 
 Inductive cell : Type := CVar (x: ident) | CArg (i: nat).
 
-Inductive aval : Type := Item | Addr (c: cell) | Unk.
+(** [Yes] is the number 1: a test of a pointer that is not null, kept in a variable. *)
+
+Inductive aval : Type := Item | Addr (c: cell) | Yes | Unk.
 
 Definition cell_eq (x y: cell) : {x = y} + {x <> y}.
 Proof. decide equality; [apply peq | apply Nat.eq_dec]. Defined.
@@ -146,6 +148,17 @@ Definition starts (id f: ident) : bool :=
   | None => false
   end.
 
+(** The value is a pointer, and not null. *)
+
+Definition solid (v: aval) : bool :=
+  match v with
+  | Item | Addr (CVar _) => true
+  | Addr (CArg i) => known i || needed i
+  | Yes | Unk => false end.
+
+Definition is_bool (ty: type) : bool := match ty with Tint IBool _ _ => true | _ => false end.
+Definition is_int (ty: type) : bool := match ty with Tint _ _ _ => true | _ => false end.
+
 (** The value of [a], or its address if [lv]. *)
 
 Fixpoint look (st: know) (lv: bool) (a: expr) : aval :=
@@ -154,7 +167,10 @@ Fixpoint look (st: know) (lv: bool) (a: expr) : aval :=
     else match ad with Addr c => if is_pointer ty && has_cell st c then Item else Unk | _ => Unk end in
   match a with
   | Etempvar x _ => if lv then Unk else get st x
-  | Ecast a1 ty => if negb lv && plain_cast (typeof a1) ty then look st false a1 else Unk
+  | Ecast a1 ty =>
+      if lv then Unk
+      else if plain_cast (typeof a1) ty then look st false a1
+      else if is_pointer (typeof a1) && is_bool ty && solid (look st false a1) then Yes else Unk
   | Eaddrof a1 _ => if lv then Unk else look st true a1
   | Evar x ty => at_ ty (if local x then Addr (CVar x) else Unk)
   | Ederef a1 ty =>
@@ -168,10 +184,10 @@ Fixpoint look (st: know) (lv: bool) (a: expr) : aval :=
   end.
 
 Definition nonnull (st: know) (a: expr) : bool :=
-  is_pointer (typeof a) && match look st false a with
-                           | Item | Addr (CVar _) => true
-                           | Addr (CArg i) => known i || needed i
-                           | Unk => false end.
+  is_pointer (typeof a) && solid (look st false a).
+
+Definition is_yes (st: know) (a: expr) : bool :=
+  is_int (typeof a) && proj_sumbool (aval_eq (look st false a) Yes).
 
 (** What a condition is, if that is known. *)
 
@@ -181,7 +197,7 @@ Fixpoint truth (st: know) (a: expr) : option bool :=
   | Eunop Onotbool a1 _ => option_map negb (truth st a1)
   | Ebinop Oeq a1 a2 _ => if test a1 a2 then Some false else None
   | Ebinop One a1 a2 _ => if test a1 a2 then Some true else None
-  | _ => if nonnull st a then Some true else None
+  | _ => if nonnull st a || is_yes st a then Some true else None
   end.
 
 Definition aligned (ty: type) : bool :=
@@ -554,7 +570,7 @@ Definition at_cell (c: cell) (v: val) : Prop :=
   end.
 
 Definition is_val (a: aval) (v: val) : Prop :=
-  match a with Item => v = Vptr b o | Addr c => at_cell c v | Unk => True end.
+  match a with Item => v = Vptr b o | Addr c => at_cell c v | Yes => v = Vone | Unk => True end.
 
 Record true_in (st: know) (le: temp_env) (m: mem) : Prop := {
   t_tmp: forall x v, le!x = Some v -> is_val (get st x) v;
@@ -587,6 +603,25 @@ Section EXPR.
 Variables (st: know) (le: temp_env) (m: mem).
 Hypothesis TI: true_in st le m.
 
+Lemma solid_ok: forall a v, solid pr a = true -> is_val a v -> exists b1 o1, v = Vptr b1 o1.
+Proof using KNOWN NEEDED.
+  intros a v NN A. destruct a as [ | [x | i] | | ]; try discriminate; simpl in A; eauto.
+- destruct A as (? & ? & _ & ->); eauto.
+- simpl in NN. apply orb_true_iff in NN. destruct NN as [NN | NN].
+  + destruct (KNOWN _ NN) as (b1 & o1 & X & _). replace v with (Vptr b1 o1) by congruence. eauto.
+  + unfold needed in NN. apply existsb_exists in NN. destruct NN as (x & IN & E).
+    apply Nat.eqb_eq in E. subst x. destruct (NEEDED _ IN) as (v1 & fd & X & FF & _).
+    replace v with v1 by congruence. apply Genv.find_funct_inv in FF. destruct FF as (b1 & ->). eauto.
+Qed.
+
+Lemma cast_yes: forall t1 t2 b1 o1 v, is_pointer t1 = true -> is_bool t2 = true ->
+  sem_cast (Vptr b1 o1) t1 t2 m = Some v -> v = Vone.
+Proof using.
+  intros * P1 P2 C. destruct t1; try discriminate P1. destruct t2 as [ | [] | | | | | | | ]; try discriminate P2.
+  unfold sem_cast in C; simpl in C; change Archi.ptr64 with true in C; simpl in C;
+  destruct (Mem.weak_valid_pointer _ _ _); inv C; reflexivity.
+Qed.
+
 (** What a statement evaluates to. *)
 
 Lemma look_ok:
@@ -598,7 +633,7 @@ Proof.
   assert (LOADED: forall ty ad b1 o1 bf v, is_val ad (Vptr b1 o1) -> (ad <> Unk -> bf = Full) ->
     deref_loc ty m b1 o1 bf v ->
     is_val (match ad with Addr c => if is_pointer ty && has_cell st c then Item else Unk | _ => Unk end) v).
-  { intros * A F D. destruct ad as [ | c | ]; simpl; auto. destruct (is_pointer ty) eqn:PT; simpl; auto.
+  { intros * A F D. destruct ad as [ | c | | ]; simpl; auto. destruct (is_pointer ty) eqn:PT; simpl; auto.
     destruct (has_cell st c) eqn:HC; simpl; auto. apply has_cell_in in HC.
     destruct (t_cells _ _ _ TI _ HC) as (v1 & C1 & L). pose proof (at_cell_fun _ _ _ A C1); subst v1.
     rewrite F in D by discriminate. destruct ty; try discriminate PT.
@@ -609,8 +644,10 @@ Proof.
 - split; [eapply t_tmp; eauto | destruct ty; auto].
 - (* address of *) destruct H0 as [A _]. split; auto. destruct ty; auto.
 - (* cast *)
-  split; [ | destruct ty; auto]. destruct (plain_cast (typeof a) ty) eqn:PC; simpl; auto.
-  rewrite (plain_cast_same _ _ _ _ _ PC H1). apply H0.
+  split; [ | destruct ty; auto]. destruct (plain_cast (typeof a) ty) eqn:PC.
+  { rewrite (plain_cast_same _ _ _ _ _ PC H1). apply H0. }
+  destruct (_ && _ && _) eqn:Y; [ | exact I]. rewrite !andb_true_iff in Y. destruct Y as [[Y1 Y2] Y3].
+  destruct H0 as [A _]. destruct (solid_ok _ _ Y3 A) as (b1 & o1 & ->). eapply cast_yes; eauto.
 - (* load *)
   destruct H0 as [A F]. split.
   + destruct a; try (inv H; fail); exact (LOADED _ _ _ _ _ _ A F H1).
@@ -621,7 +658,7 @@ Proof.
 - (* global variable *)
   split; auto. destruct (declared f id) eqn:D; simpl; auto. apply VARS in D. contradiction.
 - (* pointer *)
-  split; auto. destruct H0 as [A _]. destruct (look st false a) as [ | [x | i] | ]; simpl in *; auto.
+  split; auto. destruct H0 as [A _]. destruct (look st false a) as [ | [x | i] | | ]; simpl in *; auto.
   destruct (known pr i); simpl; auto.
 - (* field *)
   destruct H0 as [_ A]. rewrite H1 in *.
@@ -636,21 +673,19 @@ Lemma nonnull_ok: forall a v, eval_expr ge e le m a v -> nonnull st a = true ->
 Proof.
   unfold Promises.nonnull; intros a v EV NN. apply andb_true_iff in NN. destruct NN as [PT NN]. split; auto.
   destruct (proj1 look_ok _ _ EV) as [A _].
-  destruct (look st false a) as [ | [x | i] | ]; try discriminate; simpl in A; eauto.
-- destruct A as (? & ? & _ & ->); eauto.
-- apply orb_true_iff in NN. destruct NN as [NN | NN].
-  + destruct (KNOWN _ NN) as (b1 & o1 & X & _). replace v with (Vptr b1 o1) by congruence. eauto.
-  + unfold needed in NN. apply existsb_exists in NN. destruct NN as (x & IN & E).
-    apply Nat.eqb_eq in E. subst x. destruct (NEEDED _ IN) as (v1 & fd & X & FF & _).
-    replace v with v1 by congruence. apply Genv.find_funct_inv in FF. destruct FF as (b1 & ->). eauto.
+  eapply solid_ok; eauto.
 Qed.
 
 Lemma truth_ok: forall a v x y, eval_expr ge e le m a v -> bool_val v (typeof a) m = Some x ->
   truth st a = Some y -> x = y.
 Proof.
   assert (PLAIN: forall a v x y, eval_expr ge e le m a v -> bool_val v (typeof a) m = Some x ->
-    (if nonnull st a then Some true else None) = Some y -> x = y).
-  { intros * EV BV T. destruct (nonnull st a) eqn:NN; inv T.
+    (if nonnull st a || is_yes (prog_comp_env p) pr (declared f) st a then Some true else None) = Some y -> x = y).
+  { intros * EV BV T. destruct (nonnull st a) eqn:NN; simpl in T.
+    2: { destruct (is_yes _ _ _ _ _) eqn:YS; inv T. unfold is_yes in YS. apply andb_true_iff in YS. destruct YS as [Y1 Y2].
+      apply proj_sumbool_true in Y2. destruct (proj1 look_ok _ _ EV) as [A _]. rewrite Y2 in A. simpl in A. subst v.
+      destruct (typeof a); try discriminate Y1. unfold bool_val in BV. simpl in BV. destruct i; inv BV; reflexivity. }
+    inv T.
     destruct (nonnull_ok _ _ EV NN) as (PT & b1 & o1 & ->).
     unfold bool_val in BV. destruct (classify_bool _); try discriminate; simpl in BV;
     destruct (Mem.weak_valid_pointer _ _ _); inv BV; reflexivity. }
@@ -744,7 +779,7 @@ Proof.
   intros * T EL EV CA AS. pose proof (true_older _ _ _ _ T (older_assign _ _ _ _ _ _ _ _ AS)) as T'.
   destruct (proj2 (look_ok _ _ _ T) _ _ _ _ EL) as [A F].
   destruct (proj1 (look_ok _ _ _ T) _ _ EV) as [V1 V2].
-  unfold store. destruct (look st true a1) as [ | c | ]; try exact T'.
+  unfold store. destruct (look st true a1) as [ | c | | ]; try exact T'.
   assert (ONE: Mem.loadv Mptr m' (Vptr loc ofs) = Some (Vptr b o) ->
     true_in (mk_know (tmp st) (c :: nil) (gone st)) le m').
   { intros L. destruct T'. constructor; auto. simpl. intros c0 [<- | []]. eauto. }
@@ -760,7 +795,7 @@ Proof.
     apply Mem.load_store_same in X; unfold Mem.loadv; rewrite zle_true by exact ZL; exact X end.
 - destruct (typeof a1) as [ | | | | | | | i1 at1 | ] eqn:T1; try exact T'.
   destruct (typeof a2) as [ | | | | | | | i2 at2 | ] eqn:T2; try exact T'.
-  destruct (look st true a2) as [ | c2 | ]; try exact T'.
+  destruct (look st true a2) as [ | c2 | | ]; try exact T'.
   destruct (has_cell st c2) eqn:HC; [ | exact T']. simpl.
   destruct (aligned (prog_comp_env p) (Tstruct i1 at1)) eqn:AL; [ | exact T']. apply ONE.
   apply has_cell_in in HC. destruct (t_cells _ _ _ T _ HC) as (v1 & C1 & L).
@@ -801,7 +836,7 @@ Proof.
                                                 | _ => nil end) ->
     exists fd, Genv.find_funct ge vf = Some fd /\ kept_for ge N fd q).
   { destruct (proj1 (look_ok _ _ _ T) _ _ EV) as [A _].
-    destruct (look st false a) as [ | [x | i] | ]; try contradiction.
+    destruct (look st false a) as [ | [x | i] | | ]; try contradiction.
     destruct (needed pr i) eqn:NE; [ | contradiction]. intros [<- | []]. simpl in A.
     unfold needed in NE. apply existsb_exists in NE. destruct NE as (x & IN & E).
     apply Nat.eqb_eq in E. subst x. destruct (NEEDED _ IN) as (v1 & fd & X & FF & KI).
@@ -845,7 +880,7 @@ Qed.
 Lemma writable_ok: forall st le m a c v, true_in st le m -> writable pr a = Some c -> is_val a v ->
   a = Addr c /\ exists b1 o1, v = Vptr b1 o1 /\ Mem.valid_block m b1.
 Proof.
-  unfold writable; intros * T W V. destruct a as [ | [x | i] | ]; try discriminate.
+  unfold writable; intros * T W V. destruct a as [ | [x | i] | | ]; try discriminate.
 - inv W. split; auto. destruct V as (b1 & ty & E1 & ->). do 2 eexists; split; eauto. eapply t_vars; eauto.
 - destruct (known pr i) eqn:KN; inv W. split; auto. destruct (KNOWN _ KN) as (b1 & o1 & N1 & V1).
   simpl in V. exists b1, o1. split; [congruence | eapply t_old; eauto].
@@ -871,7 +906,7 @@ Proof.
     - apply proj_sumbool_true in A1.
       edestruct arg_ok as (x & NA & V); [exact T | exact EA | rewrite A1; discriminate | ].
       rewrite A1 in V. exists x; auto.
-    - destruct (argv st al tys (param q)) as [ | c | ] eqn:AV; try discriminate.
+    - destruct (argv st al tys (param q)) as [ | c | | ] eqn:AV; try discriminate.
       edestruct arg_ok as (x & NA & V); [exact T | exact EA | rewrite AV; discriminate | ].
       rewrite AV in V. apply has_cell_in in A1. destruct (t_cells _ _ _ T _ A1) as (x1 & C1 & L).
       exists x; split; auto. simpl. rewrite (at_cell_fun _ _ _ V C1). exact L. }
@@ -910,7 +945,7 @@ Proof.
     destruct (writable_ok _ _ _ _ _ _ T W V) as (AE & _). rewrite AE in V.
     destruct D as (x1 & NA1 & L). assert (x1 = x0) by congruence. subst. eauto.
   + destruct (how q); [contradiction | ].
-    destruct (argv st al tys (param q)) as [ | c1 | ] eqn:AV; try contradiction.
+    destruct (argv st al tys (param q)) as [ | c1 | | ] eqn:AV; try contradiction.
     destruct J as [-> | []]. edestruct arg_ok as (x0 & NA0 & V); [exact T | exact EA | rewrite AV; discriminate | ].
     rewrite AV in V. destruct D as (x1 & NA1 & L). assert (x1 = x0) by congruence. subst. eauto.
 - intros G. apply orb_true_iff in G. destruct G as [G | G]; auto.

@@ -383,23 +383,43 @@ Definition updates (sg: fsig) (j: nat) : bool :=
 Definition renews (sg: fsig) : bool :=
   match sig_out sg with Some n => updates sg n | None => false end.
 
+(** The function moves pointers between variables that its arguments point to, and one of them is the
+  variable for the result. It releases none of them. This is only used for helpers: a function that
+  a program calls cannot have such a signature. *)
+
+Definition moving (sg: fsig) : bool :=
+  match sig_out sg, sig_result sg with
+  | Some n, ROwned => match nth_error (sig_params sg) n with Some PMove => true | _ => false end
+  | _, _ => false
+  end.
+
 (** The arguments that the result may come from. What an updated variable owns afterwards may be the
-  same memory as before, or that of another argument that is dropped. *)
+  same memory as before, or that of another argument that is dropped, or moved. *)
+
+Definition hands_over (sg: fsig) (m: pmode) : bool :=
+  match m with PDrop => renews sg | PMove => moving sg | _ => false end.
 
 Definition comes_from (sg: fsig) (j: nat) : bool :=
   match source (sig_result sg) with
   | Some n => Nat.eqb n j
-  | None => renews sg && match nth_error (sig_params sg) j with Some PDrop => true | _ => false end
+  | None => match nth_error (sig_params sg) j with Some m => hands_over sg m | None => false end
   end.
 
 Lemma comes_from_cases: forall sg j, comes_from sg j = true ->
   source (sig_result sg) = Some j
-  \/ (source (sig_result sg) = None /\ renews sg = true /\ nth_error (sig_params sg) j = Some PDrop).
+  \/ (source (sig_result sg) = None /\ exists m, nth_error (sig_params sg) j = Some m /\ hands_over sg m = true).
 Proof.
   unfold comes_from; intros sg j C. destruct (source (sig_result sg)) as [n | ].
 - apply Nat.eqb_eq in C. subst; auto.
-- apply andb_true_iff in C. destruct C as [C1 C2]. right.
-  destruct (nth_error _ j) as [[] | ]; try discriminate. auto.
+- right. destruct (nth_error _ j) as [m | ]; try discriminate. eauto.
+Qed.
+
+Lemma moving_out: forall sg, moving sg = true -> exists n,
+  sig_out sg = Some n /\ sig_result sg = ROwned /\ nth_error (sig_params sg) n = Some PMove.
+Proof.
+  unfold moving; intros sg U. destruct (sig_out sg) as [n | ]; try discriminate.
+  destruct (sig_result sg); try discriminate. exists n.
+  destruct (nth_error (sig_params sg) n) as [[] | ]; try discriminate. auto.
 Qed.
 
 Lemma renews_out: forall sg, renews sg = true -> exists n,
@@ -450,7 +470,10 @@ Lemma renewed: forall sg vargs m b, renews sg = true ->
   (in_source sg vargs m b <-> droppable sg vargs m b).
 Proof.
   intros sg vargs m b R. destruct (renews_out _ R) as (n & _ & RO & _). unfold in_source, comes_from.
-  rewrite R, RO. simpl. split.
+  assert (NM: moving sg = false).
+  { destruct (moving sg) eqn:M; auto. destruct (moving_out _ M) as (n' & X & _ & Y).
+    destruct (renews_out _ R) as (n2 & X' & _ & Y'). congruence. }
+  unfold hands_over. rewrite R, RO, NM. simpl. split.
 - intros (j & b1 & o & CF & X). exists j, b1, o. destruct (nth_error _ j) as [[] | ]; try discriminate. auto.
 - intros (j & b1 & o & MD & X). exists j, b1, o. rewrite MD. auto.
 Qed.

@@ -134,6 +134,8 @@ other copy. The limits:
 - It does not prove that the function releases what it replaces. The tool lists that as an assumption.
 - After an `update`, `report_no_access` and `report_live_not_released` say nothing more about the memory that the
   variable held before or holds now. That a pointer to an old item is not used follows from the signatures only.
+- The function may leave the release of the old memory to its own caller, as in `if (!grow(v, n, &old)) return 0; ... free(old);`.
+  But `old` must be a local variable, whose address is passed, and `grow` must not leave the old pointer in `v`.
 - A function that uses the items after a call that may have moved them, as `vec_push` does, can be proved to use only
   live memory. But after one `update`, the tool cannot prove a second one of the same variable in the same function, as in
   `push(v, x) && push(v, y)`. It also cannot prove that an argument is not a pointer to an old item, as in
@@ -148,8 +150,8 @@ it returns `NULL`. **This is false for `realloc(p, 0)`** in some C libraries, su
 
 [`signatures/libc.sig`](../signatures/libc.sig) has `malloc`, `calloc`, `realloc` and `free`,
 [`string.sig`](../signatures/string.sig) has `memcpy`, `strlen` and so on, and
-[`stdio.sig`](../signatures/stdio.sig) has files and `printf`. Nothing is trusted unless a file
-says so.
+[`stdio.sig`](../signatures/stdio.sig) has files and `printf`, and [`stdarg.sig`](../signatures/stdarg.sig) has
+`va_start`. Nothing is trusted unless a file says so.
 
 For a function with a variable number of arguments, such as `printf`, the signature lists the
 fixed ones. A call may have more, but they must not be tracked pointers. So `printf("%s", s)` is
