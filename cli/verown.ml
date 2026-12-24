@@ -125,6 +125,7 @@ let () =
               --functions-only" program
     | _ -> not_defined (name entry)
   end;
+  let either f = match PTree.get f sp with Some sg -> not (fits_result sg) | None -> false in
   let print_verdict what v =
     let reject m = Printf.printf "rejected  %s\n          %s\n" what m in
     match v with
@@ -136,7 +137,7 @@ let () =
     | SameName -> reject "two functions or variables of the program have the same name"
     | WrongType -> reject "the entry point must be `int f(void)`: CompCert gives no meaning to others"
     | Rejected err ->
-        reject (Show.reason file.names err);
+        reject (Show.reason file.names either err);
         Printf.printf "          at: %s\n"
           (match err.at_stmt with
            | Some s -> Show.stmt file.names s
@@ -164,7 +165,7 @@ let () =
         match e with
         | Guess.Slow -> Printf.printf "          it has too many paths, or too many claims are possible\n"
         | Guess.Because err ->
-            Printf.printf "          %s\n" (Show.reason file.names err);
+            Printf.printf "          %s\n" (Show.reason file.names either err);
             Option.iter (fun s -> Printf.printf "          at: %s\n" (Show.stmt file.names s)) err.at_stmt);
     if indirect <> [] then
       Printf.printf "no claim  %d functions that call these\n" (List.length indirect);
@@ -208,11 +209,10 @@ let () =
   let print_bodies () =
     let what = "keep no copies of pointers and release only what their signatures say" in
     let updating = updating sp p in
-    let assumed = List.filter (fun id -> not (List.mem id updating))
-        (List.map fst (assumptions sp cl p)) in
+    let assumed = List.map fst (assumptions sp cl p) in
     let is_trusted id = PTree.get id sp <> None in
     let proved = List.filter_map (fun (_, id, _) ->
-        if List.mem id assumed || List.mem id updating then None else Some (name id)) trusted in
+        if List.mem id assumed then None else Some (name id)) trusted in
     let has_body id = match definition id with Some (Gfun (Internal _)) -> true | _ -> false in
     let (unproved, unknown) = List.partition (fun id -> is_trusted id && has_body id) assumed in
     if proved <> [] then
@@ -232,9 +232,9 @@ let () =
     end;
     (* Whether they use memory correctly inside. *)
     let what = "access a resource only if it is given to them to use, and not after releasing it" in
-    let careless = List.filter (fun id -> not (List.mem id updating)) (careless_in sp cl p) in
+    let careless = careless_in sp cl p in
     let careful = List.filter_map (fun (_, id, _) ->
-        if has_body id && not (List.mem id careless || List.mem id updating) then Some (name id) else None) trusted in
+        if has_body id && not (List.mem id careless) then Some (name id) else None) trusted in
     if careful <> [] then
       Printf.printf "Proved to %s%s: %s.\n" what
         (if careless = [] then "" else ", if the next ones do") (list careful);
@@ -246,14 +246,11 @@ let () =
             (match why with Some s -> ", because of: " ^ Show.stmt file.names s
                           | None -> ", not checked because of the failure above"))
     end;
-    if updating <> [] then begin
-      Printf.printf "Assumed to release what they replace, and to keep the rest in the variable \
-                     that they update: %s.\n" (list (List.map name updating));
-      print_endline "          Because of them, there is no proof that released memory is never \
-                     accessed. The verdict relies on the signatures."
-    end;
+    if updating <> [] then
+      Printf.printf "Assumed to release what they replace in the variable that they update: %s.\n"
+        (list (List.map name updating));
     let packing = packing sp p in
-    if packing <> [] && updating = [] then begin
+    if packing <> [] then begin
       Printf.printf "New memory inside a structure is not followed by the proofs: %s.\n"
         (list (List.map name packing));
       print_endline "          That it is never accessed after its release relies on the signatures."

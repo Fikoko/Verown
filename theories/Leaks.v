@@ -549,7 +549,7 @@ Inductive observed_giving (sp: spec) (p: program) :
       observed_giving sp p (s, ghost_init, ledger_init) (fun _ => None) (fun _ => False)
   | giving_step: forall ms B G t ms',
       observed_giving sp p ms B G -> mstep sp (globalenv p) ms t ms' ->
-      observed_giving sp p ms' (learn ms B) (fun r => G r \/ handed sp ms r).
+      observed_giving sp p ms' (learn sp ms B) (fun r => G r \/ handed sp ms r).
 
 Lemma observed_gives: forall sp p ms B, observed sp p ms B ->
   exists G, observed_giving sp p ms B G.
@@ -1172,6 +1172,10 @@ Proof.
   unfold accounted; intros * A IG IX b r Y. destruct (A _ _ Y) as [Z | [Z | (h & Z1 & Z2)]]; eauto 6.
 Qed.
 
+Lemma accounted_less: forall L (B B': block -> option resource) G X,
+  (forall b r, B' b = Some r -> B b = Some r) -> accounted L B G X -> accounted L B' G X.
+Proof. unfold accounted; auto. Qed.
+
 Lemma accounted_lasts: forall A (m: M A) x L L' B G X,
   accounted L B G X -> m L = Ok (x, L') -> lasting m -> fading m -> accounted L' B G X.
 Proof.
@@ -1305,7 +1309,7 @@ Qed.
 Lemma settled_step: forall B G ms t ms',
   observed sp p ms B -> good max_iterations sp cl p ms ->
   settled B G ms -> mstep sp (globalenv p) ms t ms' ->
-  settled (learn ms B) (fun r => G r \/ handed sp ms r) ms'.
+  settled (learn sp ms B) (fun r => G r \/ handed sp ms r) ms'.
 Proof.
   intros * OB GD ST S. inv S.
   match goal with X: step2 _ _ _ _ |- _ => rename X into STEP end.
@@ -1343,7 +1347,9 @@ Proof.
   + (* call *)
     destruct (callee sp e0 a) as [sg | ] eqn:CE.
     * (* to a primitive *)
-      rewrite (agree_callee _ _ _ _ AG) in CE.
+      rewrite (agree_callee _ _ _ _ AG) in CE. rewrite CE.
+      set (B1 := forget sg E al0 L B). assert (FL: forall b r, B1 b = Some r -> B b = Some r)
+        by (intros b r; apply forget_less).
       destruct (call_effect E sg a al0 L) as [[y L1] | v0] eqn:CF.
       2: { exfalso. simpl in GS. rewrite CE in GS. unfold call_effect, bind in *.
            destruct (use_places _ _ L) as [[? ?] | ]; try discriminate.
@@ -1355,11 +1361,11 @@ Proof.
         { unfold call_effect. apply fading_bind; [apply fading_use_all | intros].
           apply fading_bind; [apply fading_pass | intros; apply fading_produce]. }
         eapply F; eauto. }
-      assert (AC': accounted L' B (fun r => G r \/ handed sp
+      assert (AC': accounted L' B1 (fun r => G r \/ handed sp
           (State f (Scall optid a al0) k e le m, mk_ghost (Followed E) fl al rs, L) r)
           (fun h b => somewhere ((E, le, pay (sig_params sg) al0 D) :: W) h b
                       \/ (gains sg = true /\ sig_result sg <> ROwned /\ y = Some h))).
-      { intros b r X. destruct (AC _ _ X) as [Y | [Y | (h & Y1 & Y2)]]; auto.
+      { intros b r X. apply FL in X. destruct (AC _ _ X) as [Y | [Y | (h & Y1 & Y2)]]; auto.
         - left. eapply released_fades; eauto.
         - destruct (call_owner _ _ _ _ _ _ _ _ _ CF Y1)
             as [Z | [[Z1 Z2] | [(Z1 & Z0 & h' & Z2 & Z3) | (hl & L0 & L1 & i & h' & Z1 & Z2 & Z3 & Z4 & Z5 & Z6)]]];
@@ -1393,7 +1399,7 @@ Proof.
         - intros h r -> O. eapply result_owner; eauto.
         - eapply accounted_imp; [exact AC' | auto | ]. intros h b [X | (_ & _ & X)]; auto. }
     * (* to a function with a claim *)
-      rewrite (agree_callee _ _ _ _ AG) in CE.
+      rewrite (agree_callee _ _ _ _ AG) in CE. rewrite CE.
       assert (CALL: exists fc sg, fd = Internal fc
         /\ walk_claim sp cl (pointed cl p) fc sg = Fine
         /\ length (sig_params sg) = length (fn_params fc)
@@ -1531,8 +1537,8 @@ Proof.
 - (* inside a primitive *)
   match goal with X: in_primitive _ _ _ _ _ |- _ => rename X into N end.
   assert (SAME: L' = L) by (inv GS; auto). subst L'.
-  assert (NOT: (forall v k m, s <> Returnstate v k m) -> learn (s, mk_ghost (Primitive r) fl al rs, L) B = B).
-  { intros X. destruct s; auto. exfalso; eapply X; reflexivity. }
+  assert (NOT: (forall v k m, s <> Returnstate v k m) -> learn sp (s, mk_ghost (Primitive r) fl al rs, L) B = B).
+  { intros X. destruct s as [f0 s0 k0 e0 le0 m0 | | ]; [destruct s0; auto | auto | exfalso; eapply X; reflexivity]. }
   pose proof STEP as STEP'.
   inv STEP; try (match goal with X: _ \/ _ |- _ => destruct X; subst end);
   try (rewrite NOT by discriminate; apply MORE);

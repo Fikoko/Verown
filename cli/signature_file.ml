@@ -77,19 +77,19 @@ let parse_line line toks =
       let labels = List.filter_map (fun (_, _, x) -> x) pl in
       if List.length (List.sort_uniq compare labels) <> List.length labels then
         fail line "two parameters of %s have the same name" name;
-      let param x mode word =
+      let param x modes word =
         match index (fun (_, _, y) -> y = Some x) pl with
         | None -> fail line "%s has no parameter named %s" name x
         | Some i ->
             let (_, m, _) = List.nth pl i in
-            if m <> mode then
+            if not (List.mem m modes) then
               fail line "the result is `%s %s`, so the parameter must be `%s %s` too" word x word x;
             nat i in
       let result = match rest with
         | [] -> RNone
         | [Sym "->"; Word "owned"] -> ROwned
-        | [Sym "->"; Word "move"; Word x] -> RMoveOf (param x PMove "move")
-        | [Sym "->"; Word "borrow"; Word x] -> RBorrowOf (param x PBorrow "borrow")
+        | [Sym "->"; Word "move"; Word x] -> RMoveOf (param x (if kind = Trust then [PMove; PDrop] else [PMove]) "move")
+        | [Sym "->"; Word "borrow"; Word x] -> RBorrowOf (param x [PBorrow] "borrow")
         | _ -> fail line "expected nothing, `-> owned`, `-> move x` or `-> borrow x` after the parameters" in
       let is_out (m, _, _) = writes m in
       let (result, out) = match List.filter is_out pl with

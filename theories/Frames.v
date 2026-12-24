@@ -371,6 +371,45 @@ Qed.
 
 (** ** What is assumed of primitives *)
 
+(** Argument [j] is a variable that the function updates: it takes what the variable owns, and
+  gives it something new to own. *)
+
+Definition updates (sg: fsig) (j: nat) : bool :=
+  match sig_out sg, sig_result sg, nth_error (sig_params sg) j with
+  | Some n, ROwned, Some PDrop => Nat.eqb n j
+  | _, _, _ => false
+  end.
+
+Definition renews (sg: fsig) : bool :=
+  match sig_out sg with Some n => updates sg n | None => false end.
+
+(** The arguments that the result may come from. What an updated variable owns afterwards may be the
+  same memory as before, or that of another argument that is dropped. *)
+
+Definition comes_from (sg: fsig) (j: nat) : bool :=
+  match source (sig_result sg) with
+  | Some n => Nat.eqb n j
+  | None => renews sg && match nth_error (sig_params sg) j with Some PDrop => true | _ => false end
+  end.
+
+Lemma comes_from_cases: forall sg j, comes_from sg j = true ->
+  source (sig_result sg) = Some j
+  \/ (source (sig_result sg) = None /\ renews sg = true /\ nth_error (sig_params sg) j = Some PDrop).
+Proof.
+  unfold comes_from; intros sg j C. destruct (source (sig_result sg)) as [n | ].
+- apply Nat.eqb_eq in C. subst; auto.
+- apply andb_true_iff in C. destruct C as [C1 C2]. right.
+  destruct (nth_error _ j) as [[] | ]; try discriminate. auto.
+Qed.
+
+Lemma renews_out: forall sg, renews sg = true -> exists n,
+  sig_out sg = Some n /\ sig_result sg = ROwned /\ nth_error (sig_params sg) n = Some PDrop.
+Proof.
+  unfold renews, updates; intros sg U. destruct (sig_out sg) as [n | ]; try discriminate.
+  destruct (sig_result sg); try discriminate. exists n.
+  destruct (nth_error (sig_params sg) n) as [[] | ]; try discriminate. auto.
+Qed.
+
 (** Clight steps from a call until it returns to its continuation [k]. *)
 
 Definition returned (k: cont) (s: state) : Prop := exists v m, s = Returnstate v k m.
@@ -394,7 +433,7 @@ Definition target (sg: fsig) (vargs: list val) (b: block) : Prop :=
   or the contents of the variable it points to. *)
 
 Definition in_source (sg: fsig) (vargs: list val) (m: mem) (b: block) : Prop :=
-  exists j b1 o, source (sig_result sg) = Some j /\ nth_error vargs j = Some (Vptr b1 o)
+  exists j b1 o, comes_from sg j = true /\ nth_error vargs j = Some (Vptr b1 o)
     /\ (b1 = b \/ (P b1 /\ ptr_in m b1 b)).
 
 (** The pointers that the signature lets the function release: arguments passed as [PDrop],
@@ -403,6 +442,15 @@ Definition in_source (sg: fsig) (vargs: list val) (m: mem) (b: block) : Prop :=
 Definition droppable (sg: fsig) (vargs: list val) (m: mem) (b: block) : Prop :=
   exists j b1 o, nth_error (sig_params sg) j = Some PDrop /\ nth_error vargs j = Some (Vptr b1 o)
     /\ (b1 = b \/ (P b1 /\ ptr_in m b1 b)).
+
+Lemma renewed: forall sg vargs m b, renews sg = true ->
+  (in_source sg vargs m b <-> droppable sg vargs m b).
+Proof.
+  intros sg vargs m b R. destruct (renews_out _ R) as (n & _ & RO & _). unfold in_source, comes_from.
+  rewrite R, RO. simpl. split.
+- intros (j & b1 & o & CF & X). exists j, b1, o. destruct (nth_error _ j) as [[] | ]; try discriminate. auto.
+- intros (j & b1 & o & MD & X). exists j, b1, o. rewrite MD. auto.
+Qed.
 
 (** The pointers given to the function to use: all but those that its signature calls
   untracked. *)

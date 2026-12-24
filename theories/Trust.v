@@ -40,10 +40,11 @@ Fixpoint reach (n: nat) (p: program) (todo: list ident) (seen: ids) : ids :=
 
 (** ** Signatures for them
 
-  Several are tried for a helper, the ones that say most first. All but the last one say nothing about
+  Several are tried for a helper, the ones that say most first. All but those from the claim on say nothing about
   the arguments, so callers may pass what they like: the helper uses pointers and neither keeps nor
-  returns any, or it releases them, or its result comes from one of them. The last one is that of a claim, or says that pointers are not kept
+  returns any, or it releases them, or its result comes from one of them. The next one is that of a claim, or says that pointers are not kept
   or returned. Callers may then not pass pointers to variables that may hold tracked pointers.
+  Last, it may update a structure, and move the memory that the structure owns.
 
   A claim's [PMove] lets the function release its argument, if it does not give it back.
   Whether a result is new does not matter to those who call a helper. *)
@@ -103,15 +104,20 @@ Definition helper_sigs (cl: spec) (id: ident) (fd: fundef) : list entry :=
                      (filter (fun j => negb (Nat.eqb j O)) addresses)
             else if may_point res then map (fun j => mk_fsig (modes PBorrow) (RBorrowOf j)) addresses else nil
         | _ => nil end in
+      (* It updates a structure. Numbers of 64 bits may come from there too. *)
+      let points := filter (fun j => match nth_error tys j with Some (Tpointer (Tstruct _ _) _) => true | _ => false end)
+                      addresses in
+      let updating := map (fun j => mk_fsig_out (map (fun ty => if may_point ty then PDrop else PIgnore) tys)
+                                      ROwned (Some j)) points in
       let last := match cl!id with
-        | Some sg => mk_fsig_out (may_release O (sig_result sg) (sig_params sg))
+        | Some sg => if renews sg then sg else mk_fsig_out (may_release O (sig_result sg) (sig_params sg))
                        (match sig_result sg with ROwned => RNone | r => r end) (sig_out sg)
         | None => mk_fsig (map (fun _ => PIgnore) tys) RNone
         end in
       match fd with
       | Internal _ => 
           (mk_fsig (modes PBorrow) RNone, false) :: (mk_fsig (modes PDrop) RNone, false)
-          :: map (fun sg => (sg, false)) from ++ (last, true) :: nil
+          :: map (fun sg => (sg, false)) from ++ (last, true) :: map (fun sg => (sg, true)) updating
       | External _ _ _ _ => (last, true) :: nil
       end
   end.
@@ -140,6 +146,9 @@ Fixpoint prune (n: nat) (sp: spec) (p: program) (assumed: ids) (helpers: candida
       match filter (fun x => negb (is_in (fst x) assumed || definition_ok tab p x)) (prog_defs p) with
       | nil => (assumed, current helpers)
       | bad =>
+          (* helpers first: a trusted function may only have failed because of the signature of one *)
+          let is_helper (x: ident * globdef fundef type) := match sp!(fst x) with Some _ => false | None => true end in
+          let bad := match filter is_helper bad with nil => bad | l => l end in
           let st := fold_left (fun st x =>
               match sp!(fst x) with
               | Some _ => (PTree.set (fst x) tt (fst st), snd st)
@@ -153,7 +162,7 @@ Fixpoint prune (n: nat) (sp: spec) (p: program) (assumed: ids) (helpers: candida
 (** Each round makes at least one function fail. This is enough in practice; if it is not, [ok_except]
   notices. *)
 
-Definition rounds (p: program) : nat := (10 * length (prog_defs p) + 1)%nat.
+Definition rounds (p: program) : nat := (14 * length (prog_defs p) + 1)%nat.
 
 Definition keys (sp: spec) : list ident := map fst (PTree.elements sp).
 
@@ -205,7 +214,7 @@ Definition explain (sp cl: spec) (p: program) (id: ident) : reason :=
       let tab := with_helpers sp (snd (prune (rounds p) sp p (PTree.empty unit)
         (helpers_in sp cl p (reach (S (length (prog_defs p))) p (keys sp) (PTree.empty unit))))) in
       let st := infer_function sg false (callees_in tab p) f in
-      match first_bad (body_ok sg (get_vars st) (get_temp st) (callees_in tab p (get_vars st))) (fn_body f) with
+      match first_bad (body_ok sg (type_of_params (fn_params f)) (get_vars st) (get_temp st) (callees_in tab p (get_vars st))) (fn_body f) with
       | Some s => Statement s
       | None => if fully_written sg (get_vars st) (get_temp st) p f then Unknown else Unwritten
       end

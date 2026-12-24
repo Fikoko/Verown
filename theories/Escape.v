@@ -646,7 +646,7 @@ Proof.
 Qed.
 
 Lemma source_handle: forall b r, in_source (private H) sg vargs m b -> B b = Some r ->
-  exists j h, source (sig_result sg) = Some j
+  exists j h, comes_from sg j = true
     /\ nth_error (map (handle_of E) al) j = Some (Some h) /\ res L h r.
 Proof.
   intros b r (j & b1 & o & SR & N & C) X.
@@ -730,6 +730,10 @@ Proof.
   exists ty. split; [congruence | eapply cast_points; eauto].
 Qed.
 
+(** What may come back in an updated variable is not followed any more. *)
+
+Hypothesis FG: renews sg = true -> forall b, droppable (private H) sg vargs m b -> B b = None.
+
 Lemma primitive_pending: forall L1 L2 hl' res0,
   inv L -> fits_result sg = true ->
   pass (sig_params sg) (map (handle_of E) al) L = Ok (hl', L1) ->
@@ -737,7 +741,9 @@ Lemma primitive_pending: forall L1 L2 hl' res0,
   pending L2 B H m e E sg vargs res0 (snd (deliver sg E e al res0)) (fst (deliver sg E e al res0)).
 Proof.
   intros * I FR PS PR. constructor.
-- intros b r IS X. destruct (source_handle _ _ IS X) as (j & h & SR & N & RS).
+- intros b r IS X. destruct (source_handle _ _ IS X) as (j & h & CF & N & RS).
+  destruct (comes_from_cases _ _ CF) as [SR | (_ & RN & _)];
+    [ | exfalso; apply renewed in IS; auto; rewrite (FG RN _ IS) in X; discriminate].
   assert (MD: nth_error (sig_params sg) j = Some PMove \/ nth_error (sig_params sg) j = Some PBorrow).
   { unfold fits_result in FR. destruct (sig_result sg); inv SR;
     destruct (nth_error (sig_params sg) j) as [[] | ]; try discriminate; auto. }
@@ -788,7 +794,8 @@ Variable Keep: block -> resource -> Z -> perm_kind -> permission -> Prop.
 Record held (B: block -> option resource) (L: ledger) (m: mem) : Prop := {
   hd_known: forall b r, B b = Some r -> (live (own L))!r <> None;
   hd_keep: forall b r x k q, Keep b r x k q ->
-    Mem.valid_block m b /\ B b = Some r /\ (is_live (own L) r = true -> Mem.perm m b x k q)
+    Mem.valid_block m b /\ (live (own L))!r <> None
+    /\ (is_live (own L) r = true -> B b = Some r /\ Mem.perm m b x k q)
 }.
 
 Lemma held_moves: forall B L m L' m', held B L m -> fades L L' ->
@@ -798,9 +805,53 @@ Lemma held_moves: forall B L m L' m', held B L m -> fades L L' ->
 Proof.
   intros * [K1 K2] FD VA PE. constructor.
 - intros b r X. apply FD. eauto.
+- intros b r x k q X. destruct (K2 _ _ _ _ _ X) as (V & Y & Z). destruct (FD r Y) as (Y' & Q).
+  split; auto. split; auto. intros LV. destruct (Z (Q LV)) as (Z1 & Z2). split; auto.
+  apply PE; auto. unfold tracked; congruence.
+Qed.
+
+(** Following fewer blocks. *)
+
+Definition less (B' B: block -> option resource) : Prop := forall b r, B' b = Some r -> B b = Some r.
+
+Lemma less_tracked: forall B' B b, less B' B -> tracked B' b -> tracked B b.
+Proof.
+  unfold tracked; intros * LE T. destruct (B' b) as [r | ] eqn:X; [ | congruence].
+  rewrite (LE _ _ X). discriminate.
+Qed.
+
+Lemma world_less: forall B' B H m k, less B' B -> world B H m k -> world B' H m k.
+Proof.
+  intros * LE W. constructor.
+- intros b' b P. destruct (w_memory _ _ _ _ _ W _ _ P) as (X & Y & Z).
+  split; auto. split; auto. intros T. apply Z. eapply less_tracked; eauto.
+- intros b T. apply (w_tracked _ _ _ _ _ W). eapply less_tracked; eauto.
+- apply W.
+- intros id b X. destruct (w_globals _ _ _ _ _ W _ _ X) as (Y1 & Y2 & Y3). split; auto.
+  destruct (B' b) as [r | ] eqn:Q; auto. apply LE in Q. congruence.
+Qed.
+
+Lemma value_less: forall L B' B H m v oh, less B' B -> value_ok L B H m v oh -> value_ok L B' H m v oh.
+Proof. intros * LE V b o E. destruct (V b o E) as (X & Y & Z). auto. Qed.
+
+Lemma frame_less: forall L B' B H m d f e le E, less B' B ->
+  frame_ok L B H m d f e le E -> frame_ok L B' H m d f e le E.
+Proof.
+  intros * LE F. constructor.
+- intros id v X. eapply value_less; eauto. eapply f_temps; eauto.
+- intros id b ty X. destruct (f_vars _ _ _ _ _ _ _ _ _ _ _ F _ _ _ X) as (Y1 & Y2 & Y3). eauto 6.
+Qed.
+
+Lemma frames_less: forall L B' B H m k fl, less B' B -> frames L B H m k fl -> frames L B' H m k fl.
+Proof. intros * LE F. induction F; constructor; auto. eapply frame_less; eauto. Qed.
+
+Lemma held_less: forall B' B L m, less B' B ->
+  (forall b r, B b = Some r -> B' b = Some r \/ is_live (own L) r = false) -> held B L m -> held B' L m.
+Proof.
+  intros * LE GO [K1 K2]. constructor.
+- intros b r X. eapply K1; eauto.
 - intros b r x k q X. destruct (K2 _ _ _ _ _ X) as (V & Y & Z). split; auto. split; auto.
-  intros LV. apply PE. unfold tracked; congruence. apply Z.
-  destruct (FD r) as (_ & Q); eauto.
+  intros LV. destruct (Z LV) as (Z1 & Z2). split; auto. destruct (GO _ _ Z1); auto. congruence.
 Qed.
 
 Inductive safe (B: block -> option resource) : mstate -> Prop :=
@@ -833,8 +884,75 @@ Inductive safe (B: block -> option resource) : mstate -> Prop :=
 
 End KEEP.
 
-Definition learn (ms: mstate) (B: block -> option resource) : block -> option resource :=
+(** A function that updates a variable may move the memory that the variable owns, or keep it for
+  the new resource, and so for the other arguments that it drops. From then on, that memory is not
+  followed. *)
+
+Definition names (L: ledger) (r: resource) (x: pmode * option handle) : bool :=
+  match x with
+  | (PDrop, Some h) => match (handles (own L))!h with
+                       | Some s => if peq r (status_resource s) then true else false | None => false end
+  | _ => false end.
+
+Definition forget (sg: fsig) (E: penv) (al: list expr) (L: ledger)
+    (B: block -> option resource) : block -> option resource :=
+  if renews sg then
+    fun b => match B b with
+             | Some r => if existsb (names L r) (combine (sig_params sg) (map (handle_of E) al))
+                         then None else Some r
+             | None => None end
+  else B.
+
+Lemma forget_less: forall sg E al L B b r, forget sg E al L B b = Some r -> B b = Some r.
+Proof.
+  unfold forget; intros * X. destruct (renews sg); auto.
+  destruct (B b); auto. destruct (existsb _ _); congruence.
+Qed.
+
+Lemma in_combine: forall A C (l: list A) (l': list C) j a c,
+  nth_error l j = Some a -> nth_error l' j = Some c -> In (a, c) (combine l l').
+Proof.
+  induction l as [ | x l IH]; intros [ | y l'] [ | j] a c N1 N2; simpl in *; try discriminate; eauto.
+  left; congruence.
+Qed.
+
+Lemma combine_in: forall A C (l: list A) (l': list C) a c, In (a, c) (combine l l') ->
+  exists j, nth_error l j = Some a /\ nth_error l' j = Some c.
+Proof.
+  induction l as [ | x l IH]; intros [ | y l'] a c I; simpl in I; try contradiction.
+  destruct I as [I | I]; [inv I; exists O; auto | ]. destruct (IH _ _ _ I) as (j & N1 & N2). exists (S j); auto.
+Qed.
+
+(** Only resources that the call drops are forgotten. *)
+
+Lemma forget_cases: forall sg E al L B b r, B b = Some r ->
+  forget sg E al L B b = Some r
+  \/ exists j h, nth_error (sig_params sg) j = Some PDrop
+       /\ nth_error (map (handle_of E) al) j = Some (Some h) /\ res L h r.
+Proof.
+  unfold forget; intros * X. destruct (renews sg); auto. rewrite X.
+  destruct (existsb _ _) eqn:EX; auto. right. apply existsb_exists in EX.
+  destruct EX as ([md oh] & I & N). apply combine_in in I. destruct I as (j & N1 & N2).
+  unfold names in N. destruct md; try discriminate. destruct oh as [h | ]; try discriminate.
+  destruct (_ ! h) as [s | ] eqn:HS; try discriminate. destruct (peq _ _); try discriminate. subst r.
+  exists j, h. split; auto. split; auto. exists s; auto.
+Qed.
+
+Lemma forget_drops: forall sg E al L B j h b r, renews sg = true ->
+  nth_error (sig_params sg) j = Some PDrop -> nth_error (map (handle_of E) al) j = Some (Some h) ->
+  res L h r -> B b = Some r -> forget sg E al L B b = None.
+Proof.
+  unfold forget; intros * RN N1 N2 (s & HS & SR) X. rewrite RN, X.
+  replace (existsb _ _) with true; auto. symmetry. apply existsb_exists.
+  exists (PDrop, Some h). split; [eapply in_combine; eauto | ]. simpl. rewrite HS, SR, dec_eq_true. auto.
+Qed.
+
+Definition learn (sp: spec) (ms: mstate) (B: block -> option resource) : block -> option resource :=
   match ms with
+  | (State _ (Scall _ a al) _ e _ _, g, L) =>
+      match current g, callee sp e a with
+      | Followed E, Some sg => forget sg E al L B
+      | _, _ => B end
   | (Returnstate v _ _, g, L) =>
       match current g with Primitive r => learned L r v B | Followed _ => B end
   | _ => B
@@ -931,7 +1049,7 @@ Notation frames := (Frames.frames sp ge).
 
 Lemma safe_step: forall B ms t ms',
   safe B ms -> good n sp cl p ms -> good n sp cl p ms' -> mstep sp ge ms t ms' ->
-  safe (learn ms B) ms'.
+  safe (learn sp ms B) ms'.
 Proof.
   intros * SF G G' S. inv S.
   match goal with X: step2 _ _ _ _ |- _ => rename X into ST end.
@@ -1004,14 +1122,14 @@ Proof.
     * destruct TC as (NF & FR & OUT). unfold bind at 1 in GS.
       destruct (pass _ _ L1) as [[hl' L2] | ] eqn:PS; [ | discriminate GS].
       unfold bind in GS. destruct (produce _ hl' L2) as [[res0 L3] | ] eqn:PR; [ | discriminate GS].
+      set (B0 := B) in *. set (B1 := forget sg E al0 L B0).
+      assert (LE: less B1 B0) by (intros b r; apply forget_less).
       match goal with X1: eval_exprlist _ _ _ _ _ _ _, X2: classify_fun _ = _,
         X3: type_of_fundef _ = _ |- _ => rename X1 into EL, X2 into CF, X3 into TF end.
       assert (OS: forall n0 j aj, sig_out sg = Some n0 -> source (sig_result sg) = Some j ->
                 nth_error al0 j = Some aj -> open (hidden_of sp f) (addrs false aj)).
       { intros n0 j aj SO SR N. rewrite SO, SR in OA. rewrite N in OA. exact OA. }
-      assert (PD: pending L3 B H m e E sg vargs res0 (snd (deliver sg E e al0 res0))
-                          (fst (deliver sg E e al0 res0))) by (eapply primitive_pending with (L := L1) (L1 := L2); eauto).
-      assert (SP: forall b r0, B b = Some r0 -> is_live (own L3) r0 = true ->
+      assert (SP: forall b r0, B0 b = Some r0 -> is_live (own L3) r0 = true ->
                 ~ droppable (private H) sg vargs m b).
       { intros b r0 X LV DR.
         edestruct dropped_handle as (j & h & MD & N & RS);
@@ -1020,6 +1138,26 @@ Proof.
         pose proof (pass_drops _ _ _ _ _ _ _ _ PS MD N RS KN) as NL.
         destruct (fading_pass _ _ _ _ _ PS _ KN) as (KN2 & _).
         destruct (fading_produce _ _ _ _ _ PR _ KN2) as (_ & Z). rewrite Z in NL; auto. discriminate. }
+      assert (L3 = L') by (destruct (deliver sg E e al0 res0); inv GS; auto). subst L3.
+      assert (GONE: forall b r, B0 b = Some r -> B1 b = Some r \/ is_live (own L') r = false).
+      { intros b r X. destruct (forget_cases sg E al0 L _ _ _ X) as [Y | (j & h & MD & N & RS)]; auto.
+        right. apply K1 in RS.
+        assert (KN: (live (own L1))!r <> None) by (eapply res_known; eauto).
+        pose proof (pass_drops _ _ _ _ _ _ _ _ PS MD N RS KN) as NL.
+        destruct (fading_pass _ _ _ _ _ PS _ KN) as (KN2 & _).
+        destruct (fading_produce _ _ _ _ _ PR _ KN2) as (_ & Z). destruct (is_live (own L') r); auto.
+        rewrite Z in NL; auto. }
+      assert (HB: held B1 L' m) by (eapply held_less; eauto).
+      assert (FG: renews sg = true -> forall b, droppable (private H) sg vargs m b -> B1 b = None).
+      { intros RN b DR. destruct (B1 b) as [r | ] eqn:X; auto. pose proof (LE _ _ X) as X0.
+        edestruct dropped_handle as (j & h & MD & N & RS);
+          [exact W | exact F | exact EL | exact OD | exact UN | exact DR | exact X0 | ].
+        unfold B1 in X. rewrite (forget_drops _ _ _ _ _ _ _ _ _ RN MD N RS X0) in X. discriminate. }
+      pose proof (world_less _ _ _ _ _ _ LE W) as W1. pose proof (frame_less _ _ _ _ _ _ _ _ _ _ _ _ LE F1) as F2.
+      pose proof (frame_less _ _ _ _ _ _ _ _ _ _ _ _ LE F') as F3. pose proof (frames_less _ _ _ _ _ _ _ _ _ LE FS') as FS1.
+      clear HD HD' FS FS' MOVE RET. clearbody B1.
+      assert (PD: pending L' B1 H m e E sg vargs res0 (snd (deliver sg E e al0 res0))
+                          (fst (deliver sg E e al0 res0))) by (eapply primitive_pending with (L := L1) (L1 := L2); eauto).
       destruct (deliver sg E e al0 res0) as [E1 r]. inv GS. unfold enter; simpl. simpl in PD.
       eapply safe_primitive with (H := H) (optid := optid) (fd := fd) (vargs := vargs) (m := m) (sg := sg); eauto.
       { eapply world_cont; eauto. intros; eapply running_cont; eauto. }
@@ -1098,10 +1236,10 @@ Proof.
   match goal with X: run_to _ _ _ _ |- _ => rename X into RUN end.
   match goal with X: Escape.held _ _ _ _ |- _ => rename X into HD end.
   match goal with X: forall b r0, _ -> _ -> ~ droppable _ _ _ _ _ |- _ => rename X into SP end.
-  assert (GO: ~ returned (Kcall optid f e le k) s -> learn (s, mk_ghost (Primitive r') fl' al rs, L) B = B ->
+  assert (GO: ~ returned (Kcall optid f e le k) s -> learn sp (s, mk_ghost (Primitive r') fl' al rs, L) B = B ->
      L' = L -> forall r2 fl2 al2 rs2, g' = mk_ghost (Primitive r2) fl2 al2 rs2 ->
      inside (Kcall optid f e le k) r (Followed E1 :: fl) (call_cont (cont_of s')) r2 fl2 ->
-     safe (learn (s, mk_ghost (Primitive r') fl' al rs, L) B) (s', g', L')).
+     safe (learn sp (s, mk_ghost (Primitive r') fl' al rs, L) B) (s', g', L')).
   { intros NR -> -> * -> IN'. eapply safe_primitive; eauto. eapply run_to_step; eauto. }
   assert (LL: L' = L) by (unfold ghost_step in GS; simpl in GS; inv GS; auto).
   assert (GG: g' = primitive_step (mk_ghost (Primitive r') fl' al rs) s)
@@ -1137,8 +1275,8 @@ Proof.
       eapply safe_body with (H := H); eauto. constructor.
       { intros b r0 X. destruct (Y5 _ _ X); [eapply hd_known; eauto | eapply res_known; eauto]. }
       { intros b r0 x k1 q X. destruct (hd_keep _ _ _ _ HD _ _ _ _ _ X) as (V & X1 & X2).
-        split; [eapply rp_valid; eauto | ]. split; [rewrite <- X1; apply Y4; auto | ].
-        intros LV. eapply rp_frees; eauto. unfold tracked; congruence. }
+        split; [eapply rp_valid; eauto | ]. split; auto. intros LV. destruct (X2 LV) as (X3 & X4).
+        split; [rewrite <- X3; apply Y4; auto | ]. eapply rp_frees; eauto. unfold tracked; congruence. }
     * match goal with X: inside _ _ _ _ _ _ |- _ => rename X into IN end.
       eapply GO; [ | simpl; unfold learned; destruct v; auto | auto | reflexivity | exact IN].
       intros (v1 & m1 & X). inv X. pose proof (inside_size _ _ _ _ _ _ IN) as Z.
@@ -1157,7 +1295,7 @@ Inductive observed (sp: spec) (p: program) : mstate -> (block -> option resource
       initial_state p s -> observed sp p (s, ghost_init, ledger_init) (fun _ => None)
   | observed_step: forall ms B t ms',
       observed sp p ms B -> mstep sp (globalenv p) ms t ms' ->
-      observed sp p ms' (learn ms B).
+      observed sp p ms' (learn sp ms B).
 
 Theorem reachable_observed: forall sp p t ms, reachable sp p t ms -> exists B, observed sp p ms B.
 Proof.
@@ -1224,7 +1362,7 @@ Inductive later (sp: spec) (p: program) (ms: mstate) (B: block -> option resourc
   | later_refl: later sp p ms B ms B
   | later_step: forall ms1 B1 t ms2,
       later sp p ms B ms1 B1 -> mstep sp (globalenv p) ms1 t ms2 ->
-      later sp p ms B ms2 (learn ms1 B1).
+      later sp p ms B ms2 (learn sp ms1 B1).
 
 Definition nothing_kept: block -> resource -> Z -> perm_kind -> permission -> Prop :=
   fun _ _ _ _ _ => False.
@@ -1324,14 +1462,14 @@ Proof.
     - destruct (observed_safe _ _ O) as [G SF]. split; auto. unfold ms in *. inv SF.
       match goal with Z: held _ _ _ _ |- _ => destruct Z as [K1 _] end.
       eapply safe_body with (H := H); eauto. constructor; auto.
-      intros b0 r0 x0 k0 q0 [Z1 Z2]. split; auto. eapply Mem.perm_valid_block; eauto.
+      intros b0 r0 x0 k0 q0 [Z1 Z2]. split; eauto. eapply Mem.perm_valid_block; eauto.
     - destruct IHLT as [G SF].
       assert (G': good max_iterations sp cl p ms2).
       { eapply good_step; eauto. unfold check in CK. apply andb_true_iff in CK. apply CK. }
       split; auto. eapply safe_step; eauto. }
   destruct Y as [_ SF]. unfold ms' in SF. inv SF.
   match goal with Z: held _ _ _ _ |- _ => destruct Z as [_ K2] end.
-  destruct (K2 b r x kd q) as (_ & _ & Z); [split; auto | auto].
+  destruct (K2 b r x kd q) as (_ & _ & Z); [split; auto | apply Z; auto].
 Qed.
 
 (** The resources used by a statement are live. *)

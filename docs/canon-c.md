@@ -51,18 +51,25 @@ tool reports it. It also reports the leak when `fclose` is removed.
 - All functions of `vec_test.c` are accepted, and all but one of `dynvec_test.c` and of `dynstring_test.c`. These two
   append a container to itself, which Canon-C allows and the signatures cannot express.
 - The tool then tries to prove that the functions of the containers keep no copies of pointers, release only what their
-  signatures say, and do not access memory that they released. For the containers of `int`, and for `dynstring`:
+  signatures say. For the containers of `int`, and for `dynstring`:
 
-  | | Functions | Proved | Assumed, because they can move the memory | Could not be proved |
-  |---|---|---|---|---|
-  | `vec` | 28 | 24 | 0 | 4 |
-  | `dynvec` | 20 | 12 | 5 | 3 |
-  | `dynstring` | 17 | 5 | 6 | 6 |
+  | | Functions | Proved | Could not be proved |
+  |---|---|---|---|
+  | `vec` | 28 | 24 | 4 |
+  | `dynvec` | 20 | 16 | 4 |
+  | `dynstring` | 17 | 6 | 11 |
 
   `vec_int_free` and `dynvec_int_free` are among the proved ones, and also proved to release the items.
+- Among the proved functions of `dynvec` are the ones that can move the items: `dynvec_int_push`, `dynvec_int_insert`,
+  `dynvec_int_extend` and `dynvec_int_shrink_to_fit`. This relies on an assumption about `realloc`, which has no body: that it
+  releases its argument or gives it back. For the first three, the tool cannot prove that they use the items only
+  while these are live. [More about this](command-line.md#structures-that-own-memory).
+- Four functions of `dynvec` remain: `dynvec_int_len`, `dynvec_int_capacity`, `dynvec_int_reserve` and
+  `dynvec_int_with_capacity`, for the same reason as those of `vec`, below. In `dynstring`, this and other reasons stop 11, such as
+  the ones that append.
 - Four functions of `vec` remain: `vec_int_len`, `vec_int_capacity`, `vec_int_alloc` and `vec_int_extend_from_range`. They
   return or store a 64-bit number, and Clight allows such a number to be a pointer. The check does not know that a length
-  never is one. For a structure as element type, such as `Point`, it is 15 functions of 27, because the elements that are
+  never is one. For a structure as element type, such as `Point`, more functions remain, because the elements that are
   copied could contain pointers.
 - Mistakes were added to `test_push_basic` of `dynvec_test.c`, without the test that is rejected anyway: a pointer to an
   element that is used after a push or after the vector is freed, freeing a copy, pushing to a copy, and leaving out the
@@ -78,7 +85,7 @@ The reasons for the functions that fail by themselves, not because of a function
 
 | Functions | Reason |
 |---|---|
-| 18 | A function without a body that has no signature, such as `setjmp`, `va_start` or `realloc` |
+| 18 | A function without a body that has no signature, such as `setjmp` or `va_start` |
 | 16 | A compiler builtin, or a `volatile` access |
 | 2 | Releasing a pointer that was read from memory, such as `free(v->items)` |
 | 2 | Storing a tracked pointer on the heap or in a structure of the caller |

@@ -112,7 +112,11 @@ let violation names err v =
       "a tracked pointer is passed as an `untracked` argument, or a signature asks for \
        something impossible"
 
-let reason names err = match err.why with
+(* [either f]: the signature of [f] says that it releases its argument or gives it back. *)
+let reason names either err = match err.why with
+  | Leaks when (match err.at_stmt with Some (Scall (_, Evar (f, _), _)) -> either f | _ -> false) ->
+      "this function releases its argument or gives it back, as `realloc` does. Only trusted \
+       functions may call it"
   | Violation v -> violation names err v
   | LoadsPointer ->
       "a pointer is read from the memory of a tracked resource, and may not outlive it"

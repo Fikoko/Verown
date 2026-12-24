@@ -1586,15 +1586,17 @@ $ verown --entry ok_use tests/cli/fields.v signatures/libc.sig tests/cli/fields.
 ok        ok_use (entry point)
 
 Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, vec_push.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-Assumed to release what they replace, and to keep the rest in the variable that they update: vec_push.
-          Because of them, there is no proof that released memory is never accessed. The verdict relies on the signatures.
+          vec_push, because of: v->items[t'3] = x;
+Assumed to release what they replace in the variable that they update: vec_push.
+New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
+          That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Not examined: 16 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
@@ -1607,15 +1609,17 @@ $ verown --entry ok_loop tests/cli/fields.v signatures/libc.sig tests/cli/fields
 ok        ok_loop (entry point)
 
 Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, vec_push.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-Assumed to release what they replace, and to keep the rest in the variable that they update: vec_push.
-          Because of them, there is no proof that released memory is never accessed. The verdict relies on the signatures.
+          vec_push, because of: v->items[t'3] = x;
+Assumed to release what they replace in the variable that they update: vec_push.
+New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
+          That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Not examined: 16 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
@@ -1628,15 +1632,17 @@ $ verown --entry ok_after_free tests/cli/fields.v signatures/libc.sig tests/cli/
 ok        ok_after_free (entry point)
 
 Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, vec_push.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-Assumed to release what they replace, and to keep the rest in the variable that they update: vec_push.
-          Because of them, there is no proof that released memory is never accessed. The verdict relies on the signatures.
+          vec_push, because of: v->items[t'3] = x;
+Assumed to release what they replace in the variable that they update: vec_push.
+New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
+          That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Not examined: 16 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
@@ -1649,15 +1655,17 @@ $ verown --entry ok_null tests/cli/fields.v signatures/libc.sig tests/cli/fields
 ok        ok_null (entry point)
 
 Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, vec_push.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-Assumed to release what they replace, and to keep the rest in the variable that they update: vec_push.
-          Because of them, there is no proof that released memory is never accessed. The verdict relies on the signatures.
+          vec_push, because of: v->items[t'3] = x;
+Assumed to release what they replace in the variable that they update: vec_push.
+New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
+          That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Not examined: 16 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
@@ -1670,15 +1678,17 @@ $ verown --entry ok_moved tests/cli/fields.v signatures/libc.sig tests/cli/field
 ok        ok_moved (entry point)
 
 Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, vec_push.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-Assumed to release what they replace, and to keep the rest in the variable that they update: vec_push.
-          Because of them, there is no proof that released memory is never accessed. The verdict relies on the signatures.
+          vec_push, because of: v->items[t'3] = x;
+Assumed to release what they replace in the variable that they update: vec_push.
+New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
+          That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Not examined: 16 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
@@ -1693,15 +1703,17 @@ rejected  bad_stale (entry point)
           at: r = *p;
 
 Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, vec_push.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-Assumed to release what they replace, and to keep the rest in the variable that they update: vec_push.
-          Because of them, there is no proof that released memory is never accessed. The verdict relies on the signatures.
+          vec_push, because of: v->items[t'3] = x;
+Assumed to release what they replace in the variable that they update: vec_push.
+New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
+          That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Not examined: 16 functions without a signature (--verbose lists them).
 Rejected.
@@ -1713,15 +1725,17 @@ rejected  bad_stale_in_loop (entry point)
           at: vec_push(&v, *p);
 
 Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, vec_push.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-Assumed to release what they replace, and to keep the rest in the variable that they update: vec_push.
-          Because of them, there is no proof that released memory is never accessed. The verdict relies on the signatures.
+          vec_push, because of: v->items[t'3] = x;
+Assumed to release what they replace in the variable that they update: vec_push.
+New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
+          That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Not examined: 16 functions without a signature (--verbose lists them).
 Rejected.
@@ -1733,15 +1747,17 @@ rejected  bad_stale_field (entry point)
           at: r = *p;
 
 Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, vec_push.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-Assumed to release what they replace, and to keep the rest in the variable that they update: vec_push.
-          Because of them, there is no proof that released memory is never accessed. The verdict relies on the signatures.
+          vec_push, because of: v->items[t'3] = x;
+Assumed to release what they replace in the variable that they update: vec_push.
+New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
+          That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Not examined: 16 functions without a signature (--verbose lists them).
 Rejected.
@@ -1753,15 +1769,17 @@ rejected  bad_after_free (entry point)
           at: return *p;
 
 Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, vec_push.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-Assumed to release what they replace, and to keep the rest in the variable that they update: vec_push.
-          Because of them, there is no proof that released memory is never accessed. The verdict relies on the signatures.
+          vec_push, because of: v->items[t'3] = x;
+Assumed to release what they replace in the variable that they update: vec_push.
+New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
+          That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Not examined: 16 functions without a signature (--verbose lists them).
 Rejected.
@@ -1773,15 +1791,17 @@ rejected  bad_untracked (entry point)
           at: t'1 = first(v.items, v.len);
 
 Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, vec_push.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-Assumed to release what they replace, and to keep the rest in the variable that they update: vec_push.
-          Because of them, there is no proof that released memory is never accessed. The verdict relies on the signatures.
+          vec_push, because of: v->items[t'3] = x;
+Assumed to release what they replace in the variable that they update: vec_push.
+New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
+          That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Not examined: 16 functions without a signature (--verbose lists them).
 Rejected.
@@ -1791,15 +1811,17 @@ $ verown --entry ok_untracked tests/cli/fields.v signatures/libc.sig tests/cli/f
 ok        ok_untracked (entry point)
 
 Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, vec_push.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-Assumed to release what they replace, and to keep the rest in the variable that they update: vec_push.
-          Because of them, there is no proof that released memory is never accessed. The verdict relies on the signatures.
+          vec_push, because of: v->items[t'3] = x;
+Assumed to release what they replace in the variable that they update: vec_push.
+New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
+          That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Not examined: 16 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
@@ -1814,15 +1836,17 @@ rejected  bad_copy (entry point)
           at: vec_push(&w, 1);
 
 Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, vec_push.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-Assumed to release what they replace, and to keep the rest in the variable that they update: vec_push.
-          Because of them, there is no proof that released memory is never accessed. The verdict relies on the signatures.
+          vec_push, because of: v->items[t'3] = x;
+Assumed to release what they replace in the variable that they update: vec_push.
+New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
+          That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Not examined: 16 functions without a signature (--verbose lists them).
 Rejected.
@@ -1834,15 +1858,17 @@ rejected  bad_double_free (entry point)
           at: vec_free(&w);
 
 Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, vec_push.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-Assumed to release what they replace, and to keep the rest in the variable that they update: vec_push.
-          Because of them, there is no proof that released memory is never accessed. The verdict relies on the signatures.
+          vec_push, because of: v->items[t'3] = x;
+Assumed to release what they replace in the variable that they update: vec_push.
+New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
+          That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Not examined: 16 functions without a signature (--verbose lists them).
 Rejected.
@@ -1854,15 +1880,17 @@ rejected  bad_freed_items (entry point)
           at: vec_free(&v);
 
 Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, vec_push.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-Assumed to release what they replace, and to keep the rest in the variable that they update: vec_push.
-          Because of them, there is no proof that released memory is never accessed. The verdict relies on the signatures.
+          vec_push, because of: v->items[t'3] = x;
+Assumed to release what they replace in the variable that they update: vec_push.
+New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
+          That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Not examined: 16 functions without a signature (--verbose lists them).
 Rejected.
@@ -1875,15 +1903,17 @@ leak      bad_leak (entry point)
           at: return 0;
 
 Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, vec_push.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-Assumed to release what they replace, and to keep the rest in the variable that they update: vec_push.
-          Because of them, there is no proof that released memory is never accessed. The verdict relies on the signatures.
+          vec_push, because of: v->items[t'3] = x;
+Assumed to release what they replace in the variable that they update: vec_push.
+New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
+          That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Not examined: 16 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
@@ -1897,15 +1927,17 @@ leak      bad_lost (entry point)
           at: return 0;
 
 Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, vec_push.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: first, free, malloc, vec_at, vec_free, vec_init, vec_push.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           vec_alloc, because of: v.cap = t'2;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_free, vec_init.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           first, because of: t'1 = *x;
           vec_alloc, not checked because of the failure above
-Assumed to release what they replace, and to keep the rest in the variable that they update: vec_push.
-          Because of them, there is no proof that released memory is never accessed. The verdict relies on the signatures.
+          vec_push, because of: v->items[t'3] = x;
+Assumed to release what they replace in the variable that they update: vec_push.
+New memory inside a structure is not followed by the proofs: vec_alloc, vec_init, vec_push.
+          That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Not examined: 16 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
@@ -1944,6 +1976,100 @@ No leaks: when main returns, everything that a trusted function returned as new 
 This relies on the signatures. It could not be proved from what happens in memory.
 For this, structures given to these are assumed to still hold the pointer that was stored there: bad_free_forgets, bad_free_loop, bad_free_next, bad_free_padded, bad_free_reads, bad_free_sometimes, vec_free, vec_reset.
 exit 0
+
+$ verown --entry ok_main tests/cli/growing.v signatures/libc.sig tests/cli/growing.sig
+ok        ok_main (entry point)
+
+Trusted signatures: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_share, empty, free, malloc, push, push_copy, push_twice, realloc, release, shrink, sum_of.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: empty, free, malloc, push, push_copy, push_twice, release, shrink, sum_of.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          bad_first, because of: push(v, 0);
+          bad_push_all, because of: free(w->items);
+          bad_push_keeps, because of: kept = v->items;
+          bad_push_keeps_new, because of: kept = v->items;
+          bad_share, because of: v->items = w->items;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: empty, push_copy, release, shrink, sum_of.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_first, not checked because of the failure above
+          bad_push_all, not checked because of the failure above
+          bad_push_keeps, not checked because of the failure above
+          bad_push_keeps_new, not checked because of the failure above
+          bad_share, not checked because of the failure above
+          push, because of: v->items[t'3] = x;
+          push_twice, because of: t'3 = push(v, x);
+Assumed to release what they replace in the variable that they update: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_share, push, push_copy, push_twice, shrink.
+New memory inside a structure is not followed by the proofs: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_share, empty, push, push_copy, push_twice, shrink.
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free, release.
+Not examined: 3 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_main returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+For this, structures given to these are assumed to still hold the pointer that was stored there: release.
+exit 0
+
+$ verown --entry bad_stale tests/cli/growing.v signatures/libc.sig tests/cli/growing.sig
+rejected  bad_stale (entry point)
+          `p` is used after it was released or given away
+          at: x = *p;
+
+Trusted signatures: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_share, empty, free, malloc, push, push_copy, push_twice, realloc, release, shrink, sum_of.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: empty, free, malloc, push, push_copy, push_twice, release, shrink, sum_of.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          bad_first, because of: push(v, 0);
+          bad_push_all, because of: free(w->items);
+          bad_push_keeps, because of: kept = v->items;
+          bad_push_keeps_new, because of: kept = v->items;
+          bad_share, because of: v->items = w->items;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: empty, push_copy, release, shrink, sum_of.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_first, not checked because of the failure above
+          bad_push_all, not checked because of the failure above
+          bad_push_keeps, not checked because of the failure above
+          bad_push_keeps_new, not checked because of the failure above
+          bad_share, not checked because of the failure above
+          push, because of: v->items[t'3] = x;
+          push_twice, because of: t'3 = push(v, x);
+Assumed to release what they replace in the variable that they update: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_share, push, push_copy, push_twice, shrink.
+New memory inside a structure is not followed by the proofs: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_share, empty, push, push_copy, push_twice, shrink.
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free, release.
+Not examined: 3 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_realloc tests/cli/growing.v signatures/libc.sig tests/cli/growing.sig
+rejected  bad_realloc (entry point)
+          this function releases its argument or gives it back, as `realloc` does. Only trusted functions may call it
+          at: t'2 = realloc(p, 8);
+
+Trusted signatures: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_share, empty, free, malloc, push, push_copy, push_twice, realloc, release, shrink, sum_of.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: empty, free, malloc, push, push_copy, push_twice, release, shrink, sum_of.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          bad_first, because of: push(v, 0);
+          bad_push_all, because of: free(w->items);
+          bad_push_keeps, because of: kept = v->items;
+          bad_push_keeps_new, because of: kept = v->items;
+          bad_share, because of: v->items = w->items;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: empty, push_copy, release, shrink, sum_of.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          bad_first, not checked because of the failure above
+          bad_push_all, not checked because of the failure above
+          bad_push_keeps, not checked because of the failure above
+          bad_push_keeps_new, not checked because of the failure above
+          bad_share, not checked because of the failure above
+          push, because of: v->items[t'3] = x;
+          push_twice, because of: t'3 = push(v, x);
+Assumed to release what they replace in the variable that they update: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_share, push, push_copy, push_twice, shrink.
+New memory inside a structure is not followed by the proofs: bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_share, empty, push, push_copy, push_twice, shrink.
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free, release.
+Not examined: 3 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
 
 $ verown --guess --verbose --entry ok_apply tests/cli/pointers.v signatures/libc.sig
 guessed   3 claims

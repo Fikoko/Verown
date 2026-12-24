@@ -1281,13 +1281,10 @@ Qed.
   resource and puts a new one into the same variable. It need not release anything: the new
   resource may be the same memory. *)
 
-Definition updates (sg: fsig) (j: nat) : bool :=
-  match sig_out sg, sig_result sg, nth_error (sig_params sg) j with
-  | Some n, ROwned, Some PDrop => Nat.eqb n j
-  | _, _, _ => false
-  end.
+(** One that releases its argument or gives it back, such as [realloc], promises neither. *)
 
 Definition duties (sg: fsig) : list (act * nat) :=
+  if negb (fits_result sg) then nil else
   flat_map (fun j => if updates sg j then nil else
                      match nth_error (sig_params sg) j with Some PDrop => (Releases, j) :: nil | _ => nil end)
     (seq 0 (length (sig_params sg)))

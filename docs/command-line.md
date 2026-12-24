@@ -127,11 +127,22 @@ trust vec_free(clear v)
   function allows this.
 
 These functions are trusted, and the tool tries to [prove that they handle the field correctly](#what-a-verdict-means). It can do
-that for `vec_free` and `vec_at`, for example, but not for functions with `update`, and it says so.
-If a program has a function with `update`, then `report_no_access` and `report_live_not_released` do not apply to it: see
-[below](#what-a-verdict-means).
+that for `vec_free`, `vec_at` and `vec_push`, for example. For a function with `update`, it proves that the variable holds
+new memory afterwards, or memory that it held before, or that of another `drop` argument, and that the function kept no
+other copy. The limits:
 
-[`signatures/libc.sig`](../signatures/libc.sig) has `malloc`, `calloc` and `free`,
+- It does not prove that the function releases what it replaces. The tool lists that as an assumption.
+- After an `update`, `report_no_access` and `report_live_not_released` say nothing more about the memory that the
+  variable held before or holds now. That a pointer to an old item is not used follows from the signatures only.
+- After a call that may move the memory, the tool cannot tell whether what is in the variable is live. So for `vec_push`, which
+  writes an item after that, it says that it could not prove that it uses only live memory.
+
+`realloc` itself returns either new memory or the old, so its signature is `trust realloc(drop p, untracked) -> move p`, in
+`libc.sig`. This form, with `drop` and `move` for the same parameter, means **released or given back**. Only
+trusted functions may call such a function: in others it is a reason to reject, because the caller could not know whether
+`p` still has to be released. That `realloc` keeps to this is assumed, and listed.
+
+[`signatures/libc.sig`](../signatures/libc.sig) has `malloc`, `calloc`, `realloc` and `free`,
 [`string.sig`](../signatures/string.sig) has `memcpy`, `strlen` and so on, and
 [`stdio.sig`](../signatures/stdio.sig) has files and `printf`. Nothing is trusted unless a file
 says so.
@@ -226,7 +237,7 @@ Assumed to keep no copies of pointers and release only what their signatures say
 - Functions that return a 64-bit number from a structure, such as a length, are not proved: in Clight that number could be
   a pointer.
 - **New memory inside a structure is not followed by the proofs**: the theorems learn where a new resource is from the pointer
-  that a function returns, and `vec_alloc` returns a structure. So `report_no_access` and `report_live_not_released` say
+  that a function returns, and `vec_alloc` returns a structure. `vec_push` puts new memory in one. So `report_no_access` and `report_live_not_released` say
   nothing about the items of that vector. That they are used correctly follows from the signatures only.
 
 Nothing else is assumed, says `report_no_access_assuming`.

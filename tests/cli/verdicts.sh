@@ -56,6 +56,9 @@ done
 
 # The code of a container.
 run tests/cli/containers.v signatures/libc.sig tests/cli/containers.sig
+for f in ok_main bad_stale bad_realloc; do
+  run --entry $f tests/cli/growing.v signatures/libc.sig tests/cli/growing.sig
+done
 
 # Calls through function pointers.
 for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/pointers.c); do

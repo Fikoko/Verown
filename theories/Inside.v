@@ -187,7 +187,7 @@ Definition kept (m m': mem) (b: block) : Prop :=
 Definition careful_for (n: nat) (fd: fundef) (x: entry) : Prop :=
   forall T P k vargs m j s b, (j <= n)%nat -> is_call_cont k ->
     runs (globalenv p) k j (Callstate fd vargs k m) s ->
-    well_called (globalenv p) T P fd (fst x) vargs m -> (snd x = true -> plain_args P vargs) ->
+    well_called (globalenv p) T P fd (fst x) vargs m -> (snd x = true -> plain_args P (fst x) vargs) ->
     touches s b -> T b -> lent P (fst x) vargs m b /\ kept m (mem_of s) b.
 
 End TOUCHES.
@@ -238,6 +238,7 @@ Hypothesis VARS: forall x, e!x = None <-> vars x = None.
 Hypothesis WC: well_called ge T P fd sg vargs m0.
 Hypothesis FRESH: forall b, own_var e b -> ~ Mem.valid_block m0 b.
 Hypothesis APART: forall x y b tx ty, e!x = Some (b, tx) -> e!y = Some (b, ty) -> x = y.
+Hypothesis BODY: type_of_fundef fd = type_of_function f.
 Hypothesis KC: is_call_cont K.
 
 Hypothesis CALLEES: forall a l le m vf fd' tys tres cc,
@@ -245,7 +246,7 @@ Hypothesis CALLEES: forall a l le m vf fd' tys tres cc,
   classify_fun (typeof a) = fun_case_f tys tres cc -> type_of_fundef fd' = Tfunction tys tres cc ->
   exists x, In x l /\ honest_for ge N fd' x /\ careful_for tab p N fd' x.
 
-Local Notation ok := (body_ok sg vars temps callees).
+Local Notation ok := (body_ok sg (type_of_params (fn_params f)) vars temps callees).
 Local Notation flw := (flow sg vars temps callees).
 Local Notation mem_ok := (memory_ok ge T P sg vargs m0 vars e).
 Local Notation tmp_ok := (temps_ok T P sg vargs m0 temps e).
@@ -283,8 +284,10 @@ Proof.
   assert (X: M = Whole /\ lent P sg vargs m0 b).
   { destruct c; simpl in *; try discriminate; try contradiction;
     destruct M; try discriminate; split; auto.
-    - unfold source_usable in A. destruct (AL TB) as (j & b1 & o & S & N1 & R). rewrite S in A.
-      apply usable_true in A. destruct A as (md & A & B). exists j, md, b1, o; auto.
+    - unfold source_usable in A. destruct (AL TB) as (j & b1 & o & S & N1 & R).
+      apply comes_from_cases in S. destruct S as [S | (S & _ & MD')].
+      + rewrite S in A. apply usable_true in A. destruct A as (md & A & B). exists j, md, b1, o; auto.
+      + exists j, PDrop, b1, o. repeat (split; auto). discriminate.
     - apply drop_lent, inner_drop; auto.
     - apply drop_lent; auto.
     - apply AL; auto. }
@@ -550,7 +553,7 @@ Proof using. intros; subst; auto. Qed.
 
 Theorem body_careful: forall n, (n <= N)%nat -> forall s k le m t b M r,
   runs ge K n (State f s k e le m) t ->
-  ok s = true -> cont_ok sg vars temps callees K k -> mem_ok m -> tmp_ok m le ->
+  ok s = true -> cont_ok sg vars temps callees f K k -> mem_ok m -> tmp_ok m le ->
   mode_ok M m -> flw s M = Some r -> accept (enters k) r ->
   touches tab p t b -> T b -> fine (mem_of t) b.
 Proof.
@@ -560,11 +563,11 @@ Proof.
   match goal with X: step2 _ _ _ _ |- _ => rename X into ST end.
   match goal with X: runs _ _ _ _ _ |- _ => rename X into R end.
   assert (GO: forall s1 k1 le1 m1 M1 r1, s2 = State f s1 k1 e le1 m1 ->
-    ok s1 = true -> cont_ok sg vars temps callees K k1 -> mem_ok m1 -> tmp_ok m1 le1 ->
+    ok s1 = true -> cont_ok sg vars temps callees f K k1 -> mem_ok m1 -> tmp_ok m1 le1 ->
     mode_ok M1 m1 -> flw s1 M1 = Some r1 -> accept (enters k1) r1 -> fine (mem_of t) b).
   { intros. subst s2. eapply (IH n0); eauto; lia. }
   assert (SKIP: forall k1 le1 m1 M1, s2 = State f Sskip k1 e le1 m1 ->
-    cont_ok sg vars temps callees K k1 -> mem_ok m1 -> tmp_ok m1 le1 ->
+    cont_ok sg vars temps callees f K k1 -> mem_ok m1 -> tmp_ok m1 le1 ->
     mode_ok M1 m1 -> fst (fst (enters k1)) M1 -> fine (mem_of t) b).
   { intros. eapply GO; eauto. reflexivity.
     repeat split; simpl; intros M2 X; inv X; auto. }
@@ -594,13 +597,16 @@ Proof.
   rewrite forallb_forall in OK, HO. specialize (OK _ IN). specialize (HO _ IN). simpl in OK, HO.
   rewrite !andb_true_iff in OK. destruct OK as [[OK AO] RO].
   assert (WC': well_called ge T (private_here P e) fd0 sg' vargs0 m) by (eapply callee_called; eauto).
-  assert (PA: h = true -> plain_args (private_here P e) vargs0).
+  assert (PA: h = true -> plain_args (private_here P e) sg' vargs0).
   { intros HE. subst h. unfold args_ok in AO. simpl in AO.
-    rewrite forallb_forall in AO. intros j b0 o NA.
+    rewrite forallb_forall in AO. intros j b0 o NA NO.
     edestruct arg_class as (aj & N1 & _ & F1);
       [exact VARS | exact WC | exact FRESH | exact MO | exact TO | eauto | exact NA | ].
-    apply nth_error_In, AO in N1. apply (cle_fits _ _ _ _ _ _ _ _ _ _ N1) in F1.
-    unfold private_here. simpl in F1. tauto. }
+    assert (Q: In (j, aj) (combine (seq O (length al)) al)).
+    { eapply in_combine; [ | exact N1]. rewrite nth_error_seq.
+      replace (Nat.ltb j (length al)) with true; auto. symmetry. apply Nat.ltb_lt. apply nth_error_Some. congruence. }
+    apply AO in Q. simpl in Q. unfold is_out in NO. rewrite NO in Q. simpl in Q.
+    apply (cle_fits _ _ _ _ _ _ _ _ _ _ Q) in F1. unfold private_here. simpl in F1. tauto. }
   destruct (runs_split_any ge K _ _ _ R optid f e le k)
     as [R1 | (n1 & n2 & v1 & m1 & R1 & R2 & LEN)].
   { eapply cont_over; eauto. } { constructor. }
@@ -623,7 +629,7 @@ Proof.
 - (* sequence *)
   apply andb_true_iff in OK. destruct OK as [O1 O2]. simpl in FL.
   destruct (flw s1 M) as [r1 | ] eqn:F1; [ | discriminate].
-  assert (CK': cont_ok sg vars temps callees K (Kseq s0 k)) by (constructor; auto).
+  assert (CK': cont_ok sg vars temps callees f K (Kseq s0 k)) by (constructor; auto).
   destruct (nrm r1) as [M1 | ] eqn:NR.
   + destruct (flw s0 M1) as [r2 | ] eqn:F2; [ | discriminate]. inv FL.
     apply accept_both in AC. destruct AC as [(_ & A2 & A3) AC2]. simpl in A2, A3.
@@ -682,8 +688,8 @@ Proof.
   repeat split; simpl; auto; intros M1 X; exists I, m1, r1, r2; eauto using ole_some.
 - apply cont_inside in CK; auto; decompose [and] CK; clear CK. inv FL.
   destruct AC as (_ & A & _). eapply SKIP; eauto. apply A; auto.
-- eapply END. rewrite (cont_call_cont _ _ _ _ _ KC _ CK). reflexivity.
-- eapply END. rewrite (cont_call_cont _ _ _ _ _ KC _ CK). reflexivity.
+- eapply END. rewrite (cont_call_cont _ _ _ _ _ _ KC _ CK). reflexivity.
+- eapply END. rewrite (cont_call_cont _ _ _ _ _ _ KC _ CK). reflexivity.
 - assert (k = K) by (eapply cont_is_call; eauto). subst k. eapply END; eauto.
 - apply cont_inside in CK; auto. contradiction.
 - apply cont_inside in CK; auto. contradiction.
@@ -764,7 +770,7 @@ Proof.
       rewrite VX in IN. discriminate. }
   match goal with X: runs _ _ _ _ _ |- _ => rename X into R end.
   refine (body_careful tab p T P sg vargs m vars temps (callees_in tab p vars) (Internal f) f e k N
-    V WC FR AP KC _ n _ _ _ _ _ _ _ Whole r R O1 _ _ _ _ FL _ TT TB).
+    V WC FR AP eq_refl KC _ n _ _ _ _ _ _ _ Whole r R O1 _ _ _ _ FL _ TT TB).
 - intros a l le1 m2 vf fd' tys tres cc C EV FF CF TF.
   destruct (callees_found _ _ _ _ V _ _ _ _ _ _ _ _ _ C EV FF CF TF) as (id & sg' & A & B & D).
   exists sg'; split; auto. eapply IH; eauto.
@@ -912,7 +918,7 @@ Proof.
     eexists; split; eauto. apply Genv.find_funct_ptr_iff; auto. }
   apply run_to_runs in RUN. destruct RUN as (n & RUN).
   assert (T: tracked B b) by (unfold tracked; congruence).
-  assert (PA: snd (sg, false) = true -> plain_args (private H) vargs) by (intros Y; discriminate Y).
+  assert (PA: snd (sg, false) = true -> plain_args (private H) sg vargs) by (intros Y; discriminate Y).
   destruct (CA n (tracked B) (private H) k' _ _ n _ b (le_n _) I RUN WC PA TT T) as [LE KE].
   split; auto. destruct LE as (j & md & b1 & o & N1 & NI & N2 & R).
   edestruct arg_handle as (h & N3 & RS);

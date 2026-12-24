@@ -88,10 +88,10 @@ Limits:
 - **A new resource is related to a block only if it is the primitive's return value.** If it is
   delivered in a structure, as `trust f(out) -> owned` says, the theorems do not cover its
   memory. Theorem A still does cover its handles.
-- **A function that changes what a variable owns is not honest either,** such as `vec_push`. For the ledger, it
-  releases the old resource and puts a new one into the variable. If the memory did not move, the new resource has
-  the old memory. So the three theorems say nothing about programs with such functions. The soundness theorem and the
-  one about leaks still apply.
+- **After a function that changes what a variable owns,** such as `vec_push`, the theorems say nothing more about the memory
+  that the variable held before or holds now. For the ledger, the function releases the old resource and puts a new one into
+  the variable. If the memory did not move, the new resource has the old memory. The theorems still apply to all other resources, and
+  the soundness theorem and the one about leaks apply as before.
 - **An allocator that hands out the same memory again is not honest,** because blocks of
   memory have to be new. This concerns pools and arenas.
 - The first two are about accesses after a release. Accesses after a move are covered by Theorem A, not
@@ -156,8 +156,11 @@ theorems about memory do not follow the new resource, because no pointer is retu
 - *Helpers.* Functions that trusted ones call, and that have no signature, are tried with several signatures, in `Trust.v`. The first ones
   assume nothing about the arguments, so `&local` can be passed.
 
-A function that moves the memory (`update`) is still not covered: `realloc` may return the block that it was given, which is
-not honest.
+- *Moving the memory.* After a function with `update`, the variable may hold new memory, or what it held before if nothing had
+  to move. Which one it is depends on the run, so the proofs do not say: `Escape.v` _forgets_ the resource at the call, and
+  the theorems say nothing more about its block. What is proved is that the old block is nowhere else. `realloc` has no body, so that it returns its
+  argument or releases it is an assumption. The second pass, about accesses, does not cover functions that use the items
+  after a call that may have moved them.
 
 #### Promises
 

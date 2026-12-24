@@ -97,7 +97,8 @@ not carry over to compiled code.
 - [x] Calls through function pointers
 - [x] Programs that use containers, which own memory through a field
 - [x] Proof that most of `vec`, a container that never moves its memory, handles the field correctly
-- [ ] The rest of `vec`, and the containers that grow
+- [x] The same for most of `dynvec`, a container that grows, if `realloc` does what is assumed about it
+- [ ] Proof that growing containers use only live memory, and the functions of `vec`, `dynvec` and `dynstring` that remain
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs

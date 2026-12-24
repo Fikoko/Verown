@@ -215,28 +215,26 @@ Definition leak_free (r: leak_report) : bool :=
 
 Definition promising (sp: spec) (p: program) : list ident :=
   map fst (filter (fun x => match sig_result (snd x), sig_out (snd x), (prog_defmap p)!(fst x) with
-                            | RMoveOf _, None, Some (Gfun _) => true
+                            | RMoveOf _, None, Some (Gfun _) => fits_result (snd x)
                             | _, _, _ => false
                             end) (PTree.elements sp)).
 
-(** The trusted functions of the program that change what a variable owns. The new resource may be
-  the same memory as the old one, which is not [honest]. So [report_no_access],
-  [report_live_not_released] and [report_touches_only_live] say nothing about a program with such
-  a function. The other theorems do. *)
+(** The trusted functions of the program that change what a variable owns. That they release what
+  they replace is not proved: see [Promises]. *)
 
 Definition updating (sp: spec) (p: program) : list ident :=
-  map fst (filter (fun x => existsb (Promises.updates (snd x)) (seq 0 (length (sig_params (snd x))))
+  map fst (filter (fun x => renews (snd x)
                             && match (prog_defmap p)!(fst x) with Some (Gfun _) => true | _ => false end)
                   (PTree.elements sp)).
 
-(** The trusted functions of the program that return something new inside a structure. The theorems
+(** The trusted functions of the program that leave something new inside a structure. The theorems
   learn where a new resource is from the pointer that is returned, and here there is none. So
-  [report_no_access] and the other two say nothing about these resources. *)
+  [report_no_access], [report_live_not_released] and [report_touches_only_live] say nothing about
+  these resources. *)
 
 Definition packing (sp: spec) (p: program) : list ident :=
   map fst (filter (fun x => match sig_result (snd x), sig_out (snd x), (prog_defmap p)!(fst x) with
-                            | ROwned, Some _, Some (Gfun _) => negb (is_in (fst x)
-                                (fold_left (fun t id => PTree.set id tt t) (updating sp p) (PTree.empty unit)))
+                            | ROwned, Some _, Some (Gfun _) => true
                             | _, _, _ => false end)
                   (PTree.elements sp)).
 
