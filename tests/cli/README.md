@@ -34,7 +34,7 @@ Run them with `make test`.
 | `volatiles.c` | `volatile` variables and compiler builtins, used well and badly |
 | `unfreed.c` | Functions that release everything, and functions that leak |
 | `cleared.c` | Functions that never release what a signature calls new: in some of them nothing was allocated, the others leak |
-| `emptied.c` | Containers that release their memory only if they are empty, when they are and when they are not |
+| `emptied.c` | Containers that release their memory only if they are empty, when they are and when they are not, and texts of an unknown length |
 | `texts.c` | Functions that allocate memory, or do not, because of what is in a string literal |
 | `starting.c` | Structures that start with the pointer they own, where a null test or an init function shows that they own nothing, and others that only look like it |
 | `numbered.c` | A vector that keeps its first elements in the structure itself: whether something leaks depends on how many it gets |

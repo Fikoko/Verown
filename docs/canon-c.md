@@ -104,9 +104,10 @@ tool reports it. It also reports the leak when `fclose` is removed.
 - Mistakes were added to `test_push_basic` of `dynvec_test.c`, without `test_extend_from_self`: a pointer to an
   element that is used after a push or after the vector is freed, freeing a copy, pushing to a copy, and leaving out the
   free. The tool reports each. In `vec_test.c`, it reports a use after free, freeing a copy, and a leak.
-- For `dynstring_test.c`, it reports leaks in 2 of the 18 functions. One is real, but only happens when there is no memory left: when an append fails in
-  `test_append_char_grows`, a check of the test returns without freeing the string. The other one is not there. `test_append_from_self` returns
-  early if the length is not 7, which only happens if nothing was allocated. The tool does not find that out.
+- For `dynstring_test.c`, it reports a leak in 1 of the 18 functions. It is real, but only happens when there is no memory left: when an append fails in
+  `test_append_char_grows`, a check of the test returns without freeing the string. In the other test programs that were tried, it reports no leak, but it says nothing about the functions that it rejects.
+- `test_append_from_self` returns early if the length is not 7, which only happens if nothing was allocated. The tool proves that nothing leaks there. It reports the test if one of its three frees is
+  removed, if the length is compared with 6, or if the text is longer.
 - In `test_shrink_to_fit`, of both tests, the last call frees the memory because the length is 0. The tool proves that nothing leaks there, by
   [running the function with its memory](command-line.md#wrong-reports). This relies on assumptions about functions without a body, like `realloc`, and the tool prints them. It reports both tests if the container is not
   cleared first, if something is added after that, or if the other container is not freed.

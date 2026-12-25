@@ -20,6 +20,7 @@ Module Info.
 End Info.
 
 Definition __116 : ident := $"_116".
+Definition __243 : ident := $"_243".
 Definition ___builtin_ais_annot : ident := $"__builtin_ais_annot".
 Definition ___builtin_annot : ident := $"__builtin_annot".
 Definition ___builtin_annot_intval : ident := $"__builtin_annot_intval".
@@ -80,26 +81,38 @@ Definition ___stringlit_1 : ident := $"__stringlit_1".
 Definition ___stringlit_2 : ident := $"__stringlit_2".
 Definition ___stringlit_3 : ident := $"__stringlit_3".
 Definition ___stringlit_4 : ident := $"__stringlit_4".
+Definition ___stringlit_5 : ident := $"__stringlit_5".
+Definition ___stringlit_6 : ident := $"__stringlit_6".
+Definition ___stringlit_7 : ident := $"__stringlit_7".
 Definition __res : ident := $"_res".
 Definition __res__1 : ident := $"_res__1".
 Definition _abort : ident := $"abort".
+Definition _args : ident := $"args".
 Definition _cap : ident := $"cap".
 Definition _complain : ident := $"complain".
 Definition _data : ident := $"data".
 Definition _fail : ident := $"fail".
+Definition _format : ident := $"format".
 Definition _free : ident := $"free".
 Definition _handler : ident := $"handler".
 Definition _here : ident := $"here".
 Definition _i : ident := $"i".
+Definition _leak_after_cut : ident := $"leak_after_cut".
+Definition _leak_at_cut : ident := $"leak_at_cut".
 Definition _leak_copied : ident := $"leak_copied".
 Definition _leak_goes_on : ident := $"leak_goes_on".
 Definition _leak_grown : ident := $"leak_grown".
 Definition _leak_if_none : ident := $"leak_if_none".
 Definition _leak_kept : ident := $"leak_kept".
 Definition _leak_known : ident := $"leak_known".
+Definition _leak_length : ident := $"leak_length".
 Definition _leak_no_list : ident := $"leak_no_list".
+Definition _leak_old : ident := $"leak_old".
+Definition _leak_other_text : ident := $"leak_other_text".
 Definition _leak_place : ident := $"leak_place".
 Definition _leak_pool : ident := $"leak_pool".
+Definition _leak_printed : ident := $"leak_printed".
+Definition _leak_second : ident := $"leak_second".
 Definition _leak_unknown : ident := $"leak_unknown".
 Definition _len : ident := $"len".
 Definition _list_clear : ident := $"list_clear".
@@ -108,16 +121,21 @@ Definition _list_from_pool : ident := $"list_from_pool".
 Definition _list_in : ident := $"list_in".
 Definition _list_push : ident := $"list_push".
 Definition _list_with : ident := $"list_with".
+Definition _m : ident := $"m".
 Definition _main : ident := $"main".
 Definition _malloc : ident := $"malloc".
 Definition _memcpy : ident := $"memcpy".
 Definition _n : ident := $"n".
+Definition _ok_after_cut : ident := $"ok_after_cut".
 Definition _ok_copied : ident := $"ok_copied".
 Definition _ok_emptied : ident := $"ok_emptied".
 Definition _ok_ends : ident := $"ok_ends".
 Definition _ok_grown : ident := $"ok_grown".
 Definition _ok_known : ident := $"ok_known".
 Definition _ok_no_list : ident := $"ok_no_list".
+Definition _ok_printed : ident := $"ok_printed".
+Definition _ok_printed_twice : ident := $"ok_printed_twice".
+Definition _old : ident := $"old".
 Definition _on_failure : ident := $"on_failure".
 Definition _places : ident := $"places".
 Definition _pool : ident := $"pool".
@@ -126,7 +144,15 @@ Definition _rand : ident := $"rand".
 Definition _realloc : ident := $"realloc".
 Definition _strcmp : ident := $"strcmp".
 Definition _strlen : ident := $"strlen".
+Definition _t : ident := $"t".
+Definition _text_drop : ident := $"text_drop".
+Definition _text_free : ident := $"text_free".
+Definition _text_new : ident := $"text_new".
+Definition _text_print : ident := $"text_print".
+Definition _text_print_badly : ident := $"text_print_badly".
+Definition _u : ident := $"u".
 Definition _v : ident := $"v".
+Definition _vsnprintf : ident := $"vsnprintf".
 Definition _w : ident := $"w".
 Definition _wrong_rand : ident := $"wrong_rand".
 Definition _x : ident := $"x".
@@ -139,7 +165,17 @@ Definition _t'14 : ident := 141%positive.
 Definition _t'15 : ident := 142%positive.
 Definition _t'16 : ident := 143%positive.
 Definition _t'17 : ident := 144%positive.
+Definition _t'18 : ident := 145%positive.
+Definition _t'19 : ident := 146%positive.
 Definition _t'2 : ident := 129%positive.
+Definition _t'20 : ident := 147%positive.
+Definition _t'21 : ident := 148%positive.
+Definition _t'22 : ident := 149%positive.
+Definition _t'23 : ident := 150%positive.
+Definition _t'24 : ident := 151%positive.
+Definition _t'25 : ident := 152%positive.
+Definition _t'26 : ident := 153%positive.
+Definition _t'27 : ident := 154%positive.
 Definition _t'3 : ident := 130%positive.
 Definition _t'4 : ident := 131%positive.
 Definition _t'5 : ident := 132%positive.
@@ -148,11 +184,26 @@ Definition _t'7 : ident := 134%positive.
 Definition _t'8 : ident := 135%positive.
 Definition _t'9 : ident := 136%positive.
 
+Definition v___stringlit_7 := {|
+  gvar_info := (tarray tschar 3);
+  gvar_init := (Init_int8 (Int.repr 37) :: Init_int8 (Int.repr 115) ::
+                Init_int8 (Int.repr 0) :: nil);
+  gvar_readonly := true;
+  gvar_volatile := false
+|}.
+
 Definition v___stringlit_3 := {|
   gvar_info := (tarray tschar 5);
   gvar_init := (Init_int8 (Int.repr 102) :: Init_int8 (Int.repr 111) ::
                 Init_int8 (Int.repr 117) :: Init_int8 (Int.repr 114) ::
                 Init_int8 (Int.repr 0) :: nil);
+  gvar_readonly := true;
+  gvar_volatile := false
+|}.
+
+Definition v___stringlit_6 := {|
+  gvar_info := (tarray tschar 2);
+  gvar_init := (Init_int8 (Int.repr 120) :: Init_int8 (Int.repr 0) :: nil);
   gvar_readonly := true;
   gvar_volatile := false
 |}.
@@ -170,6 +221,14 @@ Definition v___stringlit_4 := {|
 Definition v___stringlit_1 := {|
   gvar_info := (tarray tschar 2);
   gvar_init := (Init_int8 (Int.repr 98) :: Init_int8 (Int.repr 0) :: nil);
+  gvar_readonly := true;
+  gvar_volatile := false
+|}.
+
+Definition v___stringlit_5 := {|
+  gvar_info := (tarray tschar 3);
+  gvar_init := (Init_int8 (Int.repr 37) :: Init_int8 (Int.repr 100) ::
+                Init_int8 (Int.repr 0) :: nil);
   gvar_readonly := true;
   gvar_volatile := false
 |}.
@@ -1266,17 +1325,889 @@ Definition f_leak_place := {|
           (Sreturn (Some (Etempvar _t'1 tbool))))))))
 |}.
 
+Definition f_text_new := {|
+  fn_return := tvoid;
+  fn_callconv := {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|};
+  fn_params := ((__res, (tptr (Tstruct __243 noattr))) :: nil);
+  fn_vars := ((_t, (Tstruct __243 noattr)) :: nil);
+  fn_temps := ((_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Sassign (Efield (Evar _t (Tstruct __243 noattr)) _len tulong)
+    (Econst_int (Int.repr 0) tint))
+  (Ssequence
+    (Sassign (Efield (Evar _t (Tstruct __243 noattr)) _cap tulong)
+      (Econst_int (Int.repr 0) tint))
+    (Ssequence
+      (Ssequence
+        (Scall (Some _t'1)
+          (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+          ((Econst_int (Int.repr 8) tint) :: nil))
+        (Sassign
+          (Efield (Evar _t (Tstruct __243 noattr)) _data (tptr tschar))
+          (Etempvar _t'1 (tptr tvoid))))
+      (Ssequence
+        (Sifthenelse (Efield (Evar _t (Tstruct __243 noattr)) _data
+                       (tptr tschar))
+          (Ssequence
+            (Sassign (Efield (Evar _t (Tstruct __243 noattr)) _cap tulong)
+              (Econst_int (Int.repr 8) tint))
+            (Sassign
+              (Ederef
+                (Ebinop Oadd
+                  (Efield (Evar _t (Tstruct __243 noattr)) _data
+                    (tptr tschar)) (Econst_int (Int.repr 0) tint)
+                  (tptr tschar)) tschar) (Econst_int (Int.repr 0) tint)))
+          Sskip)
+        (Ssequence
+          (Sassign
+            (Ederef (Etempvar __res (tptr (Tstruct __243 noattr)))
+              (Tstruct __243 noattr)) (Evar _t (Tstruct __243 noattr)))
+          (Sreturn None))))))
+|}.
+
+Definition f_text_free := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_t, (tptr (Tstruct __243 noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Scall None (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+    ((Efield
+       (Ederef (Etempvar _t (tptr (Tstruct __243 noattr)))
+         (Tstruct __243 noattr)) _data (tptr tschar)) :: nil))
+  (Ssequence
+    (Sassign
+      (Efield
+        (Ederef (Etempvar _t (tptr (Tstruct __243 noattr)))
+          (Tstruct __243 noattr)) _data (tptr tschar))
+      (Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid)))
+    (Ssequence
+      (Sassign
+        (Efield
+          (Ederef (Etempvar _t (tptr (Tstruct __243 noattr)))
+            (Tstruct __243 noattr)) _len tulong)
+        (Econst_int (Int.repr 0) tint))
+      (Sassign
+        (Efield
+          (Ederef (Etempvar _t (tptr (Tstruct __243 noattr)))
+            (Tstruct __243 noattr)) _cap tulong)
+        (Econst_int (Int.repr 0) tint)))))
+|}.
+
+Definition f_text_print := {|
+  fn_return := tbool;
+  fn_callconv := {|cc_vararg:=(Some 2); cc_unproto:=false; cc_structret:=false|};
+  fn_params := ((_t, (tptr (Tstruct __243 noattr))) ::
+                (_format, (tptr tschar)) :: nil);
+  fn_vars := ((_args, (tarray tulong 3)) :: nil);
+  fn_temps := ((_n, tint) :: (_m, tint) :: (_old, (tptr tschar)) ::
+               (_cap, tulong) :: (_data, (tptr tschar)) :: (_t'3, tint) ::
+               (_t'2, (tptr tvoid)) :: (_t'1, tint) :: nil);
+  fn_body :=
+(Ssequence
+  (Sset _old (Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid)))
+  (Ssequence
+    (Scall None
+      (Evar ___builtin_va_start (Tfunction ((tptr tvoid) :: nil) tvoid
+                                  cc_default))
+      ((Evar _args (tarray tulong 3)) :: nil))
+    (Ssequence
+      (Ssequence
+        (Scall (Some _t'1)
+          (Evar _vsnprintf (Tfunction
+                             ((tptr tschar) :: tulong :: (tptr tschar) ::
+                              (tptr tulong) :: nil) tint cc_default))
+          ((Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid)) ::
+           (Econst_int (Int.repr 0) tint) ::
+           (Etempvar _format (tptr tschar)) ::
+           (Evar _args (tarray tulong 3)) :: nil))
+        (Sset _n (Etempvar _t'1 tint)))
+      (Ssequence
+        (Sifthenelse (Ebinop Olt (Etempvar _n tint)
+                       (Econst_int (Int.repr 0) tint) tint)
+          (Sreturn (Some (Econst_int (Int.repr 0) tint)))
+          Sskip)
+        (Ssequence
+          (Sifthenelse (Ebinop Ogt
+                         (Ebinop Oadd
+                           (Ebinop Oadd
+                             (Efield
+                               (Ederef
+                                 (Etempvar _t (tptr (Tstruct __243 noattr)))
+                                 (Tstruct __243 noattr)) _len tulong)
+                             (Etempvar _n tint) tulong)
+                           (Econst_int (Int.repr 1) tint) tulong)
+                         (Efield
+                           (Ederef
+                             (Etempvar _t (tptr (Tstruct __243 noattr)))
+                             (Tstruct __243 noattr)) _cap tulong) tint)
+            (Ssequence
+              (Sset _cap
+                (Ebinop Oadd
+                  (Ebinop Oadd
+                    (Efield
+                      (Ederef (Etempvar _t (tptr (Tstruct __243 noattr)))
+                        (Tstruct __243 noattr)) _len tulong)
+                    (Etempvar _n tint) tulong) (Econst_int (Int.repr 1) tint)
+                  tulong))
+              (Ssequence
+                (Ssequence
+                  (Scall (Some _t'2)
+                    (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid)
+                                    cc_default))
+                    ((Etempvar _cap tulong) :: nil))
+                  (Sset _data (Etempvar _t'2 (tptr tvoid))))
+                (Ssequence
+                  (Sifthenelse (Eunop Onotbool (Etempvar _data (tptr tschar))
+                                 tint)
+                    (Sreturn (Some (Econst_int (Int.repr 0) tint)))
+                    Sskip)
+                  (Ssequence
+                    (Sifthenelse (Ebinop Ogt
+                                   (Efield
+                                     (Ederef
+                                       (Etempvar _t (tptr (Tstruct __243 noattr)))
+                                       (Tstruct __243 noattr)) _len tulong)
+                                   (Econst_int (Int.repr 0) tint) tint)
+                      (Scall None
+                        (Evar _memcpy (Tfunction
+                                        ((tptr tvoid) :: (tptr tvoid) ::
+                                         tulong :: nil) (tptr tvoid)
+                                        cc_default))
+                        ((Etempvar _data (tptr tschar)) ::
+                         (Efield
+                           (Ederef
+                             (Etempvar _t (tptr (Tstruct __243 noattr)))
+                             (Tstruct __243 noattr)) _data (tptr tschar)) ::
+                         (Efield
+                           (Ederef
+                             (Etempvar _t (tptr (Tstruct __243 noattr)))
+                             (Tstruct __243 noattr)) _len tulong) :: nil))
+                      Sskip)
+                    (Ssequence
+                      (Sset _old
+                        (Efield
+                          (Ederef (Etempvar _t (tptr (Tstruct __243 noattr)))
+                            (Tstruct __243 noattr)) _data (tptr tschar)))
+                      (Ssequence
+                        (Sassign
+                          (Efield
+                            (Ederef
+                              (Etempvar _t (tptr (Tstruct __243 noattr)))
+                              (Tstruct __243 noattr)) _data (tptr tschar))
+                          (Etempvar _data (tptr tschar)))
+                        (Sassign
+                          (Efield
+                            (Ederef
+                              (Etempvar _t (tptr (Tstruct __243 noattr)))
+                              (Tstruct __243 noattr)) _cap tulong)
+                          (Etempvar _cap tulong))))))))
+            Sskip)
+          (Ssequence
+            (Scall None
+              (Evar ___builtin_va_start (Tfunction ((tptr tvoid) :: nil)
+                                          tvoid cc_default))
+              ((Evar _args (tarray tulong 3)) :: nil))
+            (Ssequence
+              (Ssequence
+                (Scall (Some _t'3)
+                  (Evar _vsnprintf (Tfunction
+                                     ((tptr tschar) :: tulong ::
+                                      (tptr tschar) :: (tptr tulong) :: nil)
+                                     tint cc_default))
+                  ((Ebinop Oadd
+                     (Efield
+                       (Ederef (Etempvar _t (tptr (Tstruct __243 noattr)))
+                         (Tstruct __243 noattr)) _data (tptr tschar))
+                     (Efield
+                       (Ederef (Etempvar _t (tptr (Tstruct __243 noattr)))
+                         (Tstruct __243 noattr)) _len tulong) (tptr tschar)) ::
+                   (Ebinop Osub
+                     (Efield
+                       (Ederef (Etempvar _t (tptr (Tstruct __243 noattr)))
+                         (Tstruct __243 noattr)) _cap tulong)
+                     (Efield
+                       (Ederef (Etempvar _t (tptr (Tstruct __243 noattr)))
+                         (Tstruct __243 noattr)) _len tulong) tulong) ::
+                   (Etempvar _format (tptr tschar)) ::
+                   (Evar _args (tarray tulong 3)) :: nil))
+                (Sset _m (Etempvar _t'3 tint)))
+              (Ssequence
+                (Scall None
+                  (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid
+                                cc_default))
+                  ((Etempvar _old (tptr tschar)) :: nil))
+                (Ssequence
+                  (Sifthenelse (Ebinop One (Etempvar _m tint)
+                                 (Etempvar _n tint) tint)
+                    (Ssequence
+                      (Sassign
+                        (Ederef
+                          (Ebinop Oadd
+                            (Efield
+                              (Ederef
+                                (Etempvar _t (tptr (Tstruct __243 noattr)))
+                                (Tstruct __243 noattr)) _data (tptr tschar))
+                            (Efield
+                              (Ederef
+                                (Etempvar _t (tptr (Tstruct __243 noattr)))
+                                (Tstruct __243 noattr)) _len tulong)
+                            (tptr tschar)) tschar)
+                        (Econst_int (Int.repr 0) tint))
+                      (Sreturn (Some (Econst_int (Int.repr 0) tint))))
+                    Sskip)
+                  (Ssequence
+                    (Sassign
+                      (Efield
+                        (Ederef (Etempvar _t (tptr (Tstruct __243 noattr)))
+                          (Tstruct __243 noattr)) _len tulong)
+                      (Ebinop Oadd
+                        (Efield
+                          (Ederef (Etempvar _t (tptr (Tstruct __243 noattr)))
+                            (Tstruct __243 noattr)) _len tulong)
+                        (Etempvar _n tint) tulong))
+                    (Sreturn (Some (Econst_int (Int.repr 1) tint)))))))))))))
+|}.
+
+Definition f_text_print_badly := {|
+  fn_return := tbool;
+  fn_callconv := {|cc_vararg:=(Some 2); cc_unproto:=false; cc_structret:=false|};
+  fn_params := ((_t, (tptr (Tstruct __243 noattr))) ::
+                (_format, (tptr tschar)) :: nil);
+  fn_vars := ((_args, (tarray tulong 3)) :: nil);
+  fn_temps := ((_n, tint) :: (_data, (tptr tschar)) ::
+               (_t'2, (tptr tvoid)) :: (_t'1, tint) :: nil);
+  fn_body :=
+(Ssequence
+  (Scall None
+    (Evar ___builtin_va_start (Tfunction ((tptr tvoid) :: nil) tvoid
+                                cc_default))
+    ((Evar _args (tarray tulong 3)) :: nil))
+  (Ssequence
+    (Ssequence
+      (Scall (Some _t'1)
+        (Evar _vsnprintf (Tfunction
+                           ((tptr tschar) :: tulong :: (tptr tschar) ::
+                            (tptr tulong) :: nil) tint cc_default))
+        ((Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid)) ::
+         (Econst_int (Int.repr 0) tint) ::
+         (Etempvar _format (tptr tschar)) ::
+         (Evar _args (tarray tulong 3)) :: nil))
+      (Sset _n (Etempvar _t'1 tint)))
+    (Ssequence
+      (Sifthenelse (Ebinop Olt (Etempvar _n tint)
+                     (Econst_int (Int.repr 0) tint) tint)
+        (Sreturn (Some (Econst_int (Int.repr 0) tint)))
+        Sskip)
+      (Ssequence
+        (Ssequence
+          (Scall (Some _t'2)
+            (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+            ((Ebinop Oadd (Etempvar _n tint) (Econst_int (Int.repr 1) tint)
+               tint) :: nil))
+          (Sset _data (Etempvar _t'2 (tptr tvoid))))
+        (Ssequence
+          (Sifthenelse (Eunop Onotbool (Etempvar _data (tptr tschar)) tint)
+            (Sreturn (Some (Econst_int (Int.repr 0) tint)))
+            Sskip)
+          (Ssequence
+            (Scall None
+              (Evar ___builtin_va_start (Tfunction ((tptr tvoid) :: nil)
+                                          tvoid cc_default))
+              ((Evar _args (tarray tulong 3)) :: nil))
+            (Ssequence
+              (Scall None
+                (Evar _vsnprintf (Tfunction
+                                   ((tptr tschar) :: tulong ::
+                                    (tptr tschar) :: (tptr tulong) :: nil)
+                                   tint cc_default))
+                ((Etempvar _data (tptr tschar)) ::
+                 (Ebinop Oadd (Etempvar _n tint)
+                   (Econst_int (Int.repr 1) tint) tint) ::
+                 (Etempvar _format (tptr tschar)) ::
+                 (Evar _args (tarray tulong 3)) :: nil))
+              (Ssequence
+                (Sassign
+                  (Efield
+                    (Ederef (Etempvar _t (tptr (Tstruct __243 noattr)))
+                      (Tstruct __243 noattr)) _data (tptr tschar))
+                  (Etempvar _data (tptr tschar)))
+                (Ssequence
+                  (Sassign
+                    (Efield
+                      (Ederef (Etempvar _t (tptr (Tstruct __243 noattr)))
+                        (Tstruct __243 noattr)) _len tulong)
+                    (Etempvar _n tint))
+                  (Ssequence
+                    (Sassign
+                      (Efield
+                        (Ederef (Etempvar _t (tptr (Tstruct __243 noattr)))
+                          (Tstruct __243 noattr)) _cap tulong)
+                      (Ebinop Oadd (Etempvar _n tint)
+                        (Econst_int (Int.repr 1) tint) tint))
+                    (Sreturn (Some (Econst_int (Int.repr 1) tint)))))))))))))
+|}.
+
+Definition f_text_drop := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_t, (tptr (Tstruct __243 noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := nil;
+  fn_body :=
+(Sifthenelse (Ebinop Ogt
+               (Efield
+                 (Ederef (Etempvar _t (tptr (Tstruct __243 noattr)))
+                   (Tstruct __243 noattr)) _len tulong)
+               (Econst_int (Int.repr 0) tint) tint)
+  (Scall None
+    (Evar _text_free (Tfunction ((tptr (Tstruct __243 noattr)) :: nil) tvoid
+                       cc_default))
+    ((Etempvar _t (tptr (Tstruct __243 noattr))) :: nil))
+  Sskip)
+|}.
+
+Definition f_ok_printed := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_t, (Tstruct __243 noattr)) ::
+              (__res, (Tstruct __243 noattr)) ::
+              (__res__1, (Tstruct __243 noattr)) :: nil);
+  fn_temps := ((_n, tint) :: (_t'1, tint) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall None
+      (Evar _text_new (Tfunction ((tptr (Tstruct __243 noattr)) :: nil) tvoid
+                        {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+      ((Eaddrof (Evar __res__1 (Tstruct __243 noattr))
+         (tptr (Tstruct __243 noattr))) :: nil))
+    (Sassign (Evar _t (Tstruct __243 noattr))
+      (Evar __res__1 (Tstruct __243 noattr))))
+  (Ssequence
+    (Sset _n (Econst_int (Int.repr 0) tint))
+    (Ssequence
+      (Scall None
+        (Evar _text_print (Tfunction
+                            ((tptr (Tstruct __243 noattr)) ::
+                             (tptr tschar) :: nil) tbool
+                            {|cc_vararg:=(Some 2); cc_unproto:=false; cc_structret:=false|}))
+        ((Eaddrof (Evar _t (Tstruct __243 noattr))
+           (tptr (Tstruct __243 noattr))) ::
+         (Evar ___stringlit_5 (tarray tschar 3)) ::
+         (Econst_int (Int.repr 5) tint) :: nil))
+      (Ssequence
+        (Ssequence
+          (Scall (Some _t'1)
+            (Evar _strcmp (Tfunction ((tptr tschar) :: (tptr tschar) :: nil)
+                            tint cc_default))
+            ((Evar ___stringlit_2 (tarray tschar 2)) ::
+             (Evar ___stringlit_1 (tarray tschar 2)) :: nil))
+          (Sset _n (Etempvar _t'1 tint)))
+        (Ssequence
+          (Scall None
+            (Evar _text_free (Tfunction
+                               ((tptr (Tstruct __243 noattr)) :: nil) tvoid
+                               cc_default))
+            ((Eaddrof (Evar _t (Tstruct __243 noattr))
+               (tptr (Tstruct __243 noattr))) :: nil))
+          (Ssequence
+            (Ssequence
+              (Scall None
+                (Evar _text_new (Tfunction
+                                  ((tptr (Tstruct __243 noattr)) :: nil)
+                                  tvoid
+                                  {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+                ((Eaddrof (Evar __res (Tstruct __243 noattr))
+                   (tptr (Tstruct __243 noattr))) :: nil))
+              (Sassign (Evar _t (Tstruct __243 noattr))
+                (Evar __res (Tstruct __243 noattr))))
+            (Ssequence
+              (Sifthenelse (Ebinop One
+                             (Efield (Evar _t (Tstruct __243 noattr)) _cap
+                               tulong) (Econst_int (Int.repr 8) tint) tint)
+                (Sreturn (Some (Etempvar _n tint)))
+                Sskip)
+              (Ssequence
+                (Scall None
+                  (Evar _text_print (Tfunction
+                                      ((tptr (Tstruct __243 noattr)) ::
+                                       (tptr tschar) :: nil) tbool
+                                      {|cc_vararg:=(Some 2); cc_unproto:=false; cc_structret:=false|}))
+                  ((Eaddrof (Evar _t (Tstruct __243 noattr))
+                     (tptr (Tstruct __243 noattr))) ::
+                   (Evar ___stringlit_7 (tarray tschar 3)) ::
+                   (Evar ___stringlit_6 (tarray tschar 2)) :: nil))
+                (Ssequence
+                  (Scall None
+                    (Evar _text_free (Tfunction
+                                       ((tptr (Tstruct __243 noattr)) :: nil)
+                                       tvoid cc_default))
+                    ((Eaddrof (Evar _t (Tstruct __243 noattr))
+                       (tptr (Tstruct __243 noattr))) :: nil))
+                  (Sreturn (Some (Econst_int (Int.repr 0) tint))))))))))))
+|}.
+
+Definition f_leak_printed := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_t, (Tstruct __243 noattr)) ::
+              (__res, (Tstruct __243 noattr)) :: nil);
+  fn_temps := ((_t'1, tbool) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall None
+      (Evar _text_new (Tfunction ((tptr (Tstruct __243 noattr)) :: nil) tvoid
+                        {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+      ((Eaddrof (Evar __res (Tstruct __243 noattr))
+         (tptr (Tstruct __243 noattr))) :: nil))
+    (Sassign (Evar _t (Tstruct __243 noattr))
+      (Evar __res (Tstruct __243 noattr))))
+  (Ssequence
+    (Ssequence
+      (Scall (Some _t'1)
+        (Evar _text_print (Tfunction
+                            ((tptr (Tstruct __243 noattr)) ::
+                             (tptr tschar) :: nil) tbool
+                            {|cc_vararg:=(Some 2); cc_unproto:=false; cc_structret:=false|}))
+        ((Eaddrof (Evar _t (Tstruct __243 noattr))
+           (tptr (Tstruct __243 noattr))) ::
+         (Evar ___stringlit_5 (tarray tschar 3)) ::
+         (Econst_int (Int.repr 5) tint) :: nil))
+      (Sifthenelse (Eunop Onotbool (Etempvar _t'1 tbool) tint)
+        (Sreturn (Some (Econst_int (Int.repr 1) tint)))
+        Sskip))
+    (Ssequence
+      (Sifthenelse (Ebinop Oeq
+                     (Efield (Evar _t (Tstruct __243 noattr)) _cap tulong)
+                     (Econst_int (Int.repr 0) tint) tint)
+        (Sreturn (Some (Econst_int (Int.repr 2) tint)))
+        Sskip)
+      (Ssequence
+        (Scall None
+          (Evar _text_free (Tfunction ((tptr (Tstruct __243 noattr)) :: nil)
+                             tvoid cc_default))
+          ((Eaddrof (Evar _t (Tstruct __243 noattr))
+             (tptr (Tstruct __243 noattr))) :: nil))
+        (Sreturn (Some (Econst_int (Int.repr 0) tint)))))))
+|}.
+
+Definition f_leak_length := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_t, (Tstruct __243 noattr)) ::
+              (__res, (Tstruct __243 noattr)) :: nil);
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall None
+      (Evar _text_new (Tfunction ((tptr (Tstruct __243 noattr)) :: nil) tvoid
+                        {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+      ((Eaddrof (Evar __res (Tstruct __243 noattr))
+         (tptr (Tstruct __243 noattr))) :: nil))
+    (Sassign (Evar _t (Tstruct __243 noattr))
+      (Evar __res (Tstruct __243 noattr))))
+  (Ssequence
+    (Sifthenelse (Ebinop Oeq
+                   (Efield (Evar _t (Tstruct __243 noattr)) _cap tulong)
+                   (Econst_int (Int.repr 0) tint) tint)
+      (Sreturn (Some (Econst_int (Int.repr 1) tint)))
+      Sskip)
+    (Ssequence
+      (Scall None
+        (Evar _text_print (Tfunction
+                            ((tptr (Tstruct __243 noattr)) ::
+                             (tptr tschar) :: nil) tbool
+                            {|cc_vararg:=(Some 2); cc_unproto:=false; cc_structret:=false|}))
+        ((Eaddrof (Evar _t (Tstruct __243 noattr))
+           (tptr (Tstruct __243 noattr))) ::
+         (Evar ___stringlit_5 (tarray tschar 3)) ::
+         (Econst_int (Int.repr 5) tint) :: nil))
+      (Ssequence
+        (Scall None
+          (Evar _text_drop (Tfunction ((tptr (Tstruct __243 noattr)) :: nil)
+                             tvoid cc_default))
+          ((Eaddrof (Evar _t (Tstruct __243 noattr))
+             (tptr (Tstruct __243 noattr))) :: nil))
+        (Sreturn (Some (Econst_int (Int.repr 0) tint)))))))
+|}.
+
+Definition f_leak_other_text := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_t, (Tstruct __243 noattr)) :: (_u, (Tstruct __243 noattr)) ::
+              (__res, (Tstruct __243 noattr)) ::
+              (__res__1, (Tstruct __243 noattr)) :: nil);
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall None
+      (Evar _text_new (Tfunction ((tptr (Tstruct __243 noattr)) :: nil) tvoid
+                        {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+      ((Eaddrof (Evar __res__1 (Tstruct __243 noattr))
+         (tptr (Tstruct __243 noattr))) :: nil))
+    (Sassign (Evar _t (Tstruct __243 noattr))
+      (Evar __res__1 (Tstruct __243 noattr))))
+  (Ssequence
+    (Ssequence
+      (Scall None
+        (Evar _text_new (Tfunction ((tptr (Tstruct __243 noattr)) :: nil)
+                          tvoid
+                          {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+        ((Eaddrof (Evar __res (Tstruct __243 noattr))
+           (tptr (Tstruct __243 noattr))) :: nil))
+      (Sassign (Evar _u (Tstruct __243 noattr))
+        (Evar __res (Tstruct __243 noattr))))
+    (Ssequence
+      (Sifthenelse (Ebinop Oeq
+                     (Efield (Evar _t (Tstruct __243 noattr)) _cap tulong)
+                     (Econst_int (Int.repr 0) tint) tint)
+        (Ssequence
+          (Scall None
+            (Evar _text_free (Tfunction
+                               ((tptr (Tstruct __243 noattr)) :: nil) tvoid
+                               cc_default))
+            ((Eaddrof (Evar _u (Tstruct __243 noattr))
+               (tptr (Tstruct __243 noattr))) :: nil))
+          (Sreturn (Some (Econst_int (Int.repr 1) tint))))
+        Sskip)
+      (Ssequence
+        (Scall None
+          (Evar _text_print (Tfunction
+                              ((tptr (Tstruct __243 noattr)) ::
+                               (tptr tschar) :: nil) tbool
+                              {|cc_vararg:=(Some 2); cc_unproto:=false; cc_structret:=false|}))
+          ((Eaddrof (Evar _u (Tstruct __243 noattr))
+             (tptr (Tstruct __243 noattr))) ::
+           (Evar ___stringlit_5 (tarray tschar 3)) ::
+           (Econst_int (Int.repr 5) tint) :: nil))
+        (Ssequence
+          (Scall None
+            (Evar _text_free (Tfunction
+                               ((tptr (Tstruct __243 noattr)) :: nil) tvoid
+                               cc_default))
+            ((Eaddrof (Evar _t (Tstruct __243 noattr))
+               (tptr (Tstruct __243 noattr))) :: nil))
+          (Ssequence
+            (Sifthenelse (Ebinop Oeq
+                           (Efield (Evar _u (Tstruct __243 noattr)) _cap
+                             tulong) (Econst_int (Int.repr 0) tint) tint)
+              (Scall None
+                (Evar _text_free (Tfunction
+                                   ((tptr (Tstruct __243 noattr)) :: nil)
+                                   tvoid cc_default))
+                ((Eaddrof (Evar _u (Tstruct __243 noattr))
+                   (tptr (Tstruct __243 noattr))) :: nil))
+              Sskip)
+            (Sreturn (Some (Econst_int (Int.repr 0) tint)))))))))
+|}.
+
+Definition f_leak_old := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_t, (Tstruct __243 noattr)) ::
+              (__res, (Tstruct __243 noattr)) :: nil);
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall None
+      (Evar _text_new (Tfunction ((tptr (Tstruct __243 noattr)) :: nil) tvoid
+                        {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+      ((Eaddrof (Evar __res (Tstruct __243 noattr))
+         (tptr (Tstruct __243 noattr))) :: nil))
+    (Sassign (Evar _t (Tstruct __243 noattr))
+      (Evar __res (Tstruct __243 noattr))))
+  (Ssequence
+    (Sifthenelse (Ebinop Oeq
+                   (Efield (Evar _t (Tstruct __243 noattr)) _cap tulong)
+                   (Econst_int (Int.repr 0) tint) tint)
+      (Sreturn (Some (Econst_int (Int.repr 1) tint)))
+      Sskip)
+    (Ssequence
+      (Scall None
+        (Evar _text_print_badly (Tfunction
+                                  ((tptr (Tstruct __243 noattr)) ::
+                                   (tptr tschar) :: nil) tbool
+                                  {|cc_vararg:=(Some 2); cc_unproto:=false; cc_structret:=false|}))
+        ((Eaddrof (Evar _t (Tstruct __243 noattr))
+           (tptr (Tstruct __243 noattr))) ::
+         (Evar ___stringlit_5 (tarray tschar 3)) ::
+         (Econst_int (Int.repr 5) tint) :: nil))
+      (Ssequence
+        (Scall None
+          (Evar _text_free (Tfunction ((tptr (Tstruct __243 noattr)) :: nil)
+                             tvoid cc_default))
+          ((Eaddrof (Evar _t (Tstruct __243 noattr))
+             (tptr (Tstruct __243 noattr))) :: nil))
+        (Sreturn (Some (Econst_int (Int.repr 0) tint)))))))
+|}.
+
+Definition f_ok_printed_twice := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_t, (Tstruct __243 noattr)) ::
+              (__res, (Tstruct __243 noattr)) :: nil);
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall None
+      (Evar _text_new (Tfunction ((tptr (Tstruct __243 noattr)) :: nil) tvoid
+                        {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+      ((Eaddrof (Evar __res (Tstruct __243 noattr))
+         (tptr (Tstruct __243 noattr))) :: nil))
+    (Sassign (Evar _t (Tstruct __243 noattr))
+      (Evar __res (Tstruct __243 noattr))))
+  (Ssequence
+    (Scall None
+      (Evar _text_print (Tfunction
+                          ((tptr (Tstruct __243 noattr)) :: (tptr tschar) ::
+                           nil) tbool
+                          {|cc_vararg:=(Some 2); cc_unproto:=false; cc_structret:=false|}))
+      ((Eaddrof (Evar _t (Tstruct __243 noattr))
+         (tptr (Tstruct __243 noattr))) ::
+       (Evar ___stringlit_5 (tarray tschar 3)) ::
+       (Econst_int (Int.repr 5) tint) :: nil))
+    (Ssequence
+      (Scall None
+        (Evar _text_print (Tfunction
+                            ((tptr (Tstruct __243 noattr)) ::
+                             (tptr tschar) :: nil) tbool
+                            {|cc_vararg:=(Some 2); cc_unproto:=false; cc_structret:=false|}))
+        ((Eaddrof (Evar _t (Tstruct __243 noattr))
+           (tptr (Tstruct __243 noattr))) ::
+         (Evar ___stringlit_5 (tarray tschar 3)) ::
+         (Econst_int (Int.repr 6) tint) :: nil))
+      (Ssequence
+        (Scall None
+          (Evar _text_free (Tfunction ((tptr (Tstruct __243 noattr)) :: nil)
+                             tvoid cc_default))
+          ((Eaddrof (Evar _t (Tstruct __243 noattr))
+             (tptr (Tstruct __243 noattr))) :: nil))
+        (Sreturn (Some (Econst_int (Int.repr 0) tint)))))))
+|}.
+
+Definition f_leak_at_cut := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_t, (Tstruct __243 noattr)) :: (_u, (Tstruct __243 noattr)) ::
+              (__res, (Tstruct __243 noattr)) ::
+              (__res__1, (Tstruct __243 noattr)) :: nil);
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall None
+      (Evar _text_new (Tfunction ((tptr (Tstruct __243 noattr)) :: nil) tvoid
+                        {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+      ((Eaddrof (Evar __res__1 (Tstruct __243 noattr))
+         (tptr (Tstruct __243 noattr))) :: nil))
+    (Sassign (Evar _t (Tstruct __243 noattr))
+      (Evar __res__1 (Tstruct __243 noattr))))
+  (Ssequence
+    (Ssequence
+      (Scall None
+        (Evar _text_new (Tfunction ((tptr (Tstruct __243 noattr)) :: nil)
+                          tvoid
+                          {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+        ((Eaddrof (Evar __res (Tstruct __243 noattr))
+           (tptr (Tstruct __243 noattr))) :: nil))
+      (Sassign (Evar _u (Tstruct __243 noattr))
+        (Evar __res (Tstruct __243 noattr))))
+    (Ssequence
+      (Scall None
+        (Evar _text_free (Tfunction ((tptr (Tstruct __243 noattr)) :: nil)
+                           tvoid cc_default))
+        ((Eaddrof (Evar _t (Tstruct __243 noattr))
+           (tptr (Tstruct __243 noattr))) :: nil))
+      (Sreturn (Some (Ebinop Oeq
+                       (Efield (Evar _u (Tstruct __243 noattr)) _cap tulong)
+                       (Econst_int (Int.repr 8) tint) tint))))))
+|}.
+
+Definition f_leak_after_cut := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_t, (Tstruct __243 noattr)) :: (_u, (Tstruct __243 noattr)) ::
+              (__res, (Tstruct __243 noattr)) ::
+              (__res__1, (Tstruct __243 noattr)) :: nil);
+  fn_temps := ((_n, tint) :: nil);
+  fn_body :=
+(Ssequence
+  (Sset _n (Econst_int (Int.repr 0) tint))
+  (Ssequence
+    (Ssequence
+      (Scall None
+        (Evar _text_new (Tfunction ((tptr (Tstruct __243 noattr)) :: nil)
+                          tvoid
+                          {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+        ((Eaddrof (Evar __res__1 (Tstruct __243 noattr))
+           (tptr (Tstruct __243 noattr))) :: nil))
+      (Sassign (Evar _t (Tstruct __243 noattr))
+        (Evar __res__1 (Tstruct __243 noattr))))
+    (Ssequence
+      (Scall None
+        (Evar _text_free (Tfunction ((tptr (Tstruct __243 noattr)) :: nil)
+                           tvoid cc_default))
+        ((Eaddrof (Evar _t (Tstruct __243 noattr))
+           (tptr (Tstruct __243 noattr))) :: nil))
+      (Ssequence
+        (Ssequence
+          (Ssequence
+            (Scall None
+              (Evar _text_new (Tfunction
+                                ((tptr (Tstruct __243 noattr)) :: nil) tvoid
+                                {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+              ((Eaddrof (Evar __res (Tstruct __243 noattr))
+                 (tptr (Tstruct __243 noattr))) :: nil))
+            (Sassign (Evar _u (Tstruct __243 noattr))
+              (Evar __res (Tstruct __243 noattr))))
+          (Sifthenelse (Etempvar _n tint)
+            (Scall None
+              (Evar _text_free (Tfunction
+                                 ((tptr (Tstruct __243 noattr)) :: nil) tvoid
+                                 cc_default))
+              ((Eaddrof (Evar _u (Tstruct __243 noattr))
+                 (tptr (Tstruct __243 noattr))) :: nil))
+            Sskip))
+        (Sreturn (Some (Econst_int (Int.repr 0) tint)))))))
+|}.
+
+Definition f_ok_after_cut := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_t, (Tstruct __243 noattr)) :: (_u, (Tstruct __243 noattr)) ::
+              (__res, (Tstruct __243 noattr)) ::
+              (__res__1, (Tstruct __243 noattr)) :: nil);
+  fn_temps := ((_n, tint) :: nil);
+  fn_body :=
+(Ssequence
+  (Sset _n (Econst_int (Int.repr 1) tint))
+  (Ssequence
+    (Ssequence
+      (Scall None
+        (Evar _text_new (Tfunction ((tptr (Tstruct __243 noattr)) :: nil)
+                          tvoid
+                          {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+        ((Eaddrof (Evar __res__1 (Tstruct __243 noattr))
+           (tptr (Tstruct __243 noattr))) :: nil))
+      (Sassign (Evar _t (Tstruct __243 noattr))
+        (Evar __res__1 (Tstruct __243 noattr))))
+    (Ssequence
+      (Scall None
+        (Evar _text_free (Tfunction ((tptr (Tstruct __243 noattr)) :: nil)
+                           tvoid cc_default))
+        ((Eaddrof (Evar _t (Tstruct __243 noattr))
+           (tptr (Tstruct __243 noattr))) :: nil))
+      (Ssequence
+        (Ssequence
+          (Ssequence
+            (Scall None
+              (Evar _text_new (Tfunction
+                                ((tptr (Tstruct __243 noattr)) :: nil) tvoid
+                                {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+              ((Eaddrof (Evar __res (Tstruct __243 noattr))
+                 (tptr (Tstruct __243 noattr))) :: nil))
+            (Sassign (Evar _u (Tstruct __243 noattr))
+              (Evar __res (Tstruct __243 noattr))))
+          (Sifthenelse (Etempvar _n tint)
+            (Scall None
+              (Evar _text_free (Tfunction
+                                 ((tptr (Tstruct __243 noattr)) :: nil) tvoid
+                                 cc_default))
+              ((Eaddrof (Evar _u (Tstruct __243 noattr))
+                 (tptr (Tstruct __243 noattr))) :: nil))
+            Sskip))
+        (Sreturn (Some (Econst_int (Int.repr 0) tint)))))))
+|}.
+
+Definition f_leak_second := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_t, (Tstruct __243 noattr)) ::
+              (__res, (Tstruct __243 noattr)) ::
+              (__res__1, (Tstruct __243 noattr)) :: nil);
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall None
+      (Evar _text_new (Tfunction ((tptr (Tstruct __243 noattr)) :: nil) tvoid
+                        {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+      ((Eaddrof (Evar __res__1 (Tstruct __243 noattr))
+         (tptr (Tstruct __243 noattr))) :: nil))
+    (Sassign (Evar _t (Tstruct __243 noattr))
+      (Evar __res__1 (Tstruct __243 noattr))))
+  (Ssequence
+    (Scall None
+      (Evar _text_print (Tfunction
+                          ((tptr (Tstruct __243 noattr)) :: (tptr tschar) ::
+                           nil) tbool
+                          {|cc_vararg:=(Some 2); cc_unproto:=false; cc_structret:=false|}))
+      ((Eaddrof (Evar _t (Tstruct __243 noattr))
+         (tptr (Tstruct __243 noattr))) ::
+       (Evar ___stringlit_5 (tarray tschar 3)) ::
+       (Econst_int (Int.repr 5) tint) :: nil))
+    (Ssequence
+      (Scall None
+        (Evar _text_free (Tfunction ((tptr (Tstruct __243 noattr)) :: nil)
+                           tvoid cc_default))
+        ((Eaddrof (Evar _t (Tstruct __243 noattr))
+           (tptr (Tstruct __243 noattr))) :: nil))
+      (Ssequence
+        (Ssequence
+          (Scall None
+            (Evar _text_new (Tfunction ((tptr (Tstruct __243 noattr)) :: nil)
+                              tvoid
+                              {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+            ((Eaddrof (Evar __res (Tstruct __243 noattr))
+               (tptr (Tstruct __243 noattr))) :: nil))
+          (Sassign (Evar _t (Tstruct __243 noattr))
+            (Evar __res (Tstruct __243 noattr))))
+        (Ssequence
+          (Scall None
+            (Evar _text_print (Tfunction
+                                ((tptr (Tstruct __243 noattr)) ::
+                                 (tptr tschar) :: nil) tbool
+                                {|cc_vararg:=(Some 2); cc_unproto:=false; cc_structret:=false|}))
+            ((Eaddrof (Evar _t (Tstruct __243 noattr))
+               (tptr (Tstruct __243 noattr))) ::
+             (Evar ___stringlit_5 (tarray tschar 3)) ::
+             (Econst_int (Int.repr 6) tint) :: nil))
+          (Sreturn (Some (Econst_int (Int.repr 0) tint))))))))
+|}.
+
 Definition f_main := {|
   fn_return := tint;
   fn_callconv := cc_default;
   fn_params := nil;
   fn_vars := nil;
-  fn_temps := ((_t'17, tint) :: (_t'16, tint) :: (_t'15, tint) ::
-               (_t'14, tint) :: (_t'13, tint) :: (_t'12, tint) ::
-               (_t'11, tint) :: (_t'10, tint) :: (_t'9, tint) ::
-               (_t'8, tint) :: (_t'7, tint) :: (_t'6, tint) ::
-               (_t'5, tint) :: (_t'4, tint) :: (_t'3, tint) ::
-               (_t'2, tint) :: (_t'1, tint) :: nil);
+  fn_temps := ((_t'27, tint) :: (_t'26, tint) :: (_t'25, tint) ::
+               (_t'24, tint) :: (_t'23, tint) :: (_t'22, tint) ::
+               (_t'21, tint) :: (_t'20, tint) :: (_t'19, tint) ::
+               (_t'18, tint) :: (_t'17, tint) :: (_t'16, tint) ::
+               (_t'15, tint) :: (_t'14, tint) :: (_t'13, tint) ::
+               (_t'12, tint) :: (_t'11, tint) :: (_t'10, tint) ::
+               (_t'9, tint) :: (_t'8, tint) :: (_t'7, tint) ::
+               (_t'6, tint) :: (_t'5, tint) :: (_t'4, tint) ::
+               (_t'3, tint) :: (_t'2, tint) :: (_t'1, tint) :: nil);
   fn_body :=
 (Ssequence
   (Ssequence
@@ -1296,47 +2227,106 @@ Definition f_main := {|
                               (Ssequence
                                 (Ssequence
                                   (Ssequence
-                                    (Scall (Some _t'1)
-                                      (Evar _ok_emptied (Tfunction nil tint
-                                                          cc_default)) nil)
-                                    (Scall (Some _t'2)
-                                      (Evar _ok_no_list (Tfunction nil tint
+                                    (Ssequence
+                                      (Ssequence
+                                        (Ssequence
+                                          (Ssequence
+                                            (Ssequence
+                                              (Ssequence
+                                                (Ssequence
+                                                  (Ssequence
+                                                    (Ssequence
+                                                      (Ssequence
+                                                        (Scall (Some _t'1)
+                                                          (Evar _ok_emptied 
+                                                          (Tfunction nil tint
+                                                            cc_default)) nil)
+                                                        (Scall (Some _t'2)
+                                                          (Evar _ok_no_list 
+                                                          (Tfunction nil tint
+                                                            cc_default)) nil))
+                                                      (Scall (Some _t'3)
+                                                        (Evar _leak_no_list 
+                                                        (Tfunction nil tint
                                                           cc_default)) nil))
-                                  (Scall (Some _t'3)
-                                    (Evar _leak_no_list (Tfunction nil tint
-                                                          cc_default)) nil))
-                                (Scall (Some _t'4)
-                                  (Evar _leak_kept (Tfunction nil tint
+                                                    (Scall (Some _t'4)
+                                                      (Evar _leak_kept 
+                                                      (Tfunction nil tint
+                                                        cc_default)) nil))
+                                                  (Scall (Some _t'5)
+                                                    (Evar _ok_grown (Tfunction
+                                                                    nil tint
+                                                                    cc_default))
+                                                    nil))
+                                                (Scall (Some _t'6)
+                                                  (Evar _leak_grown (Tfunction
+                                                                    nil tint
+                                                                    cc_default))
+                                                  nil))
+                                              (Scall (Some _t'7)
+                                                (Evar _leak_if_none (Tfunction
+                                                                    nil tint
+                                                                    cc_default))
+                                                nil))
+                                            (Scall (Some _t'8)
+                                              (Evar _leak_unknown (Tfunction
+                                                                    nil tint
+                                                                    cc_default))
+                                              nil))
+                                          (Scall (Some _t'9)
+                                            (Evar _ok_known (Tfunction nil
+                                                              tint
+                                                              cc_default))
+                                            nil))
+                                        (Scall (Some _t'10)
+                                          (Evar _leak_known (Tfunction nil
+                                                              tint
+                                                              cc_default))
+                                          nil))
+                                      (Scall (Some _t'11)
+                                        (Evar _ok_copied (Tfunction nil tint
+                                                           cc_default)) nil))
+                                    (Scall (Some _t'12)
+                                      (Evar _leak_copied (Tfunction nil tint
+                                                           cc_default)) nil))
+                                  (Scall (Some _t'13)
+                                    (Evar _ok_ends (Tfunction nil tint
                                                      cc_default)) nil))
-                              (Scall (Some _t'5)
-                                (Evar _ok_grown (Tfunction nil tint
-                                                  cc_default)) nil))
-                            (Scall (Some _t'6)
-                              (Evar _leak_grown (Tfunction nil tint
-                                                  cc_default)) nil))
-                          (Scall (Some _t'7)
-                            (Evar _leak_if_none (Tfunction nil tint
-                                                  cc_default)) nil))
-                        (Scall (Some _t'8)
-                          (Evar _leak_unknown (Tfunction nil tint cc_default))
+                                (Scall (Some _t'14)
+                                  (Evar _leak_goes_on (Tfunction nil tint
+                                                        cc_default)) nil))
+                              (Scall (Some _t'15)
+                                (Evar _wrong_rand (Tfunction nil tint
+                                                    cc_default)) nil))
+                            (Scall (Some _t'16)
+                              (Evar _leak_pool (Tfunction nil tint
+                                                 cc_default)) nil))
+                          (Scall (Some _t'17)
+                            (Evar _leak_place (Tfunction nil tint cc_default))
+                            nil))
+                        (Scall (Some _t'18)
+                          (Evar _ok_printed (Tfunction nil tint cc_default))
                           nil))
-                      (Scall (Some _t'9)
-                        (Evar _ok_known (Tfunction nil tint cc_default)) nil))
-                    (Scall (Some _t'10)
-                      (Evar _leak_known (Tfunction nil tint cc_default)) nil))
-                  (Scall (Some _t'11)
-                    (Evar _ok_copied (Tfunction nil tint cc_default)) nil))
-                (Scall (Some _t'12)
-                  (Evar _leak_copied (Tfunction nil tint cc_default)) nil))
-              (Scall (Some _t'13)
-                (Evar _ok_ends (Tfunction nil tint cc_default)) nil))
-            (Scall (Some _t'14)
-              (Evar _leak_goes_on (Tfunction nil tint cc_default)) nil))
-          (Scall (Some _t'15)
-            (Evar _wrong_rand (Tfunction nil tint cc_default)) nil))
-        (Scall (Some _t'16) (Evar _leak_pool (Tfunction nil tint cc_default))
-          nil))
-      (Scall (Some _t'17) (Evar _leak_place (Tfunction nil tint cc_default))
+                      (Scall (Some _t'19)
+                        (Evar _leak_printed (Tfunction nil tint cc_default))
+                        nil))
+                    (Scall (Some _t'20)
+                      (Evar _leak_length (Tfunction nil tint cc_default))
+                      nil))
+                  (Scall (Some _t'21)
+                    (Evar _leak_other_text (Tfunction nil tint cc_default))
+                    nil))
+                (Scall (Some _t'22)
+                  (Evar _leak_old (Tfunction nil tint cc_default)) nil))
+              (Scall (Some _t'23)
+                (Evar _ok_printed_twice (Tfunction nil tint cc_default)) nil))
+            (Scall (Some _t'24)
+              (Evar _leak_at_cut (Tfunction nil tint cc_default)) nil))
+          (Scall (Some _t'25)
+            (Evar _leak_after_cut (Tfunction nil tint cc_default)) nil))
+        (Scall (Some _t'26)
+          (Evar _ok_after_cut (Tfunction nil tint cc_default)) nil))
+      (Scall (Some _t'27) (Evar _leak_second (Tfunction nil tint cc_default))
         nil))
     (Sreturn (Some (Ebinop Oadd
                      (Ebinop Oadd
@@ -1354,28 +2344,63 @@ Definition f_main := {|
                                              (Ebinop Oadd
                                                (Ebinop Oadd
                                                  (Ebinop Oadd
-                                                   (Etempvar _t'1 tint)
-                                                   (Etempvar _t'2 tint) tint)
-                                                 (Etempvar _t'3 tint) tint)
-                                               (Etempvar _t'4 tint) tint)
-                                             (Etempvar _t'5 tint) tint)
-                                           (Etempvar _t'6 tint) tint)
-                                         (Etempvar _t'7 tint) tint)
-                                       (Etempvar _t'8 tint) tint)
-                                     (Etempvar _t'9 tint) tint)
-                                   (Etempvar _t'10 tint) tint)
-                                 (Etempvar _t'11 tint) tint)
-                               (Etempvar _t'12 tint) tint)
-                             (Etempvar _t'13 tint) tint)
-                           (Etempvar _t'14 tint) tint) (Etempvar _t'15 tint)
-                         tint) (Etempvar _t'16 tint) tint)
-                     (Etempvar _t'17 tint) tint))))
+                                                   (Ebinop Oadd
+                                                     (Ebinop Oadd
+                                                       (Ebinop Oadd
+                                                         (Ebinop Oadd
+                                                           (Ebinop Oadd
+                                                             (Ebinop Oadd
+                                                               (Ebinop Oadd
+                                                                 (Ebinop Oadd
+                                                                   (Ebinop Oadd
+                                                                    (Ebinop Oadd
+                                                                    (Etempvar _t'1 tint)
+                                                                    (Etempvar _t'2 tint)
+                                                                    tint)
+                                                                    (Etempvar _t'3 tint)
+                                                                    tint)
+                                                                   (Etempvar _t'4 tint)
+                                                                   tint)
+                                                                 (Etempvar _t'5 tint)
+                                                                 tint)
+                                                               (Etempvar _t'6 tint)
+                                                               tint)
+                                                             (Etempvar _t'7 tint)
+                                                             tint)
+                                                           (Etempvar _t'8 tint)
+                                                           tint)
+                                                         (Etempvar _t'9 tint)
+                                                         tint)
+                                                       (Etempvar _t'10 tint)
+                                                       tint)
+                                                     (Etempvar _t'11 tint)
+                                                     tint)
+                                                   (Etempvar _t'12 tint)
+                                                   tint)
+                                                 (Etempvar _t'13 tint) tint)
+                                               (Etempvar _t'14 tint) tint)
+                                             (Etempvar _t'15 tint) tint)
+                                           (Etempvar _t'16 tint) tint)
+                                         (Etempvar _t'17 tint) tint)
+                                       (Etempvar _t'18 tint) tint)
+                                     (Etempvar _t'19 tint) tint)
+                                   (Etempvar _t'20 tint) tint)
+                                 (Etempvar _t'21 tint) tint)
+                               (Etempvar _t'22 tint) tint)
+                             (Etempvar _t'23 tint) tint)
+                           (Etempvar _t'24 tint) tint) (Etempvar _t'25 tint)
+                         tint) (Etempvar _t'26 tint) tint)
+                     (Etempvar _t'27 tint) tint))))
   (Sreturn (Some (Econst_int (Int.repr 0) tint))))
 |}.
 
 Definition composites : list composite_definition :=
 (Composite __116 Struct
    (Member_plain _data (tptr tint) :: Member_plain _len tulong ::
+    Member_plain _cap tulong :: nil)
+   noattr ::
+ Composite __243 Struct
+   (Member_plain _data (tptr tschar) :: Member_plain _len tulong ::
     Member_plain _cap tulong :: nil)
    noattr :: nil).
 
@@ -1459,9 +2484,12 @@ Definition global_definitions : list (ident * globdef fundef type) :=
    Gfun(External (EF_runtime "__compcert_i64_umulh"
                    (mksignature (AST.Xlong :: AST.Xlong :: nil) AST.Xlong
                      cc_default)) (tulong :: tulong :: nil) tulong
-     cc_default)) :: (___stringlit_3, Gvar v___stringlit_3) ::
+     cc_default)) :: (___stringlit_7, Gvar v___stringlit_7) ::
+ (___stringlit_3, Gvar v___stringlit_3) ::
+ (___stringlit_6, Gvar v___stringlit_6) ::
  (___stringlit_4, Gvar v___stringlit_4) ::
  (___stringlit_1, Gvar v___stringlit_1) ::
+ (___stringlit_5, Gvar v___stringlit_5) ::
  (___stringlit_2, Gvar v___stringlit_2) ::
  (___builtin_ais_annot,
    Gfun(External (EF_builtin "__builtin_ais_annot"
@@ -1695,15 +2723,40 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_list_in, Gfun(Internal f_list_in)) ::
  (_leak_pool, Gfun(Internal f_leak_pool)) ::
  (_leak_place, Gfun(Internal f_leak_place)) ::
+ (_vsnprintf,
+   Gfun(External (EF_external "vsnprintf"
+                   (mksignature
+                     (AST.Xptr :: AST.Xlong :: AST.Xptr :: AST.Xptr :: nil)
+                     AST.Xint cc_default))
+     ((tptr tschar) :: tulong :: (tptr tschar) :: (tptr tulong) :: nil) tint
+     cc_default)) :: (_text_new, Gfun(Internal f_text_new)) ::
+ (_text_free, Gfun(Internal f_text_free)) ::
+ (_text_print, Gfun(Internal f_text_print)) ::
+ (_text_print_badly, Gfun(Internal f_text_print_badly)) ::
+ (_text_drop, Gfun(Internal f_text_drop)) ::
+ (_ok_printed, Gfun(Internal f_ok_printed)) ::
+ (_leak_printed, Gfun(Internal f_leak_printed)) ::
+ (_leak_length, Gfun(Internal f_leak_length)) ::
+ (_leak_other_text, Gfun(Internal f_leak_other_text)) ::
+ (_leak_old, Gfun(Internal f_leak_old)) ::
+ (_ok_printed_twice, Gfun(Internal f_ok_printed_twice)) ::
+ (_leak_at_cut, Gfun(Internal f_leak_at_cut)) ::
+ (_leak_after_cut, Gfun(Internal f_leak_after_cut)) ::
+ (_ok_after_cut, Gfun(Internal f_ok_after_cut)) ::
+ (_leak_second, Gfun(Internal f_leak_second)) ::
  (_main, Gfun(Internal f_main)) :: nil).
 
 Definition public_idents : list ident :=
-(_main :: _leak_place :: _leak_pool :: _list_in :: _list_from_pool ::
- _wrong_rand :: _leak_goes_on :: _ok_ends :: _leak_copied :: _ok_copied ::
- _leak_known :: _ok_known :: _leak_unknown :: _leak_if_none :: _leak_grown ::
- _ok_grown :: _leak_no_list :: _ok_no_list :: _leak_kept :: _ok_emptied ::
- _list_fit :: _list_clear :: _list_push :: _list_with :: _abort :: _rand ::
- _puts :: _strcmp :: _strlen :: _memcpy :: _free :: _realloc :: _malloc ::
+(_main :: _leak_second :: _ok_after_cut :: _leak_after_cut :: _leak_at_cut ::
+ _ok_printed_twice :: _leak_old :: _leak_other_text :: _leak_length ::
+ _leak_printed :: _ok_printed :: _text_drop :: _text_print_badly ::
+ _text_print :: _text_free :: _text_new :: _vsnprintf :: _leak_place ::
+ _leak_pool :: _list_in :: _list_from_pool :: _wrong_rand :: _leak_goes_on ::
+ _ok_ends :: _leak_copied :: _ok_copied :: _leak_known :: _ok_known ::
+ _leak_unknown :: _leak_if_none :: _leak_grown :: _ok_grown ::
+ _leak_no_list :: _ok_no_list :: _leak_kept :: _ok_emptied :: _list_fit ::
+ _list_clear :: _list_push :: _list_with :: _abort :: _rand :: _puts ::
+ _strcmp :: _strlen :: _memcpy :: _free :: _realloc :: _malloc ::
  ___builtin_debug :: ___builtin_write32_reversed ::
  ___builtin_write16_reversed :: ___builtin_read32_reversed ::
  ___builtin_read16_reversed :: ___builtin_fnmsub :: ___builtin_fnmadd ::

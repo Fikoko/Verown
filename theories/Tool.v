@@ -867,11 +867,30 @@ Definition only_from_malloc (sp: spec) (p: program) (x: Heap.node) : bool :=
   | Returnstate v _ m, (g, args) :: _ => gave_only (Heap.live x) sp p g args v m
   | _, _ => true end.
 
+(** The run is cut after calls that release something by their signature. This is only a guess of good places: any others would do. *)
+
+Definition releasing (sp: spec) (g: ident) : bool :=
+  match sp!g with
+  | Some sg => existsb (fun x => match x with PDrop => true | _ => false end) (sig_params sg)
+  | None => false end.
+
+Fixpoint ends_with_release (sp: spec) (s: statement) : bool :=
+  match s with
+  | Ssequence _ s2 => ends_with_release sp s2
+  | Scall _ (Evar g _) _ => releasing sp g
+  | _ => false end.
+
+Fixpoint parts_after (sp: spec) (s: statement) : list statement :=
+  match s with
+  | Ssequence s1 s2 => (if ends_with_release sp s1 then s2 :: nil else nil) ++ parts_after sp s2
+  | _ => nil end.
+
 Definition releases_by_numbers (sp: spec) (p: program) (tm: PTree.t block * Memory.Mem.mem) (id: ident) : bool :=
   match (prog_defmap p)!id with
   | Some (Gfun (Internal f)) =>
       Nat.eqb (length (fn_params f)) 0 && names_no_pools p id
-      && Heap.releases_all p (fst tm) (only_from_malloc sp p) 16 (snd tm) f
+      && (let try parts := Heap.releases_all p (fst tm) (only_from_malloc sp p) f parts 16 (snd tm) in
+          match parts_after sp (fn_body f) with nil => try nil | parts => try parts || try nil end)
   | _ => false end.
 
 (** [everything] says that no report about the program is right. Otherwise [cleared] lists the functions about which a report is wrong.
@@ -969,7 +988,10 @@ Proof.
   destruct fd as [f | ]; [ | discriminate]. apply andb_true_iff in F. destruct F as [_ F].
   assert (Z: o = Integers.Ptrofs.zero).
   { inv_loose ST. match goal with X: Events.external_call EF_malloc _ _ _ _ _ _ |- _ => inversion X; reflexivity end. }
-  subst o. eapply (Heap.releases_all_right p _ _ f AC STAY (proj1 UN) F _ _ _ _ _ IS S0); [eapply runs_during; exact R1 | | eapply Heap.may_loose; exact ST | | eapply runs_during; exact R2].
+  assert (X: exists parts, Heap.releases_all p (fst (Texts.texts_of p)) (only_from_malloc sp p) f parts 16 (snd (Texts.texts_of p)) = true).
+  { cbv zeta in F. destruct (parts_after sp (fn_body f)); [eauto | ]. apply orb_true_iff in F. destruct F; eauto. }
+  clear F. destruct X as (parts & F).
+  subst o. eapply (Heap.releases_all_right p _ _ f parts AC STAY (proj1 UN) F _ _ _ _ _ IS S0); [eapply runs_during; exact R1 | | eapply Heap.may_loose; exact ST | | eapply runs_during; exact R2].
   + intros (v1 & m3 & X). discriminate X.
   + simpl. auto.
 Qed.

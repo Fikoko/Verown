@@ -541,8 +541,13 @@ Ltac not_K :=
 Ltac step_of ST :=
   inv_loose ST; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end).
 
-Lemma next_same: forall j s s1 r r1 t, seen j -> clear j -> symbols_valid (memory r) -> same j s r -> next p texts s = Some s1 -> ~ returned K r -> loose_step ge r t r1 ->
-  exists j1, inject_incr j j1 /\ clear j1 /\ same j1 s1 r1.
+(** Only blocks that are new in the real run are added. *)
+
+Definition only_new (j j1: meminj) (m: mem) : Prop :=
+  forall b b' d, j1 b = Some (b', d) -> j b = Some (b', d) \/ ~ Mem.valid_block m b'.
+
+Lemma next_same_new: forall j s s1 r r1 t, seen j -> clear j -> symbols_valid (memory r) -> same j s r -> next p texts s = Some s1 -> ~ returned K r -> loose_step ge r t r1 ->
+  exists j1, inject_incr j j1 /\ clear j1 /\ same j1 s1 r1 /\ only_new j j1 (memory r).
 Proof.
   intros * TX CL UP SA NX NR ST. inv SA.
 - (* a statement *)
@@ -552,17 +557,17 @@ Proof.
       Mem.free_list m' (blocks_of_env ge e') = Some m1' -> same j s1 (Returnstate Vundef k' m1')).
     { intros * R CC F. rewrite <- (call_cont_id k' CC). eapply return_same; [exact C | exact E | exact M | | exact R | exact F]. auto. }
     inv C.
-    * step_of ST; not_K; exists j; split; [apply inject_incr_refl | split; [exact CL | ]]; eapply LEAVE; eauto.
-    * inv NX. step_of ST; not_K. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto.
-    * inv NX. step_of ST; not_K. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto. constructor; auto.
-    * inv NX. step_of ST; not_K. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto.
-    * inv NX. step_of ST; not_K. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto.
-    * step_of ST; not_K; exists j; split; [apply inject_incr_refl | split; [exact CL | ]]; eapply LEAVE; eauto.
+    * step_of ST; not_K; exists j; split; [apply inject_incr_refl | split; [exact CL | split; [ | intros ? ? ? ?; left; assumption]]]; eapply LEAVE; eauto.
+    * inv NX. step_of ST; not_K. exists j; split; [apply inject_incr_refl | split; [exact CL | split; [ | intros ? ? ? ?; left; assumption]]]. constructor; auto.
+    * inv NX. step_of ST; not_K. exists j; split; [apply inject_incr_refl | split; [exact CL | split; [ | intros ? ? ? ?; left; assumption]]]. constructor; auto. constructor; auto.
+    * inv NX. step_of ST; not_K. exists j; split; [apply inject_incr_refl | split; [exact CL | split; [ | intros ? ? ? ?; left; assumption]]]. constructor; auto.
+    * inv NX. step_of ST; not_K. exists j; split; [apply inject_incr_refl | split; [exact CL | split; [ | intros ? ? ? ?; left; assumption]]]. constructor; auto.
+    * step_of ST; not_K; exists j; split; [apply inject_incr_refl | split; [exact CL | split; [ | intros ? ? ? ?; left; assumption]]]; eapply LEAVE; eauto.
   + (* assignment *)
     assert (OTHER: elsewhere texts e e0 = true -> Some (State f Sskip k e le m) = Some s1 ->
-      exists j1, inject_incr j j1 /\ clear j1 /\ same j1 s1 r1).
+      exists j1, inject_incr j j1 /\ clear j1 /\ same j1 s1 r1 /\ only_new j j1 m').
     { intros EW N. inv N. destruct e0; try discriminate. simpl in EW. destruct (e!i) eqn:EI; [discriminate | ].
-      destruct (texts!i) eqn:TI; [discriminate | ]. step_of ST. exists j. split; [apply inject_incr_refl | ]. split; [exact CL | ].
+      destruct (texts!i) eqn:TI; [discriminate | ]. step_of ST. exists j. split; [apply inject_incr_refl | ]. split; [exact CL | ]. split; [ | intros ? ? ? ?; left; assumption].
       constructor; auto. match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end.
       { specialize (E i). rewrite EI in E. match goal with X: e'!i = Some _ |- _ => rewrite X in E end. contradiction. }
       match goal with X: Genv.find_symbol _ i = Some ?l |- _ => assert (OUT: forall b d, j b <> Some (l, d)) end.
@@ -577,10 +582,10 @@ Proof.
     step_of ST.
     match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => pose proof (proj2 (both_ok _ _ _ _ _ _ _ E T M TX) _ _ _ _ X) as IP end.
     rewrite PL in IP. destruct IP as [IP <-].
-    destruct (assign _ _ _ _ _ _) as [m1 | ] eqn:AS; inv NX. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto.
+    destruct (assign _ _ _ _ _ _) as [m1 | ] eqn:AS; inv NX. exists j; split; [apply inject_incr_refl | split; [exact CL | split; [ | intros ? ? ? ?; left; assumption]]]. constructor; auto.
     eapply assign_same; [exact M | exact IP | | exact AS | eassumption]. eapply converted_same; eauto.
   + (* set *)
-    inv NX. step_of ST. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto. intros x w. rewrite !PTree.gsspec.
+    inv NX. step_of ST. exists j; split; [apply inject_incr_refl | split; [exact CL | split; [ | intros ? ? ? ?; left; assumption]]]. constructor; auto. intros x w. rewrite !PTree.gsspec.
     destruct (peq x i); [ | apply T]. intros X; inv X. eapply value_same; eauto.
   + (* call *)
     destruct e0; try discriminate. destruct t0; try discriminate.
@@ -603,20 +608,21 @@ Proof.
       assert (Z: Genv.find_def (globalenv p) b1 = Some (Gfun (Internal f1))) by exact D2.
       assert (Z1: Genv.find_def (globalenv p) b1 = Some (Gfun fd)) by exact FF. congruence. }
     match goal with X: converted_to (Internal _) _ _ |- _ => apply converted_inside in X; subst end.
-    exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto. constructor; auto. eapply arguments_same; eauto.
-  + (* sequence *) inv NX. step_of ST. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto. constructor; auto.
+    exists j; split; [apply inject_incr_refl | split; [exact CL | split; [ | intros ? ? ? ?; left; assumption]]]. constructor; auto. constructor; auto. eapply arguments_same; eauto.
+  + (* sequence *) inv NX. step_of ST. exists j; split; [apply inject_incr_refl | split; [exact CL | split; [ | intros ? ? ? ?; left; assumption]]]. constructor; auto. constructor; auto.
   + (* if *)
     destruct (bool_val _ _ _) as [b | ] eqn:BV; inv NX. step_of ST.
     match goal with X: eval_expr _ _ _ _ _ _ |- _ => pose proof (value_same _ _ _ _ _ _ _ E T M TX _ _ X) as V end.
     pose proof (bool_val_inject _ _ _ _ _ _ _ BV V M) as BV2.
     match goal with X: bool_val _ _ m' = Some ?b2 |- _ => assert (b2 = b) by congruence; subst b2 end.
-    exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto.
-  + (* loop *) inv NX. step_of ST. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto. constructor; auto.
-  + (* break *) inv C; inv NX; step_of ST; not_K; try (exists j; split; [apply inject_incr_refl | split; [exact CL | ]]; constructor; auto; fail).
-  + (* continue *) inv C; inv NX; step_of ST; not_K; try (exists j; split; [apply inject_incr_refl | split; [exact CL | ]]; constructor; auto; fail);
-    exists j; split; [apply inject_incr_refl | split; [exact CL | ]]; constructor; auto; constructor; auto.
+    exists j; split; [apply inject_incr_refl | split; [exact CL | split; [ | intros ? ? ? ?; left; assumption]]]. constructor; auto.
+  + (* loop *) inv NX. step_of ST. exists j; split; [apply inject_incr_refl | split; [exact CL | split; [ | intros ? ? ? ?; left; assumption]]]. constructor; auto. constructor; auto.
+  + (* break *) inv C; inv NX; step_of ST; not_K; try (exists j; split; [apply inject_incr_refl | split; [exact CL | split; [ | intros ? ? ? ?; left; assumption]]]; constructor; auto; fail).
+  + (* continue *) inv C; inv NX; step_of ST; not_K; try (exists j; split; [apply inject_incr_refl | split; [exact CL | split; [ | intros ? ? ? ?; left; assumption]]]; constructor; auto; fail);
+    exists j; split; [apply inject_incr_refl | split; [exact CL | split; [ | intros ? ? ? ?; left; assumption]]]; constructor; auto; constructor; auto.
   + (* return *)
-    destruct o as [a | ]; step_of ST; exists j; (split; [apply inject_incr_refl | split; [exact CL | eapply return_same]]; [exact C | exact E | exact M | | exact NX | eassumption]).
+    destruct o as [a | ]; step_of ST; (exists j; split; [apply inject_incr_refl | split; [exact CL | split;
+      [eapply return_same; [exact C | exact E | exact M | | exact NX | eassumption] | intros ? ? ? ?; left; assumption]]]).
     * eapply converted_same; eauto.
     * auto.
   + (* switch *)
@@ -625,8 +631,8 @@ Proof.
     match goal with X: sem_switch_arg ?v _ = Some ?n2 |- _ => assert (n2 = n) end.
     { unfold sem_switch_arg in *. match type of V with Val.inject _ ?w _ => destruct w end;
       destruct (classify_switch _); try discriminate; inv V; congruence. }
-    subst. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto. constructor; auto.
-  + (* label *) inv NX. step_of ST. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto.
+    subst. exists j; split; [apply inject_incr_refl | split; [exact CL | split; [ | intros ? ? ? ?; left; assumption]]]. constructor; auto. constructor; auto.
+  + (* label *) inv NX. step_of ST. exists j; split; [apply inject_incr_refl | split; [exact CL | split; [ | intros ? ? ? ?; left; assumption]]]. constructor; auto.
 - (* entering a function *)
   rename H into C, H0 into A, H1 into M. destruct fd as [f | ]; simpl in NX; try discriminate.
   destruct (variables p _ _ _) as [[e m1] | ] eqn:V; [ | discriminate].
@@ -636,14 +642,19 @@ Proof.
   { intros x. unfold empty_env. rewrite PTree.gempty. exact I. }
   exists j1. split; [exact IN | ]. split.
   { intros b b1 d x J1 F. destruct (NW _ _ _ J1) as [J | N]; [eapply CL; eauto | ]. exfalso. apply N. eapply UP; eauto. }
+  split; [ | intros b b1 d J1; destruct (NW _ _ _ J1); auto].
   constructor; auto. eapply same_cont_more; eauto.
   eapply bind_same; [ | | exact B | eassumption]; [ | apply undef_same].
   eapply list_forall2_imply; [exact A | intros; eapply val_inject_incr; eauto].
 - (* returning to a caller *)
   rename H into C, H0 into V, H1 into M. destruct k; simpl in NX; try discriminate. inv NX. inv C.
-  step_of ST. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto. destruct o as [x | ]; simpl; auto.
+  step_of ST. exists j; split; [apply inject_incr_refl | split; [exact CL | split; [ | intros ? ? ? ?; left; assumption]]]. constructor; auto. destruct o as [x | ]; simpl; auto.
   intros y w. rewrite !PTree.gsspec. destruct (peq y x); auto. intros X; inv X. exact V.
 Qed.
+
+Lemma next_same: forall j s s1 r r1 t, seen j -> clear j -> symbols_valid (memory r) -> same j s r -> next p texts s = Some s1 -> ~ returned K r -> loose_step ge r t r1 ->
+  exists j1, inject_incr j j1 /\ clear j1 /\ same j1 s1 r1.
+Proof. intros. edestruct next_same_new as (j1 & ? & ? & ? & _); eauto. Qed.
 
 (** *** When something is not known *)
 

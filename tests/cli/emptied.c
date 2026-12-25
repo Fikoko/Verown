@@ -110,8 +110,96 @@ int leak_place(void)
   list_fit(&v); places[0] = here; w = list_in(places, 0); return list_fit(&w);
 }
 
+/* Text that is put at the end of a list of characters. How long it gets is not known. */
+typedef __builtin_va_list va_list;
+#define va_start(l, a) __builtin_va_start(l, a)
+#define va_end(l) __builtin_va_end(l)
+int vsnprintf(char *to, size_t n, const char *format, va_list args);
+
+typedef struct { char *data; size_t len, cap; } text;
+
+text text_new(void)
+{
+  text t;
+  t.len = 0; t.cap = 0; t.data = malloc(8);
+  if (t.data) { t.cap = 8; t.data[0] = 0; }
+  return t;
+}
+
+void text_free(text *t) { free(t->data); t->data = NULL; t->len = 0; t->cap = 0; }
+
+/* This keeps the text if there is no memory. */
+_Bool text_print(text *t, const char *format, ...)
+{
+  va_list args; int n, m; char *old = NULL;
+  va_start(args, format); n = vsnprintf(NULL, 0, format, args); va_end(args);
+  if (n < 0) return 0;
+  if (t->len + n + 1 > t->cap) {
+    size_t cap = t->len + n + 1;
+    char *data = malloc(cap);
+    if (!data) return 0;
+    if (t->len > 0) memcpy(data, t->data, t->len);
+    old = t->data; t->data = data; t->cap = cap;
+  }
+  va_start(args, format); m = vsnprintf(t->data + t->len, t->cap - t->len, format, args); va_end(args);
+  free(old);
+  if (m != n) { t->data[t->len] = 0; return 0; }
+  t->len += n;
+  return 1;
+}
+
+/* This forgets to free the old memory. */
+_Bool text_print_badly(text *t, const char *format, ...)
+{
+  va_list args; int n; char *data;
+  va_start(args, format); n = vsnprintf(NULL, 0, format, args); va_end(args);
+  if (n < 0) return 0;
+  data = malloc(n + 1);
+  if (!data) return 0;
+  va_start(args, format); vsnprintf(data, n + 1, format, args); va_end(args);
+  t->data = data; t->len = n; t->cap = n + 1;
+  return 1;
+}
+
+/* This frees nothing if the text is empty. */
+void text_drop(text *t) { if (t->len > 0) text_free(t); }
+
+/* The length is only 0 if there was no memory. */
+int ok_printed(void) 
+{
+  text t = text_new(); int n = 0;
+  text_print(&t, "%d", 5); n = strcmp("a", "b"); text_free(&t);
+  t = text_new();
+  if (t.cap != 8) return n;
+  text_print(&t, "%s", "x"); text_free(&t);
+  return 0;
+}
+int leak_printed(void)
+{
+  text t = text_new();
+  if (!text_print(&t, "%d", 5)) return 1;
+  if (t.cap == 0) return 2;
+  text_free(&t);
+  return 0;
+}
+/* The length is not known, so it is not known if this frees anything. */
+int leak_length(void) { text t = text_new(); if (t.cap == 0) return 1; text_print(&t, "%d", 5); text_drop(&t); return 0; }
+int leak_other_text(void) { text t = text_new(), u = text_new(); if (t.cap == 0) { text_free(&u); return 1; } text_print(&u, "%d", 5); text_free(&t); if (u.cap == 0) text_free(&u); return 0; }
+int leak_old(void) { text t = text_new(); if (t.cap == 0) return 1; text_print_badly(&t, "%d", 5); text_free(&t); return 0; }
+
+/* Twice, so the text that is moved has an unknown length too. */
+int ok_printed_twice(void) { text t = text_new(); text_print(&t, "%d", 5); text_print(&t, "%d", 6); text_free(&t); return 0; }
+
+/* The run is cut after text_free if nothing is left to release. Here something is, or what was known before matters. */
+int leak_at_cut(void) { text t = text_new(), u = text_new(); text_free(&t); return u.cap == 8; }
+int leak_after_cut(void) { int n = 0; text t = text_new(); text_free(&t); { text u = text_new(); if (n) text_free(&u); } return 0; }
+int ok_after_cut(void) { int n = 1; text t = text_new(); text_free(&t); { text u = text_new(); if (n) text_free(&u); } return 0; }
+int leak_second(void) { text t = text_new(); text_print(&t, "%d", 5); text_free(&t); t = text_new(); text_print(&t, "%d", 6); return 0; }
+
 int main(void)
 {
   return ok_emptied() + ok_no_list() + leak_no_list() + leak_kept() + ok_grown() + leak_grown() + leak_if_none() + leak_unknown() + ok_known() + leak_known()
-    + ok_copied() + leak_copied() + ok_ends() + leak_goes_on() + wrong_rand() + leak_pool() + leak_place();
+    + ok_copied() + leak_copied() + ok_ends() + leak_goes_on() + wrong_rand() + leak_pool() + leak_place()
+    + ok_printed() + leak_printed() + leak_length() + leak_other_text() + leak_old()
+    + ok_printed_twice() + leak_at_cut() + leak_after_cut() + ok_after_cut() + leak_second();
 }

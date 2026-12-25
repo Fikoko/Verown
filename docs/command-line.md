@@ -613,10 +613,15 @@ Examples are in [`texts.c`](../tests/cli/texts.c).
 Whether memory is *released* can depend on numbers too. `dynvec_int_shrink_to_fit(&v)` calls `free` if the vector is empty. If a report about a function without parameters
 is still there, the tool runs it a third time, now with the memory from `malloc` and `realloc`. Either of them may also fail. If this, or a condition that is not known,
 leaves two ways to go on, the run takes both. The report is dropped if all these runs reach the end, with nothing left to release. This is `releases_all_right`, in [`Heap.v`](../theories/Heap.v).
-It covers `realloc` as well. It stops after about 65,000 steps, and then the report stays.
+It covers `realloc` as well. A run that gets to an assignment through a null pointer ends there: CompCert's semantics has no next step for it.
+
+Three conditions in a row already give eight ways. So the run is cut after each call that releases something by its signature, if the call is not inside a loop or a condition. If nothing is left to release there, all ways end,
+and a single new one starts, which knows nothing about what came before. If this does not work, the tool tries without cuts. Each run stops after about 65,000 steps, and then the report stays.
+
+The size of new memory may be unknown too, for example the length of a text from `vsnprintf`. Then the run only knows that the memory is there and must be released. It does not know what is in it, and stops if it is given to `realloc`.
 
 This run also passes some functions without a body, and CompCert's semantics says nothing about what those do. So it is assumed that they do what C says: `realloc`, `memcpy`, `memmove`,
-`strlen`, functions that only read what they get, like `strcmp` and `printf` (without `%n`), and `abort` and `exit`, which never return. The tool names those that the program has:
+`strlen`, `va_start` and `vsnprintf` (without `%n`), which write no more than they may, functions that only read what they get, like `strcmp` and `printf` (without `%n`), and `abort` and `exit`, which never return. The tool names those that the program has:
 
 ```
 What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (abort, memcpy, puts, realloc, strcmp, strlen): ok_emptied.

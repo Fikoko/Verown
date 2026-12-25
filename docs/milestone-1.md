@@ -605,7 +605,8 @@ they do not. This is only used for reports about a function itself, not for its 
 [`Heap.v`](../theories/Heap.v) goes on through `malloc`, `realloc` and `free`, and keeps a list of the blocks that are still to be released. It is a search: a step can have several next steps,
 because memory can run out, or because a condition is unknown. `node_step` says that each step of a real run is one of these, up to a memory injection. `releases_all_right` concludes that when the call returns,
 everything that `malloc` and `realloc` returned during the call has been released. Here a call of `malloc` may also return `NULL`, which it never does in CompCert's semantics. What is assumed about
-`realloc` and the other functions without a body is in `as_in_C`. This too is only used for reports about a function itself.
+`realloc` and the other functions without a body is in `as_in_C`. If the size of a block is not known, only its header is in the memory here, and what is written to the block is lost: `more_same` says that a real
+memory still fits, because no other block here stands for the same one (`alone`). `part_here` is about the cuts: if nothing is left to release, a real run also fits a state that knows nothing but the function's variables and the string literals. This too is only used for reports about a function itself.
 
 A structure like `owned_Widget` is in memory, so any call could change it. That it does not is proved in
 [`Reach.v`](../theories/Reach.v), for a variable whose address the program only gives to functions that

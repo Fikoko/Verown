@@ -490,7 +490,7 @@ let () =
         (list (List.sort_uniq compare !by_text));
     if !by_numbers <> [] then begin
       let used = file.defs |> List.filter_map (fun (i, d) -> match d with
-        | Gfun (External (EF_external (n, _), _, _, _)) when List.mem n known_functions -> Some (name i)
+        | Gfun (External ((EF_external (n, _) | EF_builtin (n, _)), _, _, _)) when List.mem n known_functions -> Some (name i)
         | _ -> None) in
       Printf.printf "What is proved for these assumes that functions without a body leave string literals readable%s: %s.\n"
         (if used = [] then "" else ", and that these do what C says (" ^ list (List.sort_uniq compare used) ^ ")")

@@ -61,7 +61,7 @@ done
 run --guess $u
 
 # Containers that release their memory only if they are empty.
-u="tests/cli/emptied.v signatures/libc.sig signatures/stdio.sig signatures/string.sig tests/cli/emptied.sig"
+u="tests/cli/emptied.v signatures/libc.sig signatures/stdio.sig signatures/string.sig signatures/stdarg.sig tests/cli/emptied.sig"
 for f in $(sed -n 's/^int \(\(ok\|wrong\|leak\)_[a-z_]*\)(void).*/\1/p' tests/cli/emptied.c); do
   run --guess --entry $f $u
 done
