@@ -401,16 +401,16 @@ Proof. destruct fd; reflexivity. Qed.
 Local Notation steps := (star (usual_step names) tge).
 
 Lemma one: forall c t c', step2 tge c t c' -> proper t -> by_name names c c' -> steps c t c'.
-Proof. intros. apply star_one. split; [apply step2_full; assumption | auto]. Qed.
+Proof. intros. apply star_one. left. split; [apply step2_full; assumption | auto]. Qed.
 
 Lemma one_full: forall c t c', full_step tge c t c' -> proper t -> by_name names c c' -> steps c t c'.
-Proof. intros. apply star_one. split; auto. Qed.
+Proof. intros. apply star_one. left. split; auto. Qed.
 
 Lemma same_received: forall fd tys vl, received (fdef fd) tys vl = received fd tys vl.
 Proof. destruct fd; reflexivity. Qed.
 
 Lemma two: forall c1 c2 t c3, step2 tge c1 E0 c2 -> by_name names c1 c2 -> steps c2 t c3 -> steps c1 t c3.
-Proof. intros * A B C. eapply star_left; [split; [apply step2_full, A | split; [constructor | exact B]] | exact C | reflexivity]. Qed.
+Proof. intros * A B C. eapply star_left; [left; split; [apply step2_full, A | split; [constructor | exact B]] | exact C | reflexivity]. Qed.
 
 Lemma same_in: forall fd, is_in names (fdef fd) = is_in names fd.
 Proof. destruct fd; reflexivity. Qed.
@@ -424,7 +424,7 @@ Proof. intros * C [-> | ->] [-> | ->]; exact (code_shape _ _ _ C). Qed.
 Ltac same_exit := match goal with C: code _ ?s ?c, X: ?s = Sskip \/ ?s = _ |- _ =>
   pose proof (code_exit _ _ _ _ C X ltac:(auto)); subst c end.
 
-Theorem jumpless_step: forall s t s', usual_step names ge s t s' -> forall c, matches s c ->
+Theorem jumpless_step: forall s t s', own_step names ge s t s' -> forall c, matches s c ->
   exists c', steps c t c' /\ matches s' c'.
 Proof.
   assert (P0: proper E0) by constructor.
@@ -522,6 +522,17 @@ Proof.
 Unshelve. all: assumption.
 Qed.
 
+Lemma jumpless_choice: forall s s', chooses s s' -> forall c, matches s c -> exists c', steps c E0 c' /\ matches s' c'.
+Proof.
+  intros * C c M. inv C; inv M; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end);
+  match goal with X: code _ _ _ |- _ => apply code_shape in X; cbn [maybe] in X end.
+- match goal with X: exists _, _ |- _ => destruct X as (c1 & c2 & -> & C1 & C2) end.
+  exists (State (fn f) (if b then c1 else c2) K e le m). split; [apply star_one; right; split; [reflexivity | constructor] | ].
+  constructor; auto. destruct b; auto.
+- subst. eexists. split; [apply star_one; right; split; [reflexivity | constructor] | ].
+  constructor; auto. apply code_same. exact I.
+Qed.
+
 (** ** Each run *)
 
 Theorem jumpless_covers: forall s0 t s, initial_state p s0 -> star (usual_step names) ge s0 t s ->
@@ -538,7 +549,9 @@ Proof.
         fn_vars := nil; fn_temps := nil; fn_body := Sskip |}); [exact I | exact I | constructor]. }
     revert M. generalize (Callstate (fdef f) nil Kstop m0). clear - R.
     induction R; intros c M; [eexists; split; [apply star_refl | exact M] | ].
-    destruct (jumpless_step _ _ _ H _ M) as (c1 & A & M1). destruct (IHR _ M1) as (c2 & B & M2).
+    assert (X: exists c1, steps c t1 c1 /\ matches s2 c1).
+    { destruct H as [H | [-> H]]; [exact (jumpless_step _ _ _ H _ M) | exact (jumpless_choice _ _ H _ M)]. }
+    destruct X as (c1 & A & M1). destruct (IHR _ M1) as (c2 & B & M2).
     exists c2. split; auto. eapply star_trans; eauto.
 Qed.
 

@@ -272,6 +272,28 @@ be lost: see [the design](milestone-1.md#volatile-variables). A `volatile` acces
 These are not supported, and a reason to reject the function that uses them: `__builtin_memcpy_aligned`, inline assembly,
 `__builtin_sel` and CompCert's annotations. A trusted function that uses them cannot be proved.
 
+### setjmp
+
+Give the tool [`setjmp.sig`](../signatures/setjmp.sig) for programs that use `<setjmp.h>`. `longjmp` needs no signature. The tool follows jumps
+out of functions, loops and `switch`es, back to the `setjmp`:
+
+```c
+char *s = malloc(10);
+if (setjmp(env) == 0) {
+  parse(s);             /* may call longjmp(env, 1) */
+  free(s);              /* wrong: not reached after a jump, and then s leaks */
+}
+```
+
+The checker sees the code after a `setjmp` as a loop, that starts again at each jump. So if a pointer is released after `setjmp`, and a jump can come
+later, the message is that it "may be in different states from one loop iteration to the next".
+
+A variable that is set after `setjmp` has no value after the jump, unless it is `volatile`. This is a rule of C. So when a program does
+`s = malloc(10)` after `setjmp` and `free(s)` after the jump, the tool rejects it.
+
+`setjmp` in a loop is not supported, nor two buffers in one function. The tool then names the function and stops.
+[How it works, and what it assumes](milestone-1.md#setjmp).
+
 ### Function pointers
 
 A call through a function pointer, such as `cmp(a, b)`, needs no signature for `cmp`. In CompCert's
@@ -544,7 +566,7 @@ It reports a leak that is not there for `if (n > 0 && p == NULL) return 1;`, for
 kept in a variable, and for a pointer whose address is taken.
 
 **Rejected** does not mean that the program is wrong. The checker handles a small part of C:
-no [`goto`](milestone-1.md#goto) back to an earlier label or into a loop, no tracked pointers in global variables or on the heap, and none in a
+no [`goto`](milestone-1.md#goto) back to an earlier label or into a loop, no [`setjmp`](#setjmp) in a loop, no tracked pointers in global variables or on the heap, and none in a
 local variable whose address is stored or passed to a function with a claim. Calls through
 [function pointers](#function-pointers) have limits too. [Running it on Canon-C](canon-c.md) shows what matters most in practice.
 
@@ -564,6 +586,7 @@ about whole programs, and says nothing about functions on their own.
 | The reader of signature files, and the printer | Trusted |
 | `clightgen`, and the C preprocessor | Trusted |
 | Signatures marked `trust` | Trusted |
+| That functions without a body do not jump out over their caller, except for `longjmp` | Trusted. This matters only for programs with `setjmp` |
 | That no library gives the program a pointer to a function without a body whose address the program never takes | Trusted. The tool lists these functions if it matters |
 | That these functions keep no copies of tracked pointers, and release only what their signatures say | Proved for those that the tool says are proved, trusted for the others |
 | That these functions do not access a resource after releasing it, or one not given to them to use | The same |

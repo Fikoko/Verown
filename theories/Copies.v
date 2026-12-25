@@ -302,10 +302,10 @@ Qed.
 Local Notation steps := (star (usual_step names) tge).
 
 Lemma one: forall c t c', step2 tge c t c' -> proper t -> by_name names c c' -> steps c t c'.
-Proof. intros. apply star_one. split; [apply step2_full; assumption | auto]. Qed.
+Proof. intros. apply star_one. left. split; [apply step2_full; assumption | auto]. Qed.
 
 Lemma one_full: forall c t c', full_step tge c t c' -> proper t -> by_name names c c' -> steps c t c'.
-Proof. intros. apply star_one. split; auto. Qed.
+Proof. intros. apply star_one. left. split; auto. Qed.
 
 Lemma same_received: forall fd tys vl, received (fdef fd) tys vl = received fd tys vl.
 Proof. destruct fd; [reflexivity | ]. unfold copy_fundef. destruct (is_copier _); reflexivity. Qed.
@@ -337,13 +337,13 @@ Proof.
   assert (N': e!x = None). { apply D. destruct (in_dec ident_eq x (var_names (fn_vars f))); [discriminate | assumption]. }
   destruct copier_found as (b & S & F).
   eapply star_left with (t1 := E0) (t2 := tr); [ | | reflexivity].
-  { split; [ | split; [constructor | ]].
+  { left. split; [ | split; [constructor | ]].
     - apply step2_full. eapply step_call; [reflexivity | | exact EV | exact F | reflexivity].
       eapply Clight.eval_Elvalue; [apply eval_Evar_global; eassumption | apply deref_loc_reference; reflexivity].
     - simpl. intros _. do 4 eexists. split; [reflexivity | exact N']. }
   eapply star_two; [ | | symmetry; apply E0_right].
-  - split; [apply step2_full, step_external_function; exact EC' | split; [assumption | exact I]].
-  - split; [apply step2_full, step_returnstate | split; [constructor | exact I]].
+  - left. split; [apply step2_full, step_external_function; exact EC' | split; [assumption | exact I]].
+  - left. split; [apply step2_full, step_returnstate | split; [constructor | exact I]].
 Qed.
 
 Lemma fewer: forall s s', by_name (copy_name :: names) s s' -> by_name names s s'.
@@ -366,7 +366,7 @@ Proof.
   pose proof (silent_call _ _ _ _ _ _ _ _ D S). congruence.
 Qed.
 
-Theorem copied_step: forall s tr s', usual_step (copy_name :: names) ge s tr s' -> fine s ->
+Theorem copied_step: forall s tr s', own_step (copy_name :: names) ge s tr s' -> fine s ->
   fine s' /\ steps (copy_state (Some x) s) tr (copy_state (Some x) s').
 Proof.
   intros s tr s' (ST & PR & BN). inv_full ST; intros G; cbn [fine silent] in G;
@@ -426,11 +426,26 @@ Proof.
 - simpl in *. split; [tauto | ]. apply one; [constructor | assumption | exact I].
 Qed.
 
+Lemma copied_choice: forall s s', chooses s s' -> fine s ->
+  fine s' /\ steps (copy_state (Some x) s) E0 (copy_state (Some x) s').
+Proof.
+  intros * C G. inv C; cbn [fine silent maybe] in G.
+- repeat match goal with Y: _ /\ _ |- _ => destruct Y end.
+  match goal with Y: _ && _ = true |- _ => apply andb_true_iff in Y; destruct Y end.
+  split; [destruct b; simpl; auto | ]. cbn [copy_state copy_stmt maybe].
+  replace (copy_stmt x (var_names (fn_vars f)) (if b then s1 else s2))
+    with (if b then copy_stmt x (var_names (fn_vars f)) s1 else copy_stmt x (var_names (fn_vars f)) s2) by (destruct b; reflexivity).
+  apply star_one. right. split; [reflexivity | apply choose_branch].
+- split; [exact G | ]. apply star_one. right. split; [reflexivity | apply choose_number].
+Qed.
+
 Lemma copied_star: forall s tr s', star (usual_step (copy_name :: names)) ge s tr s' -> fine s ->
   steps (copy_state (Some x) s) tr (copy_state (Some x) s').
 Proof.
   induction 1; intros G; [apply star_refl | ].
-  destruct (copied_step _ _ _ H G) as [G' A]. eapply star_trans; eauto.
+  assert (Y: fine s2 /\ steps (copy_state (Some x) s1) t1 (copy_state (Some x) s2)).
+  { destruct H as [H | [-> H]]; [exact (copied_step _ _ _ H G) | exact (copied_choice _ _ H G)]. }
+  destruct Y as [G' A]. eapply star_trans; eauto.
 Qed.
 
 Lemma copied_start: forall s, initial_state p s -> fine s /\ initial_state (copied p) (copy_state (Some x) s).

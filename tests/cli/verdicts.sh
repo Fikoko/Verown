@@ -124,6 +124,12 @@ for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/ju
   run --guess --verbose --entry $f tests/cli/jumps.v signatures/libc.sig
 done
 
+# setjmp.
+for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/setjmp.c); do
+  run --guess --verbose --entry $f tests/cli/setjmp.v signatures/libc.sig signatures/setjmp.sig
+done
+run --guess tests/cli/setjmp-loops.v signatures/libc.sig signatures/setjmp.sig
+
 # Functions with a variable number of arguments.
 for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/variadic.c); do
   run --guess --verbose --entry $f tests/cli/variadic.v $std signatures/stdarg.sig

@@ -373,7 +373,7 @@ this for a pointer in a local variable.
 each function, and finds an invariant for each loop. It can do so because the ghost state never
 depends on memory.
 
-- **Accepted:** assignments, `if`, [`switch`](#switch), most uses of [`goto`](#goto), loops with `break` and `continue`, `return`, and
+- **Accepted:** assignments, `if`, [`switch`](#switch), most uses of [`goto`](#goto), [`setjmp`](#setjmp) outside of loops, loops with `break` and `continue`, `return`, and
   direct calls to functions that have a signature.
 - **Rejected:** `goto` back to an earlier label or into a loop, and calls to functions without a signature.
 - **Rejected because the monitor cannot follow it:** storing a tracked pointer
@@ -472,6 +472,41 @@ the same loop. The copies are also limited in size, so that a function with many
 
 `jumpless_covers` proves that every run of the original program is a run of the one with copies, with the same variables and the same memory.
 It needs no assumption, except for those that the rewriting above and below makes.
+
+### `setjmp`
+
+`setjmp` returns once when it is called, and again after each `longjmp` to its buffer. No signature can say that, and CompCert's semantics
+has no jumps either: for it, both are functions without a body, and `longjmp` returns. So [`Once.v`](../theories/Once.v) does two things.
+
+**It says what a jump is.** In its runs, each call of `setjmp` leaves a mark: the buffer, the place where its result goes, what comes after it, and the
+values of the variables. `longjmp` goes to the last mark for its buffer in a function that is still running. The functions in between end, and so do their
+local variables. A variable whose address is not taken and that has changed since `setjmp` has no value after the jump, as in C for one that is
+not `volatile`. If there is no such mark, the run ends there: C gives that no meaning.
+
+**It replaces jumps**, before anything else is done with the program:
+
+| In C | What is checked |
+|---|---|
+| `if (setjmp(env) == 0)`<br>`  work();`<br>`end();` | `t = setjmp(env);`<br>`for (;;) {`<br>`  if (t == 0) { work(); if (?) goto again; }`<br>`  end(); return;`<br>`again: t = a number that is not 0;`<br>`}` |
+
+After each call that may jump there is a way out, written `if (?)` here, and the checks follow both choices. In the function with the `setjmp`, it goes back to the
+start of the loop. In a function between the two, it is a `return`, and the caller has a way out as well. So memory that such a function would have released
+is a leak, and what `work` has released cannot be released again in `end`.
+
+`once_covers` proves that every run of the original program, with its jumps, is a run of the new one, through the same memory. It
+needs that `not_once` finds nothing in the program. The tool tests this, and stops otherwise:
+
+- A `setjmp` in a loop or a `switch` is not supported, except in `do { ... } while (0)`.
+- All `setjmp`s of a function must have the same buffer, if there is more than one, and it must be an array variable, not `*p`.
+- Nor is a `goto` in a function with a `setjmp`, unless none of its calls can jump.
+
+What limits it:
+
+- **Only `longjmp` jumps.** A function without a body that jumps, or that calls a function of the program which does, such as `qsort`, is assumed not to jump over its caller.
+- A local variable whose address is taken keeps its last value. In C it has none if it has changed since `setjmp` and is not `volatile`. Verown does not report that.
+- A variable that is set again to the value that it had counts as unchanged.
+- The proofs about trusted functions, such as [promises](#promises), see a way out as a `return` like others. So a function that can be left by a jump
+  before it has released its argument is not proved to release it.
 
 ### Functions that are only called by name
 

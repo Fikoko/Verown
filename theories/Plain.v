@@ -260,8 +260,20 @@ Definition by_name (l: list external_function) (s s': state) : Prop :=
 (** A step for which both hold. It is one of CompCert's semantics, or a call with more arguments than the function's type lists:
   see [Loose.full_step]. [l] are the functions that are only called by name. *)
 
-Definition usual_step (l: list external_function) (ge: genv) (s: state) (t: trace) (s': state) : Prop :=
+Definition own_step (l: list external_function) (ge: genv) (s: state) (t: trace) (s': state) : Prop :=
   full_step ge s t s' /\ proper t /\ by_name l s s'.
+
+(** [Once] writes programs that make a choice. Such statements do not occur in others: without these steps, the run would stop
+  there. *)
+
+Inductive chooses : state -> state -> Prop :=
+  | choose_branch: forall f s1 s2 k e le m (b: bool),
+      chooses (State f (maybe s1 s2) k e le m) (State f (if b then s1 else s2) k e le m)
+  | choose_number: forall f x n k e le m,
+      chooses (State f (Sset x (unknown (Tint I32 Signed noattr))) k e le m) (State f Sskip k e (PTree.set x (Vint n) le) m).
+
+Definition usual_step (l: list external_function) (ge: genv) (s: state) (t: trace) (s': state) : Prop :=
+  own_step l ge s t s' \/ (t = E0 /\ chooses s s').
 
 (** ** Its states *)
 
@@ -624,6 +636,18 @@ Proof.
 - constructor; auto. apply same_alloc; auto.
 Qed.
 
+Lemma chosen_step: forall s s', chooses s s' -> fine s ->
+  fine s' /\ loose_step tge (plain_state s) E0 (plain_state s').
+Proof.
+  intros * C G. inv C; (split; [exact G | ]); cbn [plain_state plain_stmt].
+- replace (plain_stmt w (scope_of f) (if b then s1 else s2))
+    with (if b then plain_stmt w (scope_of f) s1 else plain_stmt w (scope_of f) s2) by (destruct b; reflexivity).
+  apply maybe_step.
+- destruct (any_number e le m (Tint I32 Signed noattr) (Vint n) (Econst_int n (Tint I32 Signed noattr))) as [A B];
+    [exists Mint32; auto | reflexivity | ].
+  eapply loose_state; [apply in_set; exact A | ]. apply step2_full. constructor. exact B.
+Qed.
+
 Theorem plain_step: forall s t s', full_step ge s t s' -> fine s -> proper t -> by_name (named w) s s' ->
   fine s' /\ exists t', star loose_step tge (plain_state s) t' (plain_state s').
 Proof.
@@ -675,8 +699,11 @@ Qed.
 Lemma plain_star: forall s t s', star (usual_step (named w)) ge s t s' -> fine s ->
   exists t', star loose_step tge (plain_state s) t' (plain_state s').
 Proof.
-  induction 1; intros G; [exists E0; constructor | ]. subst t. destruct H as (ST & PR & BN).
-  destruct (plain_step _ _ _ ST G PR BN) as (G' & t3 & S1). destruct (IHstar G') as (t4 & S2).
+  induction 1; intros G; [exists E0; constructor | ]. subst t.
+  assert (X: fine s2 /\ exists t', star loose_step tge (plain_state s1) t' (plain_state s2)).
+  { destruct H as [(ST & PR & BN) | (_ & C)]; [exact (plain_step _ _ _ ST G PR BN) | ].
+    destruct (chosen_step _ _ C G) as [G' C']. split; [exact G' | exists E0; apply star_one, C']. }
+  destruct X as (G' & t3 & S1). destruct (IHstar G') as (t4 & S2).
   exists (t3 ** t4). eapply star_trans; eauto.
 Qed.
 

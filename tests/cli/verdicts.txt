@@ -4545,6 +4545,272 @@ Not examined: 11 functions without a signature: bad_again, bad_leak, bad_twice, 
 Rejected.
 exit 1
 
+$ verown --guess --verbose --entry ok_expects_failures tests/cli/setjmp.v signatures/libc.sig signatures/setjmp.sig
+guessed   4 claims
+          claim check(untracked ok)
+          claim fail()
+          claim fail_current()
+          claim longjmp(borrow x1, untracked x2)
+ok        ok_expects_failures (entry point)
+
+Trusted signatures: _setjmp, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: _setjmp.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable.
+Not examined: 16 functions without a signature: allocates, bad_changed, bad_leaks, bad_leaks_here, bad_much_later, bad_releases_twice, inner, main, ok_from_loops, ok_in_branches, ok_local_buffer, ok_nested, ok_releases_after, ok_twice, ok_volatile_variable, parse.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_expects_failures returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_expects_failures returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_releases_after tests/cli/setjmp.v signatures/libc.sig signatures/setjmp.sig
+guessed   5 claims
+          claim check(untracked ok)
+          claim fail()
+          claim fail_current()
+          claim longjmp(borrow x1, untracked x2)
+          claim parse(borrow s)
+ok        ok_releases_after (entry point)
+
+Trusted signatures: _setjmp, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: _setjmp.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable.
+Not examined: 15 functions without a signature: allocates, bad_changed, bad_leaks, bad_leaks_here, bad_much_later, bad_releases_twice, inner, main, ok_expects_failures, ok_from_loops, ok_in_branches, ok_local_buffer, ok_nested, ok_twice, ok_volatile_variable.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_releases_after returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_releases_after returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_twice tests/cli/setjmp.v signatures/libc.sig signatures/setjmp.sig
+guessed   5 claims
+          claim check(untracked ok)
+          claim fail()
+          claim fail_current()
+          claim longjmp(borrow x1, untracked x2)
+          claim parse(borrow s)
+ok        ok_twice (entry point)
+
+Trusted signatures: _setjmp, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: _setjmp.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable.
+Not examined: 15 functions without a signature: allocates, bad_changed, bad_leaks, bad_leaks_here, bad_much_later, bad_releases_twice, inner, main, ok_expects_failures, ok_from_loops, ok_in_branches, ok_local_buffer, ok_nested, ok_releases_after, ok_volatile_variable.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_twice returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_twice returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_in_branches tests/cli/setjmp.v signatures/libc.sig signatures/setjmp.sig
+guessed   5 claims
+          claim check(untracked ok)
+          claim fail()
+          claim fail_current()
+          claim longjmp(borrow x1, untracked x2)
+          claim parse(borrow s)
+ok        ok_in_branches (entry point)
+
+Trusted signatures: _setjmp, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: _setjmp.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable.
+Not examined: 15 functions without a signature: allocates, bad_changed, bad_leaks, bad_leaks_here, bad_much_later, bad_releases_twice, inner, main, ok_expects_failures, ok_from_loops, ok_local_buffer, ok_nested, ok_releases_after, ok_twice, ok_volatile_variable.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_in_branches returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_in_branches returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_from_loops tests/cli/setjmp.v signatures/libc.sig signatures/setjmp.sig
+guessed   5 claims
+          claim check(untracked ok)
+          claim fail()
+          claim fail_current()
+          claim longjmp(borrow x1, untracked x2)
+          claim parse(borrow s)
+ok        ok_from_loops (entry point)
+
+Trusted signatures: _setjmp, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: _setjmp.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable.
+Not examined: 15 functions without a signature: allocates, bad_changed, bad_leaks, bad_leaks_here, bad_much_later, bad_releases_twice, inner, main, ok_expects_failures, ok_in_branches, ok_local_buffer, ok_nested, ok_releases_after, ok_twice, ok_volatile_variable.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_from_loops returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_from_loops returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_local_buffer tests/cli/setjmp.v signatures/libc.sig signatures/setjmp.sig
+guessed   5 claims
+          claim check(untracked ok)
+          claim fail()
+          claim fail_current()
+          claim longjmp(borrow x1, untracked x2)
+          claim parse(borrow s)
+ok        ok_local_buffer (entry point)
+
+Trusted signatures: _setjmp, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: _setjmp.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable.
+Not examined: 15 functions without a signature: allocates, bad_changed, bad_leaks, bad_leaks_here, bad_much_later, bad_releases_twice, inner, main, ok_expects_failures, ok_from_loops, ok_in_branches, ok_nested, ok_releases_after, ok_twice, ok_volatile_variable.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_local_buffer returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_local_buffer returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_nested tests/cli/setjmp.v signatures/libc.sig signatures/setjmp.sig
+guessed   6 claims
+          claim check(untracked ok)
+          claim fail()
+          claim fail_current()
+          claim inner(borrow s)
+          claim longjmp(borrow x1, untracked x2)
+          claim parse(borrow s)
+ok        ok_nested (entry point)
+
+Trusted signatures: _setjmp, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: _setjmp.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable.
+Not examined: 14 functions without a signature: allocates, bad_changed, bad_leaks, bad_leaks_here, bad_much_later, bad_releases_twice, main, ok_expects_failures, ok_from_loops, ok_in_branches, ok_local_buffer, ok_releases_after, ok_twice, ok_volatile_variable.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_nested returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_nested returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_volatile_variable tests/cli/setjmp.v signatures/libc.sig signatures/setjmp.sig
+guessed   4 claims
+          claim check(untracked ok)
+          claim fail()
+          claim fail_current()
+          claim longjmp(borrow x1, untracked x2)
+ok        ok_volatile_variable (entry point)
+
+Trusted signatures: _setjmp, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: _setjmp.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable.
+Not examined: 16 functions without a signature: allocates, bad_changed, bad_leaks, bad_leaks_here, bad_much_later, bad_releases_twice, inner, main, ok_expects_failures, ok_from_loops, ok_in_branches, ok_local_buffer, ok_nested, ok_releases_after, ok_twice, parse.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_volatile_variable returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_volatile_variable returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry bad_leaks tests/cli/setjmp.v signatures/libc.sig signatures/setjmp.sig
+guessed   6 claims
+          claim allocates(borrow s)
+          claim check(untracked ok)
+          claim fail()
+          claim fail_current()
+          claim longjmp(borrow x1, untracked x2)
+          claim parse(borrow s)
+leak      allocates
+          the resource from `malloc(10)` may never be released
+          at: return;
+ok        bad_leaks (entry point)
+
+Trusted signatures: _setjmp, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: _setjmp.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable.
+Not examined: 14 functions without a signature: bad_changed, bad_leaks_here, bad_much_later, bad_releases_twice, inner, main, ok_expects_failures, ok_from_loops, ok_in_branches, ok_local_buffer, ok_nested, ok_releases_after, ok_twice, ok_volatile_variable.
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --verbose --entry bad_leaks_here tests/cli/setjmp.v signatures/libc.sig signatures/setjmp.sig
+guessed   5 claims
+          claim check(untracked ok)
+          claim fail()
+          claim fail_current()
+          claim longjmp(borrow x1, untracked x2)
+          claim parse(borrow s)
+ok        bad_leaks_here (entry point)
+leak      bad_leaks_here (entry point)
+          the resource from `malloc(10)` may be lost: the last variable that holds it gets another value
+          at: s = <no value>;
+
+Trusted signatures: _setjmp, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: _setjmp.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable.
+Not examined: 15 functions without a signature: allocates, bad_changed, bad_leaks, bad_much_later, bad_releases_twice, inner, main, ok_expects_failures, ok_from_loops, ok_in_branches, ok_local_buffer, ok_nested, ok_releases_after, ok_twice, ok_volatile_variable.
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --verbose --entry bad_releases_twice tests/cli/setjmp.v signatures/libc.sig signatures/setjmp.sig
+guessed   4 claims
+          claim check(untracked ok)
+          claim fail()
+          claim fail_current()
+          claim longjmp(borrow x1, untracked x2)
+rejected  bad_releases_twice (entry point)
+          `s` may be in different states from one loop iteration to the next
+          at: free(s);
+
+Trusted signatures: _setjmp, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: _setjmp.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable.
+Not examined: 16 functions without a signature: allocates, bad_changed, bad_leaks, bad_leaks_here, bad_much_later, inner, main, ok_expects_failures, ok_from_loops, ok_in_branches, ok_local_buffer, ok_nested, ok_releases_after, ok_twice, ok_volatile_variable, parse.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_much_later tests/cli/setjmp.v signatures/libc.sig signatures/setjmp.sig
+guessed   4 claims
+          claim check(untracked ok)
+          claim fail()
+          claim fail_current()
+          claim longjmp(borrow x1, untracked x2)
+rejected  bad_much_later (entry point)
+          `s` may be in different states from one loop iteration to the next
+          at: free(s);
+
+Trusted signatures: _setjmp, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: _setjmp.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable.
+Not examined: 16 functions without a signature: allocates, bad_changed, bad_leaks, bad_leaks_here, bad_releases_twice, inner, main, ok_expects_failures, ok_from_loops, ok_in_branches, ok_local_buffer, ok_nested, ok_releases_after, ok_twice, ok_volatile_variable, parse.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_changed tests/cli/setjmp.v signatures/libc.sig signatures/setjmp.sig
+guessed   5 claims
+          claim check(untracked ok)
+          claim fail()
+          claim fail_current()
+          claim longjmp(borrow x1, untracked x2)
+          claim parse(borrow s)
+rejected  bad_changed (entry point)
+          `s` may be in different states from one loop iteration to the next
+          at: free(s);
+
+Trusted signatures: _setjmp, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: _setjmp.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable.
+Not examined: 15 functions without a signature: allocates, bad_leaks, bad_leaks_here, bad_much_later, bad_releases_twice, inner, main, ok_expects_failures, ok_from_loops, ok_in_branches, ok_local_buffer, ok_nested, ok_releases_after, ok_twice, ok_volatile_variable.
+Rejected.
+exit 1
+
+$ verown --guess tests/cli/setjmp-loops.v signatures/libc.sig signatures/setjmp.sig
+verown: tests/cli/setjmp-loops.v: `setjmp` is not supported as it is used here: in_loop, two_buffers
+exit 2
+
 $ verown --guess --verbose --entry ok_print tests/cli/variadic.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig
 guessed   2 claims
           claim print_new(borrow format) -> owned

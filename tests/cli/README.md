@@ -24,6 +24,7 @@ Run them with `make test`.
 | `addresses.c` | Programs that compute a number from an address and turn it back into a pointer, to align it or to mark it |
 | `switches.c` | Functions with `switch`, right and wrong |
 | `jumps.c` | `goto` |
+| `setjmp.c` | `setjmp` and `longjmp`, right and wrong. `setjmp-loops.c` has the uses that are not supported |
 | `variadic.c` | Functions with a variable number of arguments, and calls of them, right and wrong |
 | `numbers.c` | `strtol` and its relatives, whose result `end` borrows from the text, and functions for the time, right and wrong |
 | `printing.c` | Tracked pointers as arguments of `printf` and its relatives, right and wrong |
@@ -36,7 +37,7 @@ Run them with `make test`.
 | `verdicts.sh` | Runs the tool on the tests here and in `../canon-c`, and on invalid input |
 | `verdicts.txt` | What it must print. After an intended change, copy `build/verdicts.txt` over it |
 
-`syntax.v`, `reasons.v`, `unfreed.v`, `reads.v`, `pointers.v`, `paths.v`, `fields.v`, `containers.v`, `growing.v`, `lengths.v`, `copies.v`, `detached.v`, `renewing.v`, `extending.v`, `comparing.v`, `filling.v`, `helpers.v`, `addresses.v`, `switches.v`, `volatiles.v`, `jumps.v`, `variadic.v`, `numbers.v`, `printing.v`, `overlapping.v`, `inside.v`, `named.v` and `taken.v` were generated with CompCert 3.18's `clightgen` for x86_64 Linux:
+`syntax.v`, `reasons.v`, `unfreed.v`, `reads.v`, `pointers.v`, `paths.v`, `fields.v`, `containers.v`, `growing.v`, `lengths.v`, `copies.v`, `detached.v`, `renewing.v`, `extending.v`, `comparing.v`, `filling.v`, `helpers.v`, `addresses.v`, `switches.v`, `volatiles.v`, `jumps.v`, `setjmp.v`, `setjmp-loops.v`, `variadic.v`, `numbers.v`, `printing.v`, `overlapping.v`, `inside.v`, `named.v` and `taken.v` were generated with CompCert 3.18's `clightgen` for x86_64 Linux:
 
 ```bash
 clightgen -fstruct-passing -fall -o syntax.v syntax.c
@@ -78,6 +79,8 @@ clightgen -fstruct-passing -o addresses.v addresses.c
 clightgen -fstruct-passing -o switches.v switches.c
 clightgen -fstruct-passing -o volatiles.v volatiles.c
 clightgen -fstruct-passing -o jumps.v jumps.c
+clightgen -fstruct-passing -o setjmp.v setjmp.c
+clightgen -fstruct-passing -o setjmp-loops.v setjmp-loops.c
 clightgen -fstruct-passing -o variadic.v variadic.c
 clightgen -fstruct-passing -o numbers.v numbers.c
 clightgen -fstruct-passing -o printing.v printing.c

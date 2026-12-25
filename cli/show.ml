@@ -17,7 +17,9 @@ let z = function Z0 -> "0" | Zpos p -> positive p | Zneg p -> "-" ^ positive p
 (* ---- Clight, as C. Casts are left out. ---- *)
 
 let ident names id = match PTree.get id names with
-  | Some s -> s | None -> "x" ^ positive id
+  | Some s -> s
+  | None -> (* The two variables that Once.v adds. *)
+      if id = stale then "<no value>" else if id = kept then "result'" else "x" ^ positive id
 
 let binary = function
   | Oadd -> "+" | Osub -> "-" | Omul -> "*" | Odiv -> "/" | Omod -> "%" | Oand -> "&"

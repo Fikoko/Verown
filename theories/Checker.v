@@ -344,9 +344,11 @@ Fixpoint copied_to_shown (s: statement) (t: PTree.t unit) : PTree.t unit :=
 with cases_to_shown (sl: labeled_statements) (t: PTree.t unit) : PTree.t unit :=
   match sl with LSnil => t | LScons _ s sl => copied_to_shown s (cases_to_shown sl t) end.
 
+(** Only for local variables: the others are never hidden. *)
+
 Definition hidden_in (sp: spec) (e: env) (s: statement) : ident -> bool :=
   let t := Nat.iter 3 (copied_to_shown s) (shown_in sp e s (PTree.empty _)) in
-  fun id => match t!id with Some _ => false | None => true end.
+  fun id => match e!id, t!id with Some _, None => true | _, _ => false end.
 
 (** Two variables with the same abstract handle hold the same resource only if that
   handle is still usable. So a value that may come from both needs that. *)
