@@ -34,6 +34,7 @@ Print Assumptions promises_kept.
 Print Assumptions delivery_sound.
 Print Assumptions call_reach.
 Print Assumptions everything_freed.
+Print Assumptions cleared_frees.
 Print Assumptions function_upholds.
 Print Assumptions renewals_sound.
 Print Assumptions plain_covers.

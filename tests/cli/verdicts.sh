@@ -37,6 +37,15 @@ run --functions-only $u tests/cli/unfreed-claims.sig
 run --no-leaks --entry ok_loop $u
 run --no-leaks --entry bad_ignored $u
 
+# Reports of leaks that following memory shows to be wrong, and others that it must not remove.
+u="tests/cli/cleared.v signatures/libc.sig tests/cli/cleared.sig"
+for f in $(sed -n 's/^int \(\(ok\|wrong\|leak\)_[a-z_]*\)(void).*/\1/p' tests/cli/cleared.c); do
+  run --guess --entry $f $u
+done
+run --guess --functions-only $u
+run --guess --no-leaks --entry ok_all $u
+run --guess --no-leaks --entry leak_part $u
+
 # Pointers read from memory. The claims are guessed.
 std="signatures/libc.sig signatures/string.sig signatures/stdio.sig"
 for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/reads.c); do

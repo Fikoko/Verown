@@ -576,9 +576,13 @@ signature. `everything_freed` says that if its check accepts a program, then whe
 `free` has taken back every block that a call of `malloc` returned during the run.
 [`CheckFreed.v`](../tests/canon-c/CheckFreed.v) applies it to programs that use Canon-C's wrappers.
 
-The check reads each function on its own and sorts them: those that leave nothing behind, those that may
-leave one new block, which is what they return, and the others. `main` must be of the first kind. In
-a body, it follows one block at a time, from the call that made it, and must see it released or returned on every
+`call_frees` says the same about single functions: when any call of an accepted function returns, `free` has taken back every block
+that `malloc` returned during that call. The tool uses this to [drop wrong reports](command-line.md#wrong-reports).
+
+The check reads each function on its own and finds what can become of a block that is made during a call. It may be freed
+always, or it may also be what the function returns, or be at the start of a structure that the function got the address of. This can depend
+on the arguments: many functions allocate nothing if a pointer is null or a size is 0. `main` must always free everything. In
+a body, the check first follows which variables are null, until a call makes a block. Then it follows one block at a time, from the call that made it, and must see it released or returned on every
 path. The [promises](#promises) say what a call does with the block.
 
 A structure like `owned_Widget` is in memory, so any call could change it. That it does not is proved in
@@ -596,9 +600,10 @@ What limits it:
 
 - Only `malloc` counts. What other functions without a body allocate does not.
 - As before, it is about runs in which `main` returns, and about CompCert's semantics.
-- The pointer must be in a variable, or at the start of a structure in a local variable. A new block that a
-  function returns inside a structure is not followed, nor one that is stored on the heap.
-- After an assignment to a field of a structure, the check no longer knows what is in that structure.
+- The pointer must be in a variable, or at the start of a structure in a local variable. A block that is stored elsewhere in a structure, or
+  on the heap, is not followed.
+- After an assignment to the first field of a structure, or to a field of a structure inside it, the check no longer knows what is in that structure.
+- A function that returns 0 to say that it allocated nothing is not understood, unless the reason is a null argument.
 - `goto`s that are [not replaced](#goto), and the builtins that are [not supported](#volatile-variables), are reasons not to accept.
 
 ### Functions

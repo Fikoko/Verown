@@ -48,7 +48,7 @@ Proof. vm_compute. reflexivity. Qed.
 
 (** A function that returns the block that it made is not a program that frees everything. *)
 
-Example new_returns_one: (modes_of prog)!_widget_new = Some true.
+Example new_returns_one: fates_in (fates_of prog) _widget_new = mk_fate true None nil :: nil.
 Proof. vm_compute. reflexivity. Qed.
 
 (** The signatures in [leaks.sig] say that this program releases everything, but one of them is

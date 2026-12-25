@@ -121,7 +121,7 @@ trust vec_free(clear v)
   items. Using one is reported, as is freeing or changing a copy of the structure.
 - After a `clear`, the variable is empty. It may be read, cleared again, or filled again.
 - An empty structure counts as owned as well, so `vec_init` has `-> owned`. A vector that is never freed is reported
-  as a leak, even if it is always empty. Without `-> owned`, a vector that is filled in a loop is rejected.
+  as a leak, unless the tool [can prove](#wrong-reports) that it is always empty. Without `-> owned`, a vector that is filled in a loop is rejected.
 - The argument must be the address of a local variable, such as `&v`, or `NULL`. A function that gets a `vec *` from
   its caller can pass it on: see [below](#functions-that-get-a-container).
 - An `update` cannot be given a pointer into the same structure, as in `vec_extend(&v, v.items, v.len)`, even if the
@@ -556,14 +556,42 @@ This relies on the signatures. It could not be proved from what happens in memor
 Take that seriously: it can mean that a signature is wrong. In
 [`leaks.c`](../tests/canon-c/leaks.c), `main` leaks because it gives a `drop` function another function that
 does not release. The signatures do not show it. It can also mean that the program is too complicated for
-this check. `--no-leaks` does not look at this line.
+this check. `--no-leaks` does not look at this line. It counts the reports that are printed.
 
 #### Wrong reports
 
 Some reports are wrong. The tool knows that a pointer is null only where a condition tests its local
 variable directly: `p`, `!p`, `p == NULL` or `p != NULL`, alone or first in a chain of `&&` or `||`.
-It reports a leak that is not there for `if (n > 0 && p == NULL) return 1;`, for a test whose result is
-kept in a variable, and for a pointer whose address is taken.
+It would report a leak that is not there for `if (n > 0 && p == NULL) return 1;`, for a test whose result is
+kept in a variable, for a pointer whose address is taken, and for a function that returns an empty structure.
+
+So before it prints a report, it asks the [check that follows memory](#leaks-without-trusting-signatures). That check knows,
+for example, that `make(0)` allocates nothing if `make` starts with `if (n == 0) return NULL;`. If it proves that a call of
+the function always frees everything that `malloc` returns during the call, the report is wrong, and is not printed. Instead, the last lines say what was proved:
+
+```
+Leaks: 1 of the functions above may leak.
+Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_empty, ok_null.
+```
+
+This is `cleared_frees`, in [`Tool.v`](../theories/Tool.v). If it holds for the entry point, no function has a leak, and the tool says:
+
+```
+No leaks. Proved without trusting any signature: when main returns, free has taken back everything that malloc returned.
+```
+
+A report is not dropped in these cases:
+
+- The resource may not come from `malloc`. The proof says nothing about `calloc`, `fopen` or a pool in the program itself, like `pool_take` in
+  [`cleared.c`](../tests/cli/cleared.c). The tool looks at the bodies of the functions that return new resources: each must
+  return memory from `malloc`, or have no other pointers to return than those from `malloc` or from its caller. **That this test finds every pool is not proved.** It is careful, but a
+  function that sometimes takes from a pool and sometimes from `malloc`, in a way that the test does not see, could hide a leak of the pool. A
+  leak of memory from `malloc` cannot be hidden.
+- The function has a claim with a `drop` or `move` parameter. What it was given to release was not made during the call.
+- `--functions-only`: the proof is about programs with an entry point.
+
+Reports about functions that are too complicated for that check can still be wrong. An example is a function that returns early because
+a call failed, when only the result of that call says that nothing was allocated.
 
 **Rejected** does not mean that the program is wrong. The checker handles a small part of C:
 no [`goto`](milestone-1.md#goto) back to an earlier label or into a loop, no [`setjmp`](#setjmp) in a loop, no tracked pointers in global variables or on the heap, and none in a

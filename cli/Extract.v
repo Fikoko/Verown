@@ -22,7 +22,7 @@ Extraction "core.ml"
   report judge_containers all_proved leaks_of_container judge_claims all_good accepted program_of left_out not_once stale kept all_assumptions only_spaced spaced_spec echoing not_followed explain_overlap assumptions explain careless_in explain_inside
   unsettled_in either_in followed_in fill_assumptions explain_filling
   find_leaks leak_free promising keepers delivery passed_in
-  all_freed other_sources updating renewed_in movers_in packing fits_result judge_claim is_good leaks_of_claim mk_fsig through
+  from_memory other_sources updating renewed_in movers_in packing fits_result judge_claim is_good leaks_of_claim mk_fsig through
   (* constants *)
   Int.repr Int.signed Int64.repr Int64.signed Ptrofs.repr Ptrofs.signed
   Float.of_bits Float.to_bits Float32.of_bits Float32.to_bits

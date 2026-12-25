@@ -201,8 +201,12 @@ let () =
   let all = all && all_proved on_containers in
   (* Leaks are only looked for in functions that are accepted. *)
   let found = find_leaks sp cl p in
-  let leaking = ref 0 in
-  let print_leak what v finding = match v, finding with
+  (* What follows memory instead of signatures shows that some reports are wrong. *)
+  let proof = lazy (from_memory sp cl p) in
+  let leaking = ref 0 and dropped = ref [] in
+  let print_leak what id v finding = match v, finding with
+    | Good, Leaky _ when main <> None && (Lazy.force proof).everything -> dropped := what :: !dropped
+    | Good, Leaky _ when main <> None && List.mem id (Lazy.force proof).cleared -> dropped := what :: !dropped
     | Good, Leaky l ->
         incr leaking;
         Printf.printf "leak      %s\n          %s\n          at: %s\n" what (Show.leak file.names l)
@@ -211,11 +215,11 @@ let () =
            | None -> if l.kind = StillOwned then "the end of the function" else "a loop")
     | _ -> () in
   (* A guessed claim was found because it passes, so only a leak is news. *)
-  claims |> List.map (fun (i, v) -> (name i, v, List.assoc i found.in_claims, is_guessed i))
-  |> List.sort (fun (x, _, _, _) (y, _, _, _) -> compare x y)
-  |> List.iter (fun (x, v, l, guessed) ->
+  claims |> List.map (fun (i, v) -> (name i, i, v, List.assoc i found.in_claims, is_guessed i))
+  |> List.sort (fun (x, _, _, _, _) (y, _, _, _, _) -> compare x y)
+  |> List.iter (fun (x, i, v, l, guessed) ->
       if not (guessed && v = Good) then print_verdict x v;
-      print_leak x v l);
+      print_leak x i v l);
   on_containers |> List.map (fun (i, v) -> (name i, v, i)) |> List.sort (fun (x, _, _) (y, _, _) -> compare x y)
   |> List.iter (fun (x, v, i) ->
       let because = function Some s -> ", because of: " ^ Show.stmt file.names s | None -> "" in
@@ -223,7 +227,7 @@ let () =
       match v with
       | Proved ->
           if not (is_guessed i) then Printf.printf "ok        %s\n" x;
-          print_leak x Good (leaks_of_container sp cl p i)
+          print_leak x i Good (leaks_of_container sp cl p i)
       | NoBody -> print_verdict x NotDefined
       | OtherCount -> print_verdict x WrongCount
       | OwnFault e -> print_verdict x (Rejected e)
@@ -242,7 +246,7 @@ let () =
       | MayNotRelease ->
           reject "it could not be proved to release, return or store what its claim says");
   main |> Option.iter (fun v ->
-      let x = name entry ^ " (entry point)" in print_verdict x v; print_leak x v found.in_entry);
+      let x = name entry ^ " (entry point)" in print_verdict x v; print_leak x entry v found.in_entry);
   let has_signature id = PTree.get id sp <> None || PTree.get id cl <> None in
   let skipped = List.filter (fun i ->
       not (has_signature i) && (o.functions_only || i <> entry)) defined in
@@ -451,6 +455,8 @@ let () =
     (match main with
      | _ when !leaking > 0 ->
          Printf.printf "Leaks: %d of the functions above may leak.\n" !leaking
+     | Some _ when !dropped <> [] ->
+         if not (Lazy.force proof).everything then print_endline "No leaks were found."
      | Some _ ->
          Printf.printf "No leaks: when %s returns, everything that a trusted function returned as \
                         new has been released%s.\n" (name entry) given;
@@ -465,11 +471,16 @@ let () =
            (if keepers = [] then "" else "; " ^ list keepers ^ " may keep it"));
     (* Following memory instead of signatures. This is about [malloc] only, so what other
        functions without a body return as new still depends on the signatures. *)
-    let freed = main <> None && all_freed p in
-    let assuming = !leaking = 0 && (not freed || other_sources sp p) in
+    let freed = main <> None && (Lazy.force proof).main_frees in
+    let assuming = !leaking = 0 && (not freed || other_sources sp p)
+                   && not (!dropped <> [] && (Lazy.force proof).everything) in
+    if !dropped <> [] && not freed then
+      Printf.printf "Proved without trusting any signature, for each call of these functions: when it returns, free has taken back \
+                     everything that malloc returned during the call: %s.\n" (list (List.sort_uniq compare !dropped));
     if freed then
-      Printf.printf "Proved without trusting any signature: when %s returns, free has taken back \
-                     everything that malloc returned.\n" (name entry)
+      Printf.printf "%sProved without trusting any signature: when %s returns, free has taken back \
+                     everything that malloc returned.\n"
+        (if !dropped <> [] && !leaking = 0 then "No leaks. " else "") (name entry)
     else if main <> None && !leaking = 0 then
       print_endline "This relies on the signatures. It could not be proved from what happens in memory.";
     if promising <> [] && assuming then

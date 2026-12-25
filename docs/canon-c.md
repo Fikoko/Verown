@@ -48,8 +48,8 @@ tool reports it. It also reports the leak when `fclose` is removed.
   [`str.sig`](../tests/canon-c/str.sig). They are trusted, and the tool says which parts it could not prove.
 - When a second `cstr_free`, a use after `cstr_free` or a second `option_charp_unwrap` is added to
   `alloc_copy_valid`, the tool reports it. It also reports the leak when `cstr_free` is removed.
-- It also reports three leaks that are not there. In these tests the function returns no string, and
-  the tool does not understand `option_charp_is_none`.
+- It also reports two leaks that are not there. In these tests the function returns no string, because an index is
+  out of range or an element is null. When a test passes `NULL` as the only text, the tool [does see](command-line.md#wrong-reports) that nothing is allocated.
 
 **`vec`, `dynvec` and `dynstring`** are containers that own memory through a field:
 
@@ -103,8 +103,9 @@ tool reports it. It also reports the leak when `fclose` is removed.
 - Mistakes were added to `test_push_basic` of `dynvec_test.c`, without `test_extend_from_self`: a pointer to an
   element that is used after a push or after the vector is freed, freeing a copy, pushing to a copy, and leaving out the
   free. The tool reports each. In `vec_test.c`, it reports a use after free, freeing a copy, and a leak.
-- It reports leaks in 12 more test functions. Some never free a container because they know that it is empty. Others
-  return early, without freeing it, when a check of the test fails.
+- It reports leaks in 6 more test functions. Some never free a container because they know that it is empty, in a way
+  that the tool does not follow. Others return early, without freeing it, when a check of the test fails. Where a container is empty from the start,
+  as after `dynvec_int_init()` or `vec_int_alloc(0)`, the tool proves that nothing leaks, and [reports nothing](command-line.md#wrong-reports).
 
 **`smallvec`** keeps its first elements in the structure itself, and moves them to the heap or to an arena when there are more. So
 `smallvec_int_data(&v)` may return a pointer into `v`. [How that works](command-line.md#elements-inside-the-structure).
@@ -114,7 +115,7 @@ tool reports it. It also reports the leak when `fclose` is removed.
   original. That works as long as the elements are in the structure. If they were on the heap, both copies would own the same memory. The tool does not know
   which it is, and rejects the function, so also the program. Without this function, the program is accepted.
 - When a pointer to the elements is used after a `push` or a `free`, a copy is freed as well, or the elements are given to `free`, the tool reports it.
-- It reports leaks in 10 of the functions, where the vector is not freed at the end. No memory is lost there, because the elements are still in
+- It reports leaks in 8 of the functions, where the vector is not freed at the end. No memory is lost there, because the elements are still in
   the structure.
 - To keep no copies of pointers and release only what their signatures say is proved for 19 of the 21 functions for `int`, and 15 for the other type. Among the
   others is `smallvec_int_spill`, which moves the elements, so it is assumed for that one. `push`, `insert` and `extend` call it. That these
