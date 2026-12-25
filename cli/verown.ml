@@ -460,7 +460,12 @@ let () =
      | Some _ ->
          Printf.printf "No leaks: when %s returns, everything that a trusted function returned as \
                         new has been released%s.\n" (name entry) given;
-         if on_containers <> [] then
+         (* The proof for these functions says nothing about what claims owe to a test of a structure's pointer. *)
+         let plain = List.for_all (fun (_, l) -> is_fine l) (leaks_of_claims None sp cl p) in
+         if on_containers <> [] && not plain then
+           Printf.printf "Not proved: that this also holds inside these functions, whenever one of them returns: %s.\n"
+             (list (List.map (fun (i, _) -> name i) on_containers));
+         if on_containers <> [] && plain then
            Printf.printf "The same holds inside these functions, whenever one of them returns%s: %s.\n"
              (if List.exists (fun (i, _) -> match PTree.get i sp with
                   | Some { sig_result = ROwned; sig_out = None; _ } -> true | _ -> false) on_containers

@@ -115,7 +115,8 @@ let guess_with ~addresses ~containers sp cl p defs ~only_called roots =
     | None ->
     let sp = !sp in
     let judge sg = judge_claim sp (PTree.set id sg !known) p (id, sg) in
-    let leaks sg = match leaks_of_claim sp (PTree.set id sg !known) p (id, sg) with
+    let insight = Some (insight_of sp p) in
+    let leaks sg = match leaks_of_claim insight sp (PTree.set id sg !known) p (id, sg) with
       | Fine -> false | _ -> true in
     (* The first that is right and leaks nothing, or else the first that is right. *)
     let rec first n l leaky = match l with

@@ -148,6 +148,7 @@ This is expected to take years, not months.
 | [`Known.v`](theories/Known.v), [`Inside.v`](theories/Inside.v) | A second check of these bodies, that follows the order of statements, and the proof that those it accepts access a resource only if it is given to them to use, and not after releasing it |
 | [`Promises.v`](theories/Promises.v) | A third check of these bodies, for what they must do, and the proof that those it accepts release, return or store the pointer they take, as promised |
 | [`Reach.v`](theories/Reach.v) | Proof that a call does not change a variable whose address it was not given |
+| [`Untouched.v`](theories/Untouched.v) | Proof that a structure still starts with the pointer that a function left there, and that some functions leave it empty. The leak check uses this |
 | [`Exact.v`](theories/Exact.v) | Runs a function with the numbers in it, and the proof that if this run never calls `malloc`, no run does |
 | [`Freed.v`](theories/Freed.v) | A check that follows memory instead of signatures, and the proof that when an accepted program returns, or a call of an accepted function, `free` has taken back everything that `malloc` returned |
 | [`Updates.v`](theories/Updates.v), [`Renewals.v`](theories/Renewals.v) | A check of the functions that replace the memory of a structure, and the proof that those it accepts release the old memory or leave it in the structure |

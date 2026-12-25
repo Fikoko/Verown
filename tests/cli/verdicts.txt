@@ -1301,7 +1301,9 @@ Could not be proved to release, return or store the resource as their signatures
           pool_give, to release argument 1
 Not examined: 23 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
-No leaks. Proved without trusting any signature: when ok_empty returns, free has taken back everything that malloc returned.
+No leaks: when ok_empty returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_empty returns, free has taken back everything that malloc returned.
+For this, structures given to these are assumed to still hold the pointer that was stored there: vec_free.
 exit 0
 
 $ verown --guess --entry ok_none tests/cli/cleared.v signatures/libc.sig tests/cli/cleared.sig
@@ -1950,7 +1952,7 @@ Could not be proved to release, return or store the resource as their signatures
 Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
-Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_empty, ok_null.
+Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_null.
 exit 0
 
 $ verown --guess --entry leak_mentioned tests/cli/cleared.v signatures/libc.sig tests/cli/cleared.sig
@@ -2065,9 +2067,6 @@ leak      leak_twice
 leak      leak_unknown
           the resource from `vec_make(&v, n)` may never be released
           at: return v.len == 0;
-leak      ok_empty
-          the resource from `vec_empty(&_res)` may never be released
-          at: return v.len == 0;
 leak      ok_no_option
           the resource from `make_option(&_res, 0, 3)` may never be released
           at: return !o.some;
@@ -2107,7 +2106,7 @@ Could not be proved to release, return or store the resource as their signatures
           pool_give, to release argument 1
 Not examined: 2 functions without a signature (--verbose lists them).
 The functions fit their claims. This says nothing about a program that uses them.
-Leaks: 18 of the functions above may leak.
+Leaks: 17 of the functions above may leak.
 exit 0
 
 $ verown --guess --no-leaks --entry ok_all tests/cli/cleared.v signatures/libc.sig tests/cli/cleared.sig
@@ -2171,7 +2170,7 @@ Could not be proved to release, return or store the resource as their signatures
 Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
-Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_empty, ok_null.
+Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_null.
 Rejected, because of --no-leaks.
 exit 1
 
@@ -2734,6 +2733,406 @@ Could not be proved to release, return or store the resource as their signatures
 Not examined: 15 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks. Proved without trusting any signature: when main returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --entry ok_empty tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
+ok        ok_empty (entry point)
+
+Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: named_make, vec_first, vec_init, vec_push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          named_free, to release argument 1
+Not examined: 18 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_empty returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_empty returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --entry ok_test tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
+ok        ok_test (entry point)
+
+Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: named_make, vec_first, vec_init, vec_push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          named_free, to release argument 1
+Not examined: 18 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_test returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_test returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --entry ok_test_not tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
+ok        ok_test_not (entry point)
+
+Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: named_make, vec_first, vec_init, vec_push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          named_free, to release argument 1
+Not examined: 18 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_test_not returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_test_not returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --entry ok_test_then tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
+ok        ok_test_then (entry point)
+
+Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: named_make, vec_first, vec_init, vec_push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          named_free, to release argument 1
+Not examined: 18 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_test_then returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_test_then returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --entry ok_other_fields tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
+ok        ok_other_fields (entry point)
+
+Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: named_make, vec_first, vec_init, vec_push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          named_free, to release argument 1
+Not examined: 18 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks. Proved without trusting any signature: when ok_other_fields returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --entry leak_test_wrong tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
+ok        leak_test_wrong (entry point)
+leak      leak_test_wrong (entry point)
+          the resource from `vec_first(&_res, 1)` may never be released
+          at: return 1;
+
+Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: named_make, vec_first, vec_init, vec_push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          named_free, to release argument 1
+Not examined: 18 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --entry leak_test_length tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
+ok        leak_test_length (entry point)
+leak      leak_test_length (entry point)
+          the resource from `vec_first(&_res, 1)` may never be released
+          at: return 1;
+
+Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: named_make, vec_first, vec_init, vec_push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          named_free, to release argument 1
+Not examined: 18 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --entry leak_test_other tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
+ok        leak_test_other (entry point)
+leak      leak_test_other (entry point)
+          the resource from `vec_first(&_res__1, 1)` may never be released
+          at: return 1;
+
+Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: named_make, vec_first, vec_init, vec_push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          named_free, to release argument 1
+Not examined: 18 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --entry leak_test_name tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
+ok        leak_test_name (entry point)
+leak      leak_test_name (entry point)
+          the resource from `named_make(&_res)` may never be released
+          at: return 1;
+
+Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: named_make, vec_first, vec_init, vec_push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          named_free, to release argument 1
+Not examined: 18 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --entry leak_cleared tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
+ok        leak_cleared (entry point)
+leak      leak_cleared (entry point)
+          the resource from `vec_first(&_res, 1)` may never be released
+          at: return 1;
+
+Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: named_make, vec_first, vec_init, vec_push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          named_free, to release argument 1
+Not examined: 18 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --entry leak_overwritten tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
+ok        leak_overwritten (entry point)
+leak      leak_overwritten (entry point)
+          the resource from `vec_first(&_res__1, 1)` may never be released
+          at: return 1;
+
+Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: named_make, vec_first, vec_init, vec_push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          named_free, to release argument 1
+Not examined: 18 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --entry leak_forgotten tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
+ok        leak_forgotten (entry point)
+leak      leak_forgotten (entry point)
+          the resource from `vec_first(&_res, 1)` may never be released
+          at: return 1;
+
+Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: named_make, vec_first, vec_init, vec_push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          named_free, to release argument 1
+Not examined: 18 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --entry leak_through_pointer tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
+ok        leak_through_pointer (entry point)
+leak      leak_through_pointer (entry point)
+          the resource from `vec_first(&_res, 1)` may never be released
+          at: return 1;
+
+Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: named_make, vec_first, vec_init, vec_push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          named_free, to release argument 1
+Not examined: 18 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --entry leak_pushed tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
+ok        leak_pushed (entry point)
+leak      leak_pushed (entry point)
+          the resource from `vec_push(&v, 1)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: named_make, vec_first, vec_init, vec_push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          named_free, to release argument 1
+Not examined: 18 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+Proved without trusting any signature: when leak_pushed returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --entry leak_again tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
+ok        leak_again (entry point)
+leak      leak_again (entry point)
+          the resource from `vec_first(&_res, 2)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: named_make, vec_first, vec_init, vec_push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          named_free, to release argument 1
+Not examined: 18 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --entry leak_early tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
+ok        leak_early (entry point)
+leak      leak_early (entry point)
+          the resource from `vec_first(&_res, 1)` may never be released
+          at: return 1;
+
+Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: named_make, vec_first, vec_init, vec_push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          named_free, to release argument 1
+Not examined: 18 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --entry both tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig tests/cli/starting-claims.sig
+ok        tested
+ok        fill
+ok        both (entry point)
+
+Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: named_make, vec_first, vec_init, vec_push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          named_free, to release argument 1
+Not examined: 16 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when both returns, everything that a trusted function returned as new has been released.
+Not proved: that this also holds inside these functions, whenever one of them returns: fill.
+This relies on the signatures. It could not be proved from what happens in memory.
+For this, structures given to these are assumed to still hold the pointer that was stored there: vec_free.
 exit 0
 
 $ verown --guess --verbose --entry ok_walk tests/cli/reads.v signatures/libc.sig signatures/string.sig signatures/stdio.sig

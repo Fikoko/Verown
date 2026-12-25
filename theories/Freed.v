@@ -909,8 +909,10 @@ Proof.
       destruct (one_var _ _ _ _ _ _ SA X P) as (W1 & E1 & T1).
       destruct (eval_hot _ _ _ _ _ _ _ _ W1 T1 E1) as [_ HL].
       destruct (HL _ _ _ _ EL) as [A _]. destruct (A _ _ eq_refl) as (_ & _ & H).
-      erewrite assign_other; eauto. intros <-.
-      unfold mentions in NM. rewrite H in NM; [discriminate | ]. destruct (eq_block bx bx); auto. }
+      eapply same_load with (B := fun b1 => proj_sumbool (eq_block b1 bx)); [ | | exact L].
+      1: { eapply assign_other; [exact AS | ]. apply not_true_iff_false. intros Z.
+        unfold mentions in NM. rewrite (H Z) in NM. discriminate. }
+      destruct (eq_block bx bx); auto. }
   destruct R as [R1 R2 R3 R4 R5]. constructor; auto. unfold assign. simpl cells.
   intros c I. apply in_app_iff in I. destruct I as [I | I]; [eapply aside_ok; eauto | apply R2; exact I].
 Qed.
@@ -969,7 +971,7 @@ Proof.
       by (apply existsb_exists; exists a1; split; [eapply nth_error_In; eauto | exact H]).
     rewrite Y in NM. discriminate.
   + left; auto.
-  + eapply SM; eauto. destruct (eq_block bx bx); auto. eapply (Promises.t_vars _ _ _ _ _ _ _ _ T); eauto.
+  + eapply same_load with (B := fun b1 => proj_sumbool (eq_block b1 bx)); [apply SM; reflexivity | | exact L]. destruct (eq_block bx bx); auto.
 Qed.
 
 (** The temporaries when the call returns. *)

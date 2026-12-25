@@ -103,9 +103,14 @@ tool reports it. It also reports the leak when `fclose` is removed.
 - Mistakes were added to `test_push_basic` of `dynvec_test.c`, without `test_extend_from_self`: a pointer to an
   element that is used after a push or after the vector is freed, freeing a copy, pushing to a copy, and leaving out the
   free. The tool reports each. In `vec_test.c`, it reports a use after free, freeing a copy, and a leak.
-- It reports leaks in 6 more test functions. Some never free a container because they know that it is empty, in a way
-  that the tool does not follow. Others return early, without freeing it, when a check of the test fails. Where a container is empty from the start,
-  as after `dynvec_int_init()` or `vec_int_alloc(0)`, the tool proves that nothing leaks, and [reports nothing](command-line.md#wrong-reports).
+- For `dynstring_test.c`, it reports leaks in 3 of the 18 functions. One is real, but only happens when there is no memory left: when an append fails in
+  `test_append_char_grows`, a check of the test returns without freeing the string. The other two are not there. `test_append_from_self` returns
+  early if the length is not 7, which only happens if nothing was allocated. In `test_shrink_to_fit`, the last call frees the memory because the length is 0.
+  The tool does not know these numbers. `test_shrink_to_fit` of `dynvec_test.c` is the same.
+- `test_append` returns early if `s.data` is `NULL`, and `test_clear` never frees the string that `dynstring_init` returned. The tool
+  [knows that nothing leaks there](command-line.md#wrong-reports). It still reports `test_append` if the free is removed, the test is turned round
+  or tests the length instead, and `test_clear` if something is appended to the second string, or if the first is overwritten instead of freed.
+  Where a container is empty from the start, as after `dynvec_int_init()` or `vec_int_alloc(0)`, it reports nothing either.
 
 **`smallvec`** keeps its first elements in the structure itself, and moves them to the heap or to an arena when there are more. So
 `smallvec_int_data(&v)` may return a pointer into `v`. [How that works](command-line.md#elements-inside-the-structure).

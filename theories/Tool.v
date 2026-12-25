@@ -7,7 +7,7 @@
 From compcert Require Import Coqlib Maps Errors AST Values Globalenvs Smallstep Ctypes Cop Clight.
 From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Contract Checker Frames Escape Bodies Filling Inside Trust Leaks.
-From Verown Require Promises Exact Freed Renewals Plain Jumps Copies Once.
+From Verown Require Promises Untouched Exact Freed Renewals Plain Jumps Copies Once.
 
 Inductive verdict : Type :=
   | Good
@@ -407,15 +407,15 @@ Qed.
 
   These do not count for [accepted]: a program that leaks respects the discipline. *)
 
-Definition leaks_of_claim (sp cl: spec) (p: program) (x: ident * fsig) : finding :=
+Definition leaks_of_claim (w: option insight) (sp cl: spec) (p: program) (x: ident * fsig) : finding :=
   match (prog_defmap p)!(fst x) with
-  | Some (Gfun (Internal f)) => walk_claim sp cl (pointed cl p) f (snd x)
+  | Some (Gfun (Internal f)) => walk_claim w sp cl (pointed cl p) f (snd x)
   | _ => Leaky (mk_leak NotFollowed None None)
   end.
 
-Definition leaks_of_entry (sp cl: spec) (p: program) : finding :=
+Definition leaks_of_entry (w: option insight) (sp cl: spec) (p: program) : finding :=
   match (prog_defmap p)!(prog_main p) with
-  | Some (Gfun (Internal f)) => walk_main sp cl (pointed cl p) f
+  | Some (Gfun (Internal f)) => walk_main w sp cl (pointed cl p) f
   | _ => Leaky (mk_leak NotFollowed None None)
   end.
 
@@ -432,9 +432,12 @@ Record leak_report : Type := mk_leak_report {
   in_entry : finding
 }.
 
+Definition leaks_of_claims (w: option insight) (sp cl: spec) (p: program) : list (ident * finding) :=
+  map (fun x => (fst x, leaks_of_claim w sp cl p x)) (PTree.elements cl).
+
 Definition find_leaks (sp cl: spec) (p: program) : leak_report :=
-  mk_leak_report (map (fun x => (fst x, leaks_of_claim sp cl p x)) (PTree.elements cl))
-                 (leaks_of_entry sp cl p).
+  let w := Some (Untouched.insight_of sp p) in
+  mk_leak_report (leaks_of_claims w sp cl p) (leaks_of_entry w sp cl p).
 
 Definition leak_free (r: leak_report) : bool :=
   forallb (fun x => is_fine (snd x)) (in_claims r) && is_fine (in_entry r).
@@ -477,15 +480,15 @@ Definition other_sources (sp: spec) (p: program) : bool :=
                     | _, _ => false
                     end) (PTree.elements sp).
 
-Lemma report_claims_fine: forall sp cl p,
+Lemma report_claims_fine: forall w sp cl p,
   accepted (report sp cl p) = true ->
-  forallb (fun x => is_fine (snd x)) (in_claims (find_leaks sp cl p)) = true -> claims_fine sp cl p = true.
+  forallb (fun x => is_fine (snd x)) (leaks_of_claims w sp cl p) = true -> claims_fine w sp cl p = true.
 Proof.
-  intros sp cl p A F1. apply report_checks in A. unfold check, check_claims in A.
+  intros w sp cl p A F1. apply report_checks in A. unfold check, check_claims in A.
   apply andb_true_iff in A. destruct A as [A _]. apply andb_true_iff in A. destruct A as [_ A].
-  rewrite forallb_forall in A. simpl in F1. rewrite forallb_forall in F1.
+  rewrite forallb_forall in A. rewrite forallb_forall in F1.
   apply forallb_forall. intros x IN. specialize (A x IN).
-  specialize (F1 _ (in_map (fun x => (fst x, leaks_of_claim sp cl p x)) _ _ IN)). simpl in F1.
+  specialize (F1 _ (in_map (fun x => (fst x, leaks_of_claim w sp cl p x)) _ _ IN)). simpl in F1.
   unfold leaks_of_claim in F1. destruct x as [id sg]; simpl in *. revert A F1.
   destruct ((prog_defmap p)!id) as [[[f | ] | ] | ]; try discriminate. intros A F1.
   rewrite F1. unfold check_claim in A. rewrite !andb_true_iff in A. simpl. tauto.
@@ -493,11 +496,11 @@ Qed.
 
 Lemma report_leak_free: forall sp cl p,
   accepted (report sp cl p) = true -> leak_free (find_leaks sp cl p) = true ->
-  no_leaks sp cl p = true.
+  no_leaks (Some (Untouched.insight_of sp p)) sp cl p = true.
 Proof.
   intros sp cl p A F. unfold leak_free in F. apply andb_true_iff in F. destruct F as [F1 F2].
   unfold no_leaks. apply andb_true_iff; split; [apply report_claims_fine; auto | ].
-  simpl in F2. unfold leaks_of_entry in F2. revert F2. destruct ((prog_defmap p)!(prog_main p)) as [[[f | ] | ] | ];
+  unfold find_leaks in F2. cbn [in_entry] in F2. unfold leaks_of_entry in F2. revert F2. destruct ((prog_defmap p)!(prog_main p)) as [[[f | ] | ] | ];
   auto; discriminate.
 Qed.
 
@@ -507,13 +510,18 @@ Qed.
 
 Theorem report_no_leaks: forall sp cl p,
   accepted (report sp cl p) = true -> leak_free (find_leaks sp cl p) = true ->
+  (forall id fd sg, In (id, sg) (assumptions sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
+     honest_function (globalenv p) fd sg) ->
+  (forall id fd x, In id (fill_assumptions sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
+     trust_table sp cl p id = Some x -> filling_function (globalenv p) fd x) ->
   gives_back (followed_in sp cl p) sp p ->
   forall s0 t v m, initial_state p s0 -> star loose_step (globalenv p) s0 t (Returnstate v Kstop m) ->
   exists g L B G, observed_giving (followed_in sp cl p) sp p (Returnstate v Kstop m, g, L) B G
     /\ (forall b r, B b = Some r -> released L r \/ G r)
     /\ (keepers sp = nil -> forall b r, B b = Some r -> released L r).
 Proof.
-  intros. eapply runs_without_leaks; eauto using report_checks, report_leak_free.
+  intros * A F HF FF GB * I ST. eapply runs_without_leaks; eauto using report_checks, report_leak_free.
+  intros i E. inv E. eapply Untouched.insight_right; eauto using report_checks, followed_packs, trust_sound.
 Qed.
 
 (** The same for each call of a function that gets a container: when it returns, whatever its arguments and the memory
@@ -522,7 +530,7 @@ Qed.
 
 Theorem container_no_leaks: forall sp cl p l,
   accepted (report sp cl p) = true -> all_proved (judge_containers sp cl p l) = true ->
-  forallb (fun x => is_fine (snd x)) (in_claims (find_leaks sp cl p)) = true ->
+  forallb (fun x => is_fine (snd x)) (leaks_of_claims None sp cl p) = true ->
   forall id, In id l -> leaks_of_container sp cl p id = Fine ->
   exists sg f, sp!id = Some sg /\ (prog_defmap p)!id = Some (Gfun (Internal f))
   /\ ((forall k, is_call_cont k -> gives_back_in (own_sees (followed_in sp cl p) sp p f k)) ->
@@ -536,7 +544,7 @@ Proof.
   intros sp cl p l A G F id I LK.
   assert (CC: check_claims max_iterations sp cl p = true).
   { apply report_checks in A. unfold check in A. apply andb_true_iff in A. tauto. }
-  pose proof (report_claims_fine _ _ _ A F) as CF.
+  pose proof (report_claims_fine _ _ _ _ A F) as CF.
   unfold leaks_of_container in LK. destruct (sp!id) as [sg | ] eqn:SP; [ | discriminate].
   destruct ((prog_defmap p)!id) as [[[f | ] | ] | ] eqn:D; try discriminate.
   exists sg, f. split; auto. split; auto. intros GB. eapply call_without_leaks; eauto.

@@ -75,7 +75,7 @@ Definition releases_everything (p: program) : Prop :=
     /\ forall b r, B b = Some r -> released L r.
 
 Definition no_leaks_with (cl: list (ident * fsig)) (main: ident) : bool :=
-  no_leaks trusted (PTree_Properties.of_list cl) (starting_at main prog).
+  no_leaks None trusted (PTree_Properties.of_list cl) (starting_at main prog).
 
 Lemma none_kept: keepers trusted = nil.
 Proof. vm_compute. reflexivity. Qed.
@@ -85,7 +85,7 @@ Lemma no_leaks_releases: forall cl main,
   gives_back returned_only trusted (starting_at main prog) -> releases_everything (starting_at main prog).
 Proof.
   intros cl main C GB s0 t v m I ST. apply andb_true_iff in C. destruct C as [C N].
-  destruct (runs_without_leaks _ _ _ _ C N GB _ _ _ _ I ST) as (g & L & B & G & O & _ & R).
+  destruct (runs_without_leaks _ _ _ _ _ C N GB ltac:(discriminate) _ _ _ _ I ST) as (g & L & B & G & O & _ & R).
   exists g, L, B. split; [eapply giving_observed; eauto | exact (R none_kept)].
 Qed.
 

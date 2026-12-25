@@ -561,6 +561,13 @@ a primitive whose signature does not say that it comes back. It assumes `gives_b
 that promises to return a resource returns its pointer. `runs_without_leaks` says the same of
 the program's own executions, without the monitor.
 
+A structure may own nothing after a primitive filled it, because the pointer that it starts with is null. The check knows this from a test of that
+pointer. For the proof, each open resource has a list of variables that still start with the pointer to it. In memory, this says that some byte of the first eight
+in the variable belongs to a pointer to the resource's block. So if the test finds null, the resource cannot be open. A variable leaves the list when something may change
+those bytes. The theorems take an `insight`, a record of facts about the program, and [`Untouched.v`](../theories/Untouched.v) proves
+them (`insight_right`): what an assignment and a call leave as it is, that a filled variable starts with the new pointer, and that some functions leave the variable empty.
+Like `Escape.v`, it assumes `honest` primitives.
+
 For the monitor, a call of a [function that gets a container](#functions-that-get-a-container) is one step of a primitive, so `nothing_leaks` does not see what the function
 gets inside. The check goes through its body all the same, and owes nothing for the parameters. `own_nothing_leaks` proves this check for runs that
 start at any call of the function, as `check_own_sound` does for violations. The invariant is the same: the proof now has a parameter for where a run begins, and whether what is there may be returned.

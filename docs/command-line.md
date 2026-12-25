@@ -520,6 +520,8 @@ nothing, so `if (p == NULL) return 1;` is not a leak. In detail:
   prove that they do release what they get.
 - Trusted functions that promise `-> move p` are assumed to return that pointer, not `NULL`, if the
   tool could not prove it. It lists them.
+- Trusted functions are assumed to keep no copies of pointers and to leave new memory only where their signatures say, where the tool
+  could not prove it. It lists these, too. The test of a pointer in a structure needs this: see [below](#wrong-reports).
 - Some get a structure with the pointer inside, like Canon-C's wrappers. That the structure still
   holds the pointer that was stored in it is assumed. The tool lists these, too.
 - These assumptions are not needed [if the next proof works](#leaks-without-trusting-signatures).
@@ -563,7 +565,22 @@ this check. `--no-leaks` does not look at this line. It counts the reports that 
 Some reports are wrong. The tool knows that a pointer is null only where a condition tests its local
 variable directly: `p`, `!p`, `p == NULL` or `p != NULL`, alone or first in a chain of `&&` or `||`.
 It would report a leak that is not there for `if (n > 0 && p == NULL) return 1;`, for a test whose result is
-kept in a variable, for a pointer whose address is taken, and for a function that returns an empty structure.
+kept in a variable, and for a pointer whose address is taken.
+
+It also knows two things about structures that start with the pointer they own, like `struct { char *data; size_t len, cap; }`,
+if their other fields are numbers:
+
+- After `if (s.data == NULL) return 1;`, nothing is owned on the way out. This holds from the call that filled `s` until something may have changed
+  that pointer: an assignment to it or to all of `s`, or a call that gets the address of `s`, also from a function that only borrows it.
+- A trusted function that always returns such a structure empty, like `vec v; v.data = NULL; v.len = 0; v.cap = 0; return v;`, returns nothing to
+  release. Its body may only assign constants to the fields, copy the structure and call empty functions.
+
+[`Untouched.v`](../theories/Untouched.v) proves both. It uses what the tool lists as assumed about the trusted functions: that they keep no copies, and leave new
+memory only where their signatures say. A test of the length instead, as in `if (s.len == 0) return 1;`, says nothing to the tool. Examples are in
+[`starting.c`](../tests/cli/starting.c).
+
+Inside functions that get a container, neither is used. If the program is only free of leaks because of them, the tool says that this is not proved for the
+inside of those functions.
 
 So before it prints a report, it asks the [check that follows memory](#leaks-without-trusting-signatures). That check knows,
 for example, that `make(0)` allocates nothing if `make` starts with `if (n == 0) return NULL;`. If it proves that a call of

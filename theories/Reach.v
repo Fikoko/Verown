@@ -12,25 +12,12 @@ From Stdlib Require Import Program.Equality.
 From compcert Require Import Coqlib Maps Errors AST Integers Values Memory Memdata Globalenvs Events.
 From compcert Require Import Smallstep Ctypes Cop Clight.
 From Verown Require Import Loose.
+From Verown Require Import Leaks.
 From Verown Require Import Ownership ClightMonitor Checker Provenance Frames Runs Bodies Inside Promises.
 
 (** ** The check *)
 
-(** Can the value of [a], or its address if [lv], be the address of a variable in [V], or what a
-  temporary in [X] holds? What is loaded from memory never is. *)
-
-Fixpoint hot (X V: ident -> bool) (lv: bool) (a: expr) : bool :=
-  match a with
-  | Etempvar x _ => X x
-  | Evar x ty => (lv || negb (loads ty)) && V x
-  | Ederef a1 ty | Efield a1 _ ty => (lv || negb (loads ty)) && hot X V false a1
-  | Eaddrof a1 _ => hot X V true a1
-  | Ecast a1 _ => hot X V false a1
-  | Ebinop _ a1 a2 _ => hot X V false a1 || hot X V false a2
-  | _ => false
-  end.
-
-Definition nobody : ident -> bool := fun _ => false.
+(** It uses [hot] of [Leaks]. *)
 
 Section MIND.
 
@@ -227,12 +214,20 @@ Qed.
 
 (** The contents of [B]. *)
 
-Definition same (B: block -> bool) (m m': mem) : Prop :=
-  forall b c o v, B b = true -> Mem.valid_block m b -> Mem.load c m b o = Some v -> Mem.load c m' b o = Some v.
+Definition same (B: block -> bool) (m m': mem) : Prop := Mem.unchanged_on (fun b _ => B b = true) m m'.
 
-Lemma same_trans: forall B a b c, same B a b -> (forall x, Mem.valid_block a x -> Mem.valid_block b x) ->
-  same B b c -> same B a c.
-Proof. intros B a b c X V Y x ch o v H H0 H1. eapply Y; eauto. Qed.
+Lemma same_load: forall B m m', same B m m' ->
+  forall b c o v, B b = true -> Mem.load c m b o = Some v -> Mem.load c m' b o = Some v.
+Proof. intros * S b c o v BB L. eapply Mem.load_unchanged_on; eauto. Qed.
+
+Lemma same_ptr: forall B m m' b b' x, same B m m' -> B b = true -> ptr_at m b b' x -> ptr_at m' b b' x.
+Proof.
+  intros * S BB (o & q & n & P & G). exists o, q, n.
+  split; [eapply Mem.perm_unchanged_on; eauto | ]. rewrite <- G. eapply Mem.unchanged_on_contents; eauto.
+Qed.
+
+Lemma same_trans: forall B a b c, same B a b -> same B b c -> same B a c.
+Proof. intros. eapply Mem.unchanged_on_trans; eauto. Qed.
 
 (** ** Assignments, allocation, release *)
 
@@ -251,13 +246,13 @@ Proof.
 Qed.
 
 Lemma assign_other: forall ce ty m b1 o1 bf v m', assign_loc ce ty m b1 o1 bf v m' ->
-  forall b c o, b <> b1 -> Mem.load c m' b o = Mem.load c m b o.
+  forall B, B b1 = false -> same B m m'.
 Proof.
-  intros * A b c o N. inv A.
-- apply storev_store in H0. eapply Mem.load_store_other; eauto.
-- eapply Mem.load_storebytes_other; eauto.
+  intros * A B N. inv A.
+- apply storev_store in H0. eapply Mem.store_unchanged_on; eauto; intros; congruence.
+- eapply Mem.storebytes_unchanged_on; eauto; intros; congruence.
 - match goal with X: store_bitfield _ _ _ _ _ _ _ _ _ _ |- _ => inv X end.
-  match goal with X: Mem.storev _ _ _ _ = _ |- _ => apply storev_store in X; eapply Mem.load_store_other; eauto end.
+  match goal with X: Mem.storev _ _ _ _ = _ |- _ => apply storev_store in X; eapply Mem.store_unchanged_on; eauto; intros; congruence end.
 Qed.
 
 Lemma alloc_vars: forall ge e m vars e' m', alloc_variables ge e m vars e' m' ->
@@ -265,9 +260,10 @@ Lemma alloc_vars: forall ge e m vars e' m', alloc_variables ge e m vars e' m' ->
   /\ (forall b' b, ptr_in m' b' b -> ptr_in m b' b)
   /\ (forall x b ty, e'!x = Some (b, ty) -> e!x = Some (b, ty)
         \/ (~ Mem.valid_block m b /\ Mem.valid_block m' b))
-  /\ (forall b c o v, Mem.valid_block m b -> Mem.load c m b o = Some v -> Mem.load c m' b o = Some v).
+  /\ (forall B, same B m m').
 Proof.
-  induction 1 as [ | e m id ty vars m1 b1 m2 e2 A R (IH1 & IH2 & IH3 & IH4)]; auto.
+  induction 1 as [ | e m id ty vars m1 b1 m2 e2 A R (IH1 & IH2 & IH3 & IH4)].
+  { split; [auto | split; [auto | split; [auto | intros; apply Mem.unchanged_on_refl]]]. }
   assert (V1: forall b, Mem.valid_block m b -> Mem.valid_block m1 b)
     by (intros; eapply Mem.valid_block_alloc; eauto).
   split; [auto | split; [ | split]].
@@ -275,21 +271,21 @@ Proof.
 - intros x b t X. destruct (IH3 _ _ _ X) as [Y | [Y1 Y2]]; [ | right; split; auto].
   rewrite PTree.gsspec in Y. destruct (peq x id); auto. inv Y. right. split.
   eapply Mem.fresh_block_alloc; eauto. apply IH1. eapply Mem.valid_new_block; eauto.
-- intros b c o v V L. apply IH4; auto. erewrite Mem.load_alloc_unchanged; eauto.
+- intros B. eapply same_trans; [eapply Mem.alloc_unchanged_on; eauto | auto].
 Qed.
 
 Lemma free_vars: forall l m m', Mem.free_list m l = Some m' ->
   (forall b, Mem.valid_block m b -> Mem.valid_block m' b)
   /\ (forall b' b, ptr_in m' b' b -> ptr_in m b' b)
-  /\ (forall b c o v, (forall lo hi, ~ In (b, lo, hi) l) -> Mem.load c m b o = Some v -> Mem.load c m' b o = Some v).
+  /\ (forall B, (forall b lo hi, In (b, lo, hi) l -> B b = false) -> same B m m').
 Proof.
-  induction l as [ | [[b1 lo] hi] l]; simpl; intros m m' F. inv F; auto.
+  induction l as [ | [[b1 lo] hi] l]; simpl; intros m m' F. { inv F. split; [auto | split; [auto | intros; apply Mem.unchanged_on_refl]]. }
   destruct (Mem.free m b1 lo hi) as [m1 | ] eqn:FR; [ | discriminate].
   destruct (IHl _ _ F) as (IH1 & IH2 & IH3). split; [ | split].
 - intros. apply IH1. eapply Mem.valid_block_free_1; eauto.
 - intros. eapply free_ptr; eauto.
-- intros b c o v N L. apply IH3; [intros lo1 hi1 I; eapply N; eauto | ].
-  erewrite Mem.load_free; eauto. left. intros ->. eapply N; left; reflexivity.
+- intros B N. eapply same_trans; [ | apply IH3; eauto].
+  eapply Mem.free_unchanged_on; eauto. intros i _ BB. rewrite (N b1 lo hi) in BB by auto. discriminate.
 Qed.
 
 (** ** Functions without a body *)
@@ -414,7 +410,7 @@ Proof.
     eapply still_not_junk; eauto.
 - intros b o ->. inv VI.
   match goal with Z: f' _ = Some _ |- _ => destruct (SEEN _ _ _ Z) as (? & ? & ?) end. split; auto. split; auto. congruence.
-- intros b c o w Z _ L. eapply Mem.load_unchanged_on; eauto. intros i _.
+- eapply Mem.unchanged_on_implies; [exact U1 | ]. intros b o Z _.
   unfold loc_unmapped, visible. rewrite Z. simpl. destruct (plt _ _); auto.
 Qed.
 
@@ -618,7 +614,7 @@ Proof.
   intros J s t s' F NR ST.
   assert (STAY: forall s1, mem_of s1 = mem_of s -> fine J s1 ->
     exists J', grows J (mem_of s) J' (mem_of s1) /\ fine J' s1 /\ (lent = false -> same B (mem_of s) (mem_of s1))).
-  { intros s1 E F1. rewrite E. exists J. split; [apply grows_refl | split; [auto | ]]. intros _ b c o v _ _ L; exact L. }
+  { intros s1 E F1. rewrite E. exists J. split; [apply grows_refl | split; [auto | ]]. intros _; apply Mem.unchanged_on_refl. }
   inv F.
 - (* statement *)
   rename H into W, H0 into NM, H1 into EO, H2 into TO, H3 into M, H4 into AB. simpl mem_of in *.
@@ -636,7 +632,7 @@ Proof.
       eapply value_ok_cast; [ | eassumption]. eapply value_ok_more; [apply EV; eassumption | ].
       intros H. destruct M as [M | (_ & M & _)]; [rewrite hot_cold in H; auto; discriminate | ].
       simpl in M. rewrite H in M. rewrite orb_false_r in M. exact M.
-    * intros L b c o w BB _ LD. erewrite assign_other; eauto. intros ->. specialize (A3 BB).
+    * intros L. eapply assign_other; [eassumption | ]. apply not_true_iff_false. intros BB. specialize (A3 BB).
       destruct M as [M | (M & _)]; [ | congruence]. rewrite hot_cold in A3; auto. discriminate.
   + (* set *)
     econstructor; eauto; [ | part M]. apply set_temps; auto.
@@ -681,7 +677,7 @@ Proof.
     assert (G: grows J m J m') by (apply grows_same; auto). split; [exact G | split].
     * constructor; [eapply world_after; eauto | intros ? ? Z; discriminate | ].
       apply above_call_cont. eapply above_grows; eauto.
-    * intros _ b c o w BB _ LD. apply F3; auto. intros lo hi I. eapply env_blocks_cold; eauto.
+    * intros _. apply F3. intros b lo hi I. destruct (B b) eqn:BB; auto. exfalso. eapply env_blocks_cold; eauto.
   + match goal with Z: Mem.free_list _ _ = _ |- _ => rename Z into FL end.
     destruct (free_vars _ _ _ FL) as (F1 & F2 & F3). exists J.
     assert (G: grows J m J m') by (apply grows_same; auto). split; [exact G | split].
@@ -689,12 +685,12 @@ Proof.
       eapply grown_value; [exact G | ]. eapply value_ok_cast; [ | eassumption].
       eapply value_ok_more; [apply EV; eassumption | ]. intros H.
       destruct M as [M | (_ & M & _)]; [rewrite hot_cold in H; auto | ]. simpl in M. rewrite H in M. discriminate.
-    * intros _ b c o w BB _ LD. apply F3; auto. intros lo hi I. eapply env_blocks_cold; eauto.
+    * intros _. apply F3. intros b lo hi I. destruct (B b) eqn:BB; auto. exfalso. eapply env_blocks_cold; eauto.
   + match goal with Z: Mem.free_list _ _ = _ |- _ => rename Z into FL end.
     destruct (free_vars _ _ _ FL) as (F1 & F2 & F3). exists J.
     assert (G: grows J m J m') by (apply grows_same; auto). split; [exact G | split].
     * constructor; [eapply world_after; eauto | intros ? ? Z; discriminate | eapply above_grows; eauto].
-    * intros _ b c o w BB _ LD. apply F3; auto. intros lo hi I. eapply env_blocks_cold; eauto.
+    * intros _. apply F3. intros b lo hi I. destruct (B b) eqn:BB; auto. exfalso. eapply env_blocks_cold; eauto.
   + (* switch *)
     econstructor; eauto; [ | constructor; auto]. destruct M as [M | (L & M & MK)]; [left; auto | ].
     right. split; [exact L | ]. split; [apply mind_chosen; exact M | exact MK].
@@ -728,7 +724,7 @@ Proof.
         rewrite HP. simpl. auto. }
       { inv E. right. split; auto. split; auto.
         destruct k; try contradiction; reflexivity. }
-    * intros _ b c o v _ V L. eapply A4; eauto.
+    * intros _. apply A4.
   + match goal with Z: external_call _ _ _ _ _ _ _ |- _ => rename Z into EC end.
     edestruct external_world as (J' & G & W' & V' & SM); [exact W | exact EC | | ].
     { intros a I. apply In_nth_error in I. destruct I as (j & N). eapply value_ok_more; [eapply AR; eauto | ].
@@ -746,9 +742,9 @@ Lemma fine_runs: forall n s s', runs ge K n s s' -> forall J, fine J s ->
     /\ (lent = false -> same B (mem_of s) (mem_of s')).
 Proof.
   induction 1; intros J F.
-- exists J. split; [apply grows_refl | split; auto]. intros _ b c o v _ _ L; exact L.
+- exists J. split; [apply grows_refl | split; auto]. intros _; apply Mem.unchanged_on_refl.
 - destruct (fine_step _ _ _ _ F H H0) as (J1 & G1 & F1 & S1). destruct (IHruns _ F1) as (J2 & G2 & F2 & S2).
-  exists J2. split; [eapply grows_trans; eauto | split; auto]. intros L. eapply same_trans; eauto. apply G1.
+  exists J2. split; [eapply grows_trans; eauto | split; auto]. intros L. eapply same_trans; eauto.
 Qed.
 
 (** A whole call. *)
