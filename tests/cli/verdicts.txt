@@ -1284,7 +1284,7 @@ Trusted signatures: free, malloc, memcpy, printf.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf.
 Proved to release, return or store the resource as their signatures say: free.
-Not examined: 12 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_in_function, bad_free_integer, bad_free_loaded, bad_free_returned, bad_out_of_resource, bad_print_tracked, get, main, ok_print, twice.
+Not examined: 12 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_in_function, bad_free_integer, bad_free_loaded, bad_free_returned, bad_out_of_resource, get, main, ok_print, ok_print_tracked, twice.
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_walk returns, everything that a trusted function returned as new has been released.
 Proved without trusting any signature: when ok_walk returns, free has taken back everything that malloc returned.
@@ -1298,7 +1298,7 @@ Trusted signatures: free, malloc, memcpy, printf.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf.
 Proved to release, return or store the resource as their signatures say: free.
-Not examined: 14 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_in_function, bad_free_integer, bad_free_loaded, bad_free_returned, bad_out_of_resource, bad_print_tracked, get, main, ok_walk, sum, sum_copy, twice.
+Not examined: 14 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_in_function, bad_free_integer, bad_free_loaded, bad_free_returned, bad_out_of_resource, get, main, ok_print_tracked, ok_walk, sum, sum_copy, twice.
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_print returns, everything that a trusted function returned as new has been released.
 Proved without trusting any signature: when ok_print returns, free has taken back everything that malloc returned.
@@ -1314,7 +1314,7 @@ Trusted signatures: free, malloc, memcpy, printf.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf.
 Proved to release, return or store the resource as their signatures say: free.
-Not examined: 14 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_in_function, bad_free_integer, bad_free_loaded, bad_free_returned, bad_print_tracked, get, main, ok_print, ok_walk, sum, sum_copy, twice.
+Not examined: 14 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_in_function, bad_free_integer, bad_free_loaded, bad_free_returned, get, main, ok_print, ok_print_tracked, ok_walk, sum, sum_copy, twice.
 Rejected.
 exit 1
 
@@ -1328,7 +1328,7 @@ Trusted signatures: free, malloc, memcpy, printf.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf.
 Proved to release, return or store the resource as their signatures say: free.
-Not examined: 14 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_in_function, bad_free_integer, bad_free_returned, bad_out_of_resource, bad_print_tracked, get, main, ok_print, ok_walk, sum, sum_copy, twice.
+Not examined: 14 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_in_function, bad_free_integer, bad_free_returned, bad_out_of_resource, get, main, ok_print, ok_print_tracked, ok_walk, sum, sum_copy, twice.
 Rejected.
 exit 1
 
@@ -1342,7 +1342,7 @@ Trusted signatures: free, malloc, memcpy, printf.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf.
 Proved to release, return or store the resource as their signatures say: free.
-Not examined: 14 functions without a signature: bad_copy_bytes, bad_free_in_function, bad_free_integer, bad_free_loaded, bad_free_returned, bad_out_of_resource, bad_print_tracked, get, main, ok_print, ok_walk, sum, sum_copy, twice.
+Not examined: 14 functions without a signature: bad_copy_bytes, bad_free_in_function, bad_free_integer, bad_free_loaded, bad_free_returned, bad_out_of_resource, get, main, ok_print, ok_print_tracked, ok_walk, sum, sum_copy, twice.
 Rejected.
 exit 1
 
@@ -1356,7 +1356,7 @@ Trusted signatures: free, malloc, memcpy, printf.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf.
 Proved to release, return or store the resource as their signatures say: free.
-Not examined: 14 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_in_function, bad_free_loaded, bad_free_returned, bad_out_of_resource, bad_print_tracked, get, main, ok_print, ok_walk, sum, sum_copy, twice.
+Not examined: 14 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_in_function, bad_free_loaded, bad_free_returned, bad_out_of_resource, get, main, ok_print, ok_print_tracked, ok_walk, sum, sum_copy, twice.
 Rejected.
 exit 1
 
@@ -1371,7 +1371,7 @@ Trusted signatures: free, malloc, memcpy, printf.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf.
 Proved to release, return or store the resource as their signatures say: free.
-Not examined: 13 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_in_function, bad_free_integer, bad_free_loaded, bad_out_of_resource, bad_print_tracked, main, ok_print, ok_walk, sum, sum_copy, twice.
+Not examined: 13 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_in_function, bad_free_integer, bad_free_loaded, bad_out_of_resource, main, ok_print, ok_print_tracked, ok_walk, sum, sum_copy, twice.
 Rejected.
 exit 1
 
@@ -1388,7 +1388,7 @@ Trusted signatures: free, malloc, memcpy, printf.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf.
 Proved to release, return or store the resource as their signatures say: free.
-Not examined: 14 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_integer, bad_free_loaded, bad_free_returned, bad_out_of_resource, bad_print_tracked, get, main, ok_print, ok_walk, sum, sum_copy, twice.
+Not examined: 14 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_integer, bad_free_loaded, bad_free_returned, bad_out_of_resource, get, main, ok_print, ok_print_tracked, ok_walk, sum, sum_copy, twice.
 Rejected.
 exit 1
 
@@ -1402,23 +1402,23 @@ Trusted signatures: free, malloc, memcpy, printf.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf.
 Proved to release, return or store the resource as their signatures say: free.
-Not examined: 14 functions without a signature: bad_free_field, bad_free_in_function, bad_free_integer, bad_free_loaded, bad_free_returned, bad_out_of_resource, bad_print_tracked, get, main, ok_print, ok_walk, sum, sum_copy, twice.
+Not examined: 14 functions without a signature: bad_free_field, bad_free_in_function, bad_free_integer, bad_free_loaded, bad_free_returned, bad_out_of_resource, get, main, ok_print, ok_print_tracked, ok_walk, sum, sum_copy, twice.
 Rejected.
 exit 1
 
-$ verown --guess --verbose --entry bad_print_tracked tests/cli/reads.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+$ verown --guess --verbose --entry ok_print_tracked tests/cli/reads.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
 guessed   0 claims
-rejected  bad_print_tracked (entry point)
-          the arguments do not fit the function's signature. It has a variable number of them, and those that the signature does not list must not be tracked pointers
-          at: printf(__stringlit_3, s);
+ok        ok_print_tracked (entry point)
 
 Trusted signatures: free, malloc, memcpy, printf.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf.
 Proved to release, return or store the resource as their signatures say: free.
 Not examined: 14 functions without a signature: bad_copy_bytes, bad_free_field, bad_free_in_function, bad_free_integer, bad_free_loaded, bad_free_returned, bad_out_of_resource, get, main, ok_print, ok_walk, sum, sum_copy, twice.
-Rejected.
-exit 1
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_print_tracked returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_print_tracked returns, free has taken back everything that malloc returned.
+exit 0
 
 $ verown --guess tests/cli/reasons.v signatures/libc.sig
 guessed   0 claims
@@ -4657,7 +4657,7 @@ $ verown --guess --verbose --entry bad_extra tests/cli/variadic.v signatures/lib
 guessed   1 claim
           claim report(borrow out, borrow format)
 rejected  bad_extra (entry point)
-          the arguments do not fit the function's signature. It has a variable number of them, and those that the signature does not list must not be tracked pointers
+          the arguments do not fit the function's signature. It has a variable number of them, and those that the signature does not list must not be tracked pointers. For a function without a body, a signature that ends with `...` lets it borrow them
           at: report(stdout, __stringlit_8, p);
 
 Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, free, malloc, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
@@ -4843,6 +4843,122 @@ Not examined: 12 functions without a signature: bad_end_after_free, bad_free_end
 Rejected.
 exit 1
 
+$ verown --guess --verbose --entry ok_text tests/cli/printing.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+ok        ok_text (entry point)
+
+Trusted signatures: fprintf, free, malloc, printf, puts, snprintf, sprintf, strdup.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: fprintf, printf, puts, snprintf, sprintf, strdup.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 9 functions without a signature: bad_after_free, bad_last, bad_leak, bad_twice, main, ok_formatted, ok_numbers, ok_through_function, show.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_text returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_text returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_formatted tests/cli/printing.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+ok        ok_formatted (entry point)
+
+Trusted signatures: fprintf, free, malloc, printf, puts, snprintf, sprintf, strdup.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: fprintf, printf, puts, snprintf, sprintf, strdup.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 9 functions without a signature: bad_after_free, bad_last, bad_leak, bad_twice, main, ok_numbers, ok_text, ok_through_function, show.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_formatted returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_formatted returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_through_function tests/cli/printing.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   1 claim
+          claim show(borrow title, borrow s)
+ok        ok_through_function (entry point)
+
+Trusted signatures: fprintf, free, malloc, printf, puts, snprintf, sprintf, strdup.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: fprintf, printf, puts, snprintf, sprintf, strdup.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 8 functions without a signature: bad_after_free, bad_last, bad_leak, bad_twice, main, ok_formatted, ok_numbers, ok_text.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_through_function returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_through_function returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry ok_numbers tests/cli/printing.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+ok        ok_numbers (entry point)
+
+Trusted signatures: fprintf, free, malloc, printf, puts, snprintf, sprintf, strdup.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: fprintf, printf, puts, snprintf, sprintf, strdup.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 9 functions without a signature: bad_after_free, bad_last, bad_leak, bad_twice, main, ok_formatted, ok_text, ok_through_function, show.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_numbers returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_numbers returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry bad_after_free tests/cli/printing.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+rejected  bad_after_free (entry point)
+          `s` is used after it was released or given away
+          at: printf(__stringlit_2, s);
+
+Trusted signatures: fprintf, free, malloc, printf, puts, snprintf, sprintf, strdup.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: fprintf, printf, puts, snprintf, sprintf, strdup.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 9 functions without a signature: bad_last, bad_leak, bad_twice, main, ok_formatted, ok_numbers, ok_text, ok_through_function, show.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_last tests/cli/printing.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+rejected  bad_last (entry point)
+          `end` or `t` is used after it was released or given away
+          at: printf(__stringlit_12, 1, 2, 3, s, end);
+
+Trusted signatures: fprintf, free, malloc, printf, puts, snprintf, sprintf, strdup.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: fprintf, printf, puts, snprintf, sprintf, strdup.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 9 functions without a signature: bad_after_free, bad_leak, bad_twice, main, ok_formatted, ok_numbers, ok_text, ok_through_function, show.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_leak tests/cli/printing.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+ok        bad_leak (entry point)
+leak      bad_leak (entry point)
+          the resource from `strdup(__stringlit_1)` may never be released
+          at: return t'2;
+
+Trusted signatures: fprintf, free, malloc, printf, puts, snprintf, sprintf, strdup.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: fprintf, printf, puts, snprintf, sprintf, strdup.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 9 functions without a signature: bad_after_free, bad_last, bad_twice, main, ok_formatted, ok_numbers, ok_text, ok_through_function, show.
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+Proved without trusting any signature: when bad_leak returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --verbose --entry bad_twice tests/cli/printing.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+rejected  bad_twice (entry point)
+          `s` is released or given away a second time
+          at: free(s);
+
+Trusted signatures: fprintf, free, malloc, printf, puts, snprintf, sprintf, strdup.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: fprintf, printf, puts, snprintf, sprintf, strdup.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 9 functions without a signature: bad_after_free, bad_last, bad_leak, main, ok_formatted, ok_numbers, ok_text, ok_through_function, show.
+Rejected.
+exit 1
+
 $ verown --guess --verbose tests/cli/named.v signatures/libc.sig
 guessed   4 claims
           claim count(borrow data)
@@ -4992,6 +5108,22 @@ rejected  main (entry point)
 Not examined: 22 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
+
+$ verown tests/cli/printing.v build/bad-input/bad.sig
+verown: build/bad-input/bad.sig:1: puts does not have a variable number of arguments in tests/cli/printing.v
+exit 2
+
+$ verown tests/cli/printing.v build/bad-input/bad.sig
+verown: build/bad-input/bad.sig:1: `...` is only for functions without a body, and tests/cli/printing.v defines show
+exit 2
+
+$ verown tests/cli/printing.v build/bad-input/bad.sig
+verown: build/bad-input/bad.sig:1: `...` is only for trusted functions without a body, such as printf
+exit 2
+
+$ verown tests/cli/printing.v build/bad-input/bad.sig
+verown: build/bad-input/bad.sig:1: expected `)` after `...`
+exit 2
 
 $ verown tests/cli/reasons.v build/bad-input/bad.sig
 verown: build/bad-input/bad.sig:1: expected `trust name(...)` or `claim name(...)`

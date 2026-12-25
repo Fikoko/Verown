@@ -133,7 +133,8 @@ let reason names either err = match err.why with
       (match err.at_stmt with
        | Some (Scall (_, Evar (_, Tfunction (_, _, { cc_vararg = Some _; _ })), _)) ->
            "the arguments do not fit the function's signature. It has a variable number of them, \
-            and those that the signature does not list must not be tracked pointers"
+            and those that the signature does not list must not be tracked pointers. For a function \
+            without a body, a signature that ends with `...` lets it borrow them"
        | _ -> "the arguments do not fit the function's signature")
   | NoSignature ->
       (match err.at_stmt with

@@ -15,7 +15,8 @@ let fail line fmt = Printf.ksprintf (fun s -> raise (Error (line, s))) fmt
 
 type kind = Trust | Claim
 
-type entry = { line : int; kind : kind; name : string; signature : fsig }
+(* [more] says that the signature ends with `...`. *)
+type entry = { line : int; kind : kind; name : string; signature : fsig; more : bool }
 
 type token = Word of string | Sym of string
 
@@ -33,6 +34,7 @@ let tokens line s =
       go !j (Word (String.sub s i (!j - i)) :: acc)
     end
     else if i + 1 < n && s.[i] = '-' && s.[i + 1] = '>' then go (i + 2) (Sym "->" :: acc)
+    else if i + 2 < n && String.sub s i 3 = "..." then go (i + 3) (Sym "..." :: acc)
     else if String.contains "()," s.[i] then go (i + 1) (Sym (String.make 1 s.[i]) :: acc)
     else fail line "unexpected character %C" s.[i] in
   go 0 []
@@ -54,12 +56,19 @@ let rec params line acc = function
         | _ -> (None, rest) in
       let acc = (m, mode, name) :: acc in
       (match rest with
+       | Sym "," :: Sym "..." :: Sym ")" :: rest -> (List.rev acc, true, rest)
+       | Sym "," :: Sym "..." :: _ -> fail line "expected `)` after `...`"
        | Sym "," :: rest -> params line acc rest
-       | Sym ")" :: rest -> (List.rev acc, rest)
+       | Sym ")" :: rest -> (List.rev acc, false, rest)
        | _ -> fail line "expected `,` or `)` after a parameter")
   | Word m :: _ ->
       fail line "unknown mode %s: use untracked, borrow, move, drop, out, update or clear" m
   | _ -> fail line "expected a parameter"
+
+(* `...` stands for more arguments that are borrowed: enough of them for every call that C allows. *)
+let most_arguments = 127
+let with_more l =
+  l @ List.init (Stdlib.max 0 (most_arguments - List.length l)) (fun _ -> PBorrow)
 
 let index p l =
   let rec go i = function [] -> None | x :: r -> if p x then Some i else go (i + 1) r in
@@ -71,8 +80,8 @@ let parse_line line toks =
       let kind = match k with
         | "trust" -> Trust | "claim" -> Claim
         | _ -> fail line "expected trust or claim, found %s" k in
-      let (pl, rest) = match rest with
-        | Sym ")" :: rest -> ([], rest)
+      let (pl, more, rest) = match rest with
+        | Sym ")" :: rest -> ([], false, rest)
         | _ -> params line [] rest in
       let labels = List.filter_map (fun (_, _, x) -> x) pl in
       if List.length (List.sort_uniq compare labels) <> List.length labels then
@@ -101,8 +110,11 @@ let parse_line line toks =
               fail line "a function with `%s` cannot have a result as well" m;
             ((if m = "update" then ROwned else result), Option.map nat (index is_out pl))
         | _ -> fail line "only one parameter can be `out`, `update` or `clear`" in
-      Some { line; kind; name;
-             signature = { sig_params = List.map (fun (_, m, _) -> m) pl;
+      if more && kind = Claim then
+        fail line "`...` is only for trusted functions without a body, such as printf";
+      let modes = List.map (fun (_, m, _) -> m) pl in
+      Some { line; kind; name; more;
+             signature = { sig_params = (if more then with_more modes else modes);
                            sig_result = result; sig_out = out } }
   | [] -> None
   | _ -> fail line "expected `trust name(...)` or `claim name(...)`"

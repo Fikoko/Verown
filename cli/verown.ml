@@ -106,6 +106,11 @@ let () =
       PTree.set id e.signature t) PTree.empty l in
   let trusted = select Trust and claimed = select Claim in
   List.iter (fun (here, id, (e : Signature_file.entry)) ->
+      if e.more then (match definition id with
+        | Some (Gfun (External (_, _, _, { cc_vararg = Some _; _ }))) -> ()
+        | Some (Gfun (External _)) ->
+            stop "%s: %s does not have a variable number of arguments in %s" here e.name program
+        | _ -> stop "%s: `...` is only for functions without a body, and %s defines %s" here program e.name);
       match Option.bind (definition id) arity with
       | Some n when n <> List.length e.signature.sig_params ->
           stop "%s: %s takes %d argument(s) in %s. A function that returns a structure has one \

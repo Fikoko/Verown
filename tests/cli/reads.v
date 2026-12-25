@@ -85,7 +85,6 @@ Definition _bad_free_integer : ident := $"bad_free_integer".
 Definition _bad_free_loaded : ident := $"bad_free_loaded".
 Definition _bad_free_returned : ident := $"bad_free_returned".
 Definition _bad_out_of_resource : ident := $"bad_out_of_resource".
-Definition _bad_print_tracked : ident := $"bad_print_tracked".
 Definition _first : ident := $"first".
 Definition _free : ident := $"free".
 Definition _get : ident := $"get".
@@ -99,6 +98,7 @@ Definition _next : ident := $"next".
 Definition _o : ident := $"o".
 Definition _o2 : ident := $"o2".
 Definition _ok_print : ident := $"ok_print".
+Definition _ok_print_tracked : ident := $"ok_print_tracked".
 Definition _ok_walk : ident := $"ok_walk".
 Definition _p : ident := $"p".
 Definition _printf : ident := $"printf".
@@ -465,7 +465,7 @@ Definition f_bad_copy_bytes := {|
                            (Tstruct _list noattr)) _value tint)))))))
 |}.
 
-Definition f_bad_print_tracked := {|
+Definition f_ok_print_tracked := {|
   fn_return := tint;
   fn_callconv := cc_default;
   fn_params := nil;
@@ -806,11 +806,11 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_twice, Gfun(Internal f_twice)) ::
  (_bad_free_in_function, Gfun(Internal f_bad_free_in_function)) ::
  (_bad_copy_bytes, Gfun(Internal f_bad_copy_bytes)) ::
- (_bad_print_tracked, Gfun(Internal f_bad_print_tracked)) ::
+ (_ok_print_tracked, Gfun(Internal f_ok_print_tracked)) ::
  (_main, Gfun(Internal f_main)) :: nil).
 
 Definition public_idents : list ident :=
-(_main :: _bad_print_tracked :: _bad_copy_bytes :: _bad_free_in_function ::
+(_main :: _ok_print_tracked :: _bad_copy_bytes :: _bad_free_in_function ::
  _bad_free_returned :: _bad_free_integer :: _bad_free_field ::
  _bad_free_loaded :: _bad_out_of_resource :: _ok_print :: _ok_walk ::
  _memcpy :: _free :: _malloc :: _printf :: ___builtin_debug ::

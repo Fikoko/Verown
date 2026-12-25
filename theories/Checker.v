@@ -376,10 +376,6 @@ Definition store_hidden (hidden: ident -> bool) (E: penv) (L: ledger) (a1 a2: ex
       end
   end.
 
-(** A call has as many arguments as the signature says. A function with a variable number of
-  arguments, such as [printf], may have more. The monitor does not look at those, so they must
-  not be tracked. *)
-
 (** No tracked pointer is passed as an argument that the signature calls [untracked], except for
   the address of the variable for the result. The soundness proof does not need this, but such a
   signature is a mistake: the function would get a pointer that nobody checks. The same holds for a structure
@@ -394,6 +390,10 @@ Definition none_ignored (sg: fsig) (E: penv) (al: list expr) : bool :=
                     | _, _, _ => true
                     end) (seq 0 (length al)).
 
+(** A call has as many arguments as the signature says. A function with a variable number of
+  arguments, such as [printf], may have more. The monitor does not look at those, so they must
+  not be tracked. *)
+
 Definition enough_args (sg: fsig) (a: expr) (E: penv) (al: list expr) : bool :=
   Nat.eqb (length (sig_params sg)) (length al)
   || match typeof a with
@@ -403,6 +403,20 @@ Definition enough_args (sg: fsig) (a: expr) (E: penv) (al: list expr) : bool :=
      && Nat.leb (length (sig_params sg)) (length al)
      && forallb (fun a => match handle_of E a with None => true | Some _ => false end)
                 (skipn (length (sig_params sg)) al).
+
+(** The signature of a primitive with a variable number of arguments can list more parameters than the type does. A call can
+  have fewer arguments than that. So [trust printf(borrow, ...)] is a signature that goes on with many [PBorrow]s, and the monitor
+  looks at the arguments that are there. *)
+
+Definition enough_for (sg: fsig) (a: expr) (E: penv) (al: list expr) : bool :=
+  enough_args sg a E al
+  || match typeof a with
+     | Tfunction tys _ cc =>
+         match cc_vararg cc with Some _ => true | None => false end
+         && Nat.leb (length tys) (length al) && Nat.leb (length al) (length (sig_params sg))
+         && forallb (fun m => match m with PBorrow => true | _ => false end) (skipn (length tys) (sig_params sg))
+     | _ => false
+     end.
 
 Definition names_function (a: expr) : bool :=
   match typeof a with Tfunction _ _ _ => true | _ => false end.
@@ -859,7 +873,7 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) {
   | Scall optid a al =>
       match callee (trusted J) e a with
       | Some sg =>
-          guard (enough_args sg a E al && none_ignored sg E al
+          guard (enough_for sg a E al && none_ignored sg E al
                  && forallb (plain ce E false) al && forallb (single E) al
                  && match sig_out sg with
                     | None => true

@@ -427,7 +427,11 @@ converted to some type. All theorems are now about runs with these steps. `more_
 - *A function without a body* gets all the arguments. What is [assumed](#nothing-escapes) about `printf` and the others now includes calls with more arguments.
 - *A function with a body* gets only those that it has names for. It finds the others with `va_start` and `va_arg`, which have no body. So in the theorems,
   `va_arg` can return anything that the assumptions about functions without a body allow. That it returns what the caller passed is not modeled.
-- *Tracked pointers* cannot be among the additional arguments, so nothing is lost for them. If one is, the call is rejected.
+- *Tracked pointers* can be among the additional arguments of a function without a body, if its signature ends with `...`, as that of `printf` does. For the
+  monitor, this is a signature with 127 parameters, of which all but the first ones are `borrow`. A call can have fewer arguments, and the monitor looks at those that are
+  there. So Theorem A covers `printf("%s", s)`: `s` is live. The assumption about `printf` is the same as for its first argument. 127 is the number of arguments that every C compiler must allow.
+- *For a function with a body,* they cannot be tracked, and such a call is rejected. Since the theorems do not say that `va_arg` returns what the caller passed, they would not notice if the function
+  kept such a pointer.
 - *Calls through pointers* are checked only if they have exactly the arguments that the type lists. Others are rejected.
 
 `va_copy(b, a)` is a statement that copies 24 bytes in CompCert, which the checks do not know. [`Copies.v`](../theories/Copies.v) replaces it with a call of

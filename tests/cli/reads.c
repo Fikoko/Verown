@@ -49,8 +49,8 @@ int bad_copy_bytes(void)
     return o2.next->value;
 }
 
-/* The checker does not follow pointers there. */
-int bad_print_tracked(void)
+/* The signature of printf says that it borrows all its arguments. */
+int ok_print_tracked(void)
 {
     char *s = malloc(2);
     if (s == NULL) return 1;

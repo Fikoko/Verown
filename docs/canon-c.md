@@ -12,13 +12,13 @@ compilation and the ports to other systems were left out.
 
 | | |
 |---|---|
-| Programs accepted | 52 of 58 |
-| Functions for which a claim was found and checked | 3173 |
-| Functions for which none was found | 39, most of them because they call another one |
+| Programs accepted | 53 of 58 |
+| Functions for which a claim was found and checked | 3174 |
+| Functions for which none was found | 38, most of them because they call another one |
 
 **Accepted:** `any_all`, `arena`, `array`, `bits`, `borrow`, `checked`, `compare`, `const_correctness`, `crc`, `deque`, `diag`,
 `error`, `file`, `filter`, `find`, `fold`, `hashmap`, `hashmap_multi`, `header_combination`, `impl_defined`, `intern`, `lifetime`, `log`, `map`, `memory`, `option`, `ownership`, `pool`,
-`priority_queue`, `queue`, `random`, `range`, `region`, `result`, `reverse`, `saturating`, `scope`, `search`, `sizes`, `slice`, `sort`, `stack`, `stopwatch`, `str`, `str_join`,
+`priority_queue`, `ptr`, `queue`, `random`, `range`, `region`, `result`, `reverse`, `saturating`, `scope`, `search`, `sizes`, `slice`, `sort`, `stack`, `stopwatch`, `str`, `str_join`,
 `str_split`, `str_view`, `stringbuf`, `types`, `unique`, `vec` and `vec_fmt`.
 
 The first run accepted 13. [Calls through function pointers](command-line.md#function-pointers) made it 23, and
@@ -28,7 +28,8 @@ The first run accepted 13. [Calls through function pointers](command-line.md#fun
 functions like `free` [only count as targets](command-line.md#function-pointers) of calls through pointers if their address is taken, it was 44, and with
 [`goto`](milestone-1.md#goto) it was 46. With functions that have
 [variable arguments](milestone-1.md#variable-arguments) it was 50, and with
-signatures for `strtoll` and the functions of `<time.h>` it is 52. The number of functions is smaller than in the first run, because those of three containers are now trusted, not checked.
+signatures for `strtoll` and the functions of `<time.h>` it was 52. Since `printf` and its relatives
+can get tracked pointers, it is 53. The number of functions is smaller than in the first run, because those of three containers are now trusted, not checked.
 
 All 58 programs call functions like `printf` with more arguments than the type of the function lists. At first, the theorems covered a run only up to
 [the first such call](milestone-1.md#variable-arguments). Now they cover what comes after it, too.
@@ -113,7 +114,6 @@ The reasons for the functions that fail by themselves, not because of a function
 | 2 | Releasing a pointer that was read from memory, such as `free(v->items)` |
 | 2 | Storing a tracked pointer on the heap or in a structure of the caller |
 | 2 | Appending a container to itself |
-| 1 | Passing a tracked pointer to `fprintf` as one of the variable arguments |
 
 The rows about memory look small, but only because `vec`, `dynvec` and `dynstring` are trusted here. Without their
 signatures, these reasons are the ones that stop them. That is the first checker, which programs go through. The code of the

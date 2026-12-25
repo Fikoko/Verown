@@ -201,11 +201,11 @@ leave `end` as it was. The tool does not check that.
 If you write signatures for such functions yourself, do not call a pointer `untracked` that the function stores somewhere. The theorems assume that
 no function without a body does this, whatever its arguments are.
 
-For a function with a variable number of arguments, such as `printf`, the signature lists the
-fixed ones. A call may have more, but they must not be tracked pointers. So `printf("%s", s)` is
-rejected if `s` is tracked.
+For a function with a variable number of arguments, the signature lists the fixed ones. If it ends with `...`, as in
+`trust printf(borrow, ...)`, a call can have more arguments, and the function borrows them. So `printf("%s", s)` is accepted while `s` is live, and rejected after
+its release. This is for `trust` only, and for functions without a body. Without `...`, a call can have more arguments too, but they must not be tracked pointers.
 
-The same holds for functions with a body, such as a `report(FILE *out, const char *format, ...)` that calls `vfprintf`: they get a claim for their
+Functions with a body cannot have `...`. They can get more arguments that are not tracked, such as a `report(FILE *out, const char *format, ...)` that calls `vfprintf`. They get a claim for their
 fixed parameters, which `--guess` can find. What `va_arg` returns is not tracked, so the function can use it, but not release it. It is trusted
 that `va_start`, `va_copy` and `va_arg` keep no copies of tracked pointers. A call *through a pointer* must have exactly the
 arguments that the type lists. See [the design](milestone-1.md#variable-arguments).

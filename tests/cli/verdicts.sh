@@ -134,6 +134,11 @@ for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/nu
   run --guess --verbose --entry $f tests/cli/numbers.v $std signatures/time.sig
 done
 
+# Tracked pointers as arguments of printf.
+for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/printing.c); do
+  run --guess --verbose --entry $f tests/cli/printing.v $std
+done
+
 # Calls through pointers of the type of [free], when its address is not taken and when it is.
 run --guess --verbose tests/cli/named.v signatures/libc.sig
 run --guess --verbose tests/cli/taken.v signatures/libc.sig
@@ -165,6 +170,12 @@ bad 'trust f(update p) -> owned'
 bad 'trust f(clear p, out) -> owned'
 bad 'claim missing(untracked)'
 bad 'claim abs(untracked)'
+good=tests/cli/printing.v
+bad 'trust puts(borrow, ...)'
+bad 'trust show(borrow, borrow, ...)'
+bad 'claim show(borrow, borrow, ...)'
+bad 'trust printf(borrow, ..., borrow)'
+good=tests/cli/reasons.v
 bad 'free(drop)'
 bad 'trust free drop'
 bad 'trust free(drop) # fine

@@ -1,6 +1,5 @@
 # <stdio.h>, with open files as resources, and the functions that end a program.
-# Functions with a variable number of arguments may get more than are listed here, but
-# those must not be tracked pointers.
+# `...` stands for any more arguments: they are borrowed, as in printf("%s", s).
 
 trust fopen(borrow, borrow) -> owned
 trust tmpfile() -> owned
@@ -19,10 +18,10 @@ trust feof(borrow)
 trust ferror(borrow)
 trust remove(borrow)
 trust rename(borrow, borrow)
-trust printf(borrow)
-trust fprintf(borrow, borrow)
-trust snprintf(borrow, untracked, borrow)
-trust sprintf(borrow, borrow)
+trust printf(borrow, ...)
+trust fprintf(borrow, borrow, ...)
+trust snprintf(borrow, untracked, borrow, ...)
+trust sprintf(borrow, borrow, ...)
 trust vsnprintf(borrow, untracked, borrow, borrow)
 trust vsprintf(borrow, borrow, borrow)
 trust vprintf(borrow, borrow)
