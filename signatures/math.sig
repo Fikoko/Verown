@@ -1,0 +1,13 @@
+# Some of <math.h>, and what isnan and isinf become with glibc
+trust fabs(untracked)
+trust floor(untracked)
+trust ceil(untracked)
+trust sqrt(untracked)
+trust log10(untracked)
+trust __isnan(untracked)
+trust __isnanf(untracked)
+trust __isnanl(untracked)
+trust __isinf(untracked)
+trust __isinff(untracked)
+trust __isinfl(untracked)
+trust pow(untracked, untracked)
