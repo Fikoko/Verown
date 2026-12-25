@@ -7,7 +7,7 @@
 From compcert Require Import Coqlib Maps Errors AST Values Globalenvs Smallstep Ctypes Cop Clight.
 From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Contract Checker Frames Escape Bodies Filling Inside Trust Leaks.
-From Verown Require Promises Untouched Exact Texts Freed Renewals Plain Jumps Copies Once.
+From Verown Require Promises Untouched Exact Texts Heap Freed Renewals Plain Jumps Copies Once.
 
 Inductive verdict : Type :=
   | Good
@@ -802,22 +802,24 @@ Definition comes_from_malloc (sp: spec) (p: program) (t: Freed.fates) (id: ident
 
 (** For a function without parameters, there is another way, if [Exact] runs it to its end. No function without a body is called then, so a pool could only
   be in a global variable, which [uses_no_pools] excludes, or in the function's own variables. A pointer to those is known in this run. So the functions
-  whose signatures say that they give a new resource must leave no pointer where the resource would be. *)
+  whose signatures say that they give a new resource must leave no pointer where the resource would be, or only one to a block in [l], which comes from
+  [malloc] or [realloc]. *)
 
-Definition no_pointer (l: list Memdata.memval) : bool :=
-  forallb (fun x => match x with Memdata.Fragment (Vptr _ _) _ _ => false | _ => true end) l.
+Definition into_only (l: list block) (v: val) : bool :=
+  match v with Vptr b o => existsb (Pos.eqb b) l && Integers.Ptrofs.eq o Integers.Ptrofs.zero | _ => true end.
 
-Definition gave_nothing (sp: spec) (p: program) (g: ident) (args: list val) (v: val) (m: Memory.Mem.mem) : bool :=
+Definition gave_only (l: list block) (sp: spec) (p: program) (g: ident) (args: list val) (v: val) (m: Memory.Mem.mem) : bool :=
   match sp!g, (prog_defmap p)!g with
   | Some sg, Some (Gfun (Internal f)) =>
       match sig_result sg, sig_out sg with
-      | ROwned, None => match v with Vint n => Integers.Int.eq n Integers.Int.zero | Vlong n => Integers.Int64.eq n Integers.Int64.zero | _ => false end
+      | ROwned, None => match v with Vint n => Integers.Int.eq n Integers.Int.zero | Vlong n => Integers.Int64.eq n Integers.Int64.zero | Vptr _ _ => into_only l v | _ => false end
       | ROwned, Some i =>
           match nth_error args i, nth_error (fn_params f) i with
           | Some (Vptr b ofs), Some (_, Tpointer ty _) =>
               match Memory.Mem.loadbytes m b (Integers.Ptrofs.unsigned ofs) (sizeof (prog_comp_env p) ty) with
-              | Some l => no_pointer l
+              | Some bytes => forallb (fun x => match x with Memdata.Fragment w _ _ => into_only l w | _ => true end) bytes
               | None => false end
+          | Some w, _ => if Val.eq w Vnullptr then true else false       (**r there is nothing to leave it in *)
           | _, _ => false end
       | _, _ => true end
   | _, _ => true
@@ -830,7 +832,7 @@ Fixpoint gives_none (n: nat) (sp: spec) (p: program) (texts: PTree.t block) (cal
   | O => false
   | S n =>
       let here := match s, calls with
-                  | Returnstate v _ m, (g, args) :: _ => gave_nothing sp p g args v m
+                  | Returnstate v _ m, (g, args) :: _ => gave_only nil sp p g args v m
                   | _, _ => true end in
       let calls1 := match s with
                     | State _ (Scall _ (Evar g (Tfunction tys _ _)) al) _ e le m => (g, Exact.arguments p texts e le m al tys) :: calls
@@ -844,15 +846,32 @@ Fixpoint gives_none (n: nat) (sp: spec) (p: program) (texts: PTree.t block) (cal
       else false
   end.
 
+Definition names_no_pools (p: program) (id: ident) : bool :=
+  forallb (fun x => match (prog_defmap p)!(fst x) with
+                    | Some (Gfun (Internal f1)) => uses_no_pools p (Promises.declared f1) (fn_body f1)
+                    | _ => true end)
+    (PTree.elements (all_mentioned (S (length (prog_defs p))) p (id :: nil) (PTree.empty _))).
+
 Definition runs_without_pools (sp: spec) (p: program) (tm: PTree.t block * Memory.Mem.mem) (id: ident) : bool :=
   match (prog_defmap p)!id with
   | Some (Gfun (Internal f)) =>
       Nat.eqb (length (fn_params f)) 0
       && gives_none Exact.most_steps sp p (fst tm) nil (Exact.start (snd tm) (Internal f))
-      && forallb (fun x => match (prog_defmap p)!(fst x) with
-                           | Some (Gfun (Internal f1)) => uses_no_pools p (Promises.declared f1) (fn_body f1)
-                           | _ => true end)
-           (PTree.elements (all_mentioned (S (length (prog_defs p))) p (id :: nil) (PTree.empty _)))
+      && names_no_pools p id
+  | _ => false end.
+
+(** The same for a function that [Heap] runs, up to [2^16] steps. *)
+
+Definition only_from_malloc (sp: spec) (p: program) (x: Heap.node) : bool :=
+  match Heap.at_state x, Heap.calls x with
+  | Returnstate v _ m, (g, args) :: _ => gave_only (Heap.live x) sp p g args v m
+  | _, _ => true end.
+
+Definition releases_by_numbers (sp: spec) (p: program) (tm: PTree.t block * Memory.Mem.mem) (id: ident) : bool :=
+  match (prog_defmap p)!id with
+  | Some (Gfun (Internal f)) =>
+      Nat.eqb (length (fn_params f)) 0 && names_no_pools p id
+      && Heap.releases_all p (fst tm) (only_from_malloc sp p) 16 (snd tm) f
   | _ => false end.
 
 (** [everything] says that no report about the program is right. Otherwise [cleared] lists the functions about which a report is wrong.
@@ -862,7 +881,8 @@ Record memory_proof : Type := mk_memory_proof {
   main_frees: bool;             (**r [everything_freed] applies *)
   everything: bool;
   cleared: list ident;
-  by_texts: list ident          (**r those of [cleared] for which [Texts.texts_stay] is assumed *)
+  by_texts: list ident;         (**r those of [cleared] for which [Texts.texts_stay] is assumed *)
+  by_numbers: list ident        (**r those for which [Heap.as_in_C] is assumed as well *)
 }.
 
 (** The functions that [Exact] finds, among those that [Freed] does not accept without it. *)
@@ -898,7 +918,9 @@ Definition from_memory (sp cl: spec) (p: program) : memory_proof :=
   let found := found_by_text p l2 in
   let tm := Texts.texts_of p in
   let l3 := filter (fun id => Exact.idle_in found id && runs_without_pools sp p tm id) l2 in
-  mk_memory_proof main (main && comes_from_malloc sp p t (prog_main p)) (l1 ++ l3) l3.
+  let l4 := if unique_names p then filter (fun id => negb (existsb (Pos.eqb id) l3) && releases_by_numbers sp p tm id)
+    (filter (fun id => negb (existsb (Pos.eqb id) l1)) own) else nil in
+  mk_memory_proof main (main && comes_from_malloc sp p t (prog_main p)) (l1 ++ l3 ++ l4) l3 l4.
 
 Theorem main_frees_all: forall sp cl p, main_frees (from_memory sp cl p) = true ->
   forall s0 t1 targs tres cc args k1 m1 t2 b o k2 m2 t3 v m,
@@ -909,10 +931,15 @@ Theorem main_frees_all: forall sp cl p, main_frees (from_memory sp cl p) = true 
   Promises.freed m b o.
 Proof. intros sp cl p H. apply (Freed.everything_freed_with (never_malloc p) p (never_malloc_right p) H). Qed.
 
-(** What is proved about a function for which a report is dropped. *)
+Lemma runs_during: forall ge k n s s1, Runs.runs ge k n s s1 -> Heap.during ge k s s1.
+Proof. induction 1; [constructor | econstructor; eauto using Heap.may_step]. Qed.
+
+(** What is proved about a function for which a report is dropped. For those of [by_numbers], [Heap.releases_all_right] says more: also what [realloc]
+  returns is released, and [malloc] may fail. *)
 
 Theorem cleared_frees: forall sp cl p id fd, In id (cleared (from_memory sp cl p)) -> (prog_defmap p)!id = Some (Gfun fd) ->
   (In id (by_texts (from_memory sp cl p)) -> Texts.texts_stay p) ->
+  (In id (by_numbers (from_memory sp cl p)) -> Texts.texts_stay p /\ Heap.as_in_C p) ->
   forall s0 t0 args k m, initial_state p s0 -> star loose_step (globalenv p) s0 t0 (Callstate fd args k m) ->
   forall n1 targs tres cc args1 k1 m1 t b o k2 m2 n2 v m',
   Runs.runs (globalenv p) k n1 (Callstate fd args k m) (Callstate (External EF_malloc targs tres cc) args1 k1 m1) ->
@@ -921,7 +948,7 @@ Theorem cleared_frees: forall sp cl p id fd, In id (cleared (from_memory sp cl p
   Promises.freed m' b o.
 Proof.
   intros sp cl p id fd I D. unfold from_memory in *. cbv zeta in *.
-  cbn [cleared by_texts] in *. intros TS. apply in_app_or in I. destruct I as [I | I].
+  cbn [cleared by_texts by_numbers] in *. intros TS HS. apply in_app_or in I. destruct I as [I | I]; [ | apply in_app_or in I; destruct I as [I | I]].
 - assert (FR: existsb Freed.is_best (Freed.fates_in (Freed.fates_with (never_malloc p) p) id) = true).
   { apply filter_In in I. destruct I as [_ I]. apply andb_true_iff in I. exact (proj1 I). }
   apply Freed.call_frees with (id := id) (1 := never_malloc_right p); [ | exact D]. unfold Freed.freeing.
@@ -936,6 +963,15 @@ Proof.
   destruct (unique_names p) eqn:UN; [ | unfold Exact.idle_in in F; rewrite PTree.gempty in F; discriminate].
   refine (Texts.memoryless_with_right p STAY _ _ _ F _ D _ _ _ _ _ IS S0 _ _ R1 Logic.I).
   unfold unique_names in UN. apply distinct_norepet in UN. exact (proj1 UN).
+- intros * IS S0 * R1 ST R2. destruct (HS I) as [STAY AC].
+  destruct (unique_names p) eqn:UN; [ | contradiction]. unfold unique_names in UN. apply distinct_norepet in UN.
+  apply filter_In in I. destruct I as [_ F]. apply andb_true_iff in F. destruct F as [_ F]. unfold releases_by_numbers in F. rewrite D in F.
+  destruct fd as [f | ]; [ | discriminate]. apply andb_true_iff in F. destruct F as [_ F].
+  assert (Z: o = Integers.Ptrofs.zero).
+  { inv_loose ST. match goal with X: Events.external_call EF_malloc _ _ _ _ _ _ |- _ => inversion X; reflexivity end. }
+  subst o. eapply (Heap.releases_all_right p _ _ f AC STAY (proj1 UN) F _ _ _ _ _ IS S0); [eapply runs_during; exact R1 | | eapply Heap.may_loose; exact ST | | eapply runs_during; exact R2].
+  + intros (v1 & m3 & X). discriminate X.
+  + simpl. auto.
 Qed.
 
 (** ** Making a program from what the parser read

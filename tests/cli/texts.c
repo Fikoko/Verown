@@ -1,5 +1,5 @@
 /* Functions that allocate memory, or do not, because of what is in a string literal. The tool must report the
-   `leak_` ones, and not the `ok_` ones. The `wrong_` ones do not leak, but this is not found.
+   `leak_` ones, and not the `ok_` ones.
    texts.v is the output of: clightgen -fstruct-passing texts.c */
 
 typedef unsigned long size_t;
@@ -61,9 +61,9 @@ int ok_rest(void) { option o = rest("hello", 5); return o.some; }
 int leak_rest(void) { option o = rest("hello", 4); return o.some; }
 int ok_empty(void) { option o = rest("", 0); return o.some; }
 
-/* The run stops at a function without a body, and it is not known that what comes then needs no memory. */
-int wrong_puts(void) { puts("hello"); { option o = rest("hello", 9); return o.some; } }
-int wrong_word(void) { char *p = word("hello"); free(p); p = word("9"); return p == NULL; }
+/* Before and after functions without a body. */
+int ok_puts(void) { puts("hello"); { option o = rest("hello", 9); return o.some; } }
+int ok_words(void) { char *p = word("hello"); free(p); p = word("9"); return p == NULL; }
 
 /* Global variables may change. */
 int ok_counted(void) { const char *parts[2]; option o; parts[0] = "a"; parts[1] = NULL; o = join(parts, 2); calls++; return o.some; }
@@ -97,6 +97,6 @@ int leak_beyond(void) { const char *s = "9"; char *p = word(s + 5); return p == 
 int main(void)
 {
   changing[0] = 'x';
-  return ok_rest() + leak_rest() + ok_empty() + wrong_puts() + wrong_word() + ok_counted() + leak_counted() + leak_pool() + leak_caller() + ok_join() + leak_join() + ok_word() + leak_word()
+  return ok_rest() + leak_rest() + ok_empty() + ok_puts() + ok_words() + ok_counted() + leak_counted() + leak_pool() + leak_caller() + ok_join() + leak_join() + ok_word() + leak_word()
     + ok_constant() + leak_changing() + leak_where() + leak_copied() + ok_copied() + leak_beyond();
 }

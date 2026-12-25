@@ -102,9 +102,11 @@ Definition _n : ident := $"n".
 Definition _name : ident := $"name".
 Definition _named_free : ident := $"named_free".
 Definition _named_make : ident := $"named_make".
+Definition _ok_early : ident := $"ok_early".
 Definition _ok_empty : ident := $"ok_empty".
 Definition _ok_other_fields : ident := $"ok_other_fields".
 Definition _ok_test : ident := $"ok_test".
+Definition _ok_test_length : ident := $"ok_test_length".
 Definition _ok_test_not : ident := $"ok_test_not".
 Definition _ok_test_then : ident := $"ok_test_then".
 Definition _p : ident := $"p".
@@ -633,6 +635,40 @@ Definition f_leak_test_length := {|
   (Ssequence
     (Sifthenelse (Ebinop Oeq
                    (Efield (Evar _v (Tstruct __101 noattr)) _len tulong)
+                   (Econst_int (Int.repr 1) tint) tint)
+      (Sreturn (Some (Econst_int (Int.repr 1) tint)))
+      Sskip)
+    (Ssequence
+      (Scall None
+        (Evar _vec_free (Tfunction ((tptr (Tstruct __101 noattr)) :: nil)
+                          tvoid cc_default))
+        ((Eaddrof (Evar _v (Tstruct __101 noattr))
+           (tptr (Tstruct __101 noattr))) :: nil))
+      (Sreturn (Some (Econst_int (Int.repr 0) tint))))))
+|}.
+
+Definition f_ok_test_length := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_v, (Tstruct __101 noattr)) ::
+              (__res, (Tstruct __101 noattr)) :: nil);
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall None
+      (Evar _vec_first (Tfunction
+                         ((tptr (Tstruct __101 noattr)) :: tint :: nil) tvoid
+                         {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+      ((Eaddrof (Evar __res (Tstruct __101 noattr))
+         (tptr (Tstruct __101 noattr))) :: (Econst_int (Int.repr 1) tint) ::
+       nil))
+    (Sassign (Evar _v (Tstruct __101 noattr))
+      (Evar __res (Tstruct __101 noattr))))
+  (Ssequence
+    (Sifthenelse (Ebinop Oeq
+                   (Efield (Evar _v (Tstruct __101 noattr)) _len tulong)
                    (Econst_int (Int.repr 0) tint) tint)
       (Sreturn (Some (Econst_int (Int.repr 1) tint)))
       Sskip)
@@ -980,6 +1016,45 @@ Definition f_leak_again := {|
 |}.
 
 Definition f_leak_early := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_v, (Tstruct __101 noattr)) ::
+              (__res, (Tstruct __101 noattr)) :: nil);
+  fn_temps := ((_t'1, tulong) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall None
+      (Evar _vec_first (Tfunction
+                         ((tptr (Tstruct __101 noattr)) :: tint :: nil) tvoid
+                         {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+      ((Eaddrof (Evar __res (Tstruct __101 noattr))
+         (tptr (Tstruct __101 noattr))) :: (Econst_int (Int.repr 1) tint) ::
+       nil))
+    (Sassign (Evar _v (Tstruct __101 noattr))
+      (Evar __res (Tstruct __101 noattr))))
+  (Ssequence
+    (Ssequence
+      (Scall (Some _t'1)
+        (Evar _vec_len (Tfunction ((tptr (Tstruct __101 noattr)) :: nil)
+                         tulong cc_default))
+        ((Eaddrof (Evar _v (Tstruct __101 noattr))
+           (tptr (Tstruct __101 noattr))) :: nil))
+      (Sifthenelse (Ebinop One (Etempvar _t'1 tulong)
+                     (Econst_int (Int.repr 2) tint) tint)
+        (Sreturn (Some (Econst_int (Int.repr 1) tint)))
+        Sskip))
+    (Ssequence
+      (Scall None
+        (Evar _vec_free (Tfunction ((tptr (Tstruct __101 noattr)) :: nil)
+                          tvoid cc_default))
+        ((Eaddrof (Evar _v (Tstruct __101 noattr))
+           (tptr (Tstruct __101 noattr))) :: nil))
+      (Sreturn (Some (Econst_int (Int.repr 0) tint))))))
+|}.
+
+Definition f_ok_early := {|
   fn_return := tint;
   fn_callconv := cc_default;
   fn_params := nil;
@@ -1398,6 +1473,7 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_ok_other_fields, Gfun(Internal f_ok_other_fields)) ::
  (_leak_test_wrong, Gfun(Internal f_leak_test_wrong)) ::
  (_leak_test_length, Gfun(Internal f_leak_test_length)) ::
+ (_ok_test_length, Gfun(Internal f_ok_test_length)) ::
  (_leak_test_other, Gfun(Internal f_leak_test_other)) ::
  (_leak_test_name, Gfun(Internal f_leak_test_name)) ::
  (_leak_cleared, Gfun(Internal f_leak_cleared)) ::
@@ -1407,17 +1483,18 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_leak_pushed, Gfun(Internal f_leak_pushed)) ::
  (_leak_again, Gfun(Internal f_leak_again)) ::
  (_leak_early, Gfun(Internal f_leak_early)) ::
- (_fill, Gfun(Internal f_fill)) :: (_tested, Gfun(Internal f_tested)) ::
- (_both, Gfun(Internal f_both)) :: nil).
+ (_ok_early, Gfun(Internal f_ok_early)) :: (_fill, Gfun(Internal f_fill)) ::
+ (_tested, Gfun(Internal f_tested)) :: (_both, Gfun(Internal f_both)) :: nil).
 
 Definition public_idents : list ident :=
-(_both :: _tested :: _fill :: _leak_early :: _leak_again :: _leak_pushed ::
- _leak_through_pointer :: _leak_forgotten :: _leak_overwritten ::
- _leak_cleared :: _leak_test_name :: _leak_test_other :: _leak_test_length ::
- _leak_test_wrong :: _ok_other_fields :: _ok_test_then :: _ok_test_not ::
- _ok_test :: _ok_empty :: _named_free :: _named_make :: _vec_free ::
- _vec_forget :: _vec_len :: _vec_push :: _vec_first :: _vec_init :: _free ::
- _realloc :: _malloc :: ___builtin_debug :: ___builtin_write32_reversed ::
+(_both :: _tested :: _fill :: _ok_early :: _leak_early :: _leak_again ::
+ _leak_pushed :: _leak_through_pointer :: _leak_forgotten ::
+ _leak_overwritten :: _leak_cleared :: _leak_test_name :: _leak_test_other ::
+ _ok_test_length :: _leak_test_length :: _leak_test_wrong ::
+ _ok_other_fields :: _ok_test_then :: _ok_test_not :: _ok_test ::
+ _ok_empty :: _named_free :: _named_make :: _vec_free :: _vec_forget ::
+ _vec_len :: _vec_push :: _vec_first :: _vec_init :: _free :: _realloc ::
+ _malloc :: ___builtin_debug :: ___builtin_write32_reversed ::
  ___builtin_write16_reversed :: ___builtin_read32_reversed ::
  ___builtin_read16_reversed :: ___builtin_fnmsub :: ___builtin_fnmadd ::
  ___builtin_fmsub :: ___builtin_fmadd :: ___builtin_fmin ::

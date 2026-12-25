@@ -116,8 +116,10 @@ Definition _ok_copied : ident := $"ok_copied".
 Definition _ok_counted : ident := $"ok_counted".
 Definition _ok_empty : ident := $"ok_empty".
 Definition _ok_join : ident := $"ok_join".
+Definition _ok_puts : ident := $"ok_puts".
 Definition _ok_rest : ident := $"ok_rest".
 Definition _ok_word : ident := $"ok_word".
+Definition _ok_words : ident := $"ok_words".
 Definition _p : ident := $"p".
 Definition _parts : ident := $"parts".
 Definition _places : ident := $"places".
@@ -130,8 +132,6 @@ Definition _start : ident := $"start".
 Definition _text : ident := $"text".
 Definition _where : ident := $"where".
 Definition _word : ident := $"word".
-Definition _wrong_puts : ident := $"wrong_puts".
-Definition _wrong_word : ident := $"wrong_word".
 Definition _t'1 : ident := 128%positive.
 Definition _t'10 : ident := 137%positive.
 Definition _t'11 : ident := 138%positive.
@@ -621,7 +621,7 @@ Definition f_ok_empty := {|
   (Sreturn (Some (Efield (Evar _o (Tstruct __100 noattr)) _some tbool))))
 |}.
 
-Definition f_wrong_puts := {|
+Definition f_ok_puts := {|
   fn_return := tint;
   fn_callconv := cc_default;
   fn_params := nil;
@@ -648,7 +648,7 @@ Definition f_wrong_puts := {|
     (Sreturn (Some (Efield (Evar _o (Tstruct __100 noattr)) _some tbool)))))
 |}.
 
-Definition f_wrong_word := {|
+Definition f_ok_words := {|
   fn_return := tint;
   fn_callconv := cc_default;
   fn_params := nil;
@@ -1168,11 +1168,11 @@ Definition f_main := {|
                                           (Evar _ok_empty (Tfunction nil tint
                                                             cc_default)) nil))
                                       (Scall (Some _t'4)
-                                        (Evar _wrong_puts (Tfunction nil tint
-                                                            cc_default)) nil))
+                                        (Evar _ok_puts (Tfunction nil tint
+                                                         cc_default)) nil))
                                     (Scall (Some _t'5)
-                                      (Evar _wrong_word (Tfunction nil tint
-                                                          cc_default)) nil))
+                                      (Evar _ok_words (Tfunction nil tint
+                                                        cc_default)) nil))
                                   (Scall (Some _t'6)
                                     (Evar _ok_counted (Tfunction nil tint
                                                         cc_default)) nil))
@@ -1530,8 +1530,8 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_ok_rest, Gfun(Internal f_ok_rest)) ::
  (_leak_rest, Gfun(Internal f_leak_rest)) ::
  (_ok_empty, Gfun(Internal f_ok_empty)) ::
- (_wrong_puts, Gfun(Internal f_wrong_puts)) ::
- (_wrong_word, Gfun(Internal f_wrong_word)) ::
+ (_ok_puts, Gfun(Internal f_ok_puts)) ::
+ (_ok_words, Gfun(Internal f_ok_words)) ::
  (_ok_counted, Gfun(Internal f_ok_counted)) ::
  (_leak_counted, Gfun(Internal f_leak_counted)) :: (_pool, Gvar v_pool) ::
  (_from_pool, Gfun(Internal f_from_pool)) ::
@@ -1554,7 +1554,7 @@ Definition public_idents : list ident :=
 (_main :: _leak_beyond :: _ok_copied :: _leak_copied :: _leak_where ::
  _leak_changing :: _ok_constant :: _leak_word :: _ok_word :: _leak_join ::
  _ok_join :: _leak_caller :: _leak_pool :: _from_caller :: _from_pool ::
- _leak_counted :: _ok_counted :: _wrong_word :: _wrong_puts :: _ok_empty ::
+ _leak_counted :: _ok_counted :: _ok_words :: _ok_puts :: _ok_empty ::
  _leak_rest :: _ok_rest :: _word :: _join :: _rest :: _puts :: _free ::
  _malloc :: ___builtin_debug :: ___builtin_write32_reversed ::
  ___builtin_write16_reversed :: ___builtin_read32_reversed ::

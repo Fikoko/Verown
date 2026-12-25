@@ -100,6 +100,15 @@ int leak_test_wrong(void)
 int leak_test_length(void)
 {
   vec v = vec_first(1);
+  if (v.len == 1) return 1;
+  vec_free(&v);
+  return 0;
+}
+
+/* Here the length is 0 only if there was no memory. */
+int ok_test_length(void)
+{
+  vec v = vec_first(1);
   if (v.len == 0) return 1;
   vec_free(&v);
   return 0;
@@ -183,6 +192,15 @@ int leak_again(void)
 
 /* Returns early after another check failed. */
 int leak_early(void)
+{
+  vec v = vec_first(1);
+  if (vec_len(&v) != 2) return 1;
+  vec_free(&v);
+  return 0;
+}
+
+/* This check only fails if there was no memory. */
+int ok_early(void)
 {
   vec v = vec_first(1);
   if (vec_len(&v) != 1) return 1;

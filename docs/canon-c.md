@@ -104,13 +104,15 @@ tool reports it. It also reports the leak when `fclose` is removed.
 - Mistakes were added to `test_push_basic` of `dynvec_test.c`, without `test_extend_from_self`: a pointer to an
   element that is used after a push or after the vector is freed, freeing a copy, pushing to a copy, and leaving out the
   free. The tool reports each. In `vec_test.c`, it reports a use after free, freeing a copy, and a leak.
-- For `dynstring_test.c`, it reports leaks in 3 of the 18 functions. One is real, but only happens when there is no memory left: when an append fails in
-  `test_append_char_grows`, a check of the test returns without freeing the string. The other two are not there. `test_append_from_self` returns
-  early if the length is not 7, which only happens if nothing was allocated. In `test_shrink_to_fit`, the last call frees the memory because the length is 0.
-  The tool does not know these numbers. `test_shrink_to_fit` of `dynvec_test.c` is the same.
+- For `dynstring_test.c`, it reports leaks in 2 of the 18 functions. One is real, but only happens when there is no memory left: when an append fails in
+  `test_append_char_grows`, a check of the test returns without freeing the string. The other one is not there. `test_append_from_self` returns
+  early if the length is not 7, which only happens if nothing was allocated. The tool does not find that out.
+- In `test_shrink_to_fit`, of both tests, the last call frees the memory because the length is 0. The tool proves that nothing leaks there, by
+  [running the function with its memory](command-line.md#wrong-reports). This relies on assumptions about functions without a body, like `realloc`, and the tool prints them. It reports both tests if the container is not
+  cleared first, if something is added after that, or if the other container is not freed.
 - `test_append` returns early if `s.data` is `NULL`, and `test_clear` never frees the string that `dynstring_init` returned. The tool
-  [knows that nothing leaks there](command-line.md#wrong-reports). It still reports `test_append` if the free is removed, the test is turned round
-  or tests the length instead, and `test_clear` if something is appended to the second string, or if the first is overwritten instead of freed.
+  [knows that nothing leaks there](command-line.md#wrong-reports). It still reports `test_append` if the free is removed or the test is turned round,
+  and `test_clear` if something is appended to the second string, or if the first is overwritten instead of freed.
   Where a container is empty from the start, as after `dynvec_int_init()` or `vec_int_alloc(0)`, it reports nothing either.
 
 **`smallvec`** keeps its first elements in the structure itself, and moves them to the heap or to an arena when there are more. So
@@ -123,8 +125,8 @@ tool reports it. It also reports the leak when `fclose` is removed.
 - When a pointer to the elements is used after a `push` or a `free`, a copy is freed as well, or the elements are given to `free`, the tool reports it.
 - In 7 of the functions the vector is not freed at the end. No memory is lost there, because the elements are still in the structure. The tool
   proves that, by running these functions with [the numbers in them](command-line.md#wrong-reports), and reports nothing.
-- It reports a leak in `test_free` that is not there. The vector moves to the heap there and is freed, and then gets another element, in the structure
-  again. The elements move with `memcpy`, and CompCert's semantics says too little about `memcpy` to know what is in memory after that.
+- In `test_free`, the vector moves to the heap and is freed, and then gets another element, in the structure again. The tool proves in the same way that nothing leaks, if `memcpy`
+  does what C says. If there are so many new elements that they move to the heap again, or if the vector is not freed, it reports a leak.
 - To keep no copies of pointers and release only what their signatures say is proved for 19 of the 21 functions for `int`, and 15 for the other type. Among the
   others is `smallvec_int_spill`, which moves the elements, so it is assumed for that one. `push`, `insert` and `extend` call it. That these
   three only use live memory and release what they replace, and that `free` releases the memory, is assumed as well. The tool lists all of this.

@@ -602,6 +602,11 @@ CompCert's memory does not compute inside Rocq. Only the extracted tool uses it.
 keeps its contents, from the start of the program on. Functions without a body could take away the permission to read it, in CompCert's axioms, so `texts_stay` assumes that
 they do not. This is only used for reports about a function itself, not for its callers.
 
+[`Heap.v`](../theories/Heap.v) goes on through `malloc`, `realloc` and `free`, and keeps a list of the blocks that are still to be released. It is a search: a step can have several next steps,
+because memory can run out, or because a condition is unknown. `node_step` says that each step of a real run is one of these, up to a memory injection. `releases_all_right` concludes that when the call returns,
+everything that `malloc` and `realloc` returned during the call has been released. Here a call of `malloc` may also return `NULL`, which it never does in CompCert's semantics. What is assumed about
+`realloc` and the other functions without a body is in `as_in_C`. This too is only used for reports about a function itself.
+
 A structure like `owned_Widget` is in memory, so any call could change it. That it does not is proved in
 [`Reach.v`](../theories/Reach.v), for a variable whose address the program only gives to functions that
 do not keep it:
@@ -615,7 +620,7 @@ in the same way if memory that nothing points to is taken away.
 
 What limits it:
 
-- Only `malloc` counts. What other functions without a body allocate does not.
+- Only `malloc` counts, and `realloc` for what `Heap.v` proves. What other functions without a body allocate does not.
 - As before, it is about runs in which `main` returns, and about CompCert's semantics.
 - The pointer must be in a variable, or at the start of a structure in a local variable. A block that is stored elsewhere in a structure, or
   on the heap, is not followed.

@@ -79,8 +79,8 @@ int ok_no_option(void) { option o = make_option(NULL, 3); return !o.some; }
 
 int leak_option(void) { int x = 7; option o = make_option(&x, 3); return o.some != 0; }
 
-/* Correct, but reported: that v is empty after the first test is not known. */
-int wrong_failed(void)
+/* That v is empty after the first test follows from the numbers. */
+int ok_failed(void)
 {
   vec v;
   if (!vec_make(&v, 4)) return 1;
@@ -127,6 +127,6 @@ int leak_mentioned(void) { int (*f)(void) = leak_pool; return ok_empty() + f(); 
 
 int main(void)
 {
-  return ok_all() + ok_some() + wrong_failed() + ok_length() + leak_twice() + leak_other() + leak_one()
+  return ok_all() + ok_some() + ok_failed() + ok_length() + leak_twice() + leak_other() + leak_one()
     + leak_unknown(taken) + leak_pool_too() + leak_any() + leak_store() + leak_option() + leak_calloc() + leak_realloc() + leak_part() + leak_mentioned();
 }

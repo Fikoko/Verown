@@ -1491,12 +1491,9 @@ Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 exit 0
 
-$ verown --guess --entry wrong_failed tests/cli/cleared.v signatures/libc.sig tests/cli/cleared.sig
+$ verown --guess --entry ok_failed tests/cli/cleared.v signatures/libc.sig tests/cli/cleared.sig
 guessed   0 claims
-ok        wrong_failed (entry point)
-leak      wrong_failed (entry point)
-          the resource from `vec_make(&v, 4)` may never be released
-          at: return 1;
+ok        ok_failed (entry point)
 
 Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
@@ -1521,7 +1518,11 @@ Could not be proved to release, return or store the resource as their signatures
           pool_give, to release argument 1
 Not examined: 23 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
-Leaks: 1 of the functions above may leak.
+No leaks were found.
+Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_failed (entry point).
+What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (realloc): ok_failed.
+This relies on the signatures. It could not be proved from what happens in memory.
+For this, structures given to these are assumed to still hold the pointer that was stored there: vec_free.
 exit 0
 
 $ verown --guess --entry ok_length tests/cli/cleared.v signatures/libc.sig tests/cli/cleared.sig
@@ -1996,9 +1997,6 @@ leak      leak_twice
 leak      leak_unknown
           the resource from `vec_make(&v, n)` may never be released
           at: return v.len == 0;
-leak      wrong_failed
-          the resource from `vec_make(&v, 4)` may never be released
-          at: return 1;
 rejected  leak_mentioned (entry point)
           a call through a pointer could reach `main`, which has the same type and no claim
           at: t'2 = f();
@@ -2067,6 +2065,9 @@ leak      leak_twice
 leak      leak_unknown
           the resource from `vec_make(&v, n)` may never be released
           at: return v.len == 0;
+leak      ok_failed
+          the resource from `vec_make(&v, 4)` may never be released
+          at: return 1;
 leak      ok_no_option
           the resource from `make_option(&_res, 0, 3)` may never be released
           at: return !o.some;
@@ -2079,9 +2080,6 @@ leak      ok_null
 leak      ok_zero
           the resource from `numbers(&x, 0)` may never be released
           at: return p != 0;
-leak      wrong_failed
-          the resource from `vec_make(&v, 4)` may never be released
-          at: return 1;
 
 Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
@@ -2890,12 +2888,9 @@ What is proved for these assumes that functions without a body leave string lite
 This relies on the signatures. It could not be proved from what happens in memory.
 exit 0
 
-$ verown --guess --entry wrong_puts tests/cli/texts.v signatures/libc.sig signatures/stdio.sig tests/cli/texts.sig
+$ verown --guess --entry ok_puts tests/cli/texts.v signatures/libc.sig signatures/stdio.sig tests/cli/texts.sig
 guessed   0 claims
-ok        wrong_puts (entry point)
-leak      wrong_puts (entry point)
-          the resource from `rest(&_res, __stringlit_2, 9)` may never be released
-          at: return o.some;
+ok        ok_puts (entry point)
 
 Trusted signatures: free, from_caller, from_pool, join, malloc, puts, rest, word.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, join, malloc, rest, word.
@@ -2915,15 +2910,15 @@ Could not be proved to leave new memory only where their signatures say, so the 
 Proved to release, return or store the resource as their signatures say: free.
 Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
-Leaks: 1 of the functions above may leak.
+No leaks were found.
+Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_puts (entry point).
+What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (puts): ok_puts.
+This relies on the signatures. It could not be proved from what happens in memory.
 exit 0
 
-$ verown --guess --entry wrong_word tests/cli/texts.v signatures/libc.sig signatures/stdio.sig tests/cli/texts.sig
+$ verown --guess --entry ok_words tests/cli/texts.v signatures/libc.sig signatures/stdio.sig tests/cli/texts.sig
 guessed   0 claims
-ok        wrong_word (entry point)
-leak      wrong_word (entry point)
-          the resource from `word(__stringlit_1)` may never be released
-          at: return p == 0;
+ok        ok_words (entry point)
 
 Trusted signatures: free, from_caller, from_pool, join, malloc, puts, rest, word.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, join, malloc, rest, word.
@@ -2943,7 +2938,10 @@ Could not be proved to leave new memory only where their signatures say, so the 
 Proved to release, return or store the resource as their signatures say: free.
 Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
-Leaks: 1 of the functions above may leak.
+No leaks were found.
+Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_words (entry point).
+What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (puts): ok_words.
+This relies on the signatures. It could not be proved from what happens in memory.
 exit 0
 
 $ verown --guess --entry ok_counted tests/cli/texts.v signatures/libc.sig signatures/stdio.sig tests/cli/texts.sig
@@ -3358,10 +3356,10 @@ no claim  ok_empty
 no claim  ok_join
           what is returned does not fit the claim
           at: return o.some;
-no claim  ok_rest
+no claim  ok_puts
           what is returned does not fit the claim
           at: return o.some;
-no claim  wrong_puts
+no claim  ok_rest
           what is returned does not fit the claim
           at: return o.some;
 guessed   11 claims (--verbose lists them)
@@ -3385,9 +3383,6 @@ leak      leak_where
           at: return p == 0;
 leak      leak_word
           the resource from `word(__stringlit_7)` may never be released
-          at: return p == 0;
-leak      wrong_word
-          the resource from `word(__stringlit_1)` may never be released
           at: return p == 0;
 rejected  main (entry point)
           `ok_rest` has no signature
@@ -3413,6 +3408,595 @@ Not examined: 9 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
+$ verown --guess --entry ok_emptied tests/cli/emptied.v signatures/libc.sig signatures/stdio.sig signatures/string.sig tests/cli/emptied.sig
+guessed   0 claims
+ok        ok_emptied (entry point)
+
+Trusted signatures: abort, free, list_clear, list_fit, list_from_pool, list_in, list_push, list_with, malloc, memcpy, puts, rand, realloc, strcmp, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, list_clear, list_fit, list_from_pool, list_push, list_with, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, puts, rand, realloc, strcmp, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_in, because of: *_res = v;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: list_clear, list_fit, list_from_pool, list_push, list_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_in, not checked because of the failure above
+Assumed to leave only valid pointers behind: abort, list_in, memcpy, puts, rand, realloc, strcmp, strlen.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: list_fit, list_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: list_fit, list_from_pool, list_push, list_with.
+Assumed to leave new memory only where their signatures say: realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          list_in, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable, abort.
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks were found.
+Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_emptied (entry point).
+What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (abort, memcpy, puts, realloc, strcmp, strlen): ok_emptied.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --entry leak_kept tests/cli/emptied.v signatures/libc.sig signatures/stdio.sig signatures/string.sig tests/cli/emptied.sig
+guessed   0 claims
+ok        leak_kept (entry point)
+leak      leak_kept (entry point)
+          the resource from `list_fit(&v)` may never be released
+          at: return t'1;
+
+Trusted signatures: abort, free, list_clear, list_fit, list_from_pool, list_in, list_push, list_with, malloc, memcpy, puts, rand, realloc, strcmp, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, list_clear, list_fit, list_from_pool, list_push, list_with, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, puts, rand, realloc, strcmp, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_in, because of: *_res = v;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: list_clear, list_fit, list_from_pool, list_push, list_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_in, not checked because of the failure above
+Assumed to leave only valid pointers behind: abort, list_in, memcpy, puts, rand, realloc, strcmp, strlen.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: list_fit, list_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: list_fit, list_from_pool, list_push, list_with.
+Assumed to leave new memory only where their signatures say: realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          list_in, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable, abort.
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --entry ok_no_list tests/cli/emptied.v signatures/libc.sig signatures/stdio.sig signatures/string.sig tests/cli/emptied.sig
+guessed   0 claims
+ok        ok_no_list (entry point)
+
+Trusted signatures: abort, free, list_clear, list_fit, list_from_pool, list_in, list_push, list_with, malloc, memcpy, puts, rand, realloc, strcmp, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, list_clear, list_fit, list_from_pool, list_push, list_with, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, puts, rand, realloc, strcmp, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_in, because of: *_res = v;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: list_clear, list_fit, list_from_pool, list_push, list_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_in, not checked because of the failure above
+Assumed to leave only valid pointers behind: abort, list_in, memcpy, puts, rand, realloc, strcmp, strlen.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: list_fit, list_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: list_fit, list_from_pool, list_push, list_with.
+Assumed to leave new memory only where their signatures say: realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          list_in, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable, abort.
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks were found.
+Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_no_list (entry point).
+What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (abort, memcpy, puts, realloc, strcmp, strlen): ok_no_list.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --entry leak_no_list tests/cli/emptied.v signatures/libc.sig signatures/stdio.sig signatures/string.sig tests/cli/emptied.sig
+guessed   0 claims
+ok        leak_no_list (entry point)
+leak      leak_no_list (entry point)
+          the resource from `list_push(&v, 1)` may never be released
+          at: return t'1;
+
+Trusted signatures: abort, free, list_clear, list_fit, list_from_pool, list_in, list_push, list_with, malloc, memcpy, puts, rand, realloc, strcmp, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, list_clear, list_fit, list_from_pool, list_push, list_with, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, puts, rand, realloc, strcmp, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_in, because of: *_res = v;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: list_clear, list_fit, list_from_pool, list_push, list_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_in, not checked because of the failure above
+Assumed to leave only valid pointers behind: abort, list_in, memcpy, puts, rand, realloc, strcmp, strlen.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: list_fit, list_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: list_fit, list_from_pool, list_push, list_with.
+Assumed to leave new memory only where their signatures say: realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          list_in, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable, abort.
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --entry ok_grown tests/cli/emptied.v signatures/libc.sig signatures/stdio.sig signatures/string.sig tests/cli/emptied.sig
+guessed   0 claims
+ok        ok_grown (entry point)
+
+Trusted signatures: abort, free, list_clear, list_fit, list_from_pool, list_in, list_push, list_with, malloc, memcpy, puts, rand, realloc, strcmp, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, list_clear, list_fit, list_from_pool, list_push, list_with, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, puts, rand, realloc, strcmp, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_in, because of: *_res = v;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: list_clear, list_fit, list_from_pool, list_push, list_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_in, not checked because of the failure above
+Assumed to leave only valid pointers behind: abort, list_in, memcpy, puts, rand, realloc, strcmp, strlen.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: list_fit, list_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: list_fit, list_from_pool, list_push, list_with.
+Assumed to leave new memory only where their signatures say: realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          list_in, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable, abort.
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks were found.
+Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_grown (entry point).
+What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (abort, memcpy, puts, realloc, strcmp, strlen): ok_grown.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --entry leak_grown tests/cli/emptied.v signatures/libc.sig signatures/stdio.sig signatures/string.sig tests/cli/emptied.sig
+guessed   0 claims
+ok        leak_grown (entry point)
+leak      leak_grown (entry point)
+          the resource from `list_fit(&v)` may never be released
+          at: return t'1;
+
+Trusted signatures: abort, free, list_clear, list_fit, list_from_pool, list_in, list_push, list_with, malloc, memcpy, puts, rand, realloc, strcmp, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, list_clear, list_fit, list_from_pool, list_push, list_with, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, puts, rand, realloc, strcmp, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_in, because of: *_res = v;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: list_clear, list_fit, list_from_pool, list_push, list_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_in, not checked because of the failure above
+Assumed to leave only valid pointers behind: abort, list_in, memcpy, puts, rand, realloc, strcmp, strlen.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: list_fit, list_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: list_fit, list_from_pool, list_push, list_with.
+Assumed to leave new memory only where their signatures say: realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          list_in, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable, abort.
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --entry leak_if_none tests/cli/emptied.v signatures/libc.sig signatures/stdio.sig signatures/string.sig tests/cli/emptied.sig
+guessed   0 claims
+ok        leak_if_none (entry point)
+leak      leak_if_none (entry point)
+          the resource from `list_fit(&w)` may never be released
+          at: return t'1;
+
+Trusted signatures: abort, free, list_clear, list_fit, list_from_pool, list_in, list_push, list_with, malloc, memcpy, puts, rand, realloc, strcmp, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, list_clear, list_fit, list_from_pool, list_push, list_with, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, puts, rand, realloc, strcmp, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_in, because of: *_res = v;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: list_clear, list_fit, list_from_pool, list_push, list_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_in, not checked because of the failure above
+Assumed to leave only valid pointers behind: abort, list_in, memcpy, puts, rand, realloc, strcmp, strlen.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: list_fit, list_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: list_fit, list_from_pool, list_push, list_with.
+Assumed to leave new memory only where their signatures say: realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          list_in, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable, abort.
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --entry leak_unknown tests/cli/emptied.v signatures/libc.sig signatures/stdio.sig signatures/string.sig tests/cli/emptied.sig
+guessed   0 claims
+ok        leak_unknown (entry point)
+leak      leak_unknown (entry point)
+          the resource from `list_fit(&v)` may never be released
+          at: return t'2;
+
+Trusted signatures: abort, free, list_clear, list_fit, list_from_pool, list_in, list_push, list_with, malloc, memcpy, puts, rand, realloc, strcmp, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, list_clear, list_fit, list_from_pool, list_push, list_with, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, puts, rand, realloc, strcmp, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_in, because of: *_res = v;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: list_clear, list_fit, list_from_pool, list_push, list_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_in, not checked because of the failure above
+Assumed to leave only valid pointers behind: abort, list_in, memcpy, puts, rand, realloc, strcmp, strlen.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: list_fit, list_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: list_fit, list_from_pool, list_push, list_with.
+Assumed to leave new memory only where their signatures say: realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          list_in, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable, abort.
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --entry ok_known tests/cli/emptied.v signatures/libc.sig signatures/stdio.sig signatures/string.sig tests/cli/emptied.sig
+guessed   0 claims
+ok        ok_known (entry point)
+
+Trusted signatures: abort, free, list_clear, list_fit, list_from_pool, list_in, list_push, list_with, malloc, memcpy, puts, rand, realloc, strcmp, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, list_clear, list_fit, list_from_pool, list_push, list_with, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, puts, rand, realloc, strcmp, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_in, because of: *_res = v;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: list_clear, list_fit, list_from_pool, list_push, list_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_in, not checked because of the failure above
+Assumed to leave only valid pointers behind: abort, list_in, memcpy, puts, rand, realloc, strcmp, strlen.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: list_fit, list_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: list_fit, list_from_pool, list_push, list_with.
+Assumed to leave new memory only where their signatures say: realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          list_in, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable, abort.
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks were found.
+Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_known (entry point).
+What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (abort, memcpy, puts, realloc, strcmp, strlen): ok_known.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --entry leak_known tests/cli/emptied.v signatures/libc.sig signatures/stdio.sig signatures/string.sig tests/cli/emptied.sig
+guessed   0 claims
+ok        leak_known (entry point)
+leak      leak_known (entry point)
+          the resource from `list_fit(&v)` may never be released
+          at: return t'2;
+
+Trusted signatures: abort, free, list_clear, list_fit, list_from_pool, list_in, list_push, list_with, malloc, memcpy, puts, rand, realloc, strcmp, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, list_clear, list_fit, list_from_pool, list_push, list_with, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, puts, rand, realloc, strcmp, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_in, because of: *_res = v;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: list_clear, list_fit, list_from_pool, list_push, list_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_in, not checked because of the failure above
+Assumed to leave only valid pointers behind: abort, list_in, memcpy, puts, rand, realloc, strcmp, strlen.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: list_fit, list_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: list_fit, list_from_pool, list_push, list_with.
+Assumed to leave new memory only where their signatures say: realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          list_in, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable, abort.
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --entry ok_copied tests/cli/emptied.v signatures/libc.sig signatures/stdio.sig signatures/string.sig tests/cli/emptied.sig
+guessed   0 claims
+ok        ok_copied (entry point)
+
+Trusted signatures: abort, free, list_clear, list_fit, list_from_pool, list_in, list_push, list_with, malloc, memcpy, puts, rand, realloc, strcmp, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, list_clear, list_fit, list_from_pool, list_push, list_with, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, puts, rand, realloc, strcmp, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_in, because of: *_res = v;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: list_clear, list_fit, list_from_pool, list_push, list_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_in, not checked because of the failure above
+Assumed to leave only valid pointers behind: abort, list_in, memcpy, puts, rand, realloc, strcmp, strlen.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: list_fit, list_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: list_fit, list_from_pool, list_push, list_with.
+Assumed to leave new memory only where their signatures say: realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          list_in, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable, abort.
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks were found.
+Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_copied (entry point).
+What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (abort, memcpy, puts, realloc, strcmp, strlen): ok_copied.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --entry leak_copied tests/cli/emptied.v signatures/libc.sig signatures/stdio.sig signatures/string.sig tests/cli/emptied.sig
+guessed   0 claims
+ok        leak_copied (entry point)
+leak      leak_copied (entry point)
+          the resource from `list_fit(&v)` may never be released
+          at: return t'1;
+
+Trusted signatures: abort, free, list_clear, list_fit, list_from_pool, list_in, list_push, list_with, malloc, memcpy, puts, rand, realloc, strcmp, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, list_clear, list_fit, list_from_pool, list_push, list_with, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, puts, rand, realloc, strcmp, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_in, because of: *_res = v;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: list_clear, list_fit, list_from_pool, list_push, list_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_in, not checked because of the failure above
+Assumed to leave only valid pointers behind: abort, list_in, memcpy, puts, rand, realloc, strcmp, strlen.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: list_fit, list_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: list_fit, list_from_pool, list_push, list_with.
+Assumed to leave new memory only where their signatures say: realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          list_in, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable, abort.
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --entry ok_ends tests/cli/emptied.v signatures/libc.sig signatures/stdio.sig signatures/string.sig tests/cli/emptied.sig
+guessed   3 claims (--verbose lists them)
+ok        ok_ends (entry point)
+
+Trusted signatures: abort, free, list_clear, list_fit, list_from_pool, list_in, list_push, list_with, malloc, memcpy, puts, rand, realloc, strcmp, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, list_clear, list_fit, list_from_pool, list_push, list_with, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, puts, rand, realloc, strcmp, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_in, because of: *_res = v;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: list_clear, list_fit, list_from_pool, list_push, list_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_in, not checked because of the failure above
+Assumed to leave only valid pointers behind: abort, list_in, memcpy, puts, rand, realloc, strcmp, strlen.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: list_fit, list_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: list_fit, list_from_pool, list_push, list_with.
+Assumed to leave new memory only where their signatures say: realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          list_in, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable, abort.
+Not examined: 17 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks were found.
+Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_ends (entry point).
+What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (abort, memcpy, puts, realloc, strcmp, strlen): ok_ends.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --entry leak_goes_on tests/cli/emptied.v signatures/libc.sig signatures/stdio.sig signatures/string.sig tests/cli/emptied.sig
+guessed   1 claim (--verbose lists them)
+ok        leak_goes_on (entry point)
+leak      leak_goes_on (entry point)
+          the resource from `list_fit(&v)` may never be released
+          at: return t'1;
+
+Trusted signatures: abort, free, list_clear, list_fit, list_from_pool, list_in, list_push, list_with, malloc, memcpy, puts, rand, realloc, strcmp, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, list_clear, list_fit, list_from_pool, list_push, list_with, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, puts, rand, realloc, strcmp, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_in, because of: *_res = v;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: list_clear, list_fit, list_from_pool, list_push, list_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_in, not checked because of the failure above
+Assumed to leave only valid pointers behind: abort, list_in, memcpy, puts, rand, realloc, strcmp, strlen.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: list_fit, list_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: list_fit, list_from_pool, list_push, list_with.
+Assumed to leave new memory only where their signatures say: realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          list_in, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable, abort.
+Not examined: 19 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --entry wrong_rand tests/cli/emptied.v signatures/libc.sig signatures/stdio.sig signatures/string.sig tests/cli/emptied.sig
+guessed   0 claims
+ok        wrong_rand (entry point)
+leak      wrong_rand (entry point)
+          the resource from `list_fit(&v)` may never be released
+          at: return t'1;
+
+Trusted signatures: abort, free, list_clear, list_fit, list_from_pool, list_in, list_push, list_with, malloc, memcpy, puts, rand, realloc, strcmp, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, list_clear, list_fit, list_from_pool, list_push, list_with, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, puts, rand, realloc, strcmp, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_in, because of: *_res = v;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: list_clear, list_fit, list_from_pool, list_push, list_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_in, not checked because of the failure above
+Assumed to leave only valid pointers behind: abort, list_in, memcpy, puts, rand, realloc, strcmp, strlen.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: list_fit, list_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: list_fit, list_from_pool, list_push, list_with.
+Assumed to leave new memory only where their signatures say: realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          list_in, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable, abort.
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --entry leak_pool tests/cli/emptied.v signatures/libc.sig signatures/stdio.sig signatures/string.sig tests/cli/emptied.sig
+guessed   0 claims
+ok        leak_pool (entry point)
+leak      leak_pool (entry point)
+          the resource from `list_fit(&w)` may never be released
+          at: return t'1;
+
+Trusted signatures: abort, free, list_clear, list_fit, list_from_pool, list_in, list_push, list_with, malloc, memcpy, puts, rand, realloc, strcmp, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, list_clear, list_fit, list_from_pool, list_push, list_with, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, puts, rand, realloc, strcmp, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_in, because of: *_res = v;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: list_clear, list_fit, list_from_pool, list_push, list_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_in, not checked because of the failure above
+Assumed to leave only valid pointers behind: abort, list_in, memcpy, puts, rand, realloc, strcmp, strlen.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: list_fit, list_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: list_fit, list_from_pool, list_push, list_with.
+Assumed to leave new memory only where their signatures say: realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          list_in, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable, abort.
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --entry leak_place tests/cli/emptied.v signatures/libc.sig signatures/stdio.sig signatures/string.sig tests/cli/emptied.sig
+guessed   0 claims
+ok        leak_place (entry point)
+leak      leak_place (entry point)
+          the resource from `list_fit(&w)` may never be released
+          at: return t'1;
+
+Trusted signatures: abort, free, list_clear, list_fit, list_from_pool, list_in, list_push, list_with, malloc, memcpy, puts, rand, realloc, strcmp, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, list_clear, list_fit, list_from_pool, list_push, list_with, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, puts, rand, realloc, strcmp, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_in, because of: *_res = v;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: list_clear, list_fit, list_from_pool, list_push, list_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_in, not checked because of the failure above
+Assumed to leave only valid pointers behind: abort, list_in, memcpy, puts, rand, realloc, strcmp, strlen.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: list_fit, list_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: list_fit, list_from_pool, list_push, list_with.
+Assumed to leave new memory only where their signatures say: realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          list_in, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable, abort.
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess tests/cli/emptied.v signatures/libc.sig signatures/stdio.sig signatures/string.sig tests/cli/emptied.sig
+guessed   20 claims (--verbose lists them)
+leak      leak_copied
+          the resource from `list_fit(&v)` may never be released
+          at: return t'1;
+leak      leak_goes_on
+          the resource from `list_fit(&v)` may never be released
+          at: return t'1;
+leak      leak_grown
+          the resource from `list_fit(&v)` may never be released
+          at: return t'1;
+leak      leak_if_none
+          the resource from `list_fit(&w)` may never be released
+          at: return t'1;
+leak      leak_kept
+          the resource from `list_fit(&v)` may never be released
+          at: return t'1;
+leak      leak_known
+          the resource from `list_fit(&v)` may never be released
+          at: return t'2;
+leak      leak_no_list
+          the resource from `list_push(&v, 1)` may never be released
+          at: return t'1;
+leak      leak_place
+          the resource from `list_fit(&w)` may never be released
+          at: return t'1;
+leak      leak_pool
+          the resource from `list_fit(&w)` may never be released
+          at: return t'1;
+leak      leak_unknown
+          the resource from `list_fit(&v)` may never be released
+          at: return t'2;
+leak      wrong_rand
+          the resource from `list_fit(&v)` may never be released
+          at: return t'1;
+ok        main (entry point)
+
+Trusted signatures: abort, free, list_clear, list_fit, list_from_pool, list_in, list_push, list_with, malloc, memcpy, puts, rand, realloc, strcmp, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, list_clear, list_fit, list_from_pool, list_push, list_with, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, puts, rand, realloc, strcmp, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_in, because of: *_res = v;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: list_clear, list_fit, list_from_pool, list_push, list_with.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_in, not checked because of the failure above
+Assumed to leave only valid pointers behind: abort, list_in, memcpy, puts, rand, realloc, strcmp, strlen.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: list_fit, list_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: list_fit, list_from_pool, list_push, list_with.
+Assumed to leave new memory only where their signatures say: realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          list_in, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed not to be called through a pointer, because the program never takes their address: __builtin_membar, __builtin_unreachable, abort.
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 11 of the functions above may leak.
+Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_copied, ok_emptied, ok_ends, ok_grown, ok_known, ok_no_list.
+What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (abort, memcpy, puts, realloc, strcmp, strlen): ok_copied, ok_emptied, ok_ends, ok_grown, ok_known, ok_no_list.
+exit 0
+
 $ verown --entry ok_empty tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
 ok        ok_empty (entry point)
 
@@ -3429,7 +4013,7 @@ Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           named_free, to release argument 1
-Not examined: 18 functions without a signature (--verbose lists them).
+Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_empty returns, everything that a trusted function returned as new has been released.
 Proved without trusting any signature: when ok_empty returns, free has taken back everything that malloc returned.
@@ -3451,7 +4035,7 @@ Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           named_free, to release argument 1
-Not examined: 18 functions without a signature (--verbose lists them).
+Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_test returns, everything that a trusted function returned as new has been released.
 Proved without trusting any signature: when ok_test returns, free has taken back everything that malloc returned.
@@ -3473,7 +4057,7 @@ Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           named_free, to release argument 1
-Not examined: 18 functions without a signature (--verbose lists them).
+Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_test_not returns, everything that a trusted function returned as new has been released.
 Proved without trusting any signature: when ok_test_not returns, free has taken back everything that malloc returned.
@@ -3495,7 +4079,7 @@ Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           named_free, to release argument 1
-Not examined: 18 functions without a signature (--verbose lists them).
+Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_test_then returns, everything that a trusted function returned as new has been released.
 Proved without trusting any signature: when ok_test_then returns, free has taken back everything that malloc returned.
@@ -3517,7 +4101,7 @@ Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           named_free, to release argument 1
-Not examined: 18 functions without a signature (--verbose lists them).
+Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks. Proved without trusting any signature: when ok_other_fields returns, free has taken back everything that malloc returned.
 exit 0
@@ -3541,7 +4125,7 @@ Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           named_free, to release argument 1
-Not examined: 18 functions without a signature (--verbose lists them).
+Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 exit 0
@@ -3565,9 +4149,34 @@ Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           named_free, to release argument 1
-Not examined: 18 functions without a signature (--verbose lists them).
+Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --entry ok_test_length tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
+ok        ok_test_length (entry point)
+
+Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: named_make, vec_first, vec_init, vec_push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          named_free, to release argument 1
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks were found.
+Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_test_length (entry point).
+What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (realloc): ok_test_length.
+This relies on the signatures. It could not be proved from what happens in memory.
+For this, structures given to these are assumed to still hold the pointer that was stored there: vec_free.
 exit 0
 
 $ verown --entry leak_test_other tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
@@ -3589,7 +4198,7 @@ Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           named_free, to release argument 1
-Not examined: 18 functions without a signature (--verbose lists them).
+Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 exit 0
@@ -3613,7 +4222,7 @@ Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           named_free, to release argument 1
-Not examined: 18 functions without a signature (--verbose lists them).
+Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 exit 0
@@ -3637,7 +4246,7 @@ Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           named_free, to release argument 1
-Not examined: 18 functions without a signature (--verbose lists them).
+Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 exit 0
@@ -3661,7 +4270,7 @@ Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           named_free, to release argument 1
-Not examined: 18 functions without a signature (--verbose lists them).
+Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 exit 0
@@ -3685,7 +4294,7 @@ Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           named_free, to release argument 1
-Not examined: 18 functions without a signature (--verbose lists them).
+Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 exit 0
@@ -3709,7 +4318,7 @@ Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           named_free, to release argument 1
-Not examined: 18 functions without a signature (--verbose lists them).
+Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 exit 0
@@ -3733,7 +4342,7 @@ Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           named_free, to release argument 1
-Not examined: 18 functions without a signature (--verbose lists them).
+Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 Proved without trusting any signature: when leak_pushed returns, free has taken back everything that malloc returned.
@@ -3758,7 +4367,7 @@ Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           named_free, to release argument 1
-Not examined: 18 functions without a signature (--verbose lists them).
+Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 exit 0
@@ -3782,9 +4391,34 @@ Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           named_free, to release argument 1
-Not examined: 18 functions without a signature (--verbose lists them).
+Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --entry ok_early tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
+ok        ok_early (entry point)
+
+Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: named_make, vec_first, vec_init, vec_push.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          named_free, to release argument 1
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks were found.
+Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_early (entry point).
+What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (realloc): ok_early.
+This relies on the signatures. It could not be proved from what happens in memory.
+For this, structures given to these are assumed to still hold the pointer that was stored there: vec_free.
 exit 0
 
 $ verown --entry both tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig tests/cli/starting-claims.sig
@@ -3805,7 +4439,7 @@ Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           named_free, to release argument 1
-Not examined: 16 functions without a signature (--verbose lists them).
+Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when both returns, everything that a trusted function returned as new has been released.
 Not proved: that this also holds inside these functions, whenever one of them returns: fill.
@@ -6314,9 +6948,6 @@ guessed   2 claims
           claim cstr_free(drop s)
           claim mem_free(drop ptr)
 ok        ok_copies_in_loop (entry point)
-leak      ok_copies_in_loop (entry point)
-          the resource from `cstr_alloc_copy(&_res, __stringlit_25)` may be lost: the last variable that holds it gets another value
-          at: r = _res;
 
 Trusted signatures: abort, contract_fail_, cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join, free, malloc, memcpy, option_charp_is_none, option_charp_is_some, option_charp_none, option_charp_some, option_charp_unwrap, printf, puts.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: contract_fail_, cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join, free, malloc, option_charp_is_none, option_charp_is_some, option_charp_none, option_charp_some, option_charp_unwrap.
@@ -6335,7 +6966,11 @@ Could not be proved to release, return or store the resource as their signatures
           option_charp_unwrap, to return argument 1
 Not examined: 17 functions without a signature: bad_count_after_free, bad_forgotten, bad_free_twice, bad_unwrap_twice, count, cstr_compare, cstr_equal, cstr_join, cstr_len, discard, greeting, main, mem_alloc, mem_copy, mem_regions_overlap, ok_greeting, ok_join.
 Accepted: the program respects ownership, if the trusted signatures are right.
-Leaks: 1 of the functions above may leak.
+No leaks were found.
+Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_copies_in_loop (entry point).
+What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (abort, memcpy, printf, puts): ok_copies_in_loop.
+This relies on the signatures. It could not be proved from what happens in memory.
+For this, these are assumed to return the pointer that they promise: option_charp_unwrap.
 exit 0
 
 $ verown --guess --verbose --entry ok_join tests/canon-c/str.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/canon-c/str.sig
@@ -6345,9 +6980,6 @@ guessed   4 claims
           claim cstr_free(drop s)
           claim mem_free(drop ptr)
 ok        ok_join (entry point)
-leak      ok_join (entry point)
-          the resource from `cstr_alloc_join(&_res, parts, 2, __stringlit_28)` may never be released
-          at: return 1;
 
 Trusted signatures: abort, contract_fail_, cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join, free, malloc, memcpy, option_charp_is_none, option_charp_is_some, option_charp_none, option_charp_some, option_charp_unwrap, printf, puts.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: contract_fail_, cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join, free, malloc, option_charp_is_none, option_charp_is_some, option_charp_none, option_charp_some, option_charp_unwrap.
@@ -6366,7 +6998,11 @@ Could not be proved to release, return or store the resource as their signatures
           option_charp_unwrap, to return argument 1
 Not examined: 15 functions without a signature: bad_count_after_free, bad_forgotten, bad_free_twice, bad_unwrap_twice, count, cstr_join, cstr_len, discard, greeting, main, mem_alloc, mem_copy, mem_regions_overlap, ok_copies_in_loop, ok_greeting.
 Accepted: the program respects ownership, if the trusted signatures are right.
-Leaks: 1 of the functions above may leak.
+No leaks were found.
+Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_join (entry point).
+What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (abort, memcpy, printf, puts): ok_join.
+This relies on the signatures. It could not be proved from what happens in memory.
+For this, these are assumed to return the pointer that they promise: option_charp_unwrap.
 exit 0
 
 $ verown --guess --verbose --entry bad_free_twice tests/canon-c/str.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/canon-c/str.sig

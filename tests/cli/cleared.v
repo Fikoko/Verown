@@ -110,6 +110,7 @@ Definition _numbers : ident := $"numbers".
 Definition _o : ident := $"o".
 Definition _ok_all : ident := $"ok_all".
 Definition _ok_empty : ident := $"ok_empty".
+Definition _ok_failed : ident := $"ok_failed".
 Definition _ok_length : ident := $"ok_length".
 Definition _ok_no_option : ident := $"ok_no_option".
 Definition _ok_none : ident := $"ok_none".
@@ -131,7 +132,6 @@ Definition _vec_empty : ident := $"vec_empty".
 Definition _vec_free : ident := $"vec_free".
 Definition _vec_make : ident := $"vec_make".
 Definition _w : ident := $"w".
-Definition _wrong_failed : ident := $"wrong_failed".
 Definition _x : ident := $"x".
 Definition _t'1 : ident := 128%positive.
 Definition _t'10 : ident := 137%positive.
@@ -645,7 +645,7 @@ Definition f_leak_option := {|
                      (Econst_int (Int.repr 0) tint) tint)))))
 |}.
 
-Definition f_wrong_failed := {|
+Definition f_ok_failed := {|
   fn_return := tint;
   fn_callconv := cc_default;
   fn_params := nil;
@@ -1098,8 +1098,8 @@ Definition f_main := {|
                                     (Evar _ok_some (Tfunction nil tint
                                                      cc_default)) nil))
                                 (Scall (Some _t'3)
-                                  (Evar _wrong_failed (Tfunction nil tint
-                                                        cc_default)) nil))
+                                  (Evar _ok_failed (Tfunction nil tint
+                                                     cc_default)) nil))
                               (Scall (Some _t'4)
                                 (Evar _ok_length (Tfunction nil tint
                                                    cc_default)) nil))
@@ -1463,7 +1463,7 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_ok_zero, Gfun(Internal f_ok_zero)) ::
  (_ok_no_option, Gfun(Internal f_ok_no_option)) ::
  (_leak_option, Gfun(Internal f_leak_option)) ::
- (_wrong_failed, Gfun(Internal f_wrong_failed)) ::
+ (_ok_failed, Gfun(Internal f_ok_failed)) ::
  (_ok_length, Gfun(Internal f_ok_length)) ::
  (_leak_some, Gfun(Internal f_leak_some)) ::
  (_leak_one, Gfun(Internal f_leak_one)) ::
@@ -1486,29 +1486,28 @@ Definition public_idents : list ident :=
 (_main :: _leak_mentioned :: _leak_part :: _ok_all :: _leak_realloc ::
  _fresh :: _leak_calloc :: _leak_any :: _leak_store :: _leak_pool_too ::
  _leak_pool :: _leak_unknown :: _leak_other :: _leak_twice :: _leak_one ::
- _leak_some :: _ok_length :: _wrong_failed :: _leak_option ::
- _ok_no_option :: _ok_zero :: _ok_null :: _ok_some :: _ok_none ::
- _ok_empty :: _any_take :: _store_take :: _pool_give :: _pool_take ::
- _numbers :: _make_option :: _vec_free :: _vec_make :: _vec_empty :: _free ::
- _realloc :: _calloc :: _malloc :: ___builtin_debug ::
- ___builtin_write32_reversed :: ___builtin_write16_reversed ::
- ___builtin_read32_reversed :: ___builtin_read16_reversed ::
- ___builtin_fnmsub :: ___builtin_fnmadd :: ___builtin_fmsub ::
- ___builtin_fmadd :: ___builtin_fmin :: ___builtin_fmax ::
- ___builtin_expect :: ___builtin_unreachable :: ___builtin_va_end ::
- ___builtin_va_copy :: ___builtin_va_arg :: ___builtin_va_start ::
- ___builtin_membar :: ___builtin_annot_intval :: ___builtin_annot ::
- ___builtin_sel :: ___builtin_memcpy_aligned :: ___builtin_sqrt ::
- ___builtin_fsqrt :: ___builtin_fabsf :: ___builtin_fabs ::
- ___builtin_ctzll :: ___builtin_ctzl :: ___builtin_ctz :: ___builtin_clzll ::
- ___builtin_clzl :: ___builtin_clz :: ___builtin_bswap16 ::
- ___builtin_bswap32 :: ___builtin_bswap :: ___builtin_bswap64 ::
- ___builtin_ais_annot :: ___compcert_i64_umulh :: ___compcert_i64_smulh ::
- ___compcert_i64_sar :: ___compcert_i64_shr :: ___compcert_i64_shl ::
- ___compcert_i64_umod :: ___compcert_i64_smod :: ___compcert_i64_udiv ::
- ___compcert_i64_sdiv :: ___compcert_i64_utof :: ___compcert_i64_stof ::
- ___compcert_i64_utod :: ___compcert_i64_stod :: ___compcert_i64_dtou ::
- ___compcert_i64_dtos :: ___compcert_va_composite ::
+ _leak_some :: _ok_length :: _ok_failed :: _leak_option :: _ok_no_option ::
+ _ok_zero :: _ok_null :: _ok_some :: _ok_none :: _ok_empty :: _any_take ::
+ _store_take :: _pool_give :: _pool_take :: _numbers :: _make_option ::
+ _vec_free :: _vec_make :: _vec_empty :: _free :: _realloc :: _calloc ::
+ _malloc :: ___builtin_debug :: ___builtin_write32_reversed ::
+ ___builtin_write16_reversed :: ___builtin_read32_reversed ::
+ ___builtin_read16_reversed :: ___builtin_fnmsub :: ___builtin_fnmadd ::
+ ___builtin_fmsub :: ___builtin_fmadd :: ___builtin_fmin ::
+ ___builtin_fmax :: ___builtin_expect :: ___builtin_unreachable ::
+ ___builtin_va_end :: ___builtin_va_copy :: ___builtin_va_arg ::
+ ___builtin_va_start :: ___builtin_membar :: ___builtin_annot_intval ::
+ ___builtin_annot :: ___builtin_sel :: ___builtin_memcpy_aligned ::
+ ___builtin_sqrt :: ___builtin_fsqrt :: ___builtin_fabsf ::
+ ___builtin_fabs :: ___builtin_ctzll :: ___builtin_ctzl :: ___builtin_ctz ::
+ ___builtin_clzll :: ___builtin_clzl :: ___builtin_clz ::
+ ___builtin_bswap16 :: ___builtin_bswap32 :: ___builtin_bswap ::
+ ___builtin_bswap64 :: ___builtin_ais_annot :: ___compcert_i64_umulh ::
+ ___compcert_i64_smulh :: ___compcert_i64_sar :: ___compcert_i64_shr ::
+ ___compcert_i64_shl :: ___compcert_i64_umod :: ___compcert_i64_smod ::
+ ___compcert_i64_udiv :: ___compcert_i64_sdiv :: ___compcert_i64_utof ::
+ ___compcert_i64_stof :: ___compcert_i64_utod :: ___compcert_i64_stod ::
+ ___compcert_i64_dtou :: ___compcert_i64_dtos :: ___compcert_va_composite ::
  ___compcert_va_float64 :: ___compcert_va_int64 :: ___compcert_va_int32 ::
  nil).
 
