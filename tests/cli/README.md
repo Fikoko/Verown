@@ -36,6 +36,7 @@ Run them with `make test`.
 | `cleared.c` | Functions that never release what a signature calls new: in some of them nothing was allocated, the others leak |
 | `emptied.c` | Containers that release their memory only if they are empty, when they are and when they are not, and texts of an unknown length |
 | `running.c` | Functions that copy a structure and use both, which are only accepted because their run never calls `malloc` or `free`, and others where that does not help |
+| `memory.c` | The same for functions that call `malloc` and `free`: right ones, and others with a mistake, such as a second `free`, a read after it, or memory that is lost if `realloc` fails |
 | `texts.c` | Functions that allocate memory, or do not, because of what is in a string literal |
 | `starting.c` | Structures that start with the pointer they own, where a null test or an init function shows that they own nothing, and others that only look like it |
 | `numbered.c` | A vector that keeps its first elements in the structure itself: whether something leaks depends on how many it gets |
@@ -43,7 +44,7 @@ Run them with `make test`.
 | `verdicts.sh` | Runs the tool on the tests here and in `../canon-c`, and on invalid input |
 | `verdicts.txt` | What it must print. After an intended change, copy `build/verdicts.txt` over it |
 
-`syntax.v`, `reasons.v`, `unfreed.v`, `cleared.v`, `starting.v`, `texts.v`, `emptied.v`, `running.v`, `numbered.v`, `reads.v`, `pointers.v`, `paths.v`, `fields.v`, `containers.v`, `growing.v`, `lengths.v`, `copies.v`, `detached.v`, `renewing.v`, `extending.v`, `comparing.v`, `filling.v`, `helpers.v`, `addresses.v`, `switches.v`, `volatiles.v`, `jumps.v`, `setjmp.v`, `setjmp-loops.v`, `variadic.v`, `numbers.v`, `printing.v`, `overlapping.v`, `inside.v`, `named.v` and `taken.v` were generated with CompCert 3.18's `clightgen` for x86_64 Linux:
+`syntax.v`, `reasons.v`, `unfreed.v`, `cleared.v`, `starting.v`, `texts.v`, `emptied.v`, `running.v`, `memory.v`, `numbered.v`, `reads.v`, `pointers.v`, `paths.v`, `fields.v`, `containers.v`, `growing.v`, `lengths.v`, `copies.v`, `detached.v`, `renewing.v`, `extending.v`, `comparing.v`, `filling.v`, `helpers.v`, `addresses.v`, `switches.v`, `volatiles.v`, `jumps.v`, `setjmp.v`, `setjmp-loops.v`, `variadic.v`, `numbers.v`, `printing.v`, `overlapping.v`, `inside.v`, `named.v` and `taken.v` were generated with CompCert 3.18's `clightgen` for x86_64 Linux:
 
 ```bash
 clightgen -fstruct-passing -fall -o syntax.v syntax.c
@@ -75,6 +76,7 @@ clightgen -fstruct-passing -o starting.v starting.c
 clightgen -fstruct-passing -o texts.v texts.c
 clightgen -fstruct-passing -o emptied.v emptied.c
 clightgen -fstruct-passing -o running.v running.c
+clightgen -fstruct-passing -o memory.v memory.c
 clightgen -fstruct-passing -o numbered.v numbered.c
 clightgen -fstruct-passing -o fields.v fields.c
 clightgen -fstruct-passing -o containers.v containers.c

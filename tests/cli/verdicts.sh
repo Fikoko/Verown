@@ -75,6 +75,13 @@ done
 run --guess $u
 run --functions-only $u tests/cli/running-claims.sig
 
+# The same if they call malloc and free.
+u="tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig"
+for f in $(sed -n 's/^int \(\(ok\|wrong\|bad\|leak\)_[a-z_]*\)(void).*/\1/p' tests/cli/memory.c); do
+  run --guess --entry $f $u
+done
+run --guess $u
+
 # Structures that own nothing, because the pointer that they start with is null.
 u="tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig"
 for f in $(sed -n 's/^int \(\(ok\|leak\)_[a-z_]*\)(void).*/\1/p' tests/cli/starting.c); do

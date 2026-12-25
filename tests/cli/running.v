@@ -107,6 +107,7 @@ Definition _n : ident := $"n".
 Definition _not_known : ident := $"not_known".
 Definition _ok_copied : ident := $"ok_copied".
 Definition _ok_copied_twice : ident := $"ok_copied_twice".
+Definition _ok_full : ident := $"ok_full".
 Definition _ok_only_reads : ident := $"ok_only_reads".
 Definition _ok_other_memory : ident := $"ok_other_memory".
 Definition _ok_returned : ident := $"ok_returned".
@@ -129,7 +130,6 @@ Definition _too_long : ident := $"too_long".
 Definition _used_late : ident := $"used_late".
 Definition _v : ident := $"v".
 Definition _with_number : ident := $"with_number".
-Definition _wrong_full : ident := $"wrong_full".
 Definition _wrong_too_long : ident := $"wrong_too_long".
 Definition _wrong_with_number : ident := $"wrong_with_number".
 Definition _x : ident := $"x".
@@ -1023,7 +1023,7 @@ Definition f_leak_with_own := {|
       (Sreturn (Some (Econst_int (Int.repr 0) tint))))))
 |}.
 
-Definition f_wrong_full := {|
+Definition f_ok_full := {|
   fn_return := tint;
   fn_callconv := cc_default;
   fn_params := nil;
@@ -1537,7 +1537,7 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_ok_returned, Gfun(Internal f_ok_returned)) ::
  (_ok_with_own, Gfun(Internal f_ok_with_own)) ::
  (_leak_with_own, Gfun(Internal f_leak_with_own)) ::
- (_wrong_full, Gfun(Internal f_wrong_full)) ::
+ (_ok_full, Gfun(Internal f_ok_full)) ::
  (_bad_on_heap, Gfun(Internal f_bad_on_heap)) ::
  (_bad_freed_twice, Gfun(Internal f_bad_freed_twice)) ::
  (_bad_used_late, Gfun(Internal f_bad_used_late)) ::
@@ -1555,7 +1555,7 @@ Definition public_idents : list ident :=
 (_main :: _bad_caller :: _bad_other_release :: _bad_other_memory ::
  _ok_other_memory :: _ok_only_reads :: _wrong_too_long ::
  _wrong_with_number :: _bad_not_known :: _bad_used_late ::
- _bad_freed_twice :: _bad_on_heap :: _wrong_full :: _leak_with_own ::
+ _bad_freed_twice :: _bad_on_heap :: _ok_full :: _leak_with_own ::
  _ok_with_own :: _ok_returned :: _ok_copied_twice :: _ok_copied :: _shared ::
  _input :: _memcpy :: _abort :: _free :: _malloc :: ___builtin_debug ::
  ___builtin_write32_reversed :: ___builtin_write16_reversed ::

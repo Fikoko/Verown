@@ -274,7 +274,7 @@ static void copied(void) { small v = filled(3), c = v; small_push(&c, 9); small_
 ```
 
 If the check of a function fails and it has no parameters, the tool runs it, on CompCert's own values and memory, and goes into every function that it calls. If the run gets
-to the end of the function without calling any function without a body, there was no `malloc` and no `free`. So there is nothing that the function could use after its release or
+to the end of the function without calling any function without a body, there was no `malloc` and no `free`. So there is no memory that the function could use after its release or
 release twice, and it is accepted:
 
 ```
@@ -286,10 +286,26 @@ Accepted because of what happens when they run, not because of the signatures of
 - `run_stays_inside`, in [`Tool.v`](../theories/Tool.v), says that this holds for every call in every run of the program, not only for the run that was tried.
 - The run only says that the function does nothing wrong with resources of its own. That it does nothing wrong with those of its callers has to be proved
   as for [functions that get a container](#functions-that-get-a-container), or it is rejected.
-- The run stops at a condition or an address that is not known, for example because it depends on a global variable, and after 4096 steps. Then the function stays rejected. So does one that calls `malloc`,
-  even if it does everything right.
+- The run stops at a condition or an address that is not known, for example because it depends on a global variable, and after 4096 steps. Then this way does not help.
+- A resource can also come from a pool that the program has itself. The run does not show that such a pool is used well. So no function that is called may give a new resource, take one or replace one, by its signature,
+  unless there is nothing there.
 
-Examples are in [`running.c`](../tests/cli/running.c).
+If the copy above gets more elements, they move to the heap. Then the function calls `malloc`, and if it does everything right, `free`. For such a function, the tool uses the run
+of [wrong reports](#wrong-reports), which goes on through these functions, in both ways if `malloc` or `realloc` may fail, or if a condition is not known. It also looks at every address that is read, written, or given to a function without a
+body: it must be known, and not in memory that was released before. If all these runs get to their end, with nothing left to release, the function is accepted:
+
+```
+Accepted because of what happens in memory when they run, not because of the signatures of what they call: moved.
+          No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
+          This assumes that functions without a body leave string literals readable, and that these do what C says (abort, memcpy, realloc).
+```
+
+- `run_minds_memory`, in [`Tool.v`](../theories/Tool.v), says that this holds for every call in every run of the program, also if `malloc` fails, if the assumptions hold that the tool prints.
+- What is not checked: if an address is inside its block, and if a pointer is `NULL` when it is used.
+- The function stays rejected if it needs more than 16384 steps, for example because many calls of `malloc` may fail independently, if it uses an address from a global variable, or if a function that it calls uses a global variable with a
+  pointer in it: that could be a pool.
+
+Examples are in [`running.c`](../tests/cli/running.c) and [`memory.c`](../tests/cli/memory.c).
 
 ### Volatile variables
 

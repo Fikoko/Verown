@@ -3347,22 +3347,7 @@ no claim  leak_join
 no claim  leak_rest
           what is returned does not fit the claim
           at: return o.some;
-no claim  ok_counted
-          what is returned does not fit the claim
-          at: return o.some;
-no claim  ok_empty
-          what is returned does not fit the claim
-          at: return o.some;
-no claim  ok_join
-          what is returned does not fit the claim
-          at: return o.some;
-no claim  ok_puts
-          what is returned does not fit the claim
-          at: return o.some;
-no claim  ok_rest
-          what is returned does not fit the claim
-          at: return o.some;
-guessed   11 claims (--verbose lists them)
+guessed   16 claims (--verbose lists them)
 leak      leak_beyond
           the resource from `word(s + 5)` may never be released
           at: return p == 0;
@@ -3385,8 +3370,8 @@ leak      leak_word
           the resource from `word(__stringlit_7)` may never be released
           at: return p == 0;
 rejected  main (entry point)
-          `ok_rest` has no signature
-          at: t'1 = ok_rest();
+          `leak_rest` has no signature
+          at: t'2 = leak_rest();
 
 Trusted signatures: free, from_caller, from_pool, join, malloc, puts, rest, word.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, join, malloc, rest, word.
@@ -3404,7 +3389,10 @@ Could not be proved to leave new memory only where their signatures say, so the 
           from_caller, not checked because of the failure above
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free.
-Not examined: 9 functions without a signature (--verbose lists them).
+Accepted because of what happens in memory when they run, not because of the signatures of what they call: ok_counted, ok_empty, ok_join, ok_puts, ok_rest.
+          No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
+          This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, puts).
+Not examined: 4 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
@@ -4588,14 +4576,9 @@ Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 exit 0
 
-$ verown --guess --entry wrong_full tests/cli/running.v signatures/libc.sig signatures/string.sig tests/cli/running.sig
-no claim  full
-          `v` is used after it was released or given away
-          at: small_get(&v, 0);
-guessed   0 claims
-rejected  wrong_full (entry point)
-          `full` has no signature
-          at: full();
+$ verown --guess --entry ok_full tests/cli/running.v signatures/libc.sig signatures/string.sig tests/cli/running.sig
+guessed   1 claim (--verbose lists them)
+ok        ok_full (entry point)
 
 Trusted signatures: filled, free, malloc, memcpy, small_data, small_free, small_get, small_new, small_push.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, small_data, small_free, small_get, small_new, small_push.
@@ -4608,9 +4591,14 @@ Assumed to leave new memory only where their signatures say: abort, memcpy.
 Proved to release, return or store the resource as their signatures say: free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           small_free, to release argument 1
-Not examined: 30 functions without a signature (--verbose lists them).
-Rejected.
-exit 1
+Accepted because of what happens in memory when they run, not because of the signatures of what they call: full.
+          No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
+          This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcpy).
+Not examined: 29 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_full returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
 
 $ verown --guess --entry bad_on_heap tests/cli/running.v signatures/libc.sig signatures/string.sig tests/cli/running.sig
 no claim  on_heap
@@ -4923,6 +4911,815 @@ Accepted because of what happens when they run, not because of the signatures of
 Not examined: 25 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
+
+$ verown --guess --entry ok_moved tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+guessed   1 claim (--verbose lists them)
+ok        ok_moved (entry point)
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Accepted because of what happens in memory when they run, not because of the signatures of what they call: moved.
+          No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
+          This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcmp, memcpy, printf, realloc).
+Not examined: 46 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_moved returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_moved returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry ok_grown tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+guessed   1 claim (--verbose lists them)
+ok        ok_grown (entry point)
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Accepted because of what happens in memory when they run, not because of the signatures of what they call: grown.
+          No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
+          This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcmp, memcpy, printf, realloc).
+Not examined: 46 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_grown returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_grown returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry ok_both_grown tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+guessed   2 claims (--verbose lists them)
+ok        ok_both_grown (entry point)
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Accepted because of what happens in memory when they run, not because of the signatures of what they call: both_grown, moved.
+          No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
+          This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcmp, memcpy, printf, realloc).
+Not examined: 45 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_both_grown returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_both_grown returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry wrong_tried_again tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+no claim  tried_again
+          `v` may be in different states from one loop iteration to the next
+          at: small_get(&v, 1);
+guessed   0 claims
+rejected  wrong_tried_again (entry point)
+          `tried_again` has no signature
+          at: tried_again();
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Not examined: 47 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry ok_or_abort tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+guessed   1 claim (--verbose lists them)
+ok        ok_or_abort (entry point)
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, printf, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, printf, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Accepted because of what happens in memory when they run, not because of the signatures of what they call: or_abort.
+          No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
+          This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcmp, memcpy, printf, realloc).
+Not examined: 46 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_or_abort returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_or_abort returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry ok_sum tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+guessed   1 claim (--verbose lists them)
+ok        ok_sum (entry point)
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Accepted because of what happens in memory when they run, not because of the signatures of what they call: sum.
+          No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
+          This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcmp, memcpy, printf, realloc).
+Not examined: 46 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_sum returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_sum returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry ok_with_block tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+guessed   1 claim (--verbose lists them)
+ok        ok_with_block (entry point)
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Accepted because of what happens in memory when they run, not because of the signatures of what they call: with_block.
+          No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
+          This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcmp, memcpy, printf, realloc).
+Not examined: 46 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_with_block returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_with_block returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry ok_with_own tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+guessed   1 claim (--verbose lists them)
+ok        ok_with_own (entry point)
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Accepted because of what happens in memory when they run, not because of the signatures of what they call: moved.
+          No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
+          This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcmp, memcpy, printf, realloc).
+Not examined: 46 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_with_own returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_with_own returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry leak_with_own tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+guessed   1 claim (--verbose lists them)
+ok        leak_with_own (entry point)
+leak      leak_with_own (entry point)
+          the resource from `small_push(&s, 1)` may never be released
+          at: return 0;
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Accepted because of what happens in memory when they run, not because of the signatures of what they call: moved.
+          No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
+          This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcmp, memcpy, printf, realloc).
+Not examined: 46 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+Proved without trusting any signature: when leak_with_own returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry bad_freed_twice tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+no claim  freed_twice
+          `d` is released or given away a second time
+          at: small_free(&d);
+guessed   0 claims
+rejected  bad_freed_twice (entry point)
+          `freed_twice` has no signature
+          at: freed_twice();
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Not examined: 47 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_read_late tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+no claim  read_late
+          `d` is used after it was released or given away
+          at: small_get(&d, 0);
+guessed   0 claims
+rejected  bad_read_late (entry point)
+          `read_late` has no signature
+          at: read_late();
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Not examined: 47 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_written_late tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+no claim  written_late
+          `d` is used after it was released or given away
+          at: t'1 = small_data(&d);
+guessed   0 claims
+rejected  bad_written_late (entry point)
+          `written_late` has no signature
+          at: written_late();
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Not examined: 47 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_old_element tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+no claim  old_element
+          `q` is used, but what it was borrowed from has been released or given away
+          at: input = *q;
+guessed   0 claims
+rejected  bad_old_element (entry point)
+          `old_element` has no signature
+          at: old_element();
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Not examined: 47 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_given_late tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+no claim  given_late
+          `printf` has no signature
+          at: printf(__stringlit_2, q);
+guessed   0 claims
+rejected  bad_given_late (entry point)
+          `given_late` has no signature
+          at: given_late();
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Not examined: 47 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_compared_late tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+no claim  compared_late
+          a tracked pointer could be reached without being seen, for example because the address of its variable leaks
+          at: memcmp(q, v.own, 4);
+guessed   0 claims
+rejected  bad_compared_late (entry point)
+          `compared_late` has no signature
+          at: compared_late();
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Not examined: 47 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_lost tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+no claim  lost
+          `v` is used after it was released or given away
+          at: small_get(&v, 0);
+guessed   0 claims
+rejected  bad_lost (entry point)
+          `lost` has no signature
+          at: lost();
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Not examined: 47 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_lost_if_full tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+no claim  lost_if_full
+          `v` is used after it was released or given away
+          at: small_get(&v, 0);
+guessed   0 claims
+rejected  bad_lost_if_full (entry point)
+          `lost_if_full` has no signature
+          at: lost_if_full();
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Not examined: 47 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_freed_inside tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+no claim  freed_inside
+          `q` is only borrowed, and cannot be released or given away
+          at: free(q + 1);
+guessed   0 claims
+rejected  bad_freed_inside (entry point)
+          `freed_inside` has no signature
+          at: freed_inside();
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Not examined: 47 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_freed_own tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+no claim  freed_own
+          `c` is used after it was released or given away
+          at: t'1 = small_data(&c);
+guessed   0 claims
+rejected  bad_freed_own (entry point)
+          `freed_own` has no signature
+          at: freed_own();
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Not examined: 47 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_freed_shared tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+no claim  freed_shared
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(shared);
+guessed   0 claims
+rejected  bad_freed_shared (entry point)
+          `freed_shared` has no signature
+          at: freed_shared();
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Not examined: 47 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_kept tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+no claim  kept
+          a tracked pointer is stored outside a local variable
+          at: shared = t'1;
+guessed   0 claims
+rejected  bad_kept (entry point)
+          `kept` has no signature
+          at: kept();
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Not examined: 47 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_from_pool tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+no claim  from_pool
+          `v` is used after it was released or given away
+          at: small_get(&v, 0);
+guessed   0 claims
+rejected  bad_from_pool (entry point)
+          `from_pool` has no signature
+          at: from_pool();
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Not examined: 47 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_only_pool tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+no claim  only_pool
+          `x` is released or given away a second time
+          at: pool_put(&p, x);
+guessed   0 claims
+rejected  bad_only_pool (entry point)
+          `only_pool` has no signature
+          at: only_pool();
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Not examined: 47 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_given_back tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+no claim  given_back
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: pool_put(&p, cell);
+guessed   0 claims
+rejected  bad_given_back (entry point)
+          `given_back` has no signature
+          at: given_back();
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Not examined: 47 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_caller tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+guessed   1 claim (--verbose lists them)
+rejected  bad_caller (entry point)
+          `p` is used after it was released or given away
+          at: *p = 1;
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Accepted because of what happens in memory when they run, not because of the signatures of what they call: moved.
+          No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
+          This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcmp, memcpy, printf, realloc).
+Not examined: 46 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
+guessed   13 claims (--verbose lists them)
+ok        main (entry point)
+
+Trusted signatures: filled, free, malloc, memcmp, memcpy, pool_get, pool_put, realloc, small_data, small_free, small_get, small_new, small_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: filled, free, malloc, pool_put, small_data, small_free, small_get, small_new, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcmp, memcpy, printf, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          pool_get, because of: return &p->cell;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: filled, pool_put, small_data, small_free, small_get, small_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          pool_get, not checked because of the failure above
+          small_push, because of: memcpy(p, s->own, 2 * sizeof(...));
+Assumed to leave only valid pointers behind: abort, memcmp, memcpy, pool_get, printf, realloc, small_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
+Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_put, to release argument 2
+          small_free, to release argument 1
+Accepted because of what happens in memory when they run, not because of the signatures of what they call: both_grown, grown, moved, or_abort, sum, with_block.
+          No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
+          This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcmp, memcpy, printf, realloc).
+Not examined: 34 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when main returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when main returns, free has taken back everything that malloc returned.
+exit 0
 
 $ verown --entry ok_empty tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
 ok        ok_empty (entry point)

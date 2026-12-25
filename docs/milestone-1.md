@@ -358,6 +358,17 @@ start at any call instead of at `main`. `containers_proved` puts both together.
 If `check_own` fails for a function without parameters, there is one more way. `stays_inside`, in [`Exact.v`](../theories/Exact.v), runs it from an empty memory. If this run gets to its end, then
 `run_stays_inside` says that no call of the function, in any run of the program, gets to a function without a body or to a compiler builtin. So nothing is allocated or released during the call, except variables. It does not say that the call never gets stuck,
 for example at a null pointer: as elsewhere, that is not what Verown checks.
+Nothing in this run is known about a pool that the program has itself. So `runs_inside`, in [`Tool.v`](../theories/Tool.v), also looks at every call in it that has a signature: nothing may be given, taken or
+replaced there (`gives_none` in [`Pools.v`](../theories/Pools.v)).
+
+If the run does call `malloc` or `free`, `runs_by_memory` uses the run of [`Heap.v`](../theories/Heap.v). In that run, a read that fails only gives an unknown value, so a use after `free` would not stop it. So
+[`Alive.v`](../theories/Alive.v) checks every state: each address that is read or written, and each pointer in the arguments of a function without a body, must be known, and must not be in the list of blocks that were
+released before. The proof relates the run to a real one by a memory injection, as before, and needs one more fact: only one block of the run is mapped to each new block of the real memory. Then a real access to released memory
+would be one in the run, too. `run_minds_memory` says, under the assumptions `as_in_C` and `texts_stay`:
+
+- what a call uses is new since the call began, or a global variable;
+- what it releases is new since then, and not used later in the call. As `free` uses its argument, this includes a second `free`;
+- when it returns, everything that it got from `malloc` and `realloc` was released.
 
 What the memory checks needed for this: an update of the same variable after another one, also in loops; that freeing memory that the function allocated itself
 leaves the container valid; that a function that passes its variable to `vec_free` leaves no old pointer in it; and in `Updates.v`, to merge only states that agree on

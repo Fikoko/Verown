@@ -174,15 +174,24 @@ Section RUN.
 
 Variables (p: program) (texts: PTree.t block).
 
-(** A state, the blocks that still have to be released, those of a size that is not known, and the open calls: the functions and their arguments. *)
+(** A state, the blocks that still have to be released, those of a size that is not known, the open calls: the functions and their arguments,
+  and the blocks that were released. *)
 
-Record node : Type := mk_node { at_state: state; live: list block; unsized: list block; calls: list (ident * list val) }.
+Record node : Type := mk_node { at_state: state; live: list block; unsized: list block; calls: list (ident * list val); dead: list block }.
 
-(** What must hold in every state. The theorems do not need it. *)
+(** What must hold in every state. Only the last theorem needs it. *)
 
 Variable check: node -> bool.
 
+(** The run may stop at a call after which the program ends. Then nothing is known about what happens during that call. *)
+
+Variable short: bool.
+
 Definition without (b: block) (l: list block) : list block := remove eq_block b l.
+
+(** Those of [l] that are not in [l1]. *)
+
+Definition gone (l l1: list block) : list block := filter (fun b => if in_dec eq_block b l1 then false else true) l.
 
 Definition outcomes (ef: external_function) (args: list val) (m: mem) (l: list block) : option (list (val * mem * list block)) :=
   let nothing := (Vnullptr, m, l) in
@@ -327,7 +336,7 @@ Definition nowhere (e: env) (le: temp_env) (m: mem) (a: expr) : bool :=
 
 Definition nexts (x: node) : option (list node) :=
   let s := at_state x in
-  let to s1 := mk_node s1 (live x) (unsized x) (calls_after s (calls x)) in
+  let to s1 := mk_node s1 (live x) (unsized x) (calls_after s (calls x)) (dead x) in
   if check x then
     match next p texts s with
     | Some s1 => Some (to s1 :: nil)
@@ -340,7 +349,7 @@ Definition nexts (x: node) : option (list node) :=
             | Some (b, _, Full) => if in_dec eq_block b (unsized x) then Some (to (State f Sskip k e le m) :: nil) else None
             | _ => None end
         | State f (Scall optid a al) k e le m =>
-            if match k with Kseq s _ => ends_here e s | _ => false end then Some nil else
+            if short && match k with Kseq s _ => ends_here e s | _ => false end then Some nil else
             match a with
             | Evar g (Tfunction tys _ _) =>
                 match e!g, (prog_defmap p)!g with
@@ -350,8 +359,8 @@ Definition nexts (x: node) : option (list node) :=
             | _ => None end
         | Callstate (External ef _ _ _) args k m =>
             match outcomes ef args m (live x) with
-            | Some r => Some (map (fun o => match o with (v, m1, l) => mk_node (Returnstate v k m1) l (unsized x) (calls x) end) r)
-            | None => option_map (map (fun o => match o with (v, m1, l, u) => mk_node (Returnstate v k m1) l u (calls x) end))
+            | Some r => Some (map (fun o => match o with (v, m1, l) => mk_node (Returnstate v k m1) l (unsized x) (calls x) (gone (live x) l ++ dead x) end) r)
+            | None => option_map (map (fun o => match o with (v, m1, l, u) => mk_node (Returnstate v k m1) l u (calls x) (gone (live x) l ++ dead x) end))
                         (more_outcomes ef args m (live x) (unsized x))
             end
         | Returnstate _ Kstop _ => match live x with nil => Some nil | _ => None end
@@ -390,7 +399,7 @@ Definition stops_at (x: node) : bool :=
 
 Definition part (m: mem) (s: statement) : option node :=
   match variables p (fn_vars whole) empty_env m with
-  | Some (e, m1) => Some (mk_node (State whole s Kstop e (PTree.empty _) m1) nil nil nil)
+  | Some (e, m1) => Some (mk_node (State whole s Kstop e (PTree.empty _) m1) nil nil nil nil)
   | None => None end.
 
 (** [go n] takes up to [2^n] steps. *)
@@ -415,7 +424,7 @@ Definition run (n: nat) (x: node) : bool :=
   | None => false end.
 
 Definition releases_all (n: nat) (m: mem) : bool :=
-  run n (mk_node (start m (Internal whole)) nil nil nil)
+  run n (mk_node (start m (Internal whole)) nil nil nil nil)
   && forallb (fun s => match part m s with Some x => run n x | None => false end) parts.
 
 End RUN.
@@ -773,7 +782,7 @@ Qed.
 Lemma alone_more: forall j j1 m m1 m' b, Mem.inject j m m' -> inject_incr j j1 -> only_new j j1 m' -> fewer m m1 -> alone j m b -> alone j1 m1 b.
 Proof.
   intros * I IN NW [_ FW] [(b' & J & O) P]. split; [exists b'; split; auto | ].
-- intros b1 d J1. destruct (NW _ _ _ J1) as [X | X]; [eauto | ]. destruct X. exact (Mem.valid_block_inject_2 _ _ _ _ _ _ J I).
+- intros b1 d J1. destruct (NW _ _ _ J1) as [X | [X _]]; [eauto | ]. destruct X. exact (Mem.valid_block_inject_2 _ _ _ _ _ _ J I).
 - intros * X. eapply P, FW; [exact (Mem.valid_block_inject_1 _ _ _ _ _ _ J I) | exact X].
 Qed.
 
@@ -799,7 +808,7 @@ Qed.
 
 Section PROOF.
 
-Variables (p: program) (texts: PTree.t block) (check: node -> bool).
+Variables (p: program) (texts: PTree.t block) (check: node -> bool) (short: bool).
 Let ge := globalenv p.
 Hypothesis C: as_in_C p.
 Hypothesis STAY: texts_stay p.
@@ -910,7 +919,9 @@ Proof using C TG.
     - intros x [<- | I]; [eauto | ]. destruct (OW x) as (x' & J); auto. exists x'. auto. }
   assert (NW0: only_new j j m') by (intros ? ? ? ?; left; assumption).
   assert (NW1: forall j1 b b', j1 b = Some (b', 0) -> (forall x, x <> b -> j1 x = j x) -> ~ Mem.valid_block m' b' -> only_new j j1 m').
-  { intros * J1 OT N x x' d J. destruct (eq_block x b) as [-> | NE]; [right; congruence | left; rewrite <- OT; auto]. }
+  { intros * J1 OT N x x' d J. destruct (eq_block x b) as [-> | NE]; [right | left; rewrite <- OT; auto].
+    rewrite J1 in J. inv J. split; [exact N | ]. intros x1 d1 J2. destruct (eq_block x1 b) as [ | NE]; [auto | ]. rewrite OT in J2 by exact NE.
+    destruct N. eapply Mem.valid_block_inject_2; eauto. }
   assert (SAME: exists j1, j1 = j) by eauto. destruct SAME as (j0 & E0).
   assert (REMOVED: forall b b' m2, j b = Some (b', 0) -> freed m2 b' Ptrofs.zero ->
     forall x x', In x l -> j x = Some (x', 0) -> In x (without b l) \/ freed m2 x' Ptrofs.zero).
@@ -1017,7 +1028,7 @@ Qed.
 Lemma more_same: forall ef tys res cc args args' j m m' k k' t v' m1' l u r,
   more_outcomes ef args m l u = Some r -> begins j args args' -> Mem.inject j m m' -> clear p texts j -> symbols_valid p m' -> owned j l ->
   (forall b, In b u -> alone j m b) -> external_call ef ge args' m' t v' m1' ->
-  exists v m1 l1 u1 j1, In (v, m1, l1, u1) r /\ inject_incr j j1 /\ clear p texts j1 /\ Val.inject j1 v v' /\ Mem.inject j1 m1 m1' /\ owned j1 l1
+  exists v m1 l1 u1 j1, In (v, m1, l1, u1) r /\ inject_incr j j1 /\ only_new j j1 m' /\ clear p texts j1 /\ Val.inject j1 v v' /\ Mem.inject j1 m1 m1' /\ owned j1 l1
     /\ (forall b, In b u1 -> alone j1 m1 b)
     /\ (forall b b', In b l -> j b = Some (b', 0) -> In b l1 \/ freed m1' b' Ptrofs.zero)
     /\ (forall b', gives (Callstate (External ef tys res cc) args' k' m') (Returnstate v' k m1') b' -> exists b, In b l1 /\ j1 b = Some (b', 0)).
@@ -1025,11 +1036,11 @@ Proof using C.
   intros * O (a1 & more & -> & A) M CL UP OW AL EC.
   assert (NW0: only_new j j m') by (intros ? ? ? ?; left; assumption).
   assert (STAYS: forall v mb, r = (v, mb, l, u) :: nil -> Val.inject j v v' -> Mem.inject j mb m1' -> fewer m mb -> ef <> EF_malloc -> (forall sg, ef <> EF_external "realloc" sg) ->
-    exists v m1 l1 u1 j1, In (v, m1, l1, u1) r /\ inject_incr j j1 /\ clear p texts j1 /\ Val.inject j1 v v' /\ Mem.inject j1 m1 m1' /\ owned j1 l1
+    exists v m1 l1 u1 j1, In (v, m1, l1, u1) r /\ inject_incr j j1 /\ only_new j j1 m' /\ clear p texts j1 /\ Val.inject j1 v v' /\ Mem.inject j1 m1 m1' /\ owned j1 l1
     /\ (forall b, In b u1 -> alone j1 m1 b)
     /\ (forall b b', In b l -> j b = Some (b', 0) -> In b l1 \/ freed m1' b' Ptrofs.zero)
     /\ (forall b', gives (Callstate (External ef tys res cc) (a1 ++ more) k' m') (Returnstate v' k m1') b' -> exists b, In b l1 /\ j1 b = Some (b', 0))).
-  { intros * -> V MB FW N1 N2. exists v, mb, l, u, j. split; [left; auto | ]. split; [apply inject_incr_refl | ]. do 4 (split; [auto | ]).
+  { intros * -> V MB FW N1 N2. exists v, mb, l, u, j. split; [left; auto | ]. split; [apply inject_incr_refl | ]. do 5 (split; [auto | ]).
     split; [intros b B; exact (alone_more _ _ _ _ _ _ M (inject_incr_refl _) NW0 FW (AL _ B)) | ]. split; [auto | ].
     intros b' G. destruct v'; try contradiction. destruct G as [_ [G | (sg & G)]]; [contradiction | destruct (N2 _ G)]. }
   destruct ef; cbn [more_outcomes] in O; try discriminate O.
@@ -1087,9 +1098,11 @@ Proof using C.
   edestruct Mem.store_mapped_inject with (v2 := Vptrofs sz) as (n & S2 & I2); [exact M2 | exact SA | exact J1 | constructor | ].
   rewrite Z.add_0_r in S2. pose proof (eq_trans (eq_sym S2) SR) as X. inv X.
   assert (NW: only_new j j1 m').
-  { intros x x' d J. destruct (eq_block x b) as [-> | NE]; [right; congruence | left; rewrite <- OT; auto]. }
-  exists (Vptr b Ptrofs.zero), mb, (b :: l), (b :: u), j1. split; [left; auto | ]. split; [exact IN | ]. split; [ | split; [ | split; [exact I2 | split; [ | split; [ | split]]]]].
-  + intros x x' d y J F. destruct (NW _ _ _ J) as [X | X]; [eapply CL; eauto | ]. destruct X. eapply UP; eauto.
+  { intros x x' d J. destruct (eq_block x b) as [-> | NE]; [right | left; rewrite <- OT; auto].
+    rewrite J1 in J. inv J. split; [exact NV | ]. intros x1 d1 J2. destruct (eq_block x1 b) as [ | NE]; [auto | ]. rewrite OT in J2 by exact NE.
+    destruct NV. eapply Mem.valid_block_inject_2; eauto. }
+  exists (Vptr b Ptrofs.zero), mb, (b :: l), (b :: u), j1. split; [left; auto | ]. split; [exact IN | ]. split; [exact NW | ]. split; [ | split; [ | split; [exact I2 | split; [ | split; [ | split]]]]].
+  + intros x x' d y J F. destruct (NW _ _ _ J) as [X | [X _]]; [eapply CL; eauto | ]. destruct X. eapply UP; eauto.
   + econstructor; eauto.
   + intros x [<- | I]; [eauto | ]. destruct (OW x I) as (x' & J). exists x'. auto.
   + intros x [<- | I].
@@ -1106,7 +1119,7 @@ Proof using C.
   inv A. match goal with X: Val.inject j (Vptr b _) _ |- _ => inv X end. rewrite J in *. match goal with X: Some _ = Some _ |- _ => inv X end.
   destruct (free_releases _ _ _ _ _ _ _ EC eq_refl) as [R' ->]. pose proof (release_freed _ _ _ R') as FR.
   unfold release in R'. destruct (size_of m' b2) as [sz | ]; [ | discriminate].
-  exists Vundef, mb, (without b l), u, j. split; [left; auto | ]. split; [apply inject_incr_refl | ]. split; [exact CL | ]. split; [auto | ].
+  exists Vundef, mb, (without b l), u, j. split; [left; auto | ]. split; [apply inject_incr_refl | ]. split; [exact NW0 | ]. split; [exact CL | ]. split; [auto | ].
   split; [ | split; [ | split; [ | split]]].
   + eapply Mem.free_right_inject; [eapply Mem.free_left_inject; eauto | exact R' | ]. intros b1 d o k0 q J1 P1 _. pose proof (O _ _ J1). subst b1.
     eapply Mem.perm_free_2; [exact F | | exact P1]. eapply P. eapply Mem.perm_free_3; eauto.
@@ -1173,19 +1186,19 @@ Proof using.
   destruct r; try contradiction. simpl. tauto.
 Qed.
 
-Lemma node_step: forall x l j r r1, nexts p texts check x = Some l -> at_node x j r -> ~ returned K r -> may_step ge r r1 ->
-  lost r1 \/ exists x1 j1, In x1 l /\ inject_incr j j1 /\ at_node x1 j1 r1
+Lemma node_step: forall x l j r r1, nexts p texts check short x = Some l -> at_node x j r -> ~ returned K r -> may_step ge r r1 ->
+  (short = true /\ lost r1) \/ exists x1 j1, In x1 l /\ inject_incr j j1 /\ only_new j j1 (memory r) /\ at_node x1 j1 r1
     /\ (forall b b', In b (live x) -> j b = Some (b', 0) -> In b (live x1) \/ freed (memory r1) b' Ptrofs.zero)
     /\ (forall b', gives r r1 b' -> exists b, In b (live x1) /\ j1 b = Some (b', 0)).
 Proof using C TG KK STAY.
   intros * N [TX CL UP CV OW TI AL] NR ST. pose proof (texts_in_step _ _ ST TI) as TI1. pose proof (covers_inject _ _ _ CV) as MI.
   assert (UP1: symbols_valid p (memory r1)) by (intros y b F; exact (proj1 (may_older _ _ ST) _ (UP _ _ F))).
   unfold nexts in N. destruct (check x); [ | discriminate].
-  assert (MOVE: forall s1 c j1, In (mk_node s1 (live x) (unsized x) c) l -> inject_incr j j1 -> only_new j j1 (memory r) -> fewer (memory (at_state x)) (memory s1) -> clear p texts j1 -> covers j1 s1 r1 -> (forall b', ~ gives r r1 b') ->
-    lost r1 \/ exists x1 j1, In x1 l /\ inject_incr j j1 /\ at_node x1 j1 r1
+  assert (MOVE: forall s1 c j1, In (mk_node s1 (live x) (unsized x) c (dead x)) l -> inject_incr j j1 -> only_new j j1 (memory r) -> fewer (memory (at_state x)) (memory s1) -> clear p texts j1 -> covers j1 s1 r1 -> (forall b', ~ gives r r1 b') ->
+    (short = true /\ lost r1) \/ exists x1 j1, In x1 l /\ inject_incr j j1 /\ only_new j j1 (memory r) /\ at_node x1 j1 r1
     /\ (forall b b', In b (live x) -> j b = Some (b', 0) -> In b (live x1) \/ freed (memory r1) b' Ptrofs.zero)
     /\ (forall b', gives r r1 b' -> exists b, In b (live x1) /\ j1 b = Some (b', 0))).
-  { intros * I IN NW FW CL1 CV1 G. right. exists (mk_node s1 (live x) (unsized x) c), j1. split; [exact I | ]. split; [exact IN | ]. split; [ | split; [auto | intros b' X; destruct (G b' X)]].
+  { intros * I IN NW FW CL1 CV1 G. right. exists (mk_node s1 (live x) (unsized x) c (dead x)), j1. split; [exact I | ]. split; [exact IN | ]. split; [exact NW | ]. split; [ | split; [auto | intros b' X; destruct (G b' X)]].
     constructor; auto; [eapply seen_more; eauto | | intros b B; eapply alone_more; eauto]. intros b B. destruct (OW _ B) as (b' & J). exists b'. auto. }
   assert (NW0: only_new j j (memory r)) by (intros ? ? ? ?; left; assumption).
   destruct (next p texts (at_state x)) as [s1 | ] eqn:NX.
@@ -1218,8 +1231,8 @@ Proof using C TG KK STAY.
       -- match goal with X: Mem.storev _ _ _ _ = Some _ |- _ => unfold Mem.storev in X; destruct (zle _ _); [ | discriminate X]; exact (alone_store _ _ _ _ _ _ _ _ _ _ SM AB IP X) end.
       -- eapply alone_write with (w := Vundef); [exact SM | exact AB | exact IP | ]. eexists. split; [ | eassumption]. unfold Vptrofs. intros n1 E. destruct Archi.ptr64; discriminate.
     * (* a call *)
-      destruct (match k with Kseq s _ => ends_here p e s | _ => false end) eqn:EH.
-      { left. destruct k; try discriminate. inv SC. 
+      destruct (short && match k with Kseq s _ => ends_here p e s | _ => false end) eqn:EH.
+      { apply andb_true_iff in EH. destruct EH as [SH EH]. left. split; [exact SH | ]. destruct k; try discriminate. inv SC. 
         inv_loose LS; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end).
         left. eexists _, _, _, _, _, _. split; [eapply ends_same; eauto | ]. split; [eapply same_height; eauto | ]. apply over_same. }
       destruct e0; try discriminate. destruct t0; try discriminate.
@@ -1249,11 +1262,11 @@ Proof using C TG KK STAY.
         split; [exact CL | ]. split; [unfold Vnullptr; destruct Archi.ptr64; constructor | ]. split; [exact SM | ]. split; [exact OW | ]. split; [auto | ].
         intros b' G. unfold gives, Vnullptr in G. destruct Archi.ptr64; contradiction. }
     destruct X as (v & m1 & l1 & j1 & v' & m1' & -> & I & IN & NW & CL1 & V & M1 & OW1 & R & G).
-    right. exists (mk_node (Returnstate v k m1) l1 (unsized x) (calls x)), j1. split; [apply in_map_iff; exists (v, m1, l1); auto | ]. split; [exact IN | ].
+    right. exists (mk_node (Returnstate v k m1) l1 (unsized x) (calls x) (gone (live x) l1 ++ dead x)), j1. split; [apply in_map_iff; exists (v, m1, l1); auto | ]. split; [exact IN | ]. split; [exact NW | ].
     split; [ | split; [exact R | exact G]]. constructor; auto; [eapply seen_more; eauto | | intros b B; eapply alone_more; [exact MI | exact IN | exact NW | exact (fewer_outcomes _ _ _ _ _ O _ _ _ I) | apply AL, B]].
     simpl. constructor; auto. eapply same_cont_more; eauto. }
     destruct (more_outcomes ef args m (live x) (unsized x)) as [rs | ] eqn:O2; [ | discriminate]. inv N.
-    assert (X: exists v m1 l1 u1 j1 v' m1', r1 = Returnstate v' k' m1' /\ In (v, m1, l1, u1) rs /\ inject_incr j j1 /\ clear p texts j1 /\ Val.inject j1 v v' /\ Mem.inject j1 m1 m1' /\ owned j1 l1
+    assert (X: exists v m1 l1 u1 j1 v' m1', r1 = Returnstate v' k' m1' /\ In (v, m1, l1, u1) rs /\ inject_incr j j1 /\ only_new j j1 m' /\ clear p texts j1 /\ Val.inject j1 v v' /\ Mem.inject j1 m1 m1' /\ owned j1 l1
       /\ (forall b, In b u1 -> alone j1 m1 b)
       /\ (forall b b', In b (live x) -> j b = Some (b', 0) -> In b l1 \/ freed m1' b' Ptrofs.zero)
       /\ (forall b', gives (Callstate (External ef tys res cc) args' k' m') (Returnstate v' k' m1') b' -> exists b, In b l1 /\ j1 b = Some (b', 0))).
@@ -1261,11 +1274,11 @@ Proof using C TG KK STAY.
       - inv_loose LS. match goal with X: external_call _ _ _ _ _ _ _ |- _ => rename X into EC end.
         destruct (more_same _ tys res cc _ _ _ _ _ k' k' _ _ _ _ _ _ O2 A SM CL UP OW AL EC) as (v & m1 & l1 & u1 & j1 & X). exists v, m1, l1, u1, j1. eauto.
       - cbn [more_outcomes] in O2. destruct (give_any m) as [[mb b] | ]; inv O2.
-        exists Vnullptr, m, (live x), (unsized x), j, Vnullptr, m'. split; [auto | ]. split; [right; left; auto | ]. split; [apply inject_incr_refl | ].
+        exists Vnullptr, m, (live x), (unsized x), j, Vnullptr, m'. split; [auto | ]. split; [right; left; auto | ]. split; [apply inject_incr_refl | ]. split; [exact NW0 | ].
         split; [exact CL | ]. split; [unfold Vnullptr; destruct Archi.ptr64; constructor | ]. split; [exact SM | ]. split; [exact OW | ]. split; [exact AL | ]. split; [auto | ].
         intros b' G. unfold gives, Vnullptr in G. destruct Archi.ptr64; contradiction. }
-    destruct X as (v & m1 & l1 & u1 & j1 & v' & m1' & -> & I & IN & CL1 & V & M1 & OW1 & AL1 & R & G).
-    right. exists (mk_node (Returnstate v k m1) l1 u1 (calls x)), j1. split; [apply in_map_iff; exists (v, m1, l1, u1); auto | ]. split; [exact IN | ].
+    destruct X as (v & m1 & l1 & u1 & j1 & v' & m1' & -> & I & IN & NW & CL1 & V & M1 & OW1 & AL1 & R & G).
+    right. exists (mk_node (Returnstate v k m1) l1 u1 (calls x) (gone (live x) l1 ++ dead x)), j1. split; [apply in_map_iff; exists (v, m1, l1, u1); auto | ]. split; [exact IN | ]. split; [exact NW | ].
     split; [ | split; [exact R | exact G]]. constructor; auto; [eapply seen_more; eauto | ]. simpl. constructor; auto. eapply same_cont_more; eauto.
   + exfalso. destruct k; try discriminate. inversion CV as [ | | v0 v' k0 k' m0 m' SC V M]; subst. inv SC. apply NR. eexists _, _. reflexivity.
 Qed.
@@ -1363,26 +1376,26 @@ Qed.
 (** Everything that can come after [x] was looked at, up to the starts of parts. *)
 
 Inductive looked_at : node -> Prop :=
-  | looked: forall x l, nexts p texts check x = Some l -> (forall y, In y l -> looked_at y) -> looked_at x
+  | looked: forall x l, nexts p texts check short x = Some l -> (forall y, In y l -> looked_at y) -> looked_at x
   | looked_part: forall x, stops_at p texts whole parts x = true -> looked_at x.
 
-Hypothesis PARTS: forall s, In s parts -> exists x l, part p whole m0 s = Some x /\ nexts p texts check x = Some l /\ (forall y, In y l -> looked_at y).
+Hypothesis PARTS: forall s, In s parts -> exists x l, part p whole m0 s = Some x /\ nexts p texts check short x = Some l /\ (forall y, In y l -> looked_at y).
 
-Lemma step_looked: forall w w1, one_step p texts check whole parts w = Some w1 -> (forall y, In y w1 -> looked_at y) -> forall y, In y w -> looked_at y.
+Lemma step_looked: forall w w1, one_step p texts check short whole parts w = Some w1 -> (forall y, In y w1 -> looked_at y) -> forall y, In y w -> looked_at y.
 Proof using.
   intros [ | x w] w1 O H y I; [contradiction | ]. simpl in O. destruct (stops_at p texts whole parts x) eqn:SA.
   { inv O. destruct I as [<- | I]; [apply looked_part; exact SA | auto]. }
-  destruct (nexts p texts check x) as [l | ] eqn:N; inv O.
+  destruct (nexts p texts check short x) as [l | ] eqn:N; inv O.
   destruct I as [<- | I]; [econstructor; eauto using in_or_app | ]. apply H. apply in_or_app. auto.
 Qed.
 
-Lemma go_looked: forall n w w1, go p texts check whole parts n w = Some w1 -> (forall y, In y w1 -> looked_at y) -> forall y, In y w -> looked_at y.
+Lemma go_looked: forall n w w1, go p texts check short whole parts n w = Some w1 -> (forall y, In y w1 -> looked_at y) -> forall y, In y w -> looked_at y.
 Proof using.
   induction n; simpl; intros w w1 G H; [eapply step_looked; eauto | ].
-  destruct (go p texts check whole parts n w) as [[ | z w2] | ] eqn:G1; [inv G; exact (IHn _ _ G1 H) | | discriminate]. exact (IHn _ _ G1 (IHn _ _ G H)).
+  destruct (go p texts check short whole parts n w) as [[ | z w2] | ] eqn:G1; [inv G; exact (IHn _ _ G1 H) | | discriminate]. exact (IHn _ _ G1 (IHn _ _ G H)).
 Qed.
 
-Lemma run_looked: forall n x, run p texts check whole parts n x = true -> exists l, nexts p texts check x = Some l /\ forall y, In y l -> looked_at y.
+Lemma run_looked: forall n x, run p texts check short whole parts n x = true -> exists l, nexts p texts check short x = Some l /\ forall y, In y l -> looked_at y.
 Proof using.
   unfold run; intros * R. destruct (nexts _ _ _ _) as [l | ]; [ | discriminate]. exists l. split; auto.
   destruct (go _ _ _ _ _ _ _) as [[ | ] | ] eqn:GO; try discriminate. eapply go_looked; [exact GO | intros y []].
@@ -1395,7 +1408,7 @@ Definition followed (x: node) (j: meminj) (r: state) (b': block) : Prop :=
 
 (** At the start of a part, the run goes on there. *)
 
-Lemma looked_next: forall x j r, looked_at x -> at_node x j r -> exists x1 j1 l, at_node x1 j1 r /\ nexts p texts check x1 = Some l /\ (forall y, In y l -> looked_at y)
+Lemma looked_next: forall x j r, looked_at x -> at_node x j r -> exists x1 j1 l, at_node x1 j1 r /\ nexts p texts check short x1 = Some l /\ (forall y, In y l -> looked_at y)
   /\ (live x1 = nil -> live x = nil) /\ (forall b', followed x j r b' -> followed x1 j1 r b').
 Proof using PARTS START KK.
   intros * L A. destruct L as [x l N H | x SA]; [exists x, j, l; auto | ].
@@ -1410,7 +1423,7 @@ Proof using C TG KK STAY PARTS START.
   { induction 1; auto. intros L. apply IHduring. eapply lost_step; eauto. }
   induction 1 as [r | r r1 r2 NR ST D IH]; intros x j L A; [right; eauto 6 | ].
   destruct (looked_next _ _ _ L A) as (x0 & j0 & l & A0 & N & H & _ & F0).
-  destruct (node_step _ _ _ _ _ N A0 NR ST) as [LR | (x1 & j1 & I & IN & A1 & R & _)]; [left; eauto | ].
+  destruct (node_step _ _ _ _ _ N A0 NR ST) as [[_ LR] | (x1 & j1 & I & IN & _ & A1 & R & _)]; [left; eauto | ].
   destruct (IH x1 j1 (H _ I) A1) as [LR | (x2 & j2 & L2 & A2 & F)]; [auto | ]. right. exists x2, j2. split; auto. split; auto.
   intros b' X0. destruct (F0 _ X0) as [V X]. apply F. split; [exact (proj1 (may_older _ _ ST) _ V) | ]. destruct X as [X | (b & B & J)].
 - left. eapply older_freed; eauto using may_older.
@@ -1429,13 +1442,37 @@ Qed.
 
 End PROOF.
 
+(** ** The start *)
+
+Lemma starts_here: forall p f, texts_stay p -> list_norepet (map fst (prog_defs p)) ->
+  forall s0 t0 args k m, initial_state p s0 -> star loose_step (globalenv p) s0 t0 (Callstate (Internal f) args k m) ->
+  List.length args = List.length (fn_params f) ->
+  at_node p (fst (texts_of p)) k (mk_node (start (snd (texts_of p)) (Internal f)) nil nil nil nil) (onto p (fst (texts_of p))) (Callstate (Internal f) args k m).
+Proof.
+  intros * STAY UNIQUE * IS S0 LEN.
+  destruct (star_keeps _ STAY _ _ _ S0) as [KK HO]; [inv IS; exact Logic.I | ].
+  pose proof (texts_good _ UNIQUE) as GOOD.
+  assert (TI: texts_in p m).
+  { intros x w l b1 D T F. apply (HO b1 l). inv IS. eapply starts_with; eauto. }
+  constructor.
+  - intros x b1 T. destruct (texts_of p) as [t m0]. eapply onto_is; eauto.
+  - intros b1 b' d x O F. apply onto_inv in O. destruct O as (y & T & F1 & _). destruct (peq x y) as [-> | NE]; [exact T | ].
+    exfalso. exact (Genv.global_addresses_distinct (globalenv p) NE F F1 eq_refl).
+  - intros x b1 F. destruct (star_runs_older _ _ _ _ S0) as [V _]. apply V. inv IS. eapply Genv.find_symbol_not_fresh; eauto.
+  - simpl. constructor; [constructor | | apply texts_inject; auto].
+    + clear - LEN. revert LEN. generalize (fn_params f). induction args; destruct l; simpl; intros; try discriminate; constructor; auto.
+  - intros b1 [].
+  - exact TI.
+  - intros b1 [].
+Qed.
+
 (** ** What this shows
 
   Whenever the program gets to a call of such a function: what [malloc] and [realloc] return during the call has been released when the call returns, even if
   they fail at other times. *)
 
-Theorem releases_all_right: forall p check n f parts, as_in_C p -> texts_stay p -> list_norepet (map fst (prog_defs p)) ->
-  releases_all p (fst (texts_of p)) check f parts n (snd (texts_of p)) = true ->
+Theorem releases_all_right: forall p check short n f parts, as_in_C p -> texts_stay p -> list_norepet (map fst (prog_defs p)) ->
+  releases_all p (fst (texts_of p)) check short f parts n (snd (texts_of p)) = true ->
   forall s0 t0 args k m, initial_state p s0 -> star loose_step (globalenv p) s0 t0 (Callstate (Internal f) args k m) ->
   forall s1 s2 b v m', during (globalenv p) k (Callstate (Internal f) args k m) s1 -> ~ returned k s1 -> may_step (globalenv p) s1 s2 -> gives s1 s2 b ->
   during (globalenv p) k s2 (Returnstate v k m') -> freed m' b Ptrofs.zero.
@@ -1456,37 +1493,25 @@ Proof.
       exfalso. exact (Genv.global_addresses_distinct (globalenv p) NE F F1 eq_refl).
     - intros b1 b' d O. apply onto_inv in O. destruct O as (y & _ & F1 & _). eauto. }
   unfold releases_all in RA. apply andb_true_iff in RA. destruct RA as [RA RP]. rewrite forallb_forall in RP.
-  assert (PARTS: forall s, In s parts -> exists x l, part p f (snd (texts_of p)) s = Some x /\ nexts p (fst (texts_of p)) check x = Some l
-    /\ (forall y, In y l -> looked_at p (fst (texts_of p)) check f parts y)).
-  { intros s I. specialize (RP _ I). destruct (part _ _ _ _) as [x | ]; [ | discriminate]. destruct (run_looked _ _ _ _ _ _ _ RP) as (l & N & H). eauto. }
-  assert (L: looked_at p (fst (texts_of p)) check f parts (mk_node (start (snd (texts_of p)) (Internal f)) nil nil nil)).
-  { destruct (run_looked _ _ _ _ _ _ _ RA) as (l & N & H). eapply looked; eauto. }
-  assert (TI: texts_in p m).
-  { intros x w l b1 D T F. apply (HO b1 l). inv IS. eapply starts_with; eauto. }
-  assert (A: at_node p (fst (texts_of p)) k (mk_node (start (snd (texts_of p)) (Internal f)) nil nil nil) (onto p (fst (texts_of p))) (Callstate (Internal f) args k m)).
-  { constructor.
-    - intros x b1 T. destruct (texts_of p) as [t m0]. eapply onto_is; eauto.
-    - intros b1 b' d x O F. apply onto_inv in O. destruct O as (y & T & F1 & _). destruct (peq x y) as [-> | NE]; [exact T | ].
-      exfalso. exact (Genv.global_addresses_distinct (globalenv p) NE F F1 eq_refl).
-    - intros x b1 F. destruct (star_runs_older _ _ _ _ S0) as [V _]. apply V. inv IS. eapply Genv.find_symbol_not_fresh; eauto.
-    - simpl. constructor; [constructor | | apply texts_inject; auto].
-      + clear - LEN. revert LEN. generalize (fn_params f). induction args; destruct l; simpl; intros; try discriminate; constructor; auto.
-    - intros b1 [].
-    - exact TI.
-    - intros b1 []. }
-  destruct (during_looked _ _ _ C STAY TG _ KK _ _ _ START PARTS _ _ D1 _ _ L A) as [LR | (x1 & j1 & L1 & A1 & _)].
+  assert (PARTS: forall s, In s parts -> exists x l, part p f (snd (texts_of p)) s = Some x /\ nexts p (fst (texts_of p)) check short x = Some l
+    /\ (forall y, In y l -> looked_at p (fst (texts_of p)) check short f parts y)).
+  { intros s I. specialize (RP _ I). destruct (part _ _ _ _) as [x | ]; [ | discriminate]. destruct (run_looked _ _ _ _ _ _ _ _ RP) as (l & N & H). eauto. }
+  assert (L: looked_at p (fst (texts_of p)) check short f parts (mk_node (start (snd (texts_of p)) (Internal f)) nil nil nil nil)).
+  { destruct (run_looked _ _ _ _ _ _ _ _ RA) as (l & N & H). eapply looked; eauto. }
+  pose proof (starts_here p f STAY UNIQUE _ _ _ _ _ IS S0 LEN) as A.
+  destruct (during_looked _ _ _ _ C STAY TG _ KK _ _ _ START PARTS _ _ D1 _ _ L A) as [LR | (x1 & j1 & L1 & A1 & _)].
 - exfalso. apply (lost_step _ C _ _ _ LR) in ST. clear - ST D2 C KK.
   assert (LO: forall r r2, during (globalenv p) k r r2 -> lost p k r -> lost p k r2).
   { induction 1; auto. intros L. apply IHduring. eapply lost_step; eauto. }
   eapply lost_returned; [eapply LO; [exact D2 | exact ST] | eexists _, _; reflexivity].
-- destruct (looked_next _ _ _ _ KK _ _ _ START PARTS _ _ _ L1 A1) as (x0 & j0 & l & A0 & N & H & _ & _). clear L1 A1. rename A0 into A1.
-  destruct (node_step _ _ _ C STAY TG _ KK _ _ _ _ _ N A1 NR ST) as [LR | (x2 & j2 & I & IN & A2 & _ & GV)].
+- destruct (looked_next _ _ _ _ _ KK _ _ _ START PARTS _ _ _ L1 A1) as (x0 & j0 & l & A0 & N & H & _ & _). clear L1 A1. rename A0 into A1.
+  destruct (node_step _ _ _ _ C STAY TG _ KK _ _ _ _ _ N A1 NR ST) as [[_ LR] | (x2 & j2 & I & IN & _ & A2 & _ & GV)].
   + exfalso. clear - LR D2 C KK.
     assert (LO: forall r r2, during (globalenv p) k r r2 -> lost p k r -> lost p k r2).
     { induction 1; auto. intros L. apply IHduring. eapply lost_step; eauto. }
     eapply lost_returned; [eapply LO; [exact D2 | exact LR] | eexists _, _; reflexivity].
   + destruct (GV _ G) as (b0 & B & J).
-    destruct (during_looked _ _ _ C STAY TG _ KK _ _ _ START PARTS _ _ D2 _ _ (H _ I) A2) as [LR | (x3 & j3 & L3 & A3 & F)].
+    destruct (during_looked _ _ _ _ C STAY TG _ KK _ _ _ START PARTS _ _ D2 _ _ (H _ I) A2) as [LR | (x3 & j3 & L3 & A3 & F)].
     * exfalso. eapply lost_returned; [exact LR | eexists _, _; reflexivity].
     * assert (E: live x3 = nil) by (eapply at_the_end; eauto; eexists _, _; reflexivity).
       destruct (F b) as [_ [X | (b3 & B3 & _)]]; [ | exact X | rewrite E in B3; contradiction].

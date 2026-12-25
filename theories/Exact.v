@@ -463,13 +463,18 @@ End EVAL.
 
 (** *** Entering and leaving a function *)
 
+(** Only blocks that are new in the real run are added, and one for each. *)
+
+Definition only_new (j j1: meminj) (m: mem) : Prop :=
+  forall b b' d, j1 b = Some (b', d) -> j b = Some (b', d) \/ (~ Mem.valid_block m b' /\ forall b1 d1, j1 b1 = Some (b', d1) -> b1 = b).
+
 Lemma variables_same: forall vars e e' m m' e1 m1 e1' m1' j, same_env j e e' -> Mem.inject j m m' ->
   variables p vars e m = Some (e1, m1) -> alloc_variables ge e' m' vars e1' m1' ->
-  exists j1, inject_incr j j1 /\ (forall b b1 d, j1 b = Some (b1, d) -> j b = Some (b1, d) \/ ~ Mem.valid_block m' b1)
+  exists j1, inject_incr j j1 /\ only_new j j1 m'
     /\ same_env j1 e1 e1' /\ Mem.inject j1 m1 m1'.
 Proof.
   induction vars as [ | [x ty] vars]; simpl; intros * E M V A; inv A.
-- inv V. exists j. auto 6.
+- inv V. exists j. split; [apply inject_incr_refl | ]. split; [intros ? ? ? ?; left; assumption | auto].
 - destruct (zle _ _); [ | discriminate]. destruct (Mem.alloc m 0 _) as [ma ba] eqn:AL.
   match goal with X: Mem.alloc m' _ _ = _ |- _ => rename X into AL' end.
   change (genv_cenv ge) with (prog_comp_env p) in AL'.
@@ -478,10 +483,12 @@ Proof.
   edestruct IHvars as (j1 & I1 & NW & E1 & M1); [ | exact M2 | exact V | eassumption | ].
   + intros y. rewrite !PTree.gsspec. destruct (peq y x); [auto | ]. exact (same_env_more _ _ _ _ IN E y).
   + exists j1. split; [eapply inject_incr_trans; eauto | ]. split; auto. intros b b1 d J1.
-    destruct (NW _ _ _ J1) as [J2 | N].
+    destruct (NW _ _ _ J1) as [J2 | [N O]].
     * destruct (eq_block b ba) as [-> | NE]; [ | left; rewrite <- (OT _ NE); exact J2].
-      right. rewrite J in J2. inv J2. eapply Mem.fresh_block_alloc; eauto.
-    * right. intros V1. apply N. eapply Mem.valid_block_alloc; eauto.
+      right. rewrite J in J2. inv J2. assert (FR: ~ Mem.valid_block m' b1) by (eapply Mem.fresh_block_alloc; eauto). split; [exact FR | ].
+      intros b2 d2 J3. destruct (NW _ _ _ J3) as [J4 | [N _]]; [ | destruct N; eapply Mem.valid_new_block; eauto].
+      destruct (eq_block b2 ba) as [ | NE]; [auto | ]. rewrite (OT _ NE) in J4. destruct FR. eapply Mem.valid_block_inject_2; eauto.
+    * right. split; [ | exact O]. intros V1. apply N. eapply Mem.valid_block_alloc; eauto.
 Qed.
 
 Lemma bind_same: forall j params args args' le le' le1 le1', list_forall2 (Val.inject j) args args' -> same_temps j le le' ->
@@ -550,11 +557,6 @@ Ltac not_K :=
 
 Ltac step_of ST :=
   inv_loose ST; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end).
-
-(** Only blocks that are new in the real run are added. *)
-
-Definition only_new (j j1: meminj) (m: mem) : Prop :=
-  forall b b' d, j1 b = Some (b', d) -> j b = Some (b', d) \/ ~ Mem.valid_block m b'.
 
 Lemma next_same_new: forall j s s1 r r1 t, seen j -> clear j -> symbols_valid (memory r) -> same j s r -> next p texts s = Some s1 -> ~ returned K r -> loose_step ge r t r1 ->
   exists j1, inject_incr j j1 /\ clear j1 /\ same j1 s1 r1 /\ only_new j j1 (memory r).
@@ -651,8 +653,8 @@ Proof.
   edestruct variables_same as (j1 & IN & NW & E1 & M1); [ | exact M | exact V | eassumption | ].
   { intros x. unfold empty_env. rewrite PTree.gempty. exact I. }
   exists j1. split; [exact IN | ]. split.
-  { intros b b1 d x J1 F. destruct (NW _ _ _ J1) as [J | N]; [eapply CL; eauto | ]. exfalso. apply N. eapply UP; eauto. }
-  split; [ | intros b b1 d J1; destruct (NW _ _ _ J1); auto].
+  { intros b b1 d x J1 F. destruct (NW _ _ _ J1) as [J | [N _]]; [eapply CL; eauto | ]. exfalso. apply N. eapply UP; eauto. }
+  split; [ | exact NW].
   constructor; auto. eapply same_cont_more; eauto.
   eapply bind_same; [ | | exact B | eassumption]; [ | apply undef_same].
   eapply list_forall2_imply; [exact A | intros; eapply val_inject_incr; eauto].

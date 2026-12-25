@@ -164,7 +164,7 @@ let () =
   (* A function that fails may still be proved by its run. For the monitor it is a primitive then, like those that get a container.
      This may help its callers, so they are tried again. The first that fails calls no other that does. *)
   let by_run sp cl id = match judge_containers (PTree.set id nothing sp) cl p [id] with
-    | [(_, ProvedByRun)] -> true | _ -> false in
+    | [(_, (ProvedByRun | ProvedByMemory))] -> true | _ -> false in
   let rec guess sp ran =
     let (sp1, cl1, given, guessed, unguessed) =
       if o.functions_only then Guess.guess sp cl p p.prog_defs0 ~only_called:false defined
@@ -250,7 +250,7 @@ let () =
       | Proved ->
           if not (is_guessed i) then Printf.printf "ok        %s\n" x;
           print_leak x i Good (leaks_of_container sp cl p i)
-      | ProvedByRun -> if not (is_guessed i) then Printf.printf "ok        %s\n" x
+      | ProvedByRun | ProvedByMemory -> if not (is_guessed i) then Printf.printf "ok        %s\n" x
       | NoBody -> print_verdict x NotDefined
       | OtherCount -> print_verdict x WrongCount
       | OwnFault e -> print_verdict x (Rejected e)
@@ -452,11 +452,23 @@ let () =
   if relied_on <> [] then
     Printf.printf "Trusted signatures: %s.\n" (list relied_on);
   if relied_on <> [] then (print_bodies (); print_not_followed (); print_promises ());
-  let ran = List.filter_map (fun (i, v) -> if v = ProvedByRun then Some (name i) else None) on_containers in
+  (* The functions without a body that [Heap] knows. *)
+  let as_in_c () =
+    let used = file.defs |> List.filter_map (fun (i, d) -> match d with
+      | Gfun (External ((EF_external (n, _) | EF_builtin (n, _)), _, _, _)) when List.mem n known_functions -> Some (name i)
+      | _ -> None) in
+    if used = [] then "" else ", and that these do what C says (" ^ list (List.sort_uniq compare used) ^ ")" in
+  let with_verdict v = List.filter_map (fun (i, v1) -> if v1 = v then Some (name i) else None) on_containers in
+  let ran = with_verdict ProvedByRun and in_memory = with_verdict ProvedByMemory in
   if ran <> [] then
     Printf.printf "Accepted because of what happens when they run, not because of the signatures of what they call: %s.\n          \
                    No call of them gets to a function without a body, so malloc and free are not called.\n" (list ran);
-  let on_containers = List.filter (fun (_, v) -> v <> ProvedByRun) on_containers in
+  if in_memory <> [] then
+    Printf.printf "Accepted because of what happens in memory when they run, not because of the signatures of what they call: %s.\n          \
+                   No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back \
+                   everything that malloc and realloc returned during the call.\n          \
+                   This assumes that functions without a body leave string literals readable%s.\n" (list in_memory) (as_in_c ());
+  let on_containers = List.filter (fun (_, v) -> v <> ProvedByRun && v <> ProvedByMemory) on_containers in
   let left_out = left_out file.defs file.public entry in
   if left_out <> [] then
     Printf.printf "Assumed not to be called through a pointer, because the program never takes their address: %s.\n"
@@ -513,14 +525,9 @@ let () =
     if !by_text <> [] then
       Printf.printf "What is proved for these assumes that functions without a body leave string literals readable: %s.\n"
         (list (List.sort_uniq compare !by_text));
-    if !by_numbers <> [] then begin
-      let used = file.defs |> List.filter_map (fun (i, d) -> match d with
-        | Gfun (External ((EF_external (n, _) | EF_builtin (n, _)), _, _, _)) when List.mem n known_functions -> Some (name i)
-        | _ -> None) in
+    if !by_numbers <> [] then
       Printf.printf "What is proved for these assumes that functions without a body leave string literals readable%s: %s.\n"
-        (if used = [] then "" else ", and that these do what C says (" ^ list (List.sort_uniq compare used) ^ ")")
-        (list (List.sort_uniq compare !by_numbers))
-    end;
+        (as_in_c ()) (list (List.sort_uniq compare !by_numbers));
     if freed then
       Printf.printf "%sProved without trusting any signature: when %s returns, free has taken back \
                      everything that malloc returned.\n"

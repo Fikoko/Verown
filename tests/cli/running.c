@@ -35,7 +35,7 @@ static void copied(void) { small v = filled(3), c = v; small_push(&c, 9); if (sm
 static void copied_twice(void) { small v = filled(2), c = v; small_push(&c, 9); small d = v; small_push(&d, 8); small_push(&v, small_get(&d, 2) + small_get(&c, 2)); }
 static int returned(void) { small v = filled(3), c = v; small_push(&c, 9); return small_get(&v, 0) + small_get(&c, 3); }
 
-/* This is right, but the elements of the copy move to the heap, so malloc is called. */
+/* The elements of the copy move to the heap, so malloc is called: see memory.c. */
 static void full(void) { small v = filled(4), c = v; small_push(&c, 9); small_free(&c); small_get(&v, 0); }
 
 /* The elements are on the heap, and both have the same. */
@@ -58,7 +58,7 @@ int ok_copied_twice(void) { copied_twice(); copied(); return 0; }
 int ok_returned(void) { return returned(); }
 int ok_with_own(void) { small s = filled(5); copied(); small_push(&s, 1); small_free(&s); return 0; }
 int leak_with_own(void) { small s = filled(5); copied(); small_push(&s, 1); return 0; }
-int wrong_full(void) { full(); return 0; }
+int ok_full(void) { full(); return 0; }
 int bad_on_heap(void) { on_heap(); return 0; }
 int bad_freed_twice(void) { freed_twice(); return 0; }
 int bad_used_late(void) { used_late(); return 0; }
