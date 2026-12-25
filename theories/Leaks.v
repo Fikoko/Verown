@@ -517,8 +517,8 @@ Qed.
 (** After the parameter modes of a primitive have been applied, [r] has been released, or
   its owner is the same, or it has moved with an argument. *)
 
-Lemma pass_owner: forall ml hl L hl' L' h r,
-  pass ml hl L = Ok (hl', L') -> owner L h r ->
+Lemma pass_owner_each: forall ml hl L hl' L' h r,
+  pass_each ml hl L = Ok (hl', L') -> owner L h r ->
   released L' r
   \/ (owner L' h r /\ forall i m, nth_error ml i = Some m -> nth_error hl i = Some (Some h) ->
                                   hands_over m = false)
@@ -531,7 +531,7 @@ Proof.
   simpl in P. unfold bind at 1 in P.
   match type of P with match ?x with _ => _ end = _ => destruct x as [[x1 L1] | ] eqn:HD end;
     try discriminate.
-  unfold bind at 1 in P. destruct (pass ml hl L1) as [[rest L2] | ] eqn:TL; try discriminate.
+  unfold bind at 1 in P. destruct (pass_each ml hl L1) as [[rest L2] | ] eqn:TL; try discriminate.
   inv P.
   assert (SAME: owner L1 h r -> (hands_over m = true -> oh <> Some h) ->
     released L' r
@@ -547,6 +547,7 @@ Proof.
 - inv HD. apply SAME; auto. discriminate.
 - unfold bind in HD. destruct (use oh L) as [[u L3] | ] eqn:U; inv HD.
   apply SAME; [eapply lasting_use; eauto | discriminate].
+- inv HD. apply SAME; auto. discriminate.
 - destruct oh as [h0 | ].
   + destruct (move_owner _ _ _ _ _ _ HD O) as [[N O1] | (-> & h' & -> & O1)].
     * apply SAME; auto. congruence.
@@ -558,10 +559,21 @@ Proof.
   assert (O1: owner L1 h r) by (eapply lasting_drop; eauto).
   destruct oh as [h0 | ]; [ | apply SAME; auto; discriminate].
   destruct (peq h0 h); [ | apply SAME; auto; congruence]. subst h0. left.
-  eapply released_fades; [eapply fading_pass; eauto | ].
+  eapply released_fades; [eapply fading_pass_each; eauto | ].
   simpl in U. unfold owner in O. rewrite O in U. destruct (emit _ _ _) eqn:E; inv U.
   unfold emit in E. destruct (ostep _ _) eqn:S; inv E. unfold released; simpl.
   step_inv S. simpl. apply PTree.gss.
+Qed.
+
+Lemma pass_owner: forall ml hl L hl' L' h r,
+  pass ml hl L = Ok (hl', L') -> owner L h r ->
+  released L' r
+  \/ (owner L' h r /\ forall i m, nth_error ml i = Some m -> nth_error hl i = Some (Some h) ->
+                                  hands_over m = false)
+  \/ (exists i h', nth_error ml i = Some PMove /\ nth_error hl' i = Some (Some h') /\ owner L' h' r).
+Proof.
+  intros * P OW. destruct (pass_split _ _ _ _ _ P) as (L0 & U & P0 & O).
+  eapply pass_owner_each; eauto. eapply lasting_use_all; eauto.
 Qed.
 
 Lemma acquire_owner: forall L oh L', acquire L = Ok (oh, L') -> exists h, oh = Some h /\ owner L' h h.

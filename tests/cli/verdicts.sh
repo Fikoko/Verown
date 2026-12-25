@@ -139,6 +139,12 @@ for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/pr
   run --guess --verbose --entry $f tests/cli/printing.v $std
 done
 
+# Containers that are appended to themselves.
+for f in $(sed -n 's/^int \(ok_[a-z_]*\|unproved_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/overlapping.c); do
+  run --verbose --entry $f tests/cli/overlapping.v $std signatures/stdarg.sig tests/cli/overlapping.sig
+done
+run --verbose --functions-only tests/cli/overlapping.v $std signatures/stdarg.sig tests/cli/overlapping.sig tests/cli/overlapping-claims.sig
+
 # Calls through pointers of the type of [free], when its address is not taken and when it is.
 run --guess --verbose tests/cli/named.v signatures/libc.sig
 run --guess --verbose tests/cli/taken.v signatures/libc.sig
@@ -175,6 +181,9 @@ bad 'trust puts(borrow, ...)'
 bad 'trust show(borrow, borrow, ...)'
 bad 'claim show(borrow, borrow, ...)'
 bad 'trust printf(borrow, ..., borrow)'
+bad 'trust printf(borrow, overlap ...)'
+bad 'trust printf(borrow, overlap ..., borrow)'
+bad 'claim show(overlap, borrow)'
 good=tests/cli/reasons.v
 bad 'free(drop)'
 bad 'trust free drop'

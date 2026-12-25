@@ -969,11 +969,11 @@ Qed.
 
 Lemma used_was_live: forall m0 oh L oh' L' h r,
   match m0 with
-  | PIgnore => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
+  | PIgnore | POverlap => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
   | PDrop => bind (drop oh) (fun _ => ret None) end L = Ok (oh', L') ->
-  m0 <> PIgnore -> oh = Some h -> res L h r -> is_live (own L) r = true.
+  m0 <> PIgnore -> m0 <> POverlap -> oh = Some h -> res L h r -> is_live (own L) r = true.
 Proof.
-  intros * U NI -> (s & A & B).
+  intros * U NI NO -> (s & A & B).
   destruct m0; try congruence; unfold bind, move, derive in U; simpl in U; rewrite A in U;
   unfold emit in U; destruct (ostep _ _) eqn:S; simpl in U; try discriminate;
   step_inv S; simpl in *;
@@ -984,32 +984,52 @@ Proof.
   end; subst; simpl in *; congruence.
 Qed.
 
-Lemma pass_was_live: forall ml hl L hl' L' j md h r, inv L ->
-  pass ml hl L = Ok (hl', L') -> nth_error ml j = Some md -> md <> PIgnore ->
+Lemma pass_was_live_each: forall ml hl L hl' L' j md h r, inv L ->
+  pass_each ml hl L = Ok (hl', L') -> nth_error ml j = Some md -> md <> PIgnore -> md <> POverlap ->
   nth_error hl j = Some (Some h) -> res L h r -> is_live (own L) r = true.
 Proof.
-  induction ml as [ | m ml]; intros * I PS MD NI N R; [destruct j; discriminate | ].
+  induction ml as [ | m ml]; intros * I PS MD NI NO N R; [destruct j; discriminate | ].
   destruct hl as [ | oh hl]; [destruct j; discriminate | ].
   simpl in PS. unfold bind at 1 in PS.
   match type of PS with match ?x with _ => _ end = _ =>
     destruct x as [[oh' L1] | ] eqn:X; try discriminate end.
-  unfold bind at 1 in PS. destruct (pass ml hl L1) as [[rest L2] | ] eqn:Y; try discriminate.
+  unfold bind at 1 in PS. destruct (pass_each ml hl L1) as [[rest L2] | ] eqn:Y; try discriminate.
   destruct j; simpl in MD, N.
 - inv MD. inv N. eapply used_was_live; eauto.
 - assert (KN: (live (own L))!r <> None) by (eapply res_known; eauto).
   destruct (fading_mode _ _ _ _ _ X _ KN) as (_ & Z). apply Z.
-  eapply IHml; [ | exact Y | exact MD | exact NI | exact N | ].
+  eapply IHml; [ | exact Y | exact MD | exact NI | exact NO | exact N | ].
   + assert (Q: ClightMonitor.safe (match m with
-      | PIgnore => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
+      | PIgnore | POverlap => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
       | PDrop => bind (drop oh) (fun _ => ret None) end)).
     { destruct m; auto using safe_ret, safe_bind, safe_use, safe_drop, safe_move. }
     specialize (Q L I). rewrite X in Q. exact Q.
   + assert (Q: steady (match m with
-      | PIgnore => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
+      | PIgnore | POverlap => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
       | PDrop => bind (drop oh) (fun _ => ret None) end)).
     { destruct m; try apply steady_ret; try apply steady_derive;
       apply steady_bind; auto using steady_use, steady_drop, steady_ret. }
     eapply Q; eauto.
+Qed.
+
+Lemma overlapping_in: forall ml hl j h, nth_error ml j = Some POverlap -> nth_error hl j = Some h ->
+  In h (overlapping ml hl).
+Proof.
+  induction ml as [ | m ml]; intros [ | oh hl] [ | j] h M N; try discriminate; simpl in M, N.
+- inv M. inv N. simpl. auto.
+- apply (IHml _ _ _ M) in N. destruct m; simpl; auto.
+Qed.
+
+Lemma pass_was_live: forall ml hl L hl' L' j md h r, inv L ->
+  pass ml hl L = Ok (hl', L') -> nth_error ml j = Some md -> md <> PIgnore ->
+  nth_error hl j = Some (Some h) -> res L h r -> is_live (own L) r = true.
+Proof.
+  intros * I PS MD NI N R. destruct (pass_split _ _ _ _ _ PS) as (L0 & U & P0 & O).
+  assert (I0: inv L0) by (pose proof (safe_use_all (overlapping ml hl) L I) as X; rewrite U in X; exact X).
+  assert (Q: md = POverlap \/ md <> POverlap) by (destruct md; auto; right; discriminate).
+  destruct Q as [-> | NO].
+- eapply use_all_live; [exact U | eapply overlapping_in; eauto | exact R].
+- rewrite <- O. eapply pass_was_live_each; eauto. unfold res in *. rewrite O; auto.
 Qed.
 
 Lemma pass_has: forall ml hl L hl' L' j md h r, inv L ->

@@ -12,11 +12,11 @@ compilation and the ports to other systems were left out.
 
 | | |
 |---|---|
-| Programs accepted | 53 of 58 |
-| Functions for which a claim was found and checked | 3174 |
-| Functions for which none was found | 38, most of them because they call another one |
+| Programs accepted | 55 of 58 |
+| Functions for which a claim was found and checked | 3176 |
+| Functions for which none was found | 36, most of them because they call another one |
 
-**Accepted:** `any_all`, `arena`, `array`, `bits`, `borrow`, `checked`, `compare`, `const_correctness`, `crc`, `deque`, `diag`,
+**Accepted:** `any_all`, `arena`, `array`, `bits`, `borrow`, `checked`, `compare`, `const_correctness`, `crc`, `deque`, `diag`, `dynstring`, `dynvec`,
 `error`, `file`, `filter`, `find`, `fold`, `hashmap`, `hashmap_multi`, `header_combination`, `impl_defined`, `intern`, `lifetime`, `log`, `map`, `memory`, `option`, `ownership`, `pool`,
 `priority_queue`, `ptr`, `queue`, `random`, `range`, `region`, `result`, `reverse`, `saturating`, `scope`, `search`, `sizes`, `slice`, `sort`, `stack`, `stopwatch`, `str`, `str_join`,
 `str_split`, `str_view`, `stringbuf`, `types`, `unique`, `vec` and `vec_fmt`.
@@ -29,7 +29,7 @@ functions like `free` [only count as targets](command-line.md#function-pointers)
 [`goto`](milestone-1.md#goto) it was 46. With functions that have
 [variable arguments](milestone-1.md#variable-arguments) it was 50, and with
 signatures for `strtoll` and the functions of `<time.h>` it was 52. Since `printf` and its relatives
-can get tracked pointers, it is 53. The number of functions is smaller than in the first run, because those of three containers are now trusted, not checked.
+can get tracked pointers, it was 53, and since [a container can be appended to itself](command-line.md#appending-a-container-to-itself), it is 55. The number of functions is smaller than in the first run, because those of three containers are now trusted, not checked.
 
 All 58 programs call functions like `printf` with more arguments than the type of the function lists. At first, the theorems covered a run only up to
 [the first such call](milestone-1.md#variable-arguments). Now they cover what comes after it, too.
@@ -56,8 +56,8 @@ tool reports it. It also reports the leak when `fclose` is removed.
 - Their functions are trusted, with signatures written by hand from Canon-C's headers:
   [`vec.sig`](../tests/canon-c/vec.sig), [`dynvec.sig`](../tests/canon-c/dynvec.sig) and
   [`dynstring.sig`](../tests/canon-c/dynstring.sig). What is checked is the code that uses them.
-- All functions of `vec_test.c` are accepted, and all but one of `dynvec_test.c` and of `dynstring_test.c`. These two
-  append a container to itself, which Canon-C allows and the signatures cannot express.
+- All functions of the three test programs are accepted. Two of them, `test_extend_from_self` and `test_append_from_self`,
+  append a container to itself, which Canon-C allows. The signatures say so with [`overlap`](command-line.md#appending-a-container-to-itself).
 - The tool then tries to prove that the functions of the containers keep no copies of pointers, release only what their
   signatures say:
 
@@ -72,8 +72,10 @@ tool reports it. It also reports the leak when `fclose` is removed.
   `dynvec_int_extend` and `dynvec_int_shrink_to_fit`. This relies on an assumption about `realloc`, which has no body: that it
   releases its argument or gives it back, and has released nothing if it returns `NULL`. All are
   also proved to use the items only while these are live. For `dynvec_int_extend`, which copies from a pointer that its caller
-  gives it, this holds in programs that the first checker accepts. These never pass a pointer to the vector's own items, although Canon-C allows it.
-  [More about this](command-line.md#structures-that-own-memory).
+  gives it, this is proved only for calls where the pointer does not point to the vector's own items. **For the others, it is assumed.** Canon-C's function moves the
+  items first, which can release the old ones, and then finds out by comparing addresses whether it must read from the new ones instead. That this
+  is right depends on `v->cap` being the size of the memory, which the tool knows nothing about. It lists the function, with
+  the call of `mem_copy` that it cannot prove.
 - Functions that can move the memory of a container must also release the old memory. This is proved for all six such
   functions of `dynstring`, and for all 10 of `dynvec`. A `vec`
   never moves its items. For `realloc` it is assumed that, if the result is not `NULL`, it is the old pointer or the old memory has been released.
@@ -94,12 +96,14 @@ tool reports it. It also reports the leak when `fclose` is removed.
   the text to itself. So when the text has to move, the function does not free the old memory before it has copied from it:
   a helper hands it out, and `dynstring_append` frees it in the end. The tool proves that
   this frees nothing that the string still holds. [More about this](milestone-1.md#trusted-bodies).
-  `dynstring_append_fmt` relies on two more assumptions, about `va_start` and `vsnprintf`: these have no body.
+  So this is also proved for calls that append the string to itself, as in `dynstring_append(&s, dynstring_str(&s))`.
+  `dynstring_append_fmt` relies on two more assumptions, about `va_start` and `vsnprintf`: these have no body. And for its variable arguments, as in
+  `dynstring_append_fmt(&s, "[%s]", dynstring_str(&s))`, it is assumed that it uses them before it releases the old memory. The tool says so.
   The signature of the first is in [`stdarg.sig`](../signatures/stdarg.sig).
-- Mistakes were added to `test_push_basic` of `dynvec_test.c`, without the test that is rejected anyway: a pointer to an
+- Mistakes were added to `test_push_basic` of `dynvec_test.c`, without `test_extend_from_self`: a pointer to an
   element that is used after a push or after the vector is freed, freeing a copy, pushing to a copy, and leaving out the
   free. The tool reports each. In `vec_test.c`, it reports a use after free, freeing a copy, and a leak.
-- It reports leaks in 11 more test functions. Some never free a container because they know that it is empty. Others
+- It reports leaks in 12 more test functions. Some never free a container because they know that it is empty. Others
   return early, without freeing it, when a check of the test fails.
 
 No mistake was found in Canon-C.
@@ -113,7 +117,6 @@ The reasons for the functions that fail by themselves, not because of a function
 | 11 | `setjmp`, which has no signature. It can return twice, and no signature can say that |
 | 2 | Releasing a pointer that was read from memory, such as `free(v->items)` |
 | 2 | Storing a tracked pointer on the heap or in a structure of the caller |
-| 2 | Appending a container to itself |
 
 The rows about memory look small, but only because `vec`, `dynvec` and `dynstring` are trusted here. Without their
 signatures, these reasons are the ones that stop them. That is the first checker, which programs go through. The code of the

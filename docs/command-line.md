@@ -84,6 +84,7 @@ to a rejection, never to a wrong acceptance.
 | Parameter | The function |
 |---|---|
 | `borrow` | uses the resource, which stays with the caller |
+| `overlap` | the same as `borrow`, also if the resource is one that the call releases: see [below](#appending-a-container-to-itself) |
 | `move` | takes the resource |
 | `drop` | takes the resource, to release it |
 | `untracked` | gets something that is not a tracked resource, such as a number |
@@ -142,6 +143,29 @@ other copy. The limits:
 - In `vec_extend(v, src, n)`, the function may use `src` after the items have moved. The first checker rejects a program that
   passes a pointer to the old items there, so the proof takes for granted that it is not one. This needs the `update` to come
   before the `borrow` in the list of parameters.
+
+#### Appending a container to itself
+
+A call such as `vec_extend(&v, v.items, v.len)` is rejected if the parameter is `borrow`: the call may release the old items, and also uses them. Some functions
+allow it. Then the signature can say `overlap`:
+
+```
+trust text_add(update t, overlap, untracked)
+```
+
+The argument must be live when the call begins. After the call, a pointer into the old memory is dead, as usual. Since it is easy to get such a function wrong, the tool tries to
+prove that it uses the argument only while it is live, for these calls, too:
+
+- A function that copies first and then releases the old memory can be proved.
+- If one releases first, the tool says so, with the statement that uses the argument:
+  ```
+  Not proved, and so assumed: that this also holds for calls of these functions where an `overlap` argument points into what they release:
+            text_add_late, because of: memcpy(bigger + t->len, more, n);
+  ```
+  **Look at these.** Either the function has a mistake, or it does something that the tool does not understand, such as finding the
+  data again in the new memory. As with other trusted functions, the verdict stays the same. For all other calls of the function, the proof holds.
+- A `claim` can have `overlap` next to `update` or `clear`. It is rejected if this cannot be proved.
+- `borrow` is still the better choice for a function that does not allow such calls: then they are rejected.
 
 #### Functions that get a container
 
@@ -203,9 +227,14 @@ no function without a body does this, whatever its arguments are.
 
 For a function with a variable number of arguments, the signature lists the fixed ones. If it ends with `...`, as in
 `trust printf(borrow, ...)`, a call can have more arguments, and the function borrows them. So `printf("%s", s)` is accepted while `s` is live, and rejected after
-its release. This is for `trust` only, and for functions without a body. Without `...`, a call can have more arguments too, but they must not be tracked pointers.
+its release. This is for `trust` only. Without `...`, a call can have more arguments too, but they must not be tracked pointers.
 
-Functions with a body cannot have `...`. They can get more arguments that are not tracked, such as a `report(FILE *out, const char *format, ...)` that calls `vfprintf`. They get a claim for their
+With `overlap ...`, the additional arguments may also be part of [what the call releases](#appending-a-container-to-itself), as in
+`trust text_format(update t, overlap, overlap ...)`.
+
+If a function with a body has `...`, the tool proves what it can about its body, but nothing about the additional arguments. It says that this is
+assumed: that the function only uses them, and keeps no copies. With `overlap ...`, also that it does so before it releases anything.
+Without `...`, functions with a body can still get more arguments that are not tracked, such as a `report(FILE *out, const char *format, ...)` that calls `vfprintf`. They get a claim for their
 fixed parameters, which `--guess` can find. What `va_arg` returns is not tracked, so the function can use it, but not release it. It is trusted
 that `va_start`, `va_copy` and `va_arg` keep no copies of tracked pointers. A call *through a pointer* must have exactly the
 arguments that the type lists. See [the design](milestone-1.md#variable-arguments).
@@ -370,7 +399,8 @@ listed with a statement, and the verdict stays the same. The list can contain fu
 trusted function calls.
 
 It is about calls in programs that the first checker accepts. There, a function that may release what one argument gives access to never
-gets a pointer to the same resource in a later `borrow` argument. So a function that would go wrong only in a call like `append(&t, t.data)` is in this list, too.
+gets a pointer to the same resource in a later `borrow` argument. So a function with a `borrow` parameter is in this list even if it would go wrong in a call like `append(&t, t.data)`.
+With [`overlap`](#appending-a-container-to-itself), the proof includes such calls, unless the tool says otherwise.
 
 This proof relies on what called functions leave behind. The tool proves that too, except for functions without a
 definition and those that it could not prove. It lists these:

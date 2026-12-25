@@ -145,9 +145,10 @@ Lemma checked_programs_careful: forall cl sp helpers p,
   careless (fun _ => false) tab p = [] -> touches_only_live_resources sp tab p.
 Proof.
   intros cl sp helpers p tab CK OK LIB SE NC. red. intros.
-  eapply touches_only_live with (cl := cl); eauto using returned_only_packs.
+  eapply touches_only_live with (cl := cl) (some := fun _ => False); eauto using returned_only_packs.
 - apply (bodies_honest sp helpers); auto.
-- apply table_all_careful; auto.
+- left. eapply table_all_careful; eauto.
+- intros _ _ _ [].
 Qed.
 
 Lemma careless_anywhere: forall tab main p,

@@ -133,8 +133,8 @@ let reason names either err = match err.why with
       (match err.at_stmt with
        | Some (Scall (_, Evar (_, Tfunction (_, _, { cc_vararg = Some _; _ })), _)) ->
            "the arguments do not fit the function's signature. It has a variable number of them, \
-            and those that the signature does not list must not be tracked pointers. For a function \
-            without a body, a signature that ends with `...` lets it borrow them"
+            and those that the signature does not list must not be tracked pointers. A trusted \
+            signature that ends with `...` lets the function borrow them"
        | _ -> "the arguments do not fit the function's signature")
   | NoSignature ->
       (match err.at_stmt with
@@ -168,7 +168,7 @@ let claim names id (f : function0) sg =
   let mode i m = if out = Some i then
       (if not update then "out" else if sg.sig_result = ROwned then "update" else "clear")
     else match m with
-    | PIgnore -> "untracked" | PBorrow -> "borrow" | PMove -> "move" | PDrop -> "drop" in
+    | PIgnore -> "untracked" | PBorrow -> "borrow" | POverlap -> "overlap" | PMove -> "move" | PDrop -> "drop" in
   let rec nth l n = match l, n with
     | x :: _, O -> param x | _ :: r, S n -> nth r n | [], _ -> "?" in
   Printf.sprintf "claim %s(%s)%s" (ident names id)

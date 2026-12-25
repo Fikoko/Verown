@@ -165,19 +165,76 @@ Proof.
   eapply trust_sound; eauto.
 Qed.
 
+(** Some functions with an [overlap] parameter may only be proved careful for calls where this argument does not
+  point into what they release. [report_touches_only_live] uses their signatures without [overlap], and says nothing
+  about the other calls of these functions. *)
+
+Definition listed (id: ident) (l: list ident) : bool := proj_sumbool (in_dec peq id l).
+
+Definition space (l: list ident) (sp: spec) : spec :=
+  match l with
+  | nil => sp
+  | _ => PTree.map (fun id sg => if listed id l then spaced sg else sg) sp
+  end.
+
+(** Another function can pass its own [overlap] argument to one of these. So the search goes on until it finds no more. *)
+
+Fixpoint find_spaced (n: nat) (sp cl: spec) (p: program) (l: list ident) : list ident :=
+  match n with
+  | O => l
+  | S n =>
+      let sp' := space l sp in
+      match filter (fun id => match sp'!id with
+                    | Some sg => existsb (fun m => match m with POverlap => true | _ => false end) (sig_params sg)
+                    | None => false end) (careless_in sp' cl p) with
+      | nil => l
+      | l' => find_spaced n sp cl p (l' ++ l)
+      end
+  end.
+
+Definition only_spaced (sp cl: spec) (p: program) : list ident := find_spaced (S (length (prog_defs p))) sp cl p nil.
+
+Definition spaced_spec (sp cl: spec) (p: program) : spec := space (only_spaced sp cl p) sp.
+
+(** Why it is one of them: a statement that fails if this function keeps its signature. *)
+
+Definition explain_overlap (sp cl: spec) (p: program) (id: ident) : option statement :=
+  explain_inside (space (remove peq id (only_spaced sp cl p)) sp) cl p id.
+
+Definition all_assumptions (sp cl: spec) (p: program) : list (ident * fsig) :=
+  match only_spaced sp cl p with
+  | nil => assumptions sp cl p
+  | _ => assumptions sp cl p ++ assumptions (spaced_spec sp cl p) cl p
+  end.
+
+Lemma spaced_get: forall sp cl p id sg, sp!id = Some sg ->
+  (spaced_spec sp cl p)!id = Some sg \/ In id (only_spaced sp cl p) /\ (spaced_spec sp cl p)!id = Some (spaced sg).
+Proof.
+  unfold spaced_spec, space; intros sp cl p id sg X. destruct (only_spaced sp cl p) as [ | i l]; auto.
+  rewrite PTree.gmap, X. simpl option_map. unfold listed. destruct (in_dec peq id (i :: l)); auto.
+Qed.
+
+Lemma all_assumed: forall sp cl p x, In x (assumptions sp cl p) \/ In x (assumptions (spaced_spec sp cl p) cl p) ->
+  In x (all_assumptions sp cl p).
+Proof.
+  unfold all_assumptions, spaced_spec, space; intros sp cl p x I. destruct (only_spaced sp cl p); [tauto | ].
+  apply in_app_iff. exact I.
+Qed.
+
 (** While a call of a trusted function runs, it and the functions it calls touch the memory of
   a resource only if it was live when the call began, and has not been released since. The
-  tool lists [careless_in]: the functions that are assumed to be careful, not proved. It also lists
+  tool lists [careless_in]: the functions that are assumed to be careful, not proved. It also lists [only_spaced], and
   [unsettled_in]: the functions that are assumed to leave valid pointers behind. *)
 
 Theorem report_touches_only_live: forall sp cl p,
   accepted (report sp cl p) = true ->
-  (forall id fd sg, In (id, sg) (assumptions sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
+  (forall id fd sg, In (id, sg) (all_assumptions sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
      honest_function (globalenv p) fd sg) ->
-  (forall id fd x, In id (careless_in sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
-     trust_table sp cl p id = Some x -> careful_function (trust_table sp cl p) p fd x) ->
-  (forall id fd x, In id (unsettled_in sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
-     trust_table sp cl p id = Some x -> settled_function p fd x) ->
+  (forall id fd x, In id (careless_in (spaced_spec sp cl p) cl p) -> In (id, Gfun fd) (prog_defs p) ->
+     trust_table (spaced_spec sp cl p) cl p id = Some x ->
+     careful_function (trust_table (spaced_spec sp cl p) cl p) p fd x) ->
+  (forall id fd x, In id (unsettled_in (spaced_spec sp cl p) cl p) -> In (id, Gfun fd) (prog_defs p) ->
+     trust_table (spaced_spec sp cl p) cl p id = Some x -> settled_function p fd x) ->
   (forall id fd x, In id (fill_assumptions sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
      trust_table sp cl p id = Some x -> filling_function (globalenv p) fd x) ->
   forall f optid a al k e le m E fl al0 rs L B sg t fd vargs s b r,
@@ -186,13 +243,20 @@ Theorem report_touches_only_live: forall sp cl p,
   callee sp e a = Some sg ->
   loose_step (globalenv p) (State f (Scall optid a al) k e le m) t (Callstate fd vargs k' m) ->
   run_to (globalenv p) k' (Callstate fd vargs k' m) s ->
-  touches (trust_table sp cl p) p s b -> B b = Some r ->
+  (forall id ty, a = Evar id ty -> In id (only_spaced sp cl p) -> spaced_out B sg vargs m) ->
+  touches (trust_table (spaced_spec sp cl p) cl p) p s b -> B b = Some r ->
   is_live (own L) r = true /\ kept m (mem_of s) b.
 Proof.
   intros sp cl p A H C SE F. intros.
-  eapply touches_only_live with (cl := cl); eauto using report_checks, followed_packs.
+  assert (HA1: forall id fd sg, In (id, sg) (assumptions sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
+    honest_function (globalenv p) fd sg) by (intros; eapply H; eauto using all_assumed).
+  assert (HA2: forall id fd sg, In (id, sg) (assumptions (spaced_spec sp cl p) cl p) -> In (id, Gfun fd) (prog_defs p) ->
+    honest_function (globalenv p) fd sg) by (intros; eapply H; eauto using all_assumed).
+  eapply touches_only_live with (cl := cl) (some := fun id => In id (only_spaced sp cl p));
+    eauto using report_checks, followed_packs.
   - eapply trust_sound; eauto.
-  - eapply trust_careful; eauto.
+  - intros id fd0 sg0 X IN. destruct (spaced_get _ cl p _ _ X) as [Y | [I Y]]; [left | right; split; auto];
+    eapply trust_careful; eauto.
 Qed.
 
 (** ** Functions that get a container
@@ -212,8 +276,6 @@ Inductive container_verdict : Type :=
   | MayNotRelease                       (**r what its signature says that it releases or gives back *)
   | OwnFault (e: error).                (**r it does not respect the ownership of what it does not get from its caller *)
 
-Definition listed (id: ident) (l: list ident) : bool := proj_sumbool (in_dec peq id l).
-
 (** It is proved to release, give back or store what its signature says. *)
 
 Definition keeps_word (sp cl: spec) (p: program) (id: ident) (sg: fsig) : bool :=
@@ -226,9 +288,11 @@ Definition keeps_word (sp cl: spec) (p: program) (id: ident) (sg: fsig) : bool :
 
 Definition judge_containers (sp cl: spec) (p: program) (l: list ident) : list (ident * container_verdict) :=
   match l with nil => nil | _ =>
-  let assumed := map fst (assumptions sp cl p) in
-  let careless := careless_in sp cl p in
-  let unsettled := unsettled_in sp cl p in
+  let spaced := spaced_spec sp cl p in
+  let assumed := map fst (all_assumptions sp cl p) in
+  let overlapped := only_spaced sp cl p in
+  let careless := overlapped ++ careless_in spaced cl p in
+  let unsettled := unsettled_in spaced cl p in
   let loose := fill_assumptions sp cl p in
   let fol := followed_in sp cl p in
   map (fun id => (id,
@@ -236,7 +300,8 @@ Definition judge_containers (sp cl: spec) (p: program) (l: list ident) : list (i
     | Some sg, Some (Gfun (Internal f)) =>
         if negb (Nat.eqb (length (sig_params sg)) (length (fn_params f))) then OtherCount
         else if listed id assumed then KeepsCopy (explain sp cl p id)
-        else if listed id careless || listed id unsettled then UsesReleased (explain_inside sp cl p id)
+        else if listed id careless || listed id unsettled then
+          UsesReleased (if listed id overlapped then explain_overlap sp cl p id else explain_inside spaced cl p id)
         else if listed id loose
                 || (match sig_result sg, sig_out sg with ROwned, Some _ => negb (fol id) | _, _ => false end)
              then LosesTrack (explain_filling sp cl p id)
@@ -259,8 +324,8 @@ Definition all_proved (l: list (ident * container_verdict)) : bool :=
 Theorem containers_proved: forall sp cl p l,
   accepted (report sp cl p) = true -> all_proved (judge_containers sp cl p l) = true ->
   forall id, In id l ->
-  (forall sg, ~ In (id, sg) (assumptions sp cl p)) /\ ~ In id (careless_in sp cl p)
-  /\ ~ In id (unsettled_in sp cl p) /\ ~ In id (fill_assumptions sp cl p)
+  (forall sg, ~ In (id, sg) (all_assumptions sp cl p)) /\ ~ In id (only_spaced sp cl p)
+  /\ ~ In id (careless_in (spaced_spec sp cl p) cl p) /\ ~ In id (unsettled_in (spaced_spec sp cl p) cl p) /\ ~ In id (fill_assumptions sp cl p)
   /\ exists sg f, sp!id = Some sg /\ (prog_defmap p)!id = Some (Gfun (Internal f))
      /\ (sig_result sg = ROwned -> sig_out sg <> None -> followed_in sp cl p id = true)
      /\ minds_its_own sp p f
@@ -280,10 +345,12 @@ Proof.
   destruct ((prog_defmap p)!id) as [[[f | ] | ] | ] eqn:D; try discriminate.
   destruct (Nat.eqb _ _); [ | discriminate].
   destruct (listed id (map fst _)) eqn:L1; [discriminate | ].
-  destruct (listed id (careless_in sp cl p) || _) eqn:L2; [discriminate | ]. apply orb_false_iff in L2. destruct L2 as [L2 L3].
+  destruct (listed id (_ ++ _) || _) eqn:L2; [discriminate | ]. apply orb_false_iff in L2. destruct L2 as [L2 L3].
   destruct (listed id (fill_assumptions sp cl p) || _) eqn:L4; [discriminate | ]. apply orb_false_iff in L4. destruct L4 as [L4 L5].
   split. { intros sg0 X. apply (NL _ L1). apply (in_map fst) in X. exact X. }
-  split; [auto | ]. split; [auto | ]. split; [auto | ]. exists sg, f. split; auto. split; auto. split.
+  assert (N2: ~ In id (only_spaced sp cl p ++ careless_in (spaced_spec sp cl p) cl p)) by auto.
+  rewrite in_app_iff in N2.
+  split; [tauto | ]. split; [tauto | ]. split; [auto | ]. split; [auto | ]. exists sg, f. split; auto. split; auto. split.
 - intros RO SO. rewrite RO in L5. destruct (sig_out sg); [ | congruence]. apply negb_false_iff in L5. exact L5.
 - destruct (keeps_word sp cl p id sg) eqn:KW; [ | discriminate]. simpl negb in G. cbv iota in G.
   destruct (check_own max_iterations sp cl (pointed cl p) f sg) eqn:CO; try discriminate G.

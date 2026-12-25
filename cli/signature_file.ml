@@ -15,8 +15,8 @@ let fail line fmt = Printf.ksprintf (fun s -> raise (Error (line, s))) fmt
 
 type kind = Trust | Claim
 
-(* [more] says that the signature ends with `...`. *)
-type entry = { line : int; kind : kind; name : string; signature : fsig; more : bool }
+(* [more] says how the signature goes on if it ends with `...`. *)
+type entry = { line : int; kind : kind; name : string; signature : fsig; more : pmode option }
 
 type token = Word of string | Sym of string
 
@@ -43,7 +43,7 @@ let rec nat k = if k = 0 then O else S (nat (k - 1))
 
 (* The last three are for the address of a variable that the function writes to. [update] drops
    what the variable owned and leaves something new there, [clear] leaves nothing. *)
-let modes = ["untracked", PIgnore; "borrow", PBorrow; "move", PMove; "drop", PDrop;
+let modes = ["untracked", PIgnore; "borrow", PBorrow; "overlap", POverlap; "move", PMove; "drop", PDrop;
              "out", PIgnore; "update", PDrop; "clear", PDrop]
 let writes m = List.mem m ["out"; "update"; "clear"]
 
@@ -56,19 +56,21 @@ let rec params line acc = function
         | _ -> (None, rest) in
       let acc = (m, mode, name) :: acc in
       (match rest with
-       | Sym "," :: Sym "..." :: Sym ")" :: rest -> (List.rev acc, true, rest)
-       | Sym "," :: Sym "..." :: _ -> fail line "expected `)` after `...`"
+       | Sym "," :: Sym "..." :: Sym ")" :: rest -> (List.rev acc, Some PBorrow, rest)
+       | Sym "," :: Word "overlap" :: Sym "..." :: Sym ")" :: rest -> (List.rev acc, Some POverlap, rest)
+       | Sym "," :: Sym "..." :: _ | Sym "," :: Word "overlap" :: Sym "..." :: _ -> fail line "expected `)` after `...`"
        | Sym "," :: rest -> params line acc rest
-       | Sym ")" :: rest -> (List.rev acc, false, rest)
+       | Sym ")" :: rest -> (List.rev acc, None, rest)
        | _ -> fail line "expected `,` or `)` after a parameter")
   | Word m :: _ ->
-      fail line "unknown mode %s: use untracked, borrow, move, drop, out, update or clear" m
+      fail line "unknown mode %s: use untracked, borrow, overlap, move, drop, out, update or clear" m
   | _ -> fail line "expected a parameter"
 
-(* `...` stands for more arguments that are borrowed: enough of them for every call that C allows. *)
+(* `...` stands for more arguments that are borrowed, and `overlap ...` for more that may overlap with
+   what the call releases: enough of them for every call that C allows. *)
 let most_arguments = 127
-let with_more l =
-  l @ List.init (Stdlib.max 0 (most_arguments - List.length l)) (fun _ -> PBorrow)
+let with_more m l =
+  l @ List.init (Stdlib.max 0 (most_arguments - List.length l)) (fun _ -> m)
 
 let index p l =
   let rec go i = function [] -> None | x :: r -> if p x then Some i else go (i + 1) r in
@@ -81,7 +83,7 @@ let parse_line line toks =
         | "trust" -> Trust | "claim" -> Claim
         | _ -> fail line "expected trust or claim, found %s" k in
       let (pl, more, rest) = match rest with
-        | Sym ")" :: rest -> ([], false, rest)
+        | Sym ")" :: rest -> ([], None, rest)
         | _ -> params line [] rest in
       let labels = List.filter_map (fun (_, _, x) -> x) pl in
       if List.length (List.sort_uniq compare labels) <> List.length labels then
@@ -110,11 +112,13 @@ let parse_line line toks =
               fail line "a function with `%s` cannot have a result as well" m;
             ((if m = "update" then ROwned else result), Option.map nat (index is_out pl))
         | _ -> fail line "only one parameter can be `out`, `update` or `clear`" in
-      if more && kind = Claim then
-        fail line "`...` is only for trusted functions without a body, such as printf";
+      if more <> None && kind = Claim then
+        fail line "`...` is only for trusted functions, such as printf";
+      if kind = Claim && out = None && List.exists (fun (_, m, _) -> m = POverlap) pl then
+        fail line "a claim can only have `overlap` if it has `update` or `clear` as well";
       let modes = List.map (fun (_, m, _) -> m) pl in
       Some { line; kind; name; more;
-             signature = { sig_params = (if more then with_more modes else modes);
+             signature = { sig_params = (match more with Some m -> with_more m modes | None -> modes);
                            sig_result = result; sig_out = out } }
   | [] -> None
   | _ -> fail line "expected `trust name(...)` or `claim name(...)`"

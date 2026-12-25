@@ -214,6 +214,15 @@ theorems about memory follow the new resource is the subject of [New memory in s
 
   Canon-C's version also works if `src` points into the vector: it then changes `src` to point to the new items. So one variable
   holds first the caller's pointer and then one into the structure. The class `Mixed`, in `Bodies.v`, stands for that.
+
+- *Appending to itself.* A signature can allow such calls, with the mode `POverlap`. The monitor uses these arguments before it looks at the others, so they
+  must be live when the call begins, but the same call may release them. `parted` says nothing about them. So the second pass has to
+  show that the function uses them only while nothing that they may point to can have been released. This works if the function copies first.
+
+  It does not work for Canon-C's `dynvec_extend`. To assume instead that this function is careful in every call would be wrong: called with a vector whose
+  `cap` is too small, it reads released memory, and a theorem with a false assumption says nothing. So for functions like this (`only_spaced`, in
+  `Tool.v`), the pass is run as if the signature said `PBorrow`, and `report_touches_only_live` covers only calls in which the arguments do not overlap
+  (`spaced_out`, in `Inside.v`). The tool lists these functions. If another function passes its own `overlap` argument to one of them, it is one of them, too.
   [`extending.c`](../tests/cli/extending.c) has such functions, right and wrong.
 
 - *Handing out the old memory.* A helper like `grow(t, n, &old)` releases nothing. It puts new memory into `t`, and the old pointer
@@ -430,8 +439,8 @@ converted to some type. All theorems are now about runs with these steps. `more_
 - *Tracked pointers* can be among the additional arguments of a function without a body, if its signature ends with `...`, as that of `printf` does. For the
   monitor, this is a signature with 127 parameters, of which all but the first ones are `borrow`. A call can have fewer arguments, and the monitor looks at those that are
   there. So Theorem A covers `printf("%s", s)`: `s` is live. The assumption about `printf` is the same as for its first argument. 127 is the number of arguments that every C compiler must allow.
-- *For a function with a body,* they cannot be tracked, and such a call is rejected. Since the theorems do not say that `va_arg` returns what the caller passed, they would not notice if the function
-  kept such a pointer.
+- *For a function with a body,* they can only be tracked if the function is trusted and its signature ends with `...`. Since the theorems do not say that `va_arg` returns what the caller passed, they would not notice if the function
+  kept such a pointer. So the tool says that this is assumed. In a function with a claim, such a call is rejected.
 - *Calls through pointers* are checked only if they have exactly the arguments that the type lists. Others are rejected.
 
 `va_copy(b, a)` is a statement that copies 24 bytes in CompCert, which the checks do not know. [`Copies.v`](../theories/Copies.v) replaces it with a call of

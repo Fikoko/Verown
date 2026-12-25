@@ -106,11 +106,10 @@ let () =
       PTree.set id e.signature t) PTree.empty l in
   let trusted = select Trust and claimed = select Claim in
   List.iter (fun (here, id, (e : Signature_file.entry)) ->
-      if e.more then (match definition id with
-        | Some (Gfun (External (_, _, _, { cc_vararg = Some _; _ }))) -> ()
-        | Some (Gfun (External _)) ->
-            stop "%s: %s does not have a variable number of arguments in %s" here e.name program
-        | _ -> stop "%s: `...` is only for functions without a body, and %s defines %s" here program e.name);
+      if e.more <> None then (match definition id with
+        | Some (Gfun (External (_, _, _, { cc_vararg = Some _; _ })))
+        | Some (Gfun (Internal { fn_callconv = { cc_vararg = Some _; _ }; _ })) -> ()
+        | _ -> stop "%s: %s does not have a variable number of arguments in %s" here e.name program);
       match Option.bind (definition id) arity with
       | Some n when n <> List.length e.signature.sig_params ->
           stop "%s: %s takes %d argument(s) in %s. A function that returns a structure has one \
@@ -257,7 +256,7 @@ let () =
   let print_bodies () =
     let what = "keep no copies of pointers and release only what their signatures say" in
     let updating = not_given (updating sp p) in
-    let assumed = not_given (List.map fst (assumptions sp cl p)) in
+    let assumed = not_given (List.sort_uniq compare (List.map fst (all_assumptions sp cl p))) in
     let is_trusted id = PTree.get id sp <> None in
     let proved = List.filter_map (fun (_, id, _) ->
         if List.mem id assumed then None else Some (name id)) trusted in
@@ -278,9 +277,20 @@ let () =
              | Unwritten -> ", because the variable that it writes to may keep an old pointer"
              | Unknown -> ""))
     end;
+    (* In the semantics, a function does not get the arguments that `...` stands for. *)
+    let variable m = List.filter_map (fun (_, id, (e : Signature_file.entry)) ->
+        if e.more = Some m && has_body id then Some (name id) else None) trusted in
+    let what = "Assumed, and not checked in their bodies: with the arguments that `...` stands for," in
+    if variable PBorrow <> [] then
+      Printf.printf "%s these functions only use what they point to: %s.\n" what (list (variable PBorrow));
+    if variable POverlap <> [] then
+      Printf.printf "%s these functions only use what they point to, and before they release it: %s.\n" what
+        (list (variable POverlap));
     (* Whether they use memory correctly inside. *)
     let what = "access a resource only if it is given to them to use, and not after releasing it" in
-    let careless = not_given (careless_in sp cl p) in
+    let only_spaced = not_given (only_spaced sp cl p) in
+    let spaced = spaced_spec sp cl p in
+    let careless = not_given (careless_in spaced cl p) in
     let careful = List.filter_map (fun (_, id, _) ->
         if has_body id && not (List.mem id careless) then Some (name id) else None) trusted in
     if careful <> [] then
@@ -288,20 +298,27 @@ let () =
         (if careless = [] then "" else ", if the next ones do") (list careful);
     if careless <> [] then begin
       Printf.printf "Could not be proved to %s, so this is assumed too:\n" what;
-      let why id = match explain_inside sp cl p id with
+      let why id = match explain_inside spaced cl p id with
         | Some s -> ", because of: " ^ Show.stmt file.names s
         | None when List.mem id assumed -> ", not checked because of the failure above"
-        | None when List.mem id (either_in sp cl p) -> ", because it may release its argument or give it back"
+        | None when List.mem id (either_in spaced cl p) -> ", because it may release its argument or give it back"
         | None -> ", because the variable that it updates may hold a pointer to released memory at the end" in
       careless |> List.map (fun id -> (name id, why id)) |> List.sort compare
       |> List.iter (fun (x, why) ->
           Printf.printf "          %s%s\n" x why)
     end;
+    if only_spaced <> [] then begin
+      print_string "Not proved, and so assumed: that this also holds for calls of these functions where an `overlap` \
+                    argument points into what they release:\n";
+      only_spaced |> List.map (fun id -> (name id, explain_overlap sp cl p id)) |> List.sort compare
+      |> List.iter (fun (x, why) -> Printf.printf "          %s%s\n" x
+          (match why with Some s -> ", because of: " ^ Show.stmt file.names s | None -> ""))
+    end;
     if careful <> [] then begin
-      let unsettled = not_given (unsettled_in sp cl p) in
+      let unsettled = not_given (unsettled_in spaced cl p) in
       if unsettled <> [] then
         Printf.printf "Assumed to leave only valid pointers behind: %s.\n" (list (List.map name unsettled));
-      let either = either_in sp cl p in
+      let either = either_in spaced cl p in
       if either <> [] then
         Printf.printf "Assumed to release nothing if they return NULL: %s.\n" (list (List.map name either))
     end;

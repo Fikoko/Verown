@@ -30,7 +30,7 @@ Fixpoint enter_params (ml: list pmode) (A: ledger) : list (option handle) * ledg
   | m :: ml' =>
       let (oh, A1) :=
         match m with
-        | PIgnore => (None, A)
+        | PIgnore | POverlap => (None, A)
         | PBorrow => (Some (next A), with_new Borrower A nil)
         | PMove | PDrop => (Some (next A), with_new Owner A nil)
         end in
@@ -73,7 +73,7 @@ Fixpoint give (ml: list pmode) (hl: list (option handle)) : M unit :=
 Fixpoint lend (ml: list pmode) (hl: list (option handle)) : M unit :=
   match ml, hl with
   | PBorrow :: ml', h :: hl' => bind (use h) (fun _ => lend ml' hl')
-  | PIgnore :: ml', h :: hl' =>
+  | (PIgnore | POverlap) :: ml', h :: hl' =>
       match h with None => lend ml' hl' | Some _ => fun _ => Bad Malformed end
   | _ :: ml', _ :: hl' => lend ml' hl'
   | _, _ => ret tt
@@ -218,6 +218,8 @@ Proof.
   eapply Forall2_weaken; [exact Q | ]. simpl. intros m0 oh0 Z h0 Q0 Q1.
   destruct (Z h0 Q0 Q1) as (Z1 & s0 & Z2 & Z3). split; auto. exists s0.
   unfold usable_status in *. rewrite O1 in *. auto.
+- destruct oh; try discriminate. destruct (IHml _ _ _ _ H2 LEN E) as (O & N & P).
+  split; [auto | split]; auto. constructor; auto. intros; discriminate.
 - destruct (IHml _ _ _ _ H2 LEN E) as (O & N & P).
   split; [auto | split]; auto. constructor; auto. intros; discriminate.
 - destruct (IHml _ _ _ _ H2 LEN E) as (O & N & P).
@@ -232,7 +234,7 @@ Definition passed (rh: handle -> option handle) (A A2: ledger)
   o = None \/
   exists h s h', oa = Some h /\ o = Some h' /\ tracks rh A h s h' /\
   match m with
-  | PIgnore => False
+  | PIgnore | POverlap => False
   | PBorrow => (live (own A2))!(status_resource s) = Some true
   | PMove | PDrop => is_owner s = true /\ (live (own A2))!(status_resource s) = Some false
   end.
@@ -460,17 +462,21 @@ Proof.
 - simpl. exists rhk, rrk. split; [auto | split; [apply later_refl | split; [constructor | ]]].
   split; [apply Ple_refl | split; [auto | split; [ | split; [ | auto]]]];
   intros; destruct n || destruct n1; discriminate.
-- assert (SKIP: m = PIgnore \/ m <> PIgnore) by (destruct m; auto; right; discriminate).
-  destruct SKIP as [-> | TR].
+- assert (SKIP: (m = PIgnore \/ m = POverlap) \/ (m <> PIgnore /\ m <> POverlap))
+    by (destruct m; auto; right; split; discriminate).
+  destruct SKIP as [IG | [TR TR2]].
   + (* an ignored parameter *)
-    assert (GE: given A (PIgnore :: ml) (oa :: la) = given A ml la).
-    { simpl. destruct oa; auto. destruct ((handles (own A))!h); auto. }
-    rewrite GE in *. simpl.
+    assert (GE: given A (m :: ml) (oa :: la) = given A ml la).
+    { destruct IG; subst m; simpl; (destruct oa; auto; destruct ((handles (own A))!h); auto). }
+    rewrite GE in *.
+    assert (EN: enter_params (m :: ml) Ak = let (l, A2) := enter_params ml Ak in (None :: l, A2))
+      by (destruct IG; subst m; auto).
+    rewrite EN. simpl.
     destruct (IHall_passed rhk rrk Ak RK ND FC)
       as (rhk' & rrk' & P1 & P2 & P3 & P4 & P5 & P6 & P7 & P8).
     destruct (enter_params ml Ak) as [lp A'] eqn:EP. simpl in *.
     exists rhk', rrk'. split; [auto | split; [auto | split]].
-    { constructor; auto. simpl. destruct H as [ | (? & ? & ? & _ & _ & _ & [])]; auto. }
+    { constructor; auto. simpl. destruct H as [ | (? & ? & ? & _ & _ & _ & N)]; auto. exfalso. destruct IG; subst m; exact N. }
     split; [auto | split; [auto | split; [ | split]]].
     { intros [ | n] p Q; try discriminate. eapply P6; eauto. }
     { intros [ | n1] [ | n2] p Q1 Q2; try discriminate. f_equal; eapply P7; eauto. }

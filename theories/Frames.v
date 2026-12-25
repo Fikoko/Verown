@@ -95,13 +95,16 @@ Qed.
 Lemma steady_use_all: forall l, steady (use_all l).
 Proof. induction l; simpl; auto using steady_ret, steady_bind, steady_use. Qed.
 
-Lemma steady_pass: forall ml hl, steady (pass ml hl).
+Lemma steady_pass_each: forall ml hl, steady (pass_each ml hl).
 Proof.
   induction ml; destruct hl; simpl; auto using steady_ret.
   apply steady_bind; [ | auto using steady_bind, steady_ret].
   destruct a; try apply steady_ret; try apply steady_derive;
   apply steady_bind; auto using steady_use, steady_drop, steady_ret.
 Qed.
+
+Lemma steady_pass: forall ml hl, steady (pass ml hl).
+Proof. intros. apply steady_bind; auto using steady_use_all, steady_pass_each. Qed.
 
 Lemma steady_produce: forall r hl, steady (produce r hl).
 Proof.
@@ -208,56 +211,25 @@ Lemma fading_use_all: forall l, fading (use_all l).
 Proof. induction l; simpl; auto using fading_ret, fading_bind, fading_use. Qed.
 
 Lemma fading_mode: forall m oh, fading (match m with
-  | PIgnore => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
+  | PIgnore | POverlap => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
   | PDrop => bind (drop oh) (fun _ => ret None) end).
 Proof.
   intros m oh. destruct m; try apply fading_ret; try apply fading_derive;
   apply fading_bind; auto using fading_use, fading_drop, fading_ret.
 Qed.
 
-Lemma fading_pass: forall ml hl, fading (pass ml hl).
+Lemma fading_pass_each: forall ml hl, fading (pass_each ml hl).
 Proof.
   induction ml; destruct hl; simpl; auto using fading_ret.
   apply fading_bind; [apply fading_mode | auto using fading_bind, fading_ret].
 Qed.
 
+Lemma fading_pass: forall ml hl, fading (pass ml hl).
+Proof. intros. apply fading_bind; auto using fading_use_all, fading_pass_each. Qed.
+
 Lemma fading_produce: forall r hl, fading (produce r hl).
 Proof.
   destruct r; simpl; intros; auto using fading_ret, fading_acquire; apply fading_derive.
-Qed.
-
-(** An argument passed as [PDrop] is released. *)
-
-Lemma drop_drops: forall h r L u L', drop (Some h) L = Ok (u, L') -> res L h r ->
-  is_live (own L') r = false.
-Proof.
-  intros * D (s & A & B). simpl in D. rewrite A in D. unfold emit in D.
-  destruct (ostep _ _) eqn:S; inv D. step_inv S. simpl in *. unfold is_live, set_live; simpl.
-  apply negb_false_iff in E1. apply proj_sumbool_true in E1. subst. rewrite PTree.gss. auto.
-Qed.
-
-Lemma pass_drops: forall ml hl L hl' L' j h r,
-  pass ml hl L = Ok (hl', L') -> nth_error ml j = Some PDrop ->
-  nth_error hl j = Some (Some h) -> res L h r -> (live (own L))!r <> None ->
-  is_live (own L') r = false.
-Proof.
-  induction ml as [ | m ml]; intros * P MD N R K; [destruct j; discriminate | ].
-  destruct hl as [ | oh hl]; [destruct j; discriminate | ].
-  simpl in P. unfold bind at 1 in P.
-  match type of P with match ?x with _ => _ end = _ =>
-    destruct x as [[oh' L1] | ] eqn:X; try discriminate end.
-  unfold bind at 1 in P. destruct (pass ml hl L1) as [[rest L2] | ] eqn:Y; try discriminate.
-  inv P. pose proof (fading_pass _ _ _ _ _ Y) as F2.
-  pose proof (fading_mode _ _ _ _ _ X) as F1. destruct (F1 _ K) as (K1 & _).
-  destruct j; simpl in *.
-- inv N. inv MD. unfold bind in X. destruct (drop (Some h) L) as [[u L3] | ] eqn:D; try discriminate.
-  inv X. pose proof (drop_drops _ _ _ _ _ D R) as DR. destruct (F2 _ K1) as (_ & Z).
-  destruct (is_live (own L') r); auto. rewrite Z in DR; auto.
-- eapply IHml; eauto.
-  match type of X with ?f L = _ =>
-    assert (ST: steady f) by (destruct m; try apply steady_ret; try apply steady_derive;
-      apply steady_bind; auto using steady_use, steady_drop, steady_ret) end.
-  eapply ST; eauto.
 Qed.
 
 (** *** Uses *)
@@ -284,6 +256,65 @@ Proof.
 - assert (O: own L1 = own L).
   { destruct oh; [eapply use_live; eauto | simpl in U; inv U; auto]. }
   rewrite <- O. eapply IHl; eauto. unfold res. rewrite O. exact R.
+Qed.
+
+(** What [pass] does first, using the arguments that may overlap, changes nothing. *)
+
+Lemma use_all_own: forall l L u L', use_all l L = Ok (u, L') -> own L' = own L.
+Proof.
+  induction l as [ | oh l]; simpl; intros L u L' H; [inv H; auto | ].
+  unfold bind in H. destruct (use oh L) as [[[] L1] | ] eqn:U; try discriminate.
+  rewrite (IHl _ _ _ H). destruct oh; [eapply use_live; eauto | simpl in U; inv U; auto].
+Qed.
+
+Lemma pass_split: forall ml hl L hl' L', pass ml hl L = Ok (hl', L') ->
+  exists L0, use_all (overlapping ml hl) L = Ok (tt, L0) /\ pass_each ml hl L0 = Ok (hl', L') /\ own L0 = own L.
+Proof.
+  unfold pass, bind; intros * P. destruct (use_all _ L) as [[[] L0] | ] eqn:U; try discriminate.
+  exists L0. split; auto. split; auto. eapply use_all_own; eauto.
+Qed.
+
+(** An argument passed as [PDrop] is released. *)
+
+Lemma drop_drops: forall h r L u L', drop (Some h) L = Ok (u, L') -> res L h r ->
+  is_live (own L') r = false.
+Proof.
+  intros * D (s & A & B). simpl in D. rewrite A in D. unfold emit in D.
+  destruct (ostep _ _) eqn:S; inv D. step_inv S. simpl in *. unfold is_live, set_live; simpl.
+  apply negb_false_iff in E1. apply proj_sumbool_true in E1. subst. rewrite PTree.gss. auto.
+Qed.
+
+Lemma pass_drops_each: forall ml hl L hl' L' j h r,
+  pass_each ml hl L = Ok (hl', L') -> nth_error ml j = Some PDrop ->
+  nth_error hl j = Some (Some h) -> res L h r -> (live (own L))!r <> None ->
+  is_live (own L') r = false.
+Proof.
+  induction ml as [ | m ml]; intros * P MD N R K; [destruct j; discriminate | ].
+  destruct hl as [ | oh hl]; [destruct j; discriminate | ].
+  simpl in P. unfold bind at 1 in P.
+  match type of P with match ?x with _ => _ end = _ =>
+    destruct x as [[oh' L1] | ] eqn:X; try discriminate end.
+  unfold bind at 1 in P. destruct (pass_each ml hl L1) as [[rest L2] | ] eqn:Y; try discriminate.
+  inv P. pose proof (fading_pass_each _ _ _ _ _ Y) as F2.
+  pose proof (fading_mode _ _ _ _ _ X) as F1. destruct (F1 _ K) as (K1 & _).
+  destruct j; simpl in *.
+- inv N. inv MD. unfold bind in X. destruct (drop (Some h) L) as [[u L3] | ] eqn:D; try discriminate.
+  inv X. pose proof (drop_drops _ _ _ _ _ D R) as DR. destruct (F2 _ K1) as (_ & Z).
+  destruct (is_live (own L') r); auto. rewrite Z in DR; auto.
+- eapply IHml; eauto.
+  match type of X with ?f L = _ =>
+    assert (ST: steady f) by (destruct m; try apply steady_ret; try apply steady_derive;
+      apply steady_bind; auto using steady_use, steady_drop, steady_ret) end.
+  eapply ST; eauto.
+Qed.
+
+Lemma pass_drops: forall ml hl L hl' L' j h r,
+  pass ml hl L = Ok (hl', L') -> nth_error ml j = Some PDrop ->
+  nth_error hl j = Some (Some h) -> res L h r -> (live (own L))!r <> None ->
+  is_live (own L') r = false.
+Proof.
+  intros * P MD N R K. destruct (pass_split _ _ _ _ _ P) as (L0 & U & P0 & O).
+  eapply pass_drops_each; eauto; unfold res in *; rewrite O; auto.
 Qed.
 
 (** *** Calls to primitives *)
@@ -314,8 +345,8 @@ Qed.
 
 (** An argument passed as [PMove] or [PBorrow] keeps its resource. *)
 
-Lemma pass_res: forall ml hl L hl' L' j h r,
-  pass ml hl L = Ok (hl', L') ->
+Lemma pass_res_each: forall ml hl L hl' L' j h r,
+  pass_each ml hl L = Ok (hl', L') ->
   nth_error ml j = Some PMove \/ nth_error ml j = Some PBorrow ->
   nth_error hl j = Some (Some h) -> res L h r ->
   exists h', nth j hl' None = Some h' /\ res L' h' r.
@@ -325,8 +356,8 @@ Proof.
   simpl in P. unfold bind at 1 in P.
   match type of P with match ?x with _ => _ end = _ =>
     destruct x as [[oh' L1] | ] eqn:X; try discriminate end.
-  unfold bind at 1 in P. destruct (pass ml hl L1) as [[rest L2] | ] eqn:Y; try discriminate.
-  inv P. pose proof (steady_pass _ _ _ _ _ Y) as K2.
+  unfold bind at 1 in P. destruct (pass_each ml hl L1) as [[rest L2] | ] eqn:Y; try discriminate.
+  inv P. pose proof (steady_pass_each _ _ _ _ _ Y) as K2.
   destruct j; simpl in *.
 - inv N. destruct MD as [MD | MD]; inv MD.
   + destruct (derive_res _ _ _ _ _ _ move_makes X R) as (h' & -> & R'). eauto.
@@ -339,10 +370,20 @@ Proof.
   eapply ST; eauto.
 Qed.
 
+Lemma pass_res: forall ml hl L hl' L' j h r,
+  pass ml hl L = Ok (hl', L') ->
+  nth_error ml j = Some PMove \/ nth_error ml j = Some PBorrow ->
+  nth_error hl j = Some (Some h) -> res L h r ->
+  exists h', nth j hl' None = Some h' /\ res L' h' r.
+Proof.
+  intros * P MD N R. destruct (pass_split _ _ _ _ _ P) as (L0 & U & P0 & O).
+  eapply pass_res_each; eauto; unfold res in *; rewrite O; auto.
+Qed.
+
 (** After a move, the new handle is not the one that acquired the resource. *)
 
-Lemma pass_moved: forall ml hl L hl' L' j h,
-  inv L -> pass ml hl L = Ok (hl', L') -> nth_error ml j = Some PMove ->
+Lemma pass_moved_each: forall ml hl L hl' L' j h,
+  inv L -> pass_each ml hl L = Ok (hl', L') -> nth_error ml j = Some PMove ->
   nth j hl' None = Some h -> exists r, res L' h r /\ r <> h.
 Proof.
   induction ml as [ | m ml]; intros * I P MD N; [destruct j; discriminate | ].
@@ -350,8 +391,8 @@ Proof.
   simpl in P. unfold bind at 1 in P.
   match type of P with match ?x with _ => _ end = _ =>
     destruct x as [[oh' L1] | ] eqn:X; try discriminate end.
-  unfold bind at 1 in P. destruct (pass ml hl L1) as [[rest L2] | ] eqn:Y; try discriminate.
-  inv P. pose proof (steady_pass _ _ _ _ _ Y) as K2.
+  unfold bind at 1 in P. destruct (pass_each ml hl L1) as [[rest L2] | ] eqn:Y; try discriminate.
+  inv P. pose proof (steady_pass_each _ _ _ _ _ Y) as K2.
   destruct j; simpl in *.
 - inv MD. destruct oh as [h0 | ]; [ | inv X].
   simpl in X. destruct ((handles (own L))!h0) as [s | ] eqn:HS; [ | inv X].
@@ -367,6 +408,15 @@ Proof.
     assert (ST: safe f) by (destruct m; try apply safe_ret; try apply safe_move;
       apply safe_bind; auto using safe_use, safe_drop, safe_ret) end.
   specialize (ST L I). rewrite X in ST. exact ST.
+Qed.
+
+Lemma pass_moved: forall ml hl L hl' L' j h,
+  inv L -> pass ml hl L = Ok (hl', L') -> nth_error ml j = Some PMove ->
+  nth j hl' None = Some h -> exists r, res L' h r /\ r <> h.
+Proof.
+  intros * I P MD N. destruct (pass_split _ _ _ _ _ P) as (L0 & U & P0 & O).
+  eapply pass_moved_each; [ | exact P0 | exact MD | exact N].
+  pose proof (safe_use_all (overlapping ml hl) L I) as X. rewrite U in X. exact X.
 Qed.
 
 Lemma produce_res: forall sg hl L oh L' j h r,

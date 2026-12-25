@@ -4657,7 +4657,7 @@ $ verown --guess --verbose --entry bad_extra tests/cli/variadic.v signatures/lib
 guessed   1 claim
           claim report(borrow out, borrow format)
 rejected  bad_extra (entry point)
-          the arguments do not fit the function's signature. It has a variable number of them, and those that the signature does not list must not be tracked pointers. For a function without a body, a signature that ends with `...` lets it borrow them
+          the arguments do not fit the function's signature. It has a variable number of them, and those that the signature does not list must not be tracked pointers. A trusted signature that ends with `...` lets the function borrow them
           at: report(stdout, __stringlit_8, p);
 
 Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, free, malloc, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
@@ -4959,6 +4959,208 @@ Not examined: 9 functions without a signature: bad_after_free, bad_last, bad_lea
 Rejected.
 exit 1
 
+$ verown --verbose --entry ok_itself tests/cli/overlapping.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig tests/cli/overlapping.sig
+ok        ok_itself (entry point)
+
+Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, free, malloc, memcpy, puts, text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late, vsnprintf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, memcpy, puts, vsnprintf.
+Assumed, and not checked in their bodies: with the arguments that `...` stands for, these functions only use what they point to, and before they release it: text_format.
+Proved to access a resource only if it is given to them to use, and not after releasing it: text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late.
+Not proved, and so assumed: that this also holds for calls of these functions where an `overlap` argument points into what they release:
+          text_add_late, because of: memcpy(bigger + t->len, more, n);
+          text_pass_late, because of: text_add_late(t, more, n);
+Assumed to leave only valid pointers behind: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, memcpy, puts, vsnprintf.
+Proved to release what they replace in the variable that they update: text_add, text_add_apart, text_add_late, text_format, text_pass_late.
+Proved to leave new memory only where their signatures say, if the next ones do: text_add, text_add_apart, text_add_late, text_format, text_pass_late.
+Assumed to leave new memory only where their signatures say: __builtin_va_start, memcpy, vsnprintf.
+Proved to release, return or store the resource as their signatures say: free, text_clear.
+Not examined: 10 functions without a signature: bad_after, bad_apart, bad_formatted, bad_released, main, ok_formatted, ok_other, text_join, text_join_late, unproved_late.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_itself returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+For this, structures given to these are assumed to still hold the pointer that was stored there: text_clear.
+exit 0
+
+$ verown --verbose --entry ok_other tests/cli/overlapping.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig tests/cli/overlapping.sig
+ok        ok_other (entry point)
+
+Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, free, malloc, memcpy, puts, text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late, vsnprintf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, memcpy, puts, vsnprintf.
+Assumed, and not checked in their bodies: with the arguments that `...` stands for, these functions only use what they point to, and before they release it: text_format.
+Proved to access a resource only if it is given to them to use, and not after releasing it: text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late.
+Not proved, and so assumed: that this also holds for calls of these functions where an `overlap` argument points into what they release:
+          text_add_late, because of: memcpy(bigger + t->len, more, n);
+          text_pass_late, because of: text_add_late(t, more, n);
+Assumed to leave only valid pointers behind: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, memcpy, puts, vsnprintf.
+Proved to release what they replace in the variable that they update: text_add, text_add_apart, text_add_late, text_format, text_pass_late.
+Proved to leave new memory only where their signatures say, if the next ones do: text_add, text_add_apart, text_add_late, text_format, text_pass_late.
+Assumed to leave new memory only where their signatures say: __builtin_va_start, memcpy, vsnprintf.
+Proved to release, return or store the resource as their signatures say: free, text_clear.
+Not examined: 10 functions without a signature: bad_after, bad_apart, bad_formatted, bad_released, main, ok_formatted, ok_itself, text_join, text_join_late, unproved_late.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_other returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+For this, structures given to these are assumed to still hold the pointer that was stored there: text_clear.
+exit 0
+
+$ verown --verbose --entry ok_formatted tests/cli/overlapping.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig tests/cli/overlapping.sig
+ok        ok_formatted (entry point)
+
+Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, free, malloc, memcpy, puts, text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late, vsnprintf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, memcpy, puts, vsnprintf.
+Assumed, and not checked in their bodies: with the arguments that `...` stands for, these functions only use what they point to, and before they release it: text_format.
+Proved to access a resource only if it is given to them to use, and not after releasing it: text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late.
+Not proved, and so assumed: that this also holds for calls of these functions where an `overlap` argument points into what they release:
+          text_add_late, because of: memcpy(bigger + t->len, more, n);
+          text_pass_late, because of: text_add_late(t, more, n);
+Assumed to leave only valid pointers behind: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, memcpy, puts, vsnprintf.
+Proved to release what they replace in the variable that they update: text_add, text_add_apart, text_add_late, text_format, text_pass_late.
+Proved to leave new memory only where their signatures say, if the next ones do: text_add, text_add_apart, text_add_late, text_format, text_pass_late.
+Assumed to leave new memory only where their signatures say: __builtin_va_start, memcpy, vsnprintf.
+Proved to release, return or store the resource as their signatures say: free, text_clear.
+Not examined: 10 functions without a signature: bad_after, bad_apart, bad_formatted, bad_released, main, ok_itself, ok_other, text_join, text_join_late, unproved_late.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_formatted returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+For this, structures given to these are assumed to still hold the pointer that was stored there: text_clear.
+exit 0
+
+$ verown --verbose --entry unproved_late tests/cli/overlapping.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig tests/cli/overlapping.sig
+ok        unproved_late (entry point)
+
+Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, free, malloc, memcpy, puts, text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late, vsnprintf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, memcpy, puts, vsnprintf.
+Assumed, and not checked in their bodies: with the arguments that `...` stands for, these functions only use what they point to, and before they release it: text_format.
+Proved to access a resource only if it is given to them to use, and not after releasing it: text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late.
+Not proved, and so assumed: that this also holds for calls of these functions where an `overlap` argument points into what they release:
+          text_add_late, because of: memcpy(bigger + t->len, more, n);
+          text_pass_late, because of: text_add_late(t, more, n);
+Assumed to leave only valid pointers behind: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, memcpy, puts, vsnprintf.
+Proved to release what they replace in the variable that they update: text_add, text_add_apart, text_add_late, text_format, text_pass_late.
+Proved to leave new memory only where their signatures say, if the next ones do: text_add, text_add_apart, text_add_late, text_format, text_pass_late.
+Assumed to leave new memory only where their signatures say: __builtin_va_start, memcpy, vsnprintf.
+Proved to release, return or store the resource as their signatures say: free, text_clear.
+Not examined: 10 functions without a signature: bad_after, bad_apart, bad_formatted, bad_released, main, ok_formatted, ok_itself, ok_other, text_join, text_join_late.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when unproved_late returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+For this, structures given to these are assumed to still hold the pointer that was stored there: text_clear.
+exit 0
+
+$ verown --verbose --entry bad_apart tests/cli/overlapping.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig tests/cli/overlapping.sig
+rejected  bad_apart (entry point)
+          `t` is given to this call, which also uses it
+          at: text_add_apart(&t, t.text, t.len);
+
+Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, free, malloc, memcpy, puts, text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late, vsnprintf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, memcpy, puts, vsnprintf.
+Assumed, and not checked in their bodies: with the arguments that `...` stands for, these functions only use what they point to, and before they release it: text_format.
+Proved to access a resource only if it is given to them to use, and not after releasing it: text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late.
+Not proved, and so assumed: that this also holds for calls of these functions where an `overlap` argument points into what they release:
+          text_add_late, because of: memcpy(bigger + t->len, more, n);
+          text_pass_late, because of: text_add_late(t, more, n);
+Assumed to leave only valid pointers behind: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, memcpy, puts, vsnprintf.
+Proved to release what they replace in the variable that they update: text_add, text_add_apart, text_add_late, text_format, text_pass_late.
+Proved to leave new memory only where their signatures say, if the next ones do: text_add, text_add_apart, text_add_late, text_format, text_pass_late.
+Assumed to leave new memory only where their signatures say: __builtin_va_start, memcpy, vsnprintf.
+Proved to release, return or store the resource as their signatures say: free, text_clear.
+Not examined: 10 functions without a signature: bad_after, bad_formatted, bad_released, main, ok_formatted, ok_itself, ok_other, text_join, text_join_late, unproved_late.
+Rejected.
+exit 1
+
+$ verown --verbose --entry bad_released tests/cli/overlapping.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig tests/cli/overlapping.sig
+rejected  bad_released (entry point)
+          `old` is used after it was released or given away
+          at: text_add(&t, old, 2);
+
+Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, free, malloc, memcpy, puts, text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late, vsnprintf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, memcpy, puts, vsnprintf.
+Assumed, and not checked in their bodies: with the arguments that `...` stands for, these functions only use what they point to, and before they release it: text_format.
+Proved to access a resource only if it is given to them to use, and not after releasing it: text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late.
+Not proved, and so assumed: that this also holds for calls of these functions where an `overlap` argument points into what they release:
+          text_add_late, because of: memcpy(bigger + t->len, more, n);
+          text_pass_late, because of: text_add_late(t, more, n);
+Assumed to leave only valid pointers behind: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, memcpy, puts, vsnprintf.
+Proved to release what they replace in the variable that they update: text_add, text_add_apart, text_add_late, text_format, text_pass_late.
+Proved to leave new memory only where their signatures say, if the next ones do: text_add, text_add_apart, text_add_late, text_format, text_pass_late.
+Assumed to leave new memory only where their signatures say: __builtin_va_start, memcpy, vsnprintf.
+Proved to release, return or store the resource as their signatures say: free, text_clear.
+Not examined: 10 functions without a signature: bad_after, bad_apart, bad_formatted, main, ok_formatted, ok_itself, ok_other, text_join, text_join_late, unproved_late.
+Rejected.
+exit 1
+
+$ verown --verbose --entry bad_after tests/cli/overlapping.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig tests/cli/overlapping.sig
+rejected  bad_after (entry point)
+          `old` is used after it was released or given away
+          at: puts(old);
+
+Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, free, malloc, memcpy, puts, text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late, vsnprintf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, memcpy, puts, vsnprintf.
+Assumed, and not checked in their bodies: with the arguments that `...` stands for, these functions only use what they point to, and before they release it: text_format.
+Proved to access a resource only if it is given to them to use, and not after releasing it: text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late.
+Not proved, and so assumed: that this also holds for calls of these functions where an `overlap` argument points into what they release:
+          text_add_late, because of: memcpy(bigger + t->len, more, n);
+          text_pass_late, because of: text_add_late(t, more, n);
+Assumed to leave only valid pointers behind: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, memcpy, puts, vsnprintf.
+Proved to release what they replace in the variable that they update: text_add, text_add_apart, text_add_late, text_format, text_pass_late.
+Proved to leave new memory only where their signatures say, if the next ones do: text_add, text_add_apart, text_add_late, text_format, text_pass_late.
+Assumed to leave new memory only where their signatures say: __builtin_va_start, memcpy, vsnprintf.
+Proved to release, return or store the resource as their signatures say: free, text_clear.
+Not examined: 10 functions without a signature: bad_apart, bad_formatted, bad_released, main, ok_formatted, ok_itself, ok_other, text_join, text_join_late, unproved_late.
+Rejected.
+exit 1
+
+$ verown --verbose --entry bad_formatted tests/cli/overlapping.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig tests/cli/overlapping.sig
+rejected  bad_formatted (entry point)
+          `s` is used after it was released or given away
+          at: text_format(&t, __stringlit_4, s);
+
+Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, free, malloc, memcpy, puts, text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late, vsnprintf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, memcpy, puts, vsnprintf.
+Assumed, and not checked in their bodies: with the arguments that `...` stands for, these functions only use what they point to, and before they release it: text_format.
+Proved to access a resource only if it is given to them to use, and not after releasing it: text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late.
+Not proved, and so assumed: that this also holds for calls of these functions where an `overlap` argument points into what they release:
+          text_add_late, because of: memcpy(bigger + t->len, more, n);
+          text_pass_late, because of: text_add_late(t, more, n);
+Assumed to leave only valid pointers behind: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, memcpy, puts, vsnprintf.
+Proved to release what they replace in the variable that they update: text_add, text_add_apart, text_add_late, text_format, text_pass_late.
+Proved to leave new memory only where their signatures say, if the next ones do: text_add, text_add_apart, text_add_late, text_format, text_pass_late.
+Assumed to leave new memory only where their signatures say: __builtin_va_start, memcpy, vsnprintf.
+Proved to release, return or store the resource as their signatures say: free, text_clear.
+Not examined: 10 functions without a signature: bad_after, bad_apart, bad_released, main, ok_formatted, ok_itself, ok_other, text_join, text_join_late, unproved_late.
+Rejected.
+exit 1
+
+$ verown --verbose --functions-only tests/cli/overlapping.v signatures/libc.sig signatures/string.sig signatures/stdio.sig signatures/stdarg.sig tests/cli/overlapping.sig tests/cli/overlapping-claims.sig
+ok        text_join
+rejected  text_join_late
+          it could not be proved to use only live memory that is given to it, because of: text_add_late(t, more, n);
+
+Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, free, malloc, memcpy, puts, text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late, vsnprintf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late.
+Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, memcpy, puts, vsnprintf.
+Assumed, and not checked in their bodies: with the arguments that `...` stands for, these functions only use what they point to, and before they release it: text_format.
+Proved to access a resource only if it is given to them to use, and not after releasing it: text_add, text_add_apart, text_add_late, text_clear, text_format, text_pass_late.
+Not proved, and so assumed: that this also holds for calls of these functions where an `overlap` argument points into what they release:
+          text_add_late, because of: memcpy(bigger + t->len, more, n);
+          text_pass_late, because of: text_add_late(t, more, n);
+Assumed to leave only valid pointers behind: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, memcpy, puts, vsnprintf.
+Proved to release what they replace in the variable that they update: text_add, text_add_apart, text_add_late, text_format, text_pass_late.
+Proved to leave new memory only where their signatures say, if the next ones do: text_add, text_add_apart, text_add_late, text_format, text_pass_late.
+Assumed to leave new memory only where their signatures say: __builtin_va_start, memcpy, vsnprintf.
+Proved to release, return or store the resource as their signatures say: free, text_clear.
+Not examined: 9 functions without a signature: bad_after, bad_apart, bad_formatted, bad_released, main, ok_formatted, ok_itself, ok_other, unproved_late.
+Rejected.
+exit 1
+
 $ verown --guess --verbose tests/cli/named.v signatures/libc.sig
 guessed   4 claims
           claim count(borrow data)
@@ -5052,7 +5254,7 @@ verown: signatures/libc.sig:4: malloc already has a signature, at signatures/lib
 exit 2
 
 $ verown tests/cli/reasons.v build/bad-input/bad.sig
-verown: build/bad-input/bad.sig:1: unknown mode release: use untracked, borrow, move, drop, out, update or clear
+verown: build/bad-input/bad.sig:1: unknown mode release: use untracked, borrow, overlap, move, drop, out, update or clear
 exit 2
 
 $ verown tests/cli/reasons.v build/bad-input/bad.sig
@@ -5114,15 +5316,34 @@ verown: build/bad-input/bad.sig:1: puts does not have a variable number of argum
 exit 2
 
 $ verown tests/cli/printing.v build/bad-input/bad.sig
-verown: build/bad-input/bad.sig:1: `...` is only for functions without a body, and tests/cli/printing.v defines show
+verown: build/bad-input/bad.sig:1: show does not have a variable number of arguments in tests/cli/printing.v
 exit 2
 
 $ verown tests/cli/printing.v build/bad-input/bad.sig
-verown: build/bad-input/bad.sig:1: `...` is only for trusted functions without a body, such as printf
+verown: build/bad-input/bad.sig:1: `...` is only for trusted functions, such as printf
 exit 2
 
 $ verown tests/cli/printing.v build/bad-input/bad.sig
 verown: build/bad-input/bad.sig:1: expected `)` after `...`
+exit 2
+
+$ verown tests/cli/printing.v build/bad-input/bad.sig
+rejected  main (entry point)
+          `ok_text` has no signature
+          at: t'1 = ok_text();
+
+Trusted signatures: printf.
+Assumed to keep no copies of pointers and release only what their signatures say: printf.
+Not examined: 9 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown tests/cli/printing.v build/bad-input/bad.sig
+verown: build/bad-input/bad.sig:1: expected `)` after `...`
+exit 2
+
+$ verown tests/cli/printing.v build/bad-input/bad.sig
+verown: build/bad-input/bad.sig:1: a claim can only have `overlap` if it has `update` or `clear` as well
 exit 2
 
 $ verown tests/cli/reasons.v build/bad-input/bad.sig

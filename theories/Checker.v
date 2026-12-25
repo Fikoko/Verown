@@ -414,7 +414,7 @@ Definition enough_for (sg: fsig) (a: expr) (E: penv) (al: list expr) : bool :=
      | Tfunction tys _ cc =>
          match cc_vararg cc with Some _ => true | None => false end
          && Nat.leb (length tys) (length al) && Nat.leb (length al) (length (sig_params sg))
-         && forallb (fun m => match m with PBorrow => true | _ => false end) (skipn (length tys) (sig_params sg))
+         && forallb (fun m => match m with PBorrow | POverlap => true | _ => false end) (skipn (length tys) (sig_params sg))
      | _ => false
      end.
 

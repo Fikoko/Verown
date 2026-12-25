@@ -288,7 +288,7 @@ Definition untaken (j: nat) : bool :=
   | _ => false end.
 
 Definition usable (j: nat) : bool :=
-  match nth_error (sig_params sg) j with Some (PBorrow | PMove | PDrop) => true | _ => false end.
+  match nth_error (sig_params sg) j with Some (PBorrow | POverlap | PMove | PDrop) => true | _ => false end.
 
 Definition source_usable : bool :=
   match source (sig_result sg) with Some j => usable j | None => true end.

@@ -21,6 +21,7 @@ From Verown Require Import Ownership.
 Inductive pmode : Type :=
   | PIgnore                (**r not a tracked resource *)
   | PBorrow                (**r used by the callee, still the caller's *)
+  | POverlap               (**r the same, and it may be part of what another argument makes the callee release *)
   | PMove                  (**r ownership goes to the callee *)
   | PDrop.                 (**r released by the callee *)
 
@@ -309,23 +310,35 @@ Definition stored_handle (E: penv) (a1 a2: expr) : option handle :=
 
 (** ** Calls to primitives *)
 
+(** The arguments that may overlap with what the call releases. They are used when it begins. *)
+
+Fixpoint overlapping (ml: list pmode) (hl: list (option handle)) : list (option handle) :=
+  match ml, hl with
+  | POverlap :: ml', h :: hl' => h :: overlapping ml' hl'
+  | _ :: ml', _ :: hl' => overlapping ml' hl'
+  | _, _ => nil
+  end.
+
 (** Apply the parameter modes. The result gives, for each argument, the handle
   that now stands for it: the new owner if it was moved. *)
 
-Fixpoint pass (ml: list pmode) (hl: list (option handle)) : M (list (option handle)) :=
+Fixpoint pass_each (ml: list pmode) (hl: list (option handle)) : M (list (option handle)) :=
   match ml, hl with
   | m :: ml', h :: hl' =>
       let* h' :=
         match m with
-        | PIgnore => ret None
+        | PIgnore | POverlap => ret None
         | PBorrow => let* _ := use h in ret h
         | PMove => move h
         | PDrop => let* _ := drop h in ret None
         end in
-      let* rest := pass ml' hl' in
+      let* rest := pass_each ml' hl' in
       ret (h' :: rest)
   | _, _ => ret nil
   end.
+
+Definition pass (ml: list pmode) (hl: list (option handle)) : M (list (option handle)) :=
+  let* _ := use_all (overlapping ml hl) in pass_each ml hl.
 
 Definition produce (r: rmode) (hl: list (option handle)) : M (option handle) :=
   match r with
@@ -664,7 +677,7 @@ Proof.
   apply safe_bind; auto using safe_use.
 Qed.
 
-Lemma safe_pass: forall ml hl, safe (pass ml hl).
+Lemma safe_pass_each: forall ml hl, safe (pass_each ml hl).
 Proof.
   induction ml; destruct hl; simpl; auto using safe_ret.
   apply safe_bind.
@@ -672,6 +685,9 @@ Proof.
   (apply safe_bind; auto using safe_use, safe_drop, safe_ret).
 - intros. apply safe_bind; auto using safe_ret.
 Qed.
+
+Lemma safe_pass: forall ml hl, safe (pass ml hl).
+Proof. intros. apply safe_bind; auto using safe_use_all, safe_pass_each. Qed.
 
 Lemma safe_produce: forall r hl, safe (produce r hl).
 Proof.

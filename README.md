@@ -7,7 +7,7 @@ proved correct, in the [Rocq](https://rocq-prover.org/) proof assistant.
 
 > **Status: early research.** There is a first checker, proved sound in Rocq, and a
 > [command-line tool](docs/command-line.md) made from it. But it handles only a small part of C: functions,
-> loops included, that keep tracked pointers in local variables. It accepts 53 of the 58 test programs of
+> loops included, that keep tracked pointers in local variables. It accepts 55 of the 58 test programs of
 > Canon-C that it was [tried on](docs/canon-c.md), and says why it rejects the others.
 
 ## The problem
@@ -116,6 +116,7 @@ not carry over to compiled code.
 - [x] Calls through function pointers in programs that call functions like `free` by name only
 - [x] `goto` to a later label, as for clean-up at the end of a function
 - [x] Functions with a variable number of arguments, and proofs that cover what a program does after a call such as `printf("%d", x)`
+- [x] Appending a container to itself, with a proof if the function copies before it releases the old memory
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs

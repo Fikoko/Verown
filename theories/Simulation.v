@@ -832,26 +832,29 @@ Qed.
 
 (** [pass], with strict moves. *)
 
-Fixpoint strict_pass (ml: list pmode) (hl: list (option handle)) : M (list (option handle)) :=
+Fixpoint strict_pass_each (ml: list pmode) (hl: list (option handle)) : M (list (option handle)) :=
   match ml, hl with
   | m :: ml', h :: hl' =>
       bind
         match m with
-        | PIgnore => ret None
+        | PIgnore | POverlap => ret None
         | PBorrow => bind (use h) (fun _ => ret h)
         | PMove => strict_move h
         | PDrop => bind (drop h) (fun _ => ret None)
         end (fun h' =>
-      bind (strict_pass ml' hl') (fun rest => ret (h' :: rest)))
+      bind (strict_pass_each ml' hl') (fun rest => ret (h' :: rest)))
   | _, _ => ret nil
   end.
+
+Definition strict_pass (ml: list pmode) (hl: list (option handle)) : M (list (option handle)) :=
+  bind (use_all (overlapping ml hl)) (fun _ => strict_pass_each ml hl).
 
 Definition vrel_list : result_rel (list (option handle)) (list (option handle)) :=
   fun rh A => Forall2 (vrel rh A).
 
-Lemma sim_pass: forall C ml la l rh rr A L,
+Lemma sim_pass_each: forall C ml la l rh rr A L,
   rel C rh rr A L -> Forall2 (vrel rh A) la l ->
-  simulates C rh rr A L vrel_list (strict_pass ml la) (pass ml l).
+  simulates C rh rr A L vrel_list (strict_pass_each ml la) (pass_each ml l).
 Proof.
   intros C.
   assert (NIL: forall rh A, vrel_list rh A nil nil) by (constructor).
@@ -863,10 +866,26 @@ Proof.
   + apply sim_ret; simpl; auto.
   + eapply sim_bind. eapply sim_use; eauto.
     intros. apply sim_ret; eauto using vrel_later.
+  + apply sim_ret; simpl; auto.
   + eapply sim_move; eauto.
   + eapply sim_bind. eapply sim_drop; eauto. intros. apply sim_ret; simpl; auto.
 - intros. eapply sim_bind. apply IHml; eauto. eapply vrel_list_later; eauto.
   intros. apply sim_ret; auto. constructor; eauto using vrel_later.
+Qed.
+
+Lemma overlapping_rel: forall (V: option handle -> option handle -> Prop) ml la l,
+  Forall2 V la l -> Forall2 V (overlapping ml la) (overlapping ml l).
+Proof.
+  induction ml as [ | m ml]; intros la l F; [constructor | ].
+  inv F; [destruct m; constructor | ]. destruct m; simpl; auto.
+Qed.
+
+Lemma sim_pass: forall C ml la l rh rr A L,
+  rel C rh rr A L -> Forall2 (vrel rh A) la l ->
+  simulates C rh rr A L vrel_list (strict_pass ml la) (pass ml l).
+Proof.
+  intros. eapply sim_bind. eapply sim_use_all; eauto using overlapping_rel.
+  intros. apply sim_pass_each; auto. eapply vrel_list_later; eauto.
 Qed.
 
 Lemma vrel_nth: forall rh A la l n, Forall2 (vrel rh A) la l ->

@@ -1131,7 +1131,7 @@ Proof.
   { intros k (o' & NK) U. apply orb_true_iff in U. destruct U as [U | U].
     - unfold usable in U. rewrite (ID _ _ NK) in U. discriminate.
     - apply NT. exists k, o'. split; auto. apply is_out_true; auto. }
-  destruct (nth_error (sig_params sg') j) as [[ | | | ] | ]; auto; exfalso;
+  destruct (nth_error (sig_params sg') j) as [[] | ]; auto; exfalso;
   destruct (cl false aj); try contradiction; try discriminate; eauto.
 Qed.
 
@@ -1146,7 +1146,7 @@ Proof.
     assert (Y: match nth_error (sig_params sg') j, sig_out sg' with
                | Some PIgnore, Some n => negb (Nat.eqb n j) | Some PIgnore, None => true | _, _ => false end = true)
       by (destruct (cl false aj); try contradiction; try discriminate; exact CA).
-    destruct (nth_error (sig_params sg') j) as [[ | | | ] | ]; try discriminate. split; auto.
+    destruct (nth_error (sig_params sg') j) as [[] | ]; try discriminate. split; auto.
     destruct (sig_out sg') as [n | ]; [ | discriminate]. intros E. inv E. rewrite Nat.eqb_refl in Y. discriminate. }
   eapply se_still; [exact SE | left; exact PB | | | exact PT | exact TB].
 - intros (n & o & SO & AN). destruct (X _ _ AN); contradiction.
@@ -1339,7 +1339,7 @@ Proof.
   + (* released, or given back *)
     assert (SO: exists j, sig_result sg' = RMoveOf j /\ nth_error (sig_params sg') j = Some PDrop).
     { unfold either in EI. destruct (sig_result sg'); try discriminate. destruct (sig_out sg'); try discriminate.
-      exists n. destruct (nth_error _ n) as [[ | | | ] | ]; try discriminate. auto. }
+      exists n. destruct (nth_error _ n) as [[] | ]; try discriminate. auto. }
     destruct SO as (j & SR & SD).
     destruct optid as [y | ]; [ | apply knows_little; exact MD].
     constructor; cbn [rel valid sound spared]; auto; try (intros; contradiction).
@@ -1377,7 +1377,7 @@ Proof.
       destruct (Z TB) as [[Z1 _] | [_ Z1]]; [contradiction | exact Z1].
     * intros j0 C0. unfold comes_from in C0.
       destruct (renews_out _ RW) as (n2 & S2 & RO & R2). rewrite RO in C0. simpl in C0.
-      destruct (nth_error _ j0) as [[ | | | ] | ]; try discriminate; auto. simpl in C0.
+      destruct (nth_error _ j0) as [[] | ]; try discriminate; auto. simpl in C0.
       destruct (moving_out _ C0) as (n3 & S3 & _ & R3). congruence.
 Qed.
 
@@ -1993,7 +1993,7 @@ Proof.
   step_inv S; simpl in *; unfold is_live; simpl; rewrite ?PTree.gss; auto.
 Qed.
 
-Lemma pass_apart: forall ml hl L hl' L' i j h1 h2 r, inv L -> pass ml hl L = Ok (hl', L') -> (i < j)%nat ->
+Lemma pass_apart_each: forall ml hl L hl' L' i j h1 h2 r, inv L -> pass_each ml hl L = Ok (hl', L') -> (i < j)%nat ->
   nth_error ml i = Some PDrop -> nth_error ml j = Some PBorrow ->
   nth_error hl i = Some (Some h1) -> nth_error hl j = Some (Some h2) -> res L h1 r -> res L h2 r -> False.
 Proof.
@@ -2002,16 +2002,16 @@ Proof.
   simpl in PS. unfold bind at 1 in PS.
   match type of PS with match ?x with _ => _ end = _ =>
     destruct x as [[oh' L1] | ] eqn:X; try discriminate end.
-  unfold bind at 1 in PS. destruct (pass ml hl L1) as [[rest L2] | ] eqn:Y; try discriminate.
+  unfold bind at 1 in PS. destruct (pass_each ml hl L1) as [[rest L2] | ] eqn:Y; try discriminate.
   assert (I1: inv L1).
   { assert (Q: ClightMonitor.safe (match m with
-      | PIgnore => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
+      | PIgnore | POverlap => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
       | PDrop => bind (drop oh) (fun _ => ret None) end)).
     { destruct m; auto using safe_ret, safe_bind, safe_use, safe_drop, safe_move. }
     specialize (Q L I). rewrite X in Q. exact Q. }
   assert (ST: forall h, res L h r -> res L1 h r).
   { intros h RS. assert (Q: steady (match m with
-      | PIgnore => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
+      | PIgnore | POverlap => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
       | PDrop => bind (drop oh) (fun _ => ret None) end)).
     { destruct m; try apply steady_ret; try apply steady_derive;
       apply steady_bind; auto using steady_use, steady_drop, steady_ret. }
@@ -2019,10 +2019,50 @@ Proof.
   destruct j; [lia | ]. simpl in M2, N2. destruct i; simpl in M1, N1.
 - inv M1. inv N1. unfold bind in X. destruct (drop (Some h1) L) as [[u L3] | ] eqn:D; [ | discriminate].
   unfold ret in X. inv X. pose proof (dropped_dead _ _ _ _ _ D R1) as DD.
-  assert (LV: is_live (own L1) r = true) by (eapply pass_was_live; [exact I1 | exact Y | exact M2 | discriminate | exact N2 | auto]).
+  assert (LV: is_live (own L1) r = true) by (eapply pass_was_live_each; [exact I1 | exact Y | exact M2 | discriminate | discriminate | exact N2 | auto]).
   congruence.
 - eapply IHml with (i := i) (j := j); eauto. lia.
 Qed.
+
+Lemma pass_apart: forall ml hl L hl' L' i j h1 h2 r, inv L -> pass ml hl L = Ok (hl', L') -> (i < j)%nat ->
+  nth_error ml i = Some PDrop -> nth_error ml j = Some PBorrow ->
+  nth_error hl i = Some (Some h1) -> nth_error hl j = Some (Some h2) -> res L h1 r -> res L h2 r -> False.
+Proof.
+  intros * I PS LT M1 M2 N1 N2 R1 R2. destruct (pass_split _ _ _ _ _ PS) as (L0 & U & P0 & O).
+  assert (I0: inv L0) by (pose proof (safe_use_all (overlapping ml hl) L I) as X; rewrite U in X; exact X).
+  assert (RS: forall h, res L h r -> res L0 h r) by (intros h X; unfold res in *; rewrite O; exact X).
+  exact (pass_apart_each _ _ _ _ _ _ _ _ _ _ I0 P0 LT M1 M2 N1 N2 (RS _ R1) (RS _ R2)).
+Qed.
+
+(** The same signature without [POverlap]. It promises less: the function may rely on it that these arguments
+  do not overlap with what it releases. *)
+
+Definition spaced_mode (m: pmode) : pmode := match m with POverlap => PBorrow | _ => m end.
+
+Definition spaced (sg: fsig) : fsig :=
+  {| sig_params := map spaced_mode (sig_params sg); sig_result := sig_result sg; sig_out := sig_out sg |}.
+
+Lemma spaced_nth: forall sg j, nth_error (sig_params (spaced sg)) j = option_map spaced_mode (nth_error (sig_params sg) j).
+Proof. intros. simpl. rewrite nth_error_map. destruct (nth_error _ _); auto. Qed.
+
+Lemma spaced_called: forall ge T P Nu fd sg vargs m,
+  well_called ge T P Nu fd sg vargs m -> well_called ge T P Nu fd (spaced sg) vargs m.
+Proof. intros * W. constructor; apply W. Qed.
+
+Lemma spaced_lent: forall P sg vargs m b, lent P (spaced sg) vargs m b -> lent P sg vargs m b.
+Proof.
+  intros * (j & md & b1 & o & N & NI & X). rewrite spaced_nth in N.
+  destruct (nth_error (sig_params sg) j) as [md0 | ] eqn:E; inv N. exists j, md0, b1, o. split; auto. split; auto.
+  intros ->. apply NI. auto.
+Qed.
+
+(** In this call, what an [overlap] argument gives access to is not what the call may release. *)
+
+Definition spaced_out (B: block -> option resource) (sg: fsig) (vargs: list val) (m: mem) : Prop :=
+  forall i j b1 o1 b2 o2 b,
+    nth_error (sig_params sg) i = Some PDrop -> nth_error vargs i = Some (Vptr b1 o1) -> b1 = b \/ ptr_in m b1 b ->
+    nth_error (sig_params sg) j = Some POverlap -> nth_error vargs j = Some (Vptr b2 o2) -> b2 = b \/ ptr_in m b2 b ->
+    B b = None.
 
 Section ACCEPTED.
 
@@ -2031,8 +2071,10 @@ Hypothesis CK: check cl sp p = true.
 Hypothesis HN: honest sp p.
 Variable pk: ident -> bool.
 Hypothesis PK: packs pk sp p.
+(** The functions that are only careful if their arguments do not overlap. *)
+Variable some: ident -> Prop.
 Hypothesis CARE: forall id fd sg, sp!id = Some sg -> In (id, Gfun fd) (prog_defs p) ->
-  careful_function tab p fd (sg, false).
+  careful_function tab p fd (sg, false) \/ some id /\ careful_function tab p fd (spaced sg, false).
 
 Theorem touches_only_live: forall f optid a al k e le m E fl al0 rs L B sg t fd vargs s b r,
   let k' := Kcall optid f e le k in
@@ -2040,10 +2082,11 @@ Theorem touches_only_live: forall f optid a al k e le m E fl al0 rs L B sg t fd 
   callee sp e a = Some sg ->
   loose_step (globalenv p) (State f (Scall optid a al) k e le m) t (Callstate fd vargs k' m) ->
   run_to (globalenv p) k' (Callstate fd vargs k' m) s ->
+  (forall id ty, a = Evar id ty -> some id -> spaced_out B sg vargs m) ->
   touches tab p s b -> B b = Some r ->
   is_live (own L) r = true /\ kept m (mem_of s) b.
 Proof.
-  intros * O CE ST RUN TT X.
+  intros * O CE ST RUN SPC TT X.
   destruct (observed_body _ _ _ CK HN _ PK _ _ _ _ _ _ _ _ _ _ _ _ O) as (H & W & FS & TI).
   destruct (observed_safe _ _ _ CK HN _ PK _ _ O) as [G SF].
   assert (I0: inv L) by (inv SF; auto).
@@ -2065,14 +2108,16 @@ Proof.
   { intros n0 j aj SO SR N. rewrite SO, SR in OA. rewrite N in OA. exact OA. }
   assert (WC: well_called (globalenv p) (tracked B) (private H) (places H) fd sg vargs m)
     by (eapply primitive_called with (L := L); eauto).
-  assert (CA: careful_function tab p fd (sg, false)).
-  { destruct a; try discriminate. unfold names_function in NF. simpl in NF, CE.
-    destruct t; try discriminate. destruct (e!i) eqn:EI; try discriminate.
+  assert (CA: careful_function tab p fd (sg, false)
+    \/ spaced_out B sg vargs m /\ careful_function tab p fd (spaced sg, false)).
+  { clear RUN TT X. destruct a; try discriminate CE. unfold names_function in NF. simpl in NF, CE.
+    destruct t; try discriminate NF. destruct (e!i) eqn:EI; try discriminate CE.
     match goal with X: eval_expr _ _ _ _ _ _ |- _ => inv X end.
     match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end; [congruence | ].
     match goal with X: deref_loc _ _ _ _ _ _ |- _ => inv X end; try discriminate.
     match goal with X: Genv.find_funct _ _ = _ |- _ => simpl in X; rewrite dec_eq_true in X end.
-    eapply CARE; eauto. apply (in_prog_defmap (program_of_program p)). apply Genv.find_def_symbol.
+    destruct (CARE i fd sg CE) as [Y | [Y1 Y2]]; [ | left; exact Y | right; split; [eapply SPC; eauto | exact Y2]].
+    apply (in_prog_defmap (program_of_program p)). apply Genv.find_def_symbol.
     eexists; split; eauto. apply Genv.find_funct_ptr_iff; auto. }
   apply run_to_runs in RUN. destruct RUN as (n & RUN).
   assert (T: tracked B b) by (unfold tracked; congruence).
@@ -2094,7 +2139,21 @@ Proof.
       exact MV.
     - eapply pass_has; [exact I1 | exact PS | exact M2 | discriminate | exact N2 | eapply has_moves; [ | exact RS2]].
       exact MV. }
-  destruct (CA n (tracked B) (private H) (places H) k' _ _ n _ b (le_n _) I RUN WC PA DJ TT T) as [LE KE].
+  assert (LK: lent (private H) sg vargs m b /\ kept m (mem_of s) b).
+  { destruct CA as [CA | [SO CA]].
+    - exact (CA n (tracked B) (private H) (places H) k' _ _ n _ b (le_n _) I RUN WC PA DJ TT T).
+    - destruct (CA n (tracked B) (private H) (places H) k' vargs m n s b (le_n _) I RUN (spaced_called _ _ _ _ _ _ _ _ WC)) as [LE KE];
+        [intros Y; discriminate Y | | exact TT | exact T | ].
+      + intros i j b1 o1 b2 o2 b0 LT M1 V1 R1 M2 V2 R2 TB0.
+        cbn [fst] in M1, M2. rewrite spaced_nth in M1, M2.
+        destruct (nth_error (sig_params sg) i) as [m1 | ] eqn:E1; [ | discriminate].
+        destruct (nth_error (sig_params sg) j) as [m2 | ] eqn:E2; [ | discriminate].
+        assert (m1 = PDrop) by (destruct m1; inv M1; auto). subst m1.
+        assert (Q: m2 = PBorrow \/ m2 = POverlap) by (destruct m2; inv M2; auto).
+        destruct Q as [-> | ->]; [exact (DJ i j b1 o1 b2 o2 b0 LT E1 V1 R1 E2 V2 R2 TB0) | ].
+        unfold tracked in TB0. apply TB0. eapply (SO i j); eauto; tauto.
+      + split; auto. eapply spaced_lent; exact LE. }
+  destruct LK as [LE KE].
   split; auto. destruct LE as (j & md & b1 & o & N1 & NI & N2 & R).
   edestruct arg_handle as (h & N3 & RS);
     [exact W | exact F | exact EL | exact OD | exact UN | exact N2 | exact R | exact X | ].
