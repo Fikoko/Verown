@@ -122,6 +122,10 @@ Limits:
   meets the condition, the theorems follow the new resource in both cases. If not, they say nothing more about the memory
   that the variable held before or holds now. They still apply to all other resources, and
   the soundness theorem and the one about leaks apply as before.
+- **A function may return the address of a variable,** or a pointer into it, as `memcpy` does, or a container that keeps elements in its structure. In a
+  signature, `sig_echo` says so. The user does not write it: `echoing`, in `Tool.v`, sets it where the opposite is not proved. The program
+  may then change the variable through this pointer, so it is not one of those that may hold tracked pointers (`hidden`, in `Checker.v`). A tracked pointer can only get into it by a call or by copying a
+  structure from another variable. The theorems do not follow the resources that such variables hold (`unfollowed`). Theorem A covers them as before.
 - **An allocator that hands out the same memory again is not honest,** because blocks of
   memory have to be new. This concerns pools and arenas.
 - The first two are about accesses after a release. Accesses after a move are covered by Theorem A, not
@@ -214,6 +218,10 @@ theorems about memory follow the new resource is the subject of [New memory in s
 
   Canon-C's version also works if `src` points into the vector: it then changes `src` to point to the new items. So one variable
   holds first the caller's pointer and then one into the structure. The class `Mixed`, in `Bodies.v`, stands for that.
+
+- *Pointers into the argument itself.* If `sig_echo` holds, the result of a call may point into the argument's own block, also if that is a variable whose address was
+  passed. `rp_result`, in `Frames.v`, then allows it, and the class `Echo` stands for such a pointer in the caller.
+  [`inside.c`](../tests/cli/inside.c) has a container with elements in its structure, used well and badly.
 
 - *Appending to itself.* A signature can allow such calls, with the mode `POverlap`. The monitor uses these arguments before it looks at the others, so they
   must be live when the call begins, but the same call may release them. `parted` says nothing about them. So the second pass has to

@@ -134,6 +134,7 @@ let () =
               --functions-only" program
     | _ -> not_defined (name entry)
   end;
+  let sp = echoing sp cl p in
   let either f = match PTree.get f sp with Some sg -> not (fits_result sg) | None -> false in
   let print_verdict what v =
     let reject m = Printf.printf "rejected  %s\n          %s\n" what m in
@@ -395,11 +396,32 @@ let () =
           Printf.printf "          %s, to %s\n" (name id)
             (String.concat ", and to " (List.concat_map duty l)))
     end in
+  (* What a variable holds is not followed if a trusted function may return a pointer into the variable itself. *)
+  let print_not_followed () =
+    let rec may_hold = function
+      | Tpointer _ | Tlong0 _ -> true
+      | Tarray (t, _, _) -> may_hold t
+      | Tstruct (i, _) | Tunion (i, _) ->
+          List.exists (fun (Composite (j, _, members, _)) -> i = j && List.exists (function
+              | Member_plain (_, t) -> may_hold t | Member_bitfield _ -> false) members) file.types
+      | _ -> false in
+    let examined = List.map fst claims @ containers @ (if main = None then [] else [entry]) in
+    let found = List.concat_map (fun id -> match definition id with
+        | Some (Gfun (Internal f)) ->
+            not_followed sp f
+            (* `_res` is what clightgen calls the variable for a result, before it is copied to one of the others. *)
+            |> List.filter (fun x -> name x <> "_res" && may_hold (List.assoc x f.fn_vars))
+            |> List.map (fun x -> Printf.sprintf "`%s` in %s" (name x) (name id))
+        | _ -> []) (List.sort_uniq compare examined) in
+    if found <> [] then
+      Printf.printf "The proofs do not follow what these variables hold, because a trusted function may return a pointer \
+                     into them: %s.\n          That it is never accessed after its release relies on the signatures.\n"
+        (list found) in
   let relied_on = List.map (fun (_, _, (e : Signature_file.entry)) -> e.name) trusted in
   print_newline ();
   if relied_on <> [] then
     Printf.printf "Trusted signatures: %s.\n" (list relied_on);
-  if relied_on <> [] then (print_bodies (); print_promises ());
+  if relied_on <> [] then (print_bodies (); print_not_followed (); print_promises ());
   let left_out = left_out file.defs file.public entry in
   if left_out <> [] then
     Printf.printf "Assumed not to be called through a pointer, because the program never takes their address: %s.\n"

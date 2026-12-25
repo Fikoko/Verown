@@ -1493,11 +1493,11 @@ Proof.
     destruct (callee sp e0 a) as [sg | ] eqn:CE.
     * (* to a primitive *)
       rewrite (agree_callee _ _ _ _ AG) in CE. rewrite CE.
-      set (B1 := match filled_var pk sg e a al0 with
+      set (B1 := match filled_var (hidden_of sp f) pk sg e a al0 with
                  | Some (id, b) => mk_seen B (Some (id, b, Memory.Mem.nextblock m))
                  | None => mk_seen (forget sg E al0 L B) None end).
       assert (FL: forall b r, B1 b = Some r -> B b = Some r).
-      { intros b r. unfold B1. destruct (filled_var _ _ _ _ _) as [[] | ]; [auto | apply forget_less]. }
+      { intros b r. unfold B1. destruct (filled_var _ _ _ _ _ _) as [[] | ]; [auto | apply forget_less]. }
       destruct (call_effect E sg a al0 L) as [[y L1] | v0] eqn:CF.
       2: { exfalso. simpl in GS. rewrite CE in GS. unfold call_effect, bind in *.
            destruct (use_places _ _ L) as [[? ?] | ]; try discriminate.
@@ -1540,6 +1540,7 @@ Proof.
         2: { intros id0 b nb h X Y. unfold B1, filled_var in X.
              destruct a; try discriminate X. rewrite SO in X. destruct (sig_result sg) eqn:SR; try discriminate X.
              destruct (pk i0); [ | discriminate X]. rewrite OV in X. destruct (e!id) as [[b1 ty1] | ]; [ | discriminate X].
+             destruct (hidden_of sp f id); [ | discriminate X].
              inv X. unfold call_effect, bind in CF.
              destruct (use_places _ _ L) as [[? ?] | ]; try discriminate CF.
              destruct (pass _ _ _) as [[? L3] | ]; try discriminate CF. rewrite SR in CF. simpl in CF.

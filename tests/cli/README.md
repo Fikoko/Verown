@@ -28,6 +28,7 @@ Run them with `make test`.
 | `numbers.c` | `strtol` and its relatives, whose result `end` borrows from the text, and functions for the time, right and wrong |
 | `printing.c` | Tracked pointers as arguments of `printf` and its relatives, right and wrong |
 | `overlapping.c` | Appending a container to itself, right and wrong, with the signatures in `overlapping.sig` and `overlapping-claims.sig` |
+| `inside.c` | A container that keeps its first elements in the structure itself, and functions like `memcpy` that return a pointer into a variable, used well and badly |
 | `named.c` | Calls through pointers that have the type of `free`. `taken.v` is the same program, but it takes the address of `free` |
 | `volatiles.c` | `volatile` variables and compiler builtins, used well and badly |
 | `unfreed.c` | Functions that release everything, and functions that leak |
@@ -35,7 +36,7 @@ Run them with `make test`.
 | `verdicts.sh` | Runs the tool on the tests here and in `../canon-c`, and on invalid input |
 | `verdicts.txt` | What it must print. After an intended change, copy `build/verdicts.txt` over it |
 
-`syntax.v`, `reasons.v`, `unfreed.v`, `reads.v`, `pointers.v`, `paths.v`, `fields.v`, `containers.v`, `growing.v`, `lengths.v`, `copies.v`, `detached.v`, `renewing.v`, `extending.v`, `comparing.v`, `filling.v`, `helpers.v`, `addresses.v`, `switches.v`, `volatiles.v`, `jumps.v`, `variadic.v`, `numbers.v`, `printing.v`, `overlapping.v`, `named.v` and `taken.v` were generated with CompCert 3.18's `clightgen` for x86_64 Linux:
+`syntax.v`, `reasons.v`, `unfreed.v`, `reads.v`, `pointers.v`, `paths.v`, `fields.v`, `containers.v`, `growing.v`, `lengths.v`, `copies.v`, `detached.v`, `renewing.v`, `extending.v`, `comparing.v`, `filling.v`, `helpers.v`, `addresses.v`, `switches.v`, `volatiles.v`, `jumps.v`, `variadic.v`, `numbers.v`, `printing.v`, `overlapping.v`, `inside.v`, `named.v` and `taken.v` were generated with CompCert 3.18's `clightgen` for x86_64 Linux:
 
 ```bash
 clightgen -fstruct-passing -fall -o syntax.v syntax.c
@@ -81,6 +82,7 @@ clightgen -fstruct-passing -o variadic.v variadic.c
 clightgen -fstruct-passing -o numbers.v numbers.c
 clightgen -fstruct-passing -o printing.v printing.c
 clightgen -fstruct-passing -o overlapping.v overlapping.c
+clightgen -fstruct-passing -o inside.v inside.c
 clightgen -fstruct-passing -o named.v named.c
 clightgen -fstruct-passing -DTAKEN -o taken.v named.c
 ```

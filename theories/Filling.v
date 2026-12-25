@@ -69,13 +69,15 @@ Definition fills_for (ge: genv) (n: nat) (fd: fundef) (x: entry) : Prop :=
 Lemma fills_enough: forall ge fd sg, moving sg = false -> sig_out sg <> None ->
   (forall n, fills_for ge n fd (sg, false)) -> fills_only ge fd sg.
 Proof.
-  intros * NM SO H P Nu k vargs m v m' KC R WC. apply run_to_runs in R. destruct R as (n & R).
+  intros * NM SO H P Nu k vargs m v m' KC R WC TPV. apply run_to_runs in R. destruct R as (n & R).
   assert (AO: forall i, arrives sg i = true -> sig_out sg = Some i).
   { unfold arrives. rewrite NM. intros i A. destruct (sig_out sg) as [n0 | ]; [ | discriminate].
     simpl in A. rewrite orb_false_r in A. apply Nat.eqb_eq in A. congruence. }
   destruct (H n P Nu k vargs m v m' n) as [C1 C2 C3]; auto; simpl.
 - discriminate.
-- intros i A. eapply co_target; eauto.
+- intros i A. pose proof (AO _ A) as SOI.
+  destruct (co_target _ _ _ _ _ _ _ _ WC _ SOI) as [Q | (b & targs & tres & cc & ty & a & N & _ & Q)]; [left; exact Q | right].
+  exists b, targs, tres, cc, ty, a. split; [exact N | ]. split; [ | exact Q]. apply TPV. exists i, Ptrofs.zero. auto.
 - split; [ | split]; auto.
   + intros b' b I. destruct (C1 _ _ I) as [V | (i & o & A & N)]; auto. right. exists i, o; auto.
   + intros b o E. destruct (C2 _ _ E) as [V | G]; auto. unfold gives_new in G. simpl in G.
@@ -171,7 +173,7 @@ Definition result_old (al: list expr) (sg': fsig) (tr: type) : bool :=
   | _, (ROwned | RMoveOf _) => false
   | _, RBorrowOf j =>
       match nth_error al j with
-      | Some a => clean_place (class false a) && (old false a || match class false a with Local _ => true | _ => false end)
+      | Some a => clean_place (class false a) && (old false a || match class false a with Local _ => negb (sig_echo sg') | _ => false end)
       | None => true end
   end.
 
@@ -551,27 +553,6 @@ Hypothesis FC: fill_call sg parms vars temps dirty optid tys tres al sg' = true.
 
 Definition recent (b: block) : Prop := Mem.valid_block m b /\ ~ was b /\ ~ own_var e b.
 
-Lemma recent_called: well_called ge recent (private_here P e) nums fd' sg' args m.
-Proof.
-  unfold fill_call in FC. rewrite !andb_true_iff in FC. destruct FC as [[LG _] _]. clear FC.
-  constructor; try (apply WC'; fail).
-- intros b' b I. destruct (co_memory _ _ _ _ _ _ _ _ WC' _ _ I) as (V & NP & _). split; auto. split; auto.
-  intros (_ & NW & _). destruct (fo_mem _ _ FO _ _ I) as [W | A]; [contradiction | apply allowed_private; auto].
-- intros b (V & NW & NL). split; auto. intros [PB | L]; auto. apply NW. eapply co_private; eauto.
-- intros id b X. destruct (co_globals _ _ _ _ _ _ _ _ WC _ _ X) as (V & _).
-  destruct (co_globals _ _ _ _ _ _ _ _ WC' _ _ X) as (V' & _ & NP). split; auto. split; auto.
-  intros (_ & NW & _); auto.
-- intros b' b x N0 I (_ & NW & _). apply NW. eapply fo_num; eauto.
-- intros i b o targs0 tres0 cc0 ty N0 TY NT LO. split; [ | eapply (co_number _ _ _ _ _ _ _ _ WC'); eauto].
-  intros (_ & NW & _). apply NW. assert (targs0 = tys) by congruence. subst targs0.
-  destruct (eval_arg _ _ _ _ _ _ _ EA _ _ N0) as (aj & ty' & v1 & N1 & N2 & EX & CV).
-  apply cast_ptr in CV. pose proof (TL _ _ NT) as NT'. assert (ty' = ty) by congruence. subst ty'.
-  rewrite forallb_forall in LG. specialize (LG (ty, aj)). simpl in LG. rewrite LO in LG. simpl in LG.
-  eapply (proj1 (old_ok _ _ MO TO FO)); eauto. apply LG. clear - N1 NT. rename NT into N2.
-  revert i al N1 N2. induction tys as [ | x l IH]; intros [ | i] [ | y l'] N1 N2; try discriminate; simpl in *;
-  [left; congruence | right; eauto].
-Qed.
-
 Lemma arrival_arg: forall i b o, arrives sg' i = true -> nth_error args i = Some (Vptr b o) ->
   o = Ptrofs.zero /\ allowed b /\ (forall x ty, e!x = Some (b, ty) -> dirty x = true) /\ exists ty att, nth_error tys i = Some (Tpointer ty att)
       /\ (forall x, Mem.perm m b x Max Nonempty -> 0 <= x < sizeof ge ty)
@@ -624,6 +605,30 @@ Proof.
   exists b, tys, tres, cc, ty, att. split; auto. split; [apply allowed_private; auto | ]. auto.
 Qed.
 
+Lemma recent_called: well_called ge recent (private_here P e) nums fd' sg' args m.
+Proof.
+  pose proof FC as FC0. unfold fill_call in FC0. rewrite !andb_true_iff in FC0. destruct FC0 as [[LG _] _].
+  constructor; try (apply WC'; fail).
+- intros b' b I. destruct (co_memory _ _ _ _ _ _ _ _ WC' _ _ I) as (V & NP & _). split; auto. split; auto.
+  intros (_ & NW & _). destruct (fo_mem _ _ FO _ _ I) as [W | A]; [contradiction | apply allowed_private; auto].
+- intros b (V & NW & NL). split; auto. intros [PB | L]; auto. apply NW. eapply co_private; eauto.
+- intros id b X. destruct (co_globals _ _ _ _ _ _ _ _ WC _ _ X) as (V & _).
+  destruct (co_globals _ _ _ _ _ _ _ _ WC' _ _ X) as (V' & _ & NP). split; auto. split; auto.
+  intros (_ & NW & _); auto.
+- intros n SO. destruct (callee_arrival n) as [Q | (b & targs & tres1 & cc1 & ty & a1 & N0 & PB & Q)];
+    [unfold arrives; rewrite SO, Nat.eqb_refl; reflexivity | left; exact Q | right].
+  exists b, targs, tres1, cc1, ty, a1. auto.
+- intros b' b x N0 I (_ & NW & _). apply NW. eapply fo_num; eauto.
+- intros i b o targs0 tres0 cc0 ty N0 TY NT LO. split; [ | eapply (co_number _ _ _ _ _ _ _ _ WC'); eauto].
+  intros (_ & NW & _). apply NW. assert (targs0 = tys) by congruence. subst targs0.
+  destruct (eval_arg _ _ _ _ _ _ _ EA _ _ N0) as (aj & ty' & v1 & N1 & N2 & EX & CV).
+  apply cast_ptr in CV. pose proof (TL _ _ NT) as NT'. assert (ty' = ty) by congruence. subst ty'.
+  rewrite forallb_forall in LG. specialize (LG (ty, aj)). simpl in LG. rewrite LO in LG. simpl in LG.
+  eapply (proj1 (old_ok _ _ MO TO FO)); eauto. apply LG. clear - N1 NT. rename NT into N2.
+  revert i al N1 N2. induction tys as [ | x l IH]; intros [ | i] [ | y l'] N1 N2; try discriminate; simpl in *;
+  [left; congruence | right; eauto].
+Qed.
+
 Lemma call_fresh: forall v m1,
   respects_pointers recent (private_here P e) nums sg' args m v m1 -> confines nums sg' tres args m v m1 ->
   fresh_ok m1 (set_opttemp optid v le).
@@ -662,6 +667,16 @@ Proof.
   assert (NG: gives_new sg' tres = false).
   { unfold gives_new. unfold result_old in RO. destruct (sig_out sg'); destruct (sig_result sg'); auto; try discriminate; apply negb_true_iff in RO; auto. }
   destruct (cf_result _ _ _ _ _ _ _ CF _ _ eq_refl) as [V | G]; [ | congruence].
+  destruct (classic (private_here P e b)) as [PH | PH].
+  { destruct (NP PH) as (SO & EG & j & o1 & SR & N0). unfold result_old in RO. rewrite SO in RO.
+    destruct (eval_arg _ _ _ _ _ _ _ EA _ _ N0) as (aj & ty & v1 & N1 & _ & EX & CV). apply cast_ptr in CV. subst v1.
+    assert (Q: clean_place sg dirty (class false aj)
+               && (old false aj || match class false aj with Local _ => negb (sig_echo sg') | _ => false end) = true)
+      by (destruct (sig_result sg'); inv SR; try discriminate RO; rewrite N1 in RO; exact RO).
+  apply andb_true_iff in Q. destruct Q as [_ Q2]. rewrite EG in Q2.
+    assert (O: old false aj = true) by (destruct (old false aj); auto; destruct (class false aj); discriminate Q2).
+    apply W. eapply (proj1 (old_ok _ _ MO TO FO)); eauto. }
+  clear NP. rename PH into NP.
   destruct Z as (SO & j & b1 & o1 & CS & N0 & R).
   { split; auto. split; auto. intros L. apply NP. right; auto. }
   assert (SR: source (sig_result sg') = Some j).
@@ -670,7 +685,7 @@ Proof.
   unfold result_old in RO. rewrite SO in RO.
   destruct (eval_arg _ _ _ _ _ _ _ EA _ _ N0) as (aj & ty & v1 & N1 & _ & EX & CV). apply cast_ptr in CV. subst v1.
   assert (Q: clean_place sg dirty (class false aj)
-             && (old false aj || match class false aj with Local _ => true | _ => false end) = true)
+             && (old false aj || match class false aj with Local _ => negb (sig_echo sg') | _ => false end) = true)
     by (destruct (sig_result sg'); inv SR; try discriminate RO; rewrite N1 in RO; exact RO).
   apply andb_true_iff in Q. destruct Q as [Q1 Q2]. destruct R as [-> | [PB I]].
   + apply orb_true_iff in Q2. destruct Q2 as [Q2 | Q2]; [apply W; eapply (proj1 (old_ok _ _ MO TO FO)); eauto | ].

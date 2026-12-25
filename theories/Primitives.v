@@ -52,7 +52,7 @@ Proof.
   split; auto. split; auto. intros _. left. split; auto. intros (n & o & N & _). discriminate.
 - intros b0 o E. inv E. split; [ | split].
   + eapply Mem.store_valid_block_1; eauto. eapply Mem.valid_new_block; eauto.
-  + intros Y. apply NV. eapply co_private; eauto.
+  + intros Y. exfalso. apply NV. eapply co_private; eauto.
   + intros Y. exfalso. apply NV. eapply co_tracked; eauto.
 - intros b0 o E _ _. inv E. split; auto. intros b' Y. apply PT in Y.
   destruct (co_memory _ _ _ _ _ _ _ _ C _ _ Y); auto.

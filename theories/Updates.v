@@ -153,7 +153,7 @@ Definition differ (c d: cell) : bool :=
 Definition away (l: cls) (c: cell) : bool :=
   match l with
   | Local y => differ (CVar y) c
-  | At i | Within i | Mixed i => differ (CArg i) c
+  | At i | Within i | Echo i | Mixed i => differ (CArg i) c
   | Top => false
   | _ => true end.
 
@@ -630,6 +630,8 @@ Proof.
 - destruct F as (o' & F). eapply differ_from_block; eauto.
 - destruct F as [(o' & F) | (N1 & N2 & _)]; [eapply differ_from_block; eauto | ].
   intros ->. unfold private_here in PH. tauto.
+- destruct F as [(o' & F) | (N1 & N2 & _)]; [eapply differ_from_block; eauto | ].
+  intros ->. unfold private_here in PH. tauto.
 - destruct F as (ty & X). assert (Y: at_cell (CVar x) (Vptr b1 Ptrofs.zero)) by (exists b1, ty; auto).
   exact (differ_ok (CVar x) c _ _ _ _ A Y C).
 Qed.
@@ -642,6 +644,7 @@ Proof.
   intros * F NT PB NA ->. destruct l; simpl in F; try tauto; try congruence.
 - eapply NA; eauto.
 - destruct F as (o' & F). eapply NA; eauto.
+- destruct F as [(o' & F) | (N1 & _)]; [eapply NA; eauto | contradiction].
 - destruct F as [(o' & F) | (N1 & _)]; [eapply NA; eauto | contradiction].
 - destruct F as (ty & X). eapply FRESH; [exists x, ty; eauto | eapply co_private; eauto].
 Qed.

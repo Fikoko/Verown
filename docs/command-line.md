@@ -144,6 +144,31 @@ other copy. The limits:
   passes a pointer to the old items there, so the proof takes for granted that it is not one. This needs the `update` to come
   before the `borrow` in the list of parameters.
 
+#### Elements inside the structure
+
+Some containers keep their first elements in the structure itself, such as `struct { int *data; size_t len, cap; int inside; int room[4]; }`. A function that returns
+`s->inside ? s->room : s->data` then returns a pointer into what the structure owns, or into the caller's variable. The signature is the usual one:
+
+```
+trust small_data(borrow s) -> borrow s
+```
+
+- The pointer is good until the next `update` or `clear`, in both cases. Using it later is reported.
+- To copy the structure counts as handing over what it owns, even if the elements are inside. So changing the copy and then using the original is
+  rejected.
+- A tracked pointer cannot be stored through such a pointer.
+
+The tool finds out by itself which functions may do this. It assumes it of functions without a body, such as `memcpy` and `strchr`, and of those that it cannot
+prove not to. The proofs about memory do not follow variables that such a result may point into:
+
+```
+The proofs do not follow what these variables hold, because a trusted function may return a pointer into them: `s` in ok_elements.
+          That it is never accessed after its release relies on the signatures.
+```
+
+The verdict does not depend on this: a use after a release, or a second one, is still rejected according to the signatures. But the theorems
+that start from memory, such as `report_no_access`, say nothing about the memory that `s` owns.
+
 #### Appending a container to itself
 
 A call such as `vec_extend(&v, v.items, v.len)` is rejected if the parameter is `borrow`: the call may release the old items, and also uses them. Some functions
@@ -446,6 +471,7 @@ has been released. This is `renewals_sound`, in [`Renewals.v`](../theories/Renew
 - It relies on the functions without a body keeping no copies, as listed, and on what the second line says of `realloc`.
 - It needs a call where no other argument points to the structure. The checker rejects the others that we tried, such as
   `append(&s, &s)`, but that it rejects all of them is not a theorem yet.
+- It needs a variable that [the proofs follow](#elements-inside-the-structure).
 - Functions that cannot be proved are not wrong for that reason.
 
 ### Leaks

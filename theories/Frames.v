@@ -461,40 +461,6 @@ Qed.
 
 (** ** What is assumed of primitives *)
 
-(** Argument [j] is a variable that the function updates: it takes what the variable owns, and
-  gives it something new to own. *)
-
-Definition updates (sg: fsig) (j: nat) : bool :=
-  match sig_out sg, sig_result sg, nth_error (sig_params sg) j with
-  | Some n, ROwned, Some PDrop => Nat.eqb n j
-  | _, _, _ => false
-  end.
-
-Definition renews (sg: fsig) : bool :=
-  match sig_out sg with Some n => updates sg n | None => false end.
-
-(** The function moves pointers between variables that its arguments point to, and one of them is the
-  variable for the result. It releases none of them. This is only used for helpers: a function that
-  a program calls cannot have such a signature. *)
-
-Definition moving (sg: fsig) : bool :=
-  match sig_out sg, sig_result sg with
-  | Some n, ROwned => match nth_error (sig_params sg) n with Some PMove => true | _ => false end
-  | _, _ => false
-  end.
-
-(** The arguments that the result may come from. What an updated variable owns afterwards may be the
-  same memory as before, or that of another argument that is dropped, or moved. *)
-
-Definition hands_over (sg: fsig) (m: pmode) : bool :=
-  match m with PDrop => renews sg | PMove => moving sg | _ => false end.
-
-Definition comes_from (sg: fsig) (j: nat) : bool :=
-  match source (sig_result sg) with
-  | Some n => Nat.eqb n j
-  | None => match nth_error (sig_params sg) j with Some m => hands_over sg m | None => false end
-  end.
-
 Lemma comes_from_cases: forall sg j, comes_from sg j = true ->
   source (sig_result sg) = Some j
   \/ (source (sig_result sg) = None /\ exists m, nth_error (sig_params sg) j = Some m /\ hands_over sg m = true).
@@ -575,7 +541,14 @@ Definition lent (sg: fsig) (vargs: list val) (m: mem) (b: block) : Prop :=
   exists j md b1 o, nth_error (sig_params sg) j = Some md /\ md <> PIgnore
     /\ nth_error vargs j = Some (Vptr b1 o) /\ (b1 = b \/ (P b1 /\ ptr_in m b1 b)).
 
-(** What callers guarantee. *)
+(** The block of the argument that the result may point into. *)
+
+Definition echoed (sg: fsig) (vargs: list val) (b: block) : Prop :=
+  sig_out sg = None /\ sig_echo sg = true
+  /\ exists j o, source (sig_result sg) = Some j /\ nth_error vargs j = Some (Vptr b o).
+
+(** What callers guarantee. The variable for the result can be one that is not followed. Then no tracked
+  pointer may be put there. *)
 
 Record well_called (fd: fundef) (sg: fsig) (vargs: list val) (m: mem) : Prop := {
   co_memory: confined T P m;
@@ -586,7 +559,8 @@ Record well_called (fd: fundef) (sg: fsig) (vargs: list val) (m: mem) : Prop := 
   co_args: forall i b o, nth_error vargs i = Some (Vptr b o) -> Mem.valid_block m b;
   co_target: forall n, sig_out sg = Some n ->
     (forall b o, nth_error vargs n <> Some (Vptr b o)) \/
-    exists b targs tres cc ty a, nth_error vargs n = Some (Vptr b Ptrofs.zero) /\ P b
+    exists b targs tres cc ty a, nth_error vargs n = Some (Vptr b Ptrofs.zero)
+      /\ (P b \/ ~ T b /\ forall c, T c -> ~ in_source sg vargs m c)
       /\ type_of_fundef fd = Tfunction targs tres cc
       /\ nth_error targs n = Some (Tpointer ty a)
       /\ (forall x, Mem.perm m b x Max Nonempty -> 0 <= x < sizeof ge ty)
@@ -618,7 +592,7 @@ Record respects_pointers (sg: fsig) (vargs: list val) (m: mem) (v: val) (m': mem
   rp_memory: forall b' b, ptr_in m' b' b -> Mem.valid_block m' b /\ ~ P b
     /\ (T b -> (~ target sg vargs b' /\ ptr_in m b' b)
                \/ (target sg vargs b' /\ in_source sg vargs m b));
-  rp_result: forall b o, v = Vptr b o -> Mem.valid_block m' b /\ ~ P b
+  rp_result: forall b o, v = Vptr b o -> Mem.valid_block m' b /\ (P b -> echoed sg vargs b)
     /\ (T b -> sig_out sg = None /\ in_source sg vargs m b);
   rp_new: forall b o, v = Vptr b o -> sig_result sg = ROwned -> sig_out sg = None ->
     ~ Mem.valid_block m b /\ forall b', ~ ptr_in m' b' b;
@@ -645,6 +619,7 @@ Definition fills_only (ge: genv) (fd: fundef) (sg: fsig) : Prop :=
   forall P Nu k vargs m v m', is_call_cont k ->
     run_to ge k (Callstate fd vargs k m) (Returnstate v k m') ->
     well_called ge nothing P Nu fd sg vargs m ->
+    (forall b, target sg vargs b -> P b) ->
     (forall b' b, ptr_in m' b' b -> Mem.valid_block m b \/ target sg vargs b')
     /\ (forall b o, v = Vptr b o -> Mem.valid_block m b)
     /\ (forall b' b x, Nu b' x -> ptr_at m' b' b x -> Mem.valid_block m b).
@@ -658,6 +633,8 @@ Proof.
 - intros b [].
 - intros id b X. destruct (co_globals _ _ _ _ _ _ _ _ W _ _ X) as (Y & _ & Z).
   split; [auto | split; [intros [] | auto]].
+- intros n SO. destruct (co_target _ _ _ _ _ _ _ _ W _ SO) as [Q | (b & targs & tres & cc & ty & a & N & _ & Q)]; [left; exact Q | right].
+  exists b, targs, tres, cc, ty, a. split; [exact N | ]. split; [right; split; [intros [] | intros c []] | exact Q].
 - intros b' b x _ _ [].
 - intros. split; [intros [] | eapply (co_number _ _ _ _ _ _ _ _ W); eauto].
 Qed.
@@ -693,13 +670,14 @@ Definition tight (ce: composite_env) (sp: spec) (hid: ident -> bool) (e: env) (E
      | Sassign a1 a2 =>
          unique E a2
          /\ (forall h, stored_handle E a1 a2 = Some h -> exists id,
-               var_base a1 = Some (PVar id) /\ hid id = true /\ e!id <> None
+               var_base a1 = Some (PVar id) /\ (hid id = true \/ unfollowed hid E a2 = true) /\ e!id <> None
                /\ ((exists ty, a1 = Evar id ty)
                    \/ lookup E (PVar id) = None \/ lookup E (PVar id) = Some h))
          /\ (copied (typeof a1) = true ->
                var_base a2 <> None \/ open hid (addrs false a2))
          /\ (stored_handle E a1 a2 <> None ->
-               spares_numbers ce a1 a2 || negb (copied (typeof a1)) && number_value ce hid E a2 = true)
+               spares_numbers ce a1 a2 || negb (copied (typeof a1)) && number_value ce hid E a2
+               || unfollowed hid E a2 = true)
      | Scall _ a al =>
          Forall (unique E) al
          /\ match callee sp e a with
@@ -708,7 +686,8 @@ Definition tight (ce: composite_env) (sp: spec) (hid: ident -> bool) (e: env) (E
                 /\ number_args ce hid E a al = true
                 /\ forall n, sig_out sg = Some n ->
                    no_variable al n = true \/
-                   exists id, out_var e al n = Some id /\ hid id = true
+                   exists id, out_var e al n = Some id
+                              /\ (hid id = true \/ sources_unfollowed hid E sg al = true)
                               /\ out_fits a al n = true
             | None => True
             end
@@ -815,6 +794,23 @@ Proof.
   intros Y. apply andb_true_iff in Y. apply andb_true_iff. tauto.
 Qed.
 
+Lemma unfollowed_known: forall rh A Ea E hid a, erel rh A Ea E ->
+  unfollowed hid Ea a = true -> unfollowed hid E a = true.
+Proof.
+  unfold unfollowed; intros * X U. apply andb_true_iff in U. destruct U as [U1 U2].
+  rewrite U1. simpl. rewrite forallb_forall in *. intros q I. specialize (U2 _ I).
+  apply orb_true_iff in U2. apply orb_true_iff. destruct U2 as [U2 | U2]; auto. left.
+  pose proof (X q) as V. unfold is_tracked in *. destruct (lookup Ea q); [discriminate | ].
+  simpl in V. rewrite V. auto.
+Qed.
+
+Lemma sources_known: forall rh A Ea E hid sg al, erel rh A Ea E ->
+  sources_unfollowed hid Ea sg al = true -> sources_unfollowed hid E sg al = true.
+Proof.
+  unfold sources_unfollowed; intros * X U. rewrite forallb_forall in *. intros j I. specialize (U _ I).
+  destruct (comes_from sg j); auto. destruct (nth_error al j); auto. eapply unfollowed_known; eauto.
+Qed.
+
 Lemma number_args_known: forall rh A Ea E ce hid a al,
   erel rh A Ea E ->
   number_args ce hid Ea a al = true -> number_args ce hid E a al = true.
@@ -872,7 +868,9 @@ Proof.
     unfold store_hidden in SH. rewrite HA in SH.
     destruct (var_base e0) as [[id | id] | ] eqn:VB; try discriminate.
     apply andb_true_iff in SH. destruct SH as [HI SH].
-    exists id; split; auto. split; auto. split.
+    exists id; split; auto. split.
+    { apply orb_true_iff in HI. destruct HI as [HI | HI]; [left; auto | right; eapply unfollowed_known; eauto]. }
+    split.
     { intro Z. apply AG in Z. unfold is_local in LB. rewrite Z in LB. discriminate. }
     destruct (store_ok_fields _ _ _ _ _ _ SO HA VB) as [Z | Z]; auto.
     assert (SH': negb (is_tracked Ea (PVar id)) || usableb A ha = true
@@ -889,7 +887,9 @@ Proof.
     unfold copy_ok in Y. destruct (var_base e1); [left; congruence | right].
     apply andb_true_iff in Y. apply none_hidden_open. tauto.
   + intros HE. destruct (stored_handle Ea e0 e1) eqn:HA.
-    { match goal with Y: spares_numbers _ _ _ || _ = true |- _ => apply orb_true_iff in Y; apply orb_true_iff;
+    { match goal with Y: spares_numbers _ _ _ || _ || _ = true |- _ => apply orb_true_iff in Y; apply orb_true_iff;
+        destruct Y as [Y | Y]; [left | right; eapply unfollowed_known; eauto];
+        apply orb_true_iff in Y; apply orb_true_iff;
         destruct Y as [Y | Y]; [left; exact Y | right]; apply andb_true_iff in Y; apply andb_true_iff;
         destruct Y; split; auto; eapply number_value_known; eauto end. }
     match goal with Z: single _ _ = true |- _ =>
@@ -909,7 +909,9 @@ Proof.
     intros n SO. rewrite SO in *.
     destruct (no_variable l n) eqn:NV; [left; auto | right]. split_checks. simpl in *. split_checks.
     rewrite <- (agree_out_var _ _ _ _ AG).
-    destruct (out_var (local_env J) l n) as [id | ]; [eauto | discriminate].
+    destruct (out_var (local_env J) l n) as [id | ]; [ | discriminate].
+    match goal with Z: hidden J id || _ = true |- _ => apply orb_true_iff in Z; rename Z into HU end.
+    exists id. split; auto. split; auto. destruct HU as [HU | HU]; [left; auto | right; eapply sources_known; eauto].
 - destruct o; auto. split_checks. eapply sure_unique; eauto.
 Qed.
 

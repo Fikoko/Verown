@@ -145,6 +145,13 @@ for f in $(sed -n 's/^int \(ok_[a-z_]*\|unproved_[a-z_]*\|bad_[a-z_]*\)(void).*/
 done
 run --verbose --functions-only tests/cli/overlapping.v $std signatures/stdarg.sig tests/cli/overlapping.sig tests/cli/overlapping-claims.sig
 
+# Containers that keep elements in the structure itself.
+i="tests/cli/inside.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inside.sig"
+for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/inside.c); do
+  run --entry $f $i
+done
+run --guess $i
+
 # Calls through pointers of the type of [free], when its address is not taken and when it is.
 run --guess --verbose tests/cli/named.v signatures/libc.sig
 run --guess --verbose tests/cli/taken.v signatures/libc.sig

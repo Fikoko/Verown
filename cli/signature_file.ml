@@ -119,7 +119,7 @@ let parse_line line toks =
       let modes = List.map (fun (_, m, _) -> m) pl in
       Some { line; kind; name; more;
              signature = { sig_params = (match more with Some m -> with_more m modes | None -> modes);
-                           sig_result = result; sig_out = out } }
+                           sig_result = result; sig_out = out; sig_echo = false } }
   | [] -> None
   | _ -> fail line "expected `trust name(...)` or `claim name(...)`"
 

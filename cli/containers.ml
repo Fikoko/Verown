@@ -79,7 +79,11 @@ let candidates r sp defs id (f : function0) =
       let results l = match f.fn_return with
         | Tpointer _ -> RNone :: List.concat (List.mapi (fun i m -> if m = PBorrow then [RBorrowOf (nat i)] else []) l) @ [ROwned]
         | _ -> [RNone] in
-      List.concat_map (fun l -> List.map (fun r -> { sig_params = l; sig_result = r; sig_out = None }) (results l)) (all rest)
+      List.concat_map (fun l -> List.concat_map (fun r ->
+          let sg = { sig_params = l; sig_result = r; sig_out = None; sig_echo = false } in
+          match r with
+          | RBorrowOf _ -> [sg; { sg with sig_echo = true }]
+          | _ -> [sg]) (results l)) (all rest)
   | [(n, _)] ->
       (* [out] only makes sense if something that this calls creates the container. *)
       let creates = List.exists (function
@@ -91,5 +95,5 @@ let candidates r sp defs id (f : function0) =
       let ways = [(PDrop, RNone)] @ (if creates then [(PIgnore, ROwned)] else []) @ [(PDrop, ROwned)] in
       List.concat_map (fun (m, r) ->
           all (List.map (fun (i, l) -> (i, if i = n then [m] else l)) rest)
-          |> List.map (fun l -> { sig_params = l; sig_result = r; sig_out = Some (nat n) })) ways
+          |> List.map (fun l -> { sig_params = l; sig_result = r; sig_out = Some (nat n); sig_echo = false })) ways
   | _ -> []

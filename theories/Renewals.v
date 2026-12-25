@@ -370,7 +370,7 @@ Proof.
 Qed.
 
 (** A function of [renewed_in] is given a variable that holds a pointer, and no other pointer to a
-  resource. No other argument points to the variable. In the end the pointer is still there, or its
+  resource. The proofs follow the variable: it is one of [P]. No other argument points to the variable. In the end the pointer is still there, or its
   resource has been released. *)
 
 Theorem renewals_sound: forall sp cl p,
@@ -382,13 +382,13 @@ Theorem renewals_sound: forall sp cl p,
   forall T P Nu k vargs m v m' n b1 o1, is_call_cont k ->
     run_to (globalenv p) k (Callstate fd vargs k m) (Returnstate v k m') ->
     well_called (globalenv p) T P Nu fd sg vargs m ->
-    sig_out sg = Some n -> nth_error vargs n = Some (Vptr b1 o1) ->
+    sig_out sg = Some n -> nth_error vargs n = Some (Vptr b1 o1) -> P b1 ->
     (forall i b2 o2, i <> n -> nth_error vargs i = Some (Vptr b2 o2) -> b2 <> b1) ->
     (forall b o, Mem.loadv Mptr m (Vptr b1 o1) = Some (Vptr b o) ->
        freed m' b o \/ Mem.loadv Mptr m' (Vptr b1 o1) = Some (Vptr b o))
     /\ (forall b x, T b -> ptr_at m b1 b x -> 0 <= x < 8).
 Proof.
-  intros * HON MOV id sg fd I SP D * KC R WC SO NA AO.
+  intros * HON MOV id sg fd I SP D * KC R WC SO NA PB AO.
   unfold renewed_in in I. destruct (filter _ (PTree.elements sp)) as [ | x0 l0] eqn:RN; [contradiction | ].
   destruct (unique_names p) eqn:UN; [ | contradiction].
   apply in_map_iff in I. destruct I as ([id1 sg1] & E & I). simpl in E. subst id1.
@@ -399,7 +399,7 @@ Proof.
   assert (IN: In (id, Gfun fd) (prog_defs p)) by (apply (in_prog_defmap (program_of_program p)); exact D).
   assert (TB: trust_table sp cl p id = Some (sg, false)).
   { unfold trust_table, with_helpers. rewrite SP. auto. }
-  destruct (co_target _ _ _ _ _ _ _ _ WC _ SO) as [NP | (b2 & targs & tres & cc & ty & a & NA2 & PB & TF & NT & BD & _)];
+  destruct (co_target _ _ _ _ _ _ _ _ WC _ SO) as [NP | (b2 & targs & tres & cc & ty & a & NA2 & _ & TF & NT & BD & _)];
     [exfalso; eapply NP; eauto | ].
   assert (b2 = b1 /\ o1 = Ptrofs.zero) as [-> ->] by (split; congruence). split.
 - intros b o L. apply run_to_runs in R. destruct R as (i & R).

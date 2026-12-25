@@ -13,7 +13,7 @@
 | `overlap.c`, `overlap.v` | That test, written again for this file, and the Clight generated from it |
 | `str.c`, `str.v` | Functions that use Canon-C's owned strings, from `util/str`, and the Clight generated from them. They have no claims: `verown --guess` finds them |
 | `str.sig` | Signatures for the strings |
-| `vec.sig`, `dynvec.sig`, `dynstring.sig` | Signatures for the containers, as Canon-C's own tests use them: see [`canon-c.md`](../../docs/canon-c.md) |
+| `vec.sig`, `dynvec.sig`, `dynstring.sig`, `smallvec.sig` | Signatures for the containers, as Canon-C's own tests use them: see [`canon-c.md`](../../docs/canon-c.md) |
 | `leaks.c`, `leaks.v` | Bad wrappers, that let pointers escape or misuse memory, which that check must reject, and the Clight generated from them. They use no code of Canon-C |
 | `leaks.sig` | Signatures for them, to test the command-line tool |
 

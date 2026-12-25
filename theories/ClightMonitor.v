@@ -34,13 +34,21 @@ Inductive rmode : Type :=
 (** CompCert turns a function that returns a structure into one that writes it
   through an extra first argument: [o = wrap(p)] becomes [wrap(&o, p)]. With
   [sig_out = Some n], the result goes to the local variable whose address is
-  argument [n]; with [None], it is the function's return value. *)
+  argument [n]; with [None], it is the function's return value.
 
-Record fsig : Type := mk_fsig_out {
+  With [sig_echo], the returned pointer may point into an argument itself, even if that is the
+  address of a variable, as those of [memcpy] and [strchr] do. The monitor does not look at this, but
+  [Escape] needs to know. *)
+
+Record fsig : Type := mk_fsig_full {
   sig_params : list pmode;
   sig_result : rmode;
-  sig_out : option nat
+  sig_out : option nat;
+  sig_echo : bool
 }.
+
+Definition mk_fsig_out (params: list pmode) (res: rmode) (out: option nat) : fsig :=
+  mk_fsig_full params res out false.
 
 Definition mk_fsig (params: list pmode) (res: rmode) : fsig :=
   mk_fsig_out params res None.

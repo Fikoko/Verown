@@ -196,6 +196,46 @@ Definition only_spaced (sp cl: spec) (p: program) : list ident := find_spaced (S
 
 Definition spaced_spec (sp cl: spec) (p: program) : spec := space (only_spaced sp cl p) sp.
 
+(** Which functions may return a pointer into an argument itself, such as [memcpy], also if this is the address of
+  a variable. The user does not say this. It is assumed of functions without a body, and of those that cannot be proved
+  not to. Then the proofs follow no variable that such a result may point into: see [gives_back]. Any choice is sound,
+  because the theorems hold for all signatures. *)
+
+Definition may_echo (sg: fsig) : bool :=
+  match sig_result sg, sig_out sg with RBorrowOf _, None => negb (sig_echo sg) | _, _ => false end.
+
+Definition with_echo (l: list ident) (sp: spec) : spec :=
+  match l with
+  | nil => sp
+  | _ => PTree.map (fun id sg => if listed id l
+                                 then mk_fsig_full (sig_params sg) (sig_result sg) (sig_out sg) true else sg) sp
+  end.
+
+Fixpoint find_echoes (n: nat) (sp cl: spec) (p: program) : spec :=
+  match n with
+  | O => sp
+  | S n =>
+      (* Finding the assumptions takes longer than this. *)
+      if existsb (fun x => may_echo (snd x)) (PTree.elements sp) then
+        match map fst (filter (fun x => may_echo (snd x)) (assumptions sp cl p)) with
+        | nil => sp
+        | l => find_echoes n (with_echo l sp) cl p
+        end
+      else sp
+  end.
+
+Definition echoing (sp cl: spec) (p: program) : spec :=
+  let library := flat_map (fun x => match snd x, sp!(fst x) with
+                                    | Gfun fd, Some sg => if is_library fd && may_echo sg then fst x :: nil else nil
+                                    | _, _ => nil end) (prog_defs p) in
+  find_echoes (S (length (prog_defs p))) (with_echo library sp) cl p.
+
+(** The variables of [f] that are not followed for this reason only. *)
+
+Definition not_followed (sp: spec) (f: function) : list ident :=
+  let strict := PTree.map (fun _ sg => mk_fsig_out (sig_params sg) (sig_result sg) (sig_out sg)) sp in
+  filter (fun id => negb (hidden_of sp f id) && hidden_of strict f id) (map fst (fn_vars f)).
+
 (** Why it is one of them: a statement that fails if this function keeps its signature. *)
 
 Definition explain_overlap (sp cl: spec) (p: program) (id: ident) : option statement :=

@@ -345,7 +345,7 @@ Definition access_ok (M: mode) (c: cls) : bool :=
                      | Whole => usable j | InnerGone => usable j && sole sg j | Gone => false end
   | Inner | Drop | Lent => match M with Whole => true | _ => false end
   | Source => match M with Whole => source_usable | _ => false end
-  | Mixed j => match M with Whole => usable j && source_usable | _ => false end
+  | Echo j | Mixed j => match M with Whole => usable j && source_usable | _ => false end
   | Any | Top => false
   end.
 
@@ -372,7 +372,7 @@ Definition lent_still (K: know) (a: expr) : bool :=
   access_ok Whole (gives a) && firm K &&
   match class sg vars temps false a with
   | At j | Within j => untaken j || is_out sg j
-  | Mixed j => untaken j && alive K false a
+  | Echo j | Mixed j => untaken j && alive K false a
   | _ => false end.
 
 Definition hands_ok (K: know) (al: list expr) (sg': fsig) : bool :=
@@ -406,7 +406,7 @@ Definition passes_ok (al: list expr) (sg': fsig) : bool :=
   forallb (fun x => match nth_error (sig_params sg') (fst x) with
                     | Some PIgnore => true
                     | _ => match class sg vars temps false (snd x) with
-                           | At k | Within k | Mixed k => usable k || is_out sg k
+                           | At k | Within k | Echo k | Mixed k => usable k || is_out sg k
                            | Top => false
                            | _ => true end end) (combine (seq 0 (length al)) al).
 
@@ -428,7 +428,7 @@ Definition calm (al: list expr) (sg': fsig) : bool :=
                         | Some PIgnore, Some n => negb (Nat.eqb n (fst x))
                         | Some PIgnore, None => true
                         | _, _ => false end
-                    | Mixed _ | Top => false
+                    | Echo _ | Mixed _ | Top => false
                     | _ => true end) (combine (seq 0 (length al)) al).
 
 (** It releases nothing, or only what is not tracked, such as memory that this function allocated. *)
@@ -564,14 +564,14 @@ Definition notes_assign (a1 a2: expr) (K: know) : list fact :=
     ++ match a1 with Evar x _ => match vars x with Some _ => Split x :: nil | None => nil end | _ => nil end
     ++ notes K
   else filter (fun c => match class sg vars temps true a1 with
-                        | At _ | Within _ | Mixed _ | Top => match c with Lasts _ => true | _ => false end
+                        | At _ | Within _ | Echo _ | Mixed _ | Top => match c with Lasts _ => true | _ => false end
                         | Local y => match c with Split x => negb (Pos.eqb x y) | _ => true end
                         | _ => true end) (notes K).
 
 Definition after_assign (a1 a2: expr) (K: know) : know :=
   noted (notes_assign a1 a2 K)
   match class sg vars temps true a1 with
-  | At _ | Within _ | Mixed _ | Top =>
+  | At _ | Within _ | Echo _ | Mixed _ | Top =>
       let good := negb (copied (typeof a1)) && alive K false a2 in
       let bytes := match field sg parms vars temps ce a1 with
                    | Some (i, _) => if good then i :: sound K else filter (disjoint i) (sound K)

@@ -4763,6 +4763,8 @@ ok        ok_date (entry point)
 Trusted signatures: __errno_location, clock_gettime, free, localtime_r, malloc, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: __errno_location, clock_gettime, localtime_r, nanosleep, puts, strdup, strftime, strtod, strtol, strtoll, strtoull, time.
+The proofs do not follow what these variables hold, because a trusted function may return a pointer into them: `parts` in ok_date.
+          That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free.
 Not examined: 12 functions without a signature: bad_end_after_free, bad_free_end, bad_global_end, bad_leak, bad_time_after_free, count, main, ok_end, ok_loop, ok_no_end, ok_not_tracked, ok_time.
 Accepted: the program respects ownership, if the trusted signatures are right.
@@ -5160,6 +5162,267 @@ Proved to release, return or store the resource as their signatures say: free, t
 Not examined: 9 functions without a signature: bad_after, bad_apart, bad_formatted, bad_released, main, ok_formatted, ok_itself, ok_other, unproved_late.
 Rejected.
 exit 1
+
+$ verown --entry ok_elements tests/cli/inside.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inside.sig
+ok        ok_elements (entry point)
+
+Trusted signatures: free, malloc, memcpy, printf, puts, slots_at, small_data, small_free, small_init, small_last, small_push, strchr.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, slots_at, small_data, small_free, small_init, small_last, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_push, because of: t'3 = small_data(s);
+Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.
+Assumed to leave new memory only where their signatures say: memcpy.
+The proofs do not follow what these variables hold, because a trusted function may return a pointer into them: `s` in ok_elements.
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 10 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_elements returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --entry ok_again tests/cli/inside.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inside.sig
+ok        ok_again (entry point)
+
+Trusted signatures: free, malloc, memcpy, printf, puts, slots_at, small_data, small_free, small_init, small_last, small_push, strchr.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, slots_at, small_data, small_free, small_init, small_last, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_push, because of: t'3 = small_data(s);
+Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.
+Assumed to leave new memory only where their signatures say: memcpy.
+The proofs do not follow what these variables hold, because a trusted function may return a pointer into them: `s` in ok_again.
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 10 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_again returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --entry ok_handed_on tests/cli/inside.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inside.sig
+ok        ok_handed_on (entry point)
+
+Trusted signatures: free, malloc, memcpy, printf, puts, slots_at, small_data, small_free, small_init, small_last, small_push, strchr.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, slots_at, small_data, small_free, small_init, small_last, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_push, because of: t'3 = small_data(s);
+Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.
+Assumed to leave new memory only where their signatures say: memcpy.
+The proofs do not follow what these variables hold, because a trusted function may return a pointer into them: `s` in ok_handed_on, `t` in ok_handed_on.
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 10 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_handed_on returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --entry ok_texts tests/cli/inside.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inside.sig
+ok        ok_texts (entry point)
+
+Trusted signatures: free, malloc, memcpy, printf, puts, slots_at, small_data, small_free, small_init, small_last, small_push, strchr.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, slots_at, small_data, small_free, small_init, small_last, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_push, because of: t'3 = small_data(s);
+Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.
+Assumed to leave new memory only where their signatures say: memcpy.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 10 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_texts returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_texts returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --entry bad_after_push tests/cli/inside.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inside.sig
+rejected  bad_after_push (entry point)
+          `p` is used, but what it was borrowed from has been released or given away
+          at: *p = 3;
+
+Trusted signatures: free, malloc, memcpy, printf, puts, slots_at, small_data, small_free, small_init, small_last, small_push, strchr.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, slots_at, small_data, small_free, small_init, small_last, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_push, because of: t'3 = small_data(s);
+Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.
+Assumed to leave new memory only where their signatures say: memcpy.
+The proofs do not follow what these variables hold, because a trusted function may return a pointer into them: `s` in bad_after_push.
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 10 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_after_free tests/cli/inside.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inside.sig
+rejected  bad_after_free (entry point)
+          `p` is used, but what it was borrowed from has been released or given away
+          at: if (p) ...
+
+Trusted signatures: free, malloc, memcpy, printf, puts, slots_at, small_data, small_free, small_init, small_last, small_push, strchr.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, slots_at, small_data, small_free, small_init, small_last, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_push, because of: t'3 = small_data(s);
+Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.
+Assumed to leave new memory only where their signatures say: memcpy.
+The proofs do not follow what these variables hold, because a trusted function may return a pointer into them: `s` in bad_after_free.
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 10 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_free_elements tests/cli/inside.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inside.sig
+rejected  bad_free_elements (entry point)
+          `t'1` is only borrowed, and cannot be released or given away
+          at: free(t'1);
+
+Trusted signatures: free, malloc, memcpy, printf, puts, slots_at, small_data, small_free, small_init, small_last, small_push, strchr.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, slots_at, small_data, small_free, small_init, small_last, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_push, because of: t'3 = small_data(s);
+Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.
+Assumed to leave new memory only where their signatures say: memcpy.
+The proofs do not follow what these variables hold, because a trusted function may return a pointer into them: `s` in bad_free_elements.
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 10 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_two_copies tests/cli/inside.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inside.sig
+rejected  bad_two_copies (entry point)
+          `s` is used after it was released or given away
+          at: t'1 = small_data(&s);
+
+Trusted signatures: free, malloc, memcpy, printf, puts, slots_at, small_data, small_free, small_init, small_last, small_push, strchr.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, slots_at, small_data, small_free, small_init, small_last, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_push, because of: t'3 = small_data(s);
+Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.
+Assumed to leave new memory only where their signatures say: memcpy.
+The proofs do not follow what these variables hold, because a trusted function may return a pointer into them: `s` in bad_two_copies.
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 10 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_stored tests/cli/inside.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inside.sig
+rejected  bad_stored (entry point)
+          a tracked pointer is stored outside a local variable
+          at: *p = t'2;
+
+Trusted signatures: free, malloc, memcpy, printf, puts, slots_at, small_data, small_free, small_init, small_last, small_push, strchr.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, slots_at, small_data, small_free, small_init, small_last, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_push, because of: t'3 = small_data(s);
+Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.
+Assumed to leave new memory only where their signatures say: memcpy.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 10 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_copied tests/cli/inside.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inside.sig
+rejected  bad_copied (entry point)
+          a tracked pointer could be reached without being seen, for example because the address of its variable leaks
+          at: t'2 = memcpy(&b, &a, sizeof(...));
+
+Trusted signatures: free, malloc, memcpy, printf, puts, slots_at, small_data, small_free, small_init, small_last, small_push, strchr.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, slots_at, small_data, small_free, small_init, small_last, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_push, because of: t'3 = small_data(s);
+Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.
+Assumed to leave new memory only where their signatures say: memcpy.
+The proofs do not follow what these variables hold, because a trusted function may return a pointer into them: `b` in bad_copied.
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 10 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess tests/cli/inside.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inside.sig
+guessed   4 claims (--verbose lists them)
+ok        main (entry point)
+
+Trusted signatures: free, malloc, memcpy, printf, puts, slots_at, small_data, small_free, small_init, small_last, small_push, strchr.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, slots_at, small_data, small_free, small_init, small_last, small_push.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_push, because of: t'3 = small_data(s);
+Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
+Assumed to release what they replace in the variable that they update: small_push.
+Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.
+Assumed to leave new memory only where their signatures say: memcpy.
+The proofs do not follow what these variables hold, because a trusted function may return a pointer into them: `s` in ok_again, `s` in ok_elements, `s` in ok_handed_on, `t` in ok_handed_on.
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 6 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when main returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
 
 $ verown --guess --verbose tests/cli/named.v signatures/libc.sig
 guessed   4 claims

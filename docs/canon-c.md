@@ -13,8 +13,8 @@ compilation and the ports to other systems were left out.
 | | |
 |---|---|
 | Programs accepted | 55 of 58 |
-| Functions for which a claim was found and checked | 3176 |
-| Functions for which none was found | 36, most of them because they call another one |
+| Functions for which a claim was found and checked | 3156 |
+| Functions for which none was found | 14, most of them because they call another one |
 
 **Accepted:** `any_all`, `arena`, `array`, `bits`, `borrow`, `checked`, `compare`, `const_correctness`, `crc`, `deque`, `diag`, `dynstring`, `dynvec`,
 `error`, `file`, `filter`, `find`, `fold`, `hashmap`, `hashmap_multi`, `header_combination`, `impl_defined`, `intern`, `lifetime`, `log`, `map`, `memory`, `option`, `ownership`, `pool`,
@@ -29,7 +29,7 @@ functions like `free` [only count as targets](command-line.md#function-pointers)
 [`goto`](milestone-1.md#goto) it was 46. With functions that have
 [variable arguments](milestone-1.md#variable-arguments) it was 50, and with
 signatures for `strtoll` and the functions of `<time.h>` it was 52. Since `printf` and its relatives
-can get tracked pointers, it was 53, and since [a container can be appended to itself](command-line.md#appending-a-container-to-itself), it is 55. The number of functions is smaller than in the first run, because those of three containers are now trusted, not checked.
+can get tracked pointers, it was 53, and since [a container can be appended to itself](command-line.md#appending-a-container-to-itself), it is 55. The number of functions is smaller than in the first run, because those of four containers are now trusted, not checked.
 
 All 58 programs call functions like `printf` with more arguments than the type of the function lists. At first, the theorems covered a run only up to
 [the first such call](milestone-1.md#variable-arguments). Now they cover what comes after it, too.
@@ -106,6 +106,21 @@ tool reports it. It also reports the leak when `fclose` is removed.
 - It reports leaks in 12 more test functions. Some never free a container because they know that it is empty. Others
   return early, without freeing it, when a check of the test fails.
 
+**`smallvec`** keeps its first elements in the structure itself, and moves them to the heap or to an arena when there are more. So
+`smallvec_int_data(&v)` may return a pointer into `v`. [How that works](command-line.md#elements-inside-the-structure).
+
+- Its 21 functions are trusted, for each of two element types, with the signatures in [`smallvec.sig`](../tests/canon-c/smallvec.sig).
+- 16 of the 17 functions of its test are accepted. The other one, `test_by_value_and_copy`, copies a vector, adds to the copy and then uses the
+  original. That works as long as the elements are in the structure. If they were on the heap, both copies would own the same memory. The tool does not know
+  which it is, and rejects the function, so also the program. Without this function, the program is accepted.
+- When a pointer to the elements is used after a `push` or a `free`, a copy is freed as well, or the elements are given to `free`, the tool reports it.
+- It reports leaks in 10 of the functions, where the vector is not freed at the end. No memory is lost there, because the elements are still in
+  the structure.
+- To keep no copies of pointers and release only what their signatures say is proved for 19 of the 21 functions for `int`, and 15 for the other type. Among the
+  others is `smallvec_int_spill`, which moves the elements, so it is assumed for that one. `push`, `insert` and `extend` call it. That these
+  three only use live memory and release what they replace, and that `free` releases the memory, is assumed as well. The tool lists all of this.
+- That an arena is not released before the vectors that use it is not checked.
+
 No mistake was found in Canon-C.
 
 ## What stops it
@@ -118,10 +133,9 @@ The reasons for the functions that fail by themselves, not because of a function
 | 2 | Releasing a pointer that was read from memory, such as `free(v->items)` |
 | 2 | Storing a tracked pointer on the heap or in a structure of the caller |
 
-The rows about memory look small, but only because `vec`, `dynvec` and `dynstring` are trusted here. Without their
+The rows about memory look small, but only because `vec`, `dynvec`, `dynstring` and `smallvec` are trusted here. Without their
 signatures, these reasons are the ones that stop them. That is the first checker, which programs go through. The code of the
-containers goes through the one for trusted functions, with the results above. `smallvec` has no signatures: it can keep its elements in the structure itself, and its test
-does more with it than the signatures can express.
+containers goes through the one for trusted functions, with the results above.
 
 ## Try it
 

@@ -288,20 +288,25 @@ Definition exprs_of (s: statement) : list expr :=
 Definition source (r: rmode) : option nat :=
   match r with RMoveOf n | RBorrowOf n => Some n | _ => None end.
 
+(** The result of the call may point into the argument that it comes from. *)
+
+Definition gives_back (sg: fsig) (optid: option ident) : bool :=
+  match sig_out sg, optid with Some _, _ => true | None, Some _ => sig_echo sg | None, None => false end.
+
 (** The variables whose address [s] may leak. Passing it to a primitive is no leak,
-  unless the primitive stores that argument in the structure it returns. *)
+  unless the primitive stores that argument in the structure it returns, or returns it. *)
 
 Definition shown (sp: spec) (e: env) (s: statement) : list ident :=
   match s with
   | Sset _ a | Sreturn (Some a) => derefs a ++ addrs false a
   | Sassign a1 a2 =>
       derefs a1 ++ derefs a2 ++ (if copied (typeof a1) then nil else addrs false a2)
-  | Scall _ a al =>
+  | Scall optid a al =>
       derefs a ++ flat_map derefs al ++
       match callee sp e a with
       | Some sg =>
-          match sig_out sg, source (sig_result sg) with
-          | Some _, Some j =>
+          match gives_back sg optid, source (sig_result sg) with
+          | true, Some j =>
               match nth_error al j with Some a => addrs false a | None => nil end
           | _, _ => nil
           end
@@ -323,10 +328,24 @@ with shown_cases (sp: spec) (e: env) (sl: labeled_statements) (t: PTree.t unit) 
   match sl with LSnil => t | LScons _ s sl => shown_in sp e s (shown_cases sp e sl t) end.
 
 (** The variables that may hold tracked pointers. Nothing is proved about this set, as
-  the checker verifies at each statement that it is respected. *)
+  the checker verifies at each statement that it is respected. What is copied into a variable that is
+  shown must come from one that is, too. *)
+
+Fixpoint copied_to_shown (s: statement) (t: PTree.t unit) : PTree.t unit :=
+  match s with
+  | Sassign a1 a2 =>
+      match copied (typeof a1), var_base a1, var_base a2 with
+      | true, Some (PVar x), Some (PVar y) => match t!x with Some _ => PTree.set y tt t | None => t end
+      | _, _, _ => t end
+  | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 => copied_to_shown s1 (copied_to_shown s2 t)
+  | Sswitch _ sl => cases_to_shown sl t
+  | _ => t
+  end
+with cases_to_shown (sl: labeled_statements) (t: PTree.t unit) : PTree.t unit :=
+  match sl with LSnil => t | LScons _ s sl => copied_to_shown s (cases_to_shown sl t) end.
 
 Definition hidden_in (sp: spec) (e: env) (s: statement) : ident -> bool :=
-  let t := shown_in sp e s (PTree.empty _) in
+  let t := Nat.iter 3 (copied_to_shown s) (shown_in sp e s (PTree.empty _)) in
   fun id => match t!id with Some _ => false | None => true end.
 
 (** Two variables with the same abstract handle hold the same resource only if that
@@ -359,6 +378,21 @@ Definition fits_result (sg: fsig) : bool :=
   | RNone => true
   end.
 
+Definition none_hidden (hidden: ident -> bool) (l: list ident) : bool :=
+  forallb (fun id => negb (hidden id)) l.
+
+(** The address of a variable may be shown, for example because pointers into its own array are handed
+  out. Then [Escape] does not follow what it holds: no block that it points to is known to be
+  tracked. The monitor and the checker still treat the variable as the owner of what it holds.
+
+  [a] gives access to pointers from such variables only, or to none with a handle. So it can be stored in
+  such a variable. *)
+
+Definition unfollowed (hidden: ident -> bool) (E: penv) (a: expr) : bool :=
+  none_hidden hidden (addrs false a) &&
+  forallb (fun q => negb (is_tracked E q) || match q with PVar id => negb (hidden id) | PTemp _ => false end)
+          (roots false a).
+
 (** Whether a tracked pointer stored by [a1 = a2] stays in sight. *)
 
 Definition store_hidden (hidden: ident -> bool) (E: penv) (L: ledger) (a1 a2: expr) : bool :=
@@ -367,7 +401,7 @@ Definition store_hidden (hidden: ident -> bool) (E: penv) (L: ledger) (a1 a2: ex
   | Some h =>
       match var_base a1 with
       | Some (PVar id) =>
-          hidden id &&
+          (hidden id || unfollowed hidden E a2) &&
           match a1 with
           | Evar _ _ => true
           | _ => negb (is_tracked E (PVar id)) || usableb L h
@@ -446,9 +480,6 @@ Fixpoint constant (a: expr) : bool :=
 Definition no_variable (al: list expr) (n: nat) : bool :=
   match nth_error al n with Some a => constant a | None => false end.
 
-Definition none_hidden (hidden: ident -> bool) (l: list ident) : bool :=
-  forallb (fun id => negb (hidden id)) l.
-
 (** A structure is copied from a variable, or from an address that is not the one of a hidden
   variable. If the address belongs to a tracked resource, the structure must have no pointers in it, as
   they may not outlive the resource. The proofs do not need that. *)
@@ -514,6 +545,47 @@ Definition number_args (ce: composite_env) (hidden: ident -> bool) (E: penv) (a:
   | _ => true
   end.
 
+(** Argument [j] is a variable that the function updates: it takes what the variable owns, and
+  gives it something new to own. *)
+
+Definition updates (sg: fsig) (j: nat) : bool :=
+  match sig_out sg, sig_result sg, nth_error (sig_params sg) j with
+  | Some n, ROwned, Some PDrop => Nat.eqb n j
+  | _, _, _ => false
+  end.
+
+Definition renews (sg: fsig) : bool :=
+  match sig_out sg with Some n => updates sg n | None => false end.
+
+(** The function moves pointers between variables that its arguments point to, and one of them is the
+  variable for the result. It releases none of them. This is only used for helpers: a function that
+  a program calls cannot have such a signature. *)
+
+Definition moving (sg: fsig) : bool :=
+  match sig_out sg, sig_result sg with
+  | Some n, ROwned => match nth_error (sig_params sg) n with Some PMove => true | _ => false end
+  | _, _ => false
+  end.
+
+(** The arguments that the result may come from. What an updated variable owns afterwards may be the
+  same memory as before, or that of another argument that is dropped, or moved. *)
+
+Definition hands_over (sg: fsig) (m: pmode) : bool :=
+  match m with PDrop => renews sg | PMove => moving sg | _ => false end.
+
+Definition comes_from (sg: fsig) (j: nat) : bool :=
+  match source (sig_result sg) with
+  | Some n => Nat.eqb n j
+  | None => match nth_error (sig_params sg) j with Some m => hands_over sg m | None => false end
+  end.
+
+(** The same for all that a call may store in the variable for its result. *)
+
+Definition sources_unfollowed (hidden: ident -> bool) (E: penv) (sg: fsig) (al: list expr) : bool :=
+  forallb (fun j => negb (comes_from sg j) ||
+                    match nth_error al j with Some a => unfollowed hidden E a | None => true end)
+          (seq O (length al)).
+
 (** What [exec] requires of every statement so that no tracked pointer escapes. *)
 
 Definition contained (ce: composite_env) (sp: spec) (e: env) (hidden: ident -> bool) (E: penv) (L: ledger)
@@ -525,7 +597,8 @@ Definition contained (ce: composite_env) (sp: spec) (e: env) (hidden: ident -> b
       sure E L a2 && store_hidden hidden E L a1 a2 &&
       (negb (copied (typeof a1)) || copy_ok ce hidden E a2) &&
       match stored_handle E a1 a2 with None => true
-      | Some _ => spares_numbers ce a1 a2 || negb (copied (typeof a1)) && number_value ce hidden E a2 end
+      | Some _ => spares_numbers ce a1 a2 || negb (copied (typeof a1)) && number_value ce hidden E a2
+                  || unfollowed hidden E a2 end
   | Scall _ a al =>
       forallb (sure E L) al &&
       match callee sp e a with
@@ -535,7 +608,8 @@ Definition contained (ce: composite_env) (sp: spec) (e: env) (hidden: ident -> b
           | None => true
           | Some n =>
               no_variable al n
-              || match out_var e al n with Some id => hidden id | None => false end
+              || match out_var e al n with
+                 | Some id => hidden id || sources_unfollowed hidden E sg al | None => false end
                  && out_fits a al n
           end
       | None => true
