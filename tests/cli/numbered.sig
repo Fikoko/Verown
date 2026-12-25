@@ -7,3 +7,4 @@ trust small_free(clear v)
 trust realloc_push(update v, untracked)
 trust pool_push(update v, untracked)
 trust store_push(update v, untracked, untracked)
+trust from_pool(untracked) -> owned

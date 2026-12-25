@@ -23,7 +23,9 @@ Definition known (o: option val) : val := match o with Some v => v | None => Vun
 
 Section RUN.
 
-Variable p: program.
+(** [texts] says where the string literals are, if they are known: see [add_text]. *)
+
+Variables (p: program) (texts: PTree.t block).
 Let ce := prog_comp_env p.
 
 Definition place : Type := (block * ptrofs * bitfield)%type.
@@ -58,7 +60,9 @@ Fixpoint both (e: env) (le: temp_env) (m: mem) (a: expr) : option place * val :=
   | Ecast a ty => (None, known (sem_cast (value a) (typeof a) ty m))
   | Esizeof ty _ => (None, Vptrofs (Ptrofs.repr (sizeof ce ty)))
   | Ealignof ty _ => (None, Vptrofs (Ptrofs.repr (alignof ce ty)))
-  | Evar x ty => loaded (match e!x with Some (b, _) => Some (b, Ptrofs.zero, Full) | None => None end) ty
+  | Evar x ty => loaded (match e!x, texts!x with
+                          | Some (b, _), _ | None, Some b => Some (b, Ptrofs.zero, Full)
+                          | None, None => None end) ty
   | Ederef a ty => loaded (at_pointer (value a)) ty
   | Efield a i ty =>
       loaded (match value a, typeof a with
@@ -112,6 +116,11 @@ Definition blocks (e: env) : list (block * Z * Z) :=
 Definition return_ (v: val) (k: cont) (e: env) (m: mem) : option state :=
   option_map (Returnstate v (call_cont k)) (Mem.free_list m (blocks e)).
 
+(** A global variable that is not in the memory here. What is assigned to it is lost: its value is never known. *)
+
+Definition elsewhere (e: env) (a: expr) : bool :=
+  match a with Evar x _ => match e!x, texts!x with None, None => true | _, _ => false end | _ => false end.
+
 (** One step, or nothing if it is not known what happens. *)
 
 Definition next (s: state) : option state :=
@@ -130,7 +139,7 @@ Definition next (s: state) : option state :=
           match fst (both e le m a1) with
           | Some (b, ofs, Full) =>
               option_map (State f Sskip k e le) (assign (typeof a1) m b ofs (converted e le m a2 (typeof a1)))
-          | _ => None end
+          | _ => if elsewhere e a1 then Some (State f Sskip k e le m) else None end
       | Sset x a => Some (State f Sskip k e (PTree.set x (value e le m a) le) m)
       | Scall optid (Evar g (Tfunction tys _ _)) al =>
           match e!g, (prog_defmap p)!g with
@@ -234,10 +243,10 @@ Fixpoint follow_up (n: nat) (s: state) : bool :=
   | Some s1 => match n with O => false | S n => follow_up n s1 end
   end.
 
-Definition start (fd: fundef) : state :=
-  Callstate fd (match fd with Internal f => map (fun _ => Vundef) (fn_params f) | _ => nil end) Kstop Mem.empty.
+Definition start (m: mem) (fd: fundef) : state :=
+  Callstate fd (match fd with Internal f => map (fun _ => Vundef) (fn_params f) | _ => nil end) Kstop m.
 
-Definition exact (n: nat) (fd: fundef) : bool := follow_up n (start fd).
+Definition exact (m: mem) (n: nat) (fd: fundef) : bool := follow_up n (start m fd).
 
 End RUN.
 
@@ -270,7 +279,7 @@ Qed.
 
 Section PROOF.
 
-Variables (p: program) (idle: ident -> bool).
+Variables (p: program) (texts: PTree.t block) (idle: ident -> bool).
 Hypothesis IDLE: idle_ok p idle = true.
 Let ge := globalenv p.
 Variable K: cont.
@@ -304,6 +313,21 @@ Inductive same (j: meminj) : state -> state -> Prop :=
   | same_return: forall v v' k k' m m', same_cont j k k' -> Val.inject j v v' -> Mem.inject j m m' ->
       same j (Returnstate v k m) (Returnstate v' k' m').
 
+(** The string literals are where the program has them. *)
+
+Definition seen (j: meminj) : Prop :=
+  forall x b, texts!x = Some b -> exists b', Genv.find_symbol ge x = Some b' /\ j b = Some (b', 0).
+
+(** Nothing else that the program has a name for is in the memory here. *)
+
+Definition clear (j: meminj) : Prop :=
+  forall b b' d x, j b = Some (b', d) -> Genv.find_symbol ge x = Some b' -> texts!x = Some b.
+
+Definition symbols_valid (m: mem) : Prop := forall x b, Genv.find_symbol ge x = Some b -> Mem.valid_block m b.
+
+Lemma seen_more: forall j j', inject_incr j j' -> seen j -> seen j'.
+Proof. intros * I H x b T. destruct (H x b T) as (b' & F & J). eauto. Qed.
+
 Lemma same_env_more: forall j j' e e', inject_incr j j' -> same_env j e e' -> same_env j' e e'.
 Proof.
   intros * I H x. specialize (H x). destruct e!x as [[b ty] | ], e'!x as [[b' ty'] | ]; auto. destruct H; auto.
@@ -332,6 +356,7 @@ Variables (j: meminj) (e e': env) (le le': temp_env) (m m': mem).
 Hypothesis SE: same_env j e e'.
 Hypothesis ST: same_temps j le le'.
 Hypothesis SM: Mem.inject j m m'.
+Hypothesis TX: seen j.
 
 Lemma deref_same: forall ty b ofs b' ofs' v, Val.inject j (Vptr b ofs) (Vptr b' ofs') ->
   deref_loc ty m' b' ofs' Full v -> Val.inject j (load ty m (Some (b, ofs, Full))) v.
@@ -341,14 +366,14 @@ Proof.
 Qed.
 
 Lemma both_ok:
-  (forall a v, eval_expr ge e' le' m' a v -> Val.inject j (value p e le m a) v)
+  (forall a v, eval_expr ge e' le' m' a v -> Val.inject j (value p texts e le m a) v)
   /\ (forall a b' ofs' bf', eval_lvalue ge e' le' m' a b' ofs' bf' ->
-       match fst (both p e le m a) with
+       match fst (both p texts e le m a) with
        | Some (b, ofs, bf) => Val.inject j (Vptr b ofs) (Vptr b' ofs') /\ bf = bf'
        | None => True end).
 Proof.
   apply eval_expr_lvalue_ind; intros; unfold value in *; simpl in *; auto.
-- (* address *) destruct (fst (both p e le m a)) as [[[b1 o1] bf1] | ]; auto. destruct H0 as [I ->]. auto.
+- (* address *) destruct (fst (both p texts e le m a)) as [[[b1 o1] bf1] | ]; auto. destruct H0 as [I ->]. auto.
 - (* unary *) apply known_inject. intros w E.
   destruct (sem_unary_operation_inject _ _ _ _ _ _ _ _ E H0 SM) as (v2 & E2 & I2). congruence.
 - (* binary *) apply known_inject. intros w E.
@@ -365,26 +390,28 @@ Proof.
   change (genv_cenv ge) with (prog_comp_env p) in H3. congruence.
 - (* local *) specialize (SE id). rewrite H in SE. destruct (e!id) as [[b1 ty1] | ]; [ | contradiction]. destruct SE as [_ J].
   split; [ | reflexivity]. econstructor; eauto.
-- (* global *) specialize (SE id). rewrite H in SE. destruct (e!id) as [[b1 ty1] | ]; [contradiction | exact I].
-- (* pointer *) destruct (snd (both p e le m a)); simpl; auto.
-- (* field *) destruct (snd (both p e le m a)) as [ | | | | | b1 o1]; auto. rewrite H1.
+- (* global *) specialize (SE id). rewrite H in SE. destruct (e!id) as [[b1 ty1] | ]; [contradiction | ].
+  destruct (texts!id) as [b1 | ] eqn:TI; [ | exact I]. destruct (TX _ _ TI) as (b2 & F & J). assert (Y: Some l = Some b2) by (rewrite <- H0; exact F). inv Y.
+  split; [ | reflexivity]. econstructor; eauto.
+- (* pointer *) destruct (snd (both p texts e le m a)); simpl; auto.
+- (* field *) destruct (snd (both p texts e le m a)) as [ | | | | | b1 o1]; auto. rewrite H1.
   change (genv_cenv ge) with (prog_comp_env p) in *. rewrite H2, H3. split; auto.
   inv H0. econstructor; eauto. rewrite !Ptrofs.add_assoc. f_equal. apply Ptrofs.add_commut.
-- (* union *) destruct (snd (both p e le m a)) as [ | | | | | b1 o1]; auto. rewrite H1. exact I.
+- (* union *) destruct (snd (both p texts e le m a)) as [ | | | | | b1 o1]; auto. rewrite H1. exact I.
 Qed.
 
-Lemma value_same: forall a v, eval_expr ge e' le' m' a v -> Val.inject j (value p e le m a) v.
+Lemma value_same: forall a v, eval_expr ge e' le' m' a v -> Val.inject j (value p texts e le m a) v.
 Proof. exact (proj1 both_ok). Qed.
 
 Lemma converted_same: forall a v ty w, eval_expr ge e' le' m' a v -> sem_cast v (typeof a) ty m' = Some w ->
-  Val.inject j (converted p e le m a ty) w.
+  Val.inject j (converted p texts e le m a ty) w.
 Proof.
   intros * E C. apply known_inject. intros w1 C1.
   destruct (sem_cast_inject _ _ _ _ _ _ _ _ C1 (value_same _ _ E) SM) as (v2 & E2 & I2). congruence.
 Qed.
 
 Lemma arguments_same: forall al tys vl, eval_exprlist ge e' le' m' al tys vl ->
-  list_forall2 (Val.inject j) (arguments p e le m al tys) vl.
+  list_forall2 (Val.inject j) (arguments p texts e le m al tys) vl.
 Proof.
   induction 1; simpl. destruct al; constructor. constructor; auto. eapply converted_same; eauto.
 Qed.
@@ -428,18 +455,23 @@ End EVAL.
 
 Lemma variables_same: forall vars e e' m m' e1 m1 e1' m1' j, same_env j e e' -> Mem.inject j m m' ->
   variables p vars e m = Some (e1, m1) -> alloc_variables ge e' m' vars e1' m1' ->
-  exists j1, inject_incr j j1 /\ same_env j1 e1 e1' /\ Mem.inject j1 m1 m1'.
+  exists j1, inject_incr j j1 /\ (forall b b1 d, j1 b = Some (b1, d) -> j b = Some (b1, d) \/ ~ Mem.valid_block m' b1)
+    /\ same_env j1 e1 e1' /\ Mem.inject j1 m1 m1'.
 Proof.
   induction vars as [ | [x ty] vars]; simpl; intros * E M V A; inv A.
-- inv V. exists j. auto.
+- inv V. exists j. auto 6.
 - destruct (zle _ _); [ | discriminate]. destruct (Mem.alloc m 0 _) as [ma ba] eqn:AL.
   match goal with X: Mem.alloc m' _ _ = _ |- _ => rename X into AL' end.
   change (genv_cenv ge) with (prog_comp_env p) in AL'.
-  destruct (Mem.alloc_parallel_inject _ _ _ _ _ _ _ _ _ M AL (Z.le_refl _) (Z.le_refl _)) as (j2 & mb & bb & A2 & M2 & IN & J & _).
+  destruct (Mem.alloc_parallel_inject _ _ _ _ _ _ _ _ _ M AL (Z.le_refl _) (Z.le_refl _)) as (j2 & mb & bb & A2 & M2 & IN & J & OT).
   rewrite AL' in A2. inv A2.
-  edestruct IHvars as (j1 & I1 & E1 & M1); [ | exact M2 | exact V | eassumption | ].
+  edestruct IHvars as (j1 & I1 & NW & E1 & M1); [ | exact M2 | exact V | eassumption | ].
   + intros y. rewrite !PTree.gsspec. destruct (peq y x); [auto | ]. exact (same_env_more _ _ _ _ IN E y).
-  + exists j1. split; auto. eapply inject_incr_trans; eauto.
+  + exists j1. split; [eapply inject_incr_trans; eauto | ]. split; auto. intros b b1 d J1.
+    destruct (NW _ _ _ J1) as [J2 | N].
+    * destruct (eq_block b ba) as [-> | NE]; [ | left; rewrite <- (OT _ NE); exact J2].
+      right. rewrite J in J2. inv J2. eapply Mem.fresh_block_alloc; eauto.
+    * right. intros V1. apply N. eapply Mem.valid_block_alloc; eauto.
 Qed.
 
 Lemma bind_same: forall j params args args' le le' le1 le1', list_forall2 (Val.inject j) args args' -> same_temps j le le' ->
@@ -498,6 +530,9 @@ Qed.
 
 (** [K] is the end of a call. *)
 
+Definition memory (s: state) : mem :=
+  match s with State _ _ _ _ _ m | Callstate _ _ _ m | Returnstate _ _ m => m end.
+
 Ltac not_K :=
   try (exfalso; match goal with X: _ = K |- _ => generalize KK; rewrite <- X; simpl; tauto
                               | X: K = _ |- _ => generalize KK; rewrite X; simpl; tauto end);
@@ -506,10 +541,10 @@ Ltac not_K :=
 Ltac step_of ST :=
   inv_loose ST; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end).
 
-Lemma next_same: forall j s s1 r r1 t, same j s r -> next p s = Some s1 -> ~ returned K r -> loose_step ge r t r1 ->
-  exists j1, same j1 s1 r1.
+Lemma next_same: forall j s s1 r r1 t, seen j -> clear j -> symbols_valid (memory r) -> same j s r -> next p texts s = Some s1 -> ~ returned K r -> loose_step ge r t r1 ->
+  exists j1, inject_incr j j1 /\ clear j1 /\ same j1 s1 r1.
 Proof.
-  intros * SA NX NR ST. inv SA.
+  intros * TX CL UP SA NX NR ST. inv SA.
 - (* a statement *)
   rename H into C, H0 into E, H1 into T, H2 into M. destruct s0; simpl in NX; try discriminate.
   + (* skip *)
@@ -517,21 +552,35 @@ Proof.
       Mem.free_list m' (blocks_of_env ge e') = Some m1' -> same j s1 (Returnstate Vundef k' m1')).
     { intros * R CC F. rewrite <- (call_cont_id k' CC). eapply return_same; [exact C | exact E | exact M | | exact R | exact F]. auto. }
     inv C.
-    * step_of ST; not_K; exists j; eapply LEAVE; eauto.
-    * inv NX. step_of ST; not_K. exists j. constructor; auto.
-    * inv NX. step_of ST; not_K. exists j. constructor; auto. constructor; auto.
-    * inv NX. step_of ST; not_K. exists j. constructor; auto.
-    * inv NX. step_of ST; not_K. exists j. constructor; auto.
-    * step_of ST; not_K; exists j; eapply LEAVE; eauto.
+    * step_of ST; not_K; exists j; split; [apply inject_incr_refl | split; [exact CL | ]]; eapply LEAVE; eauto.
+    * inv NX. step_of ST; not_K. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto.
+    * inv NX. step_of ST; not_K. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto. constructor; auto.
+    * inv NX. step_of ST; not_K. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto.
+    * inv NX. step_of ST; not_K. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto.
+    * step_of ST; not_K; exists j; split; [apply inject_incr_refl | split; [exact CL | ]]; eapply LEAVE; eauto.
   + (* assignment *)
-    destruct (fst (both p e le m e0)) as [[[b ofs] bf] | ] eqn:PL; [ | discriminate]. destruct bf; [ | discriminate].
+    assert (OTHER: elsewhere texts e e0 = true -> Some (State f Sskip k e le m) = Some s1 ->
+      exists j1, inject_incr j j1 /\ clear j1 /\ same j1 s1 r1).
+    { intros EW N. inv N. destruct e0; try discriminate. simpl in EW. destruct (e!i) eqn:EI; [discriminate | ].
+      destruct (texts!i) eqn:TI; [discriminate | ]. step_of ST. exists j. split; [apply inject_incr_refl | ]. split; [exact CL | ].
+      constructor; auto. match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end.
+      { specialize (E i). rewrite EI in E. match goal with X: e'!i = Some _ |- _ => rewrite X in E end. contradiction. }
+      match goal with X: Genv.find_symbol _ i = Some ?l |- _ => assert (OUT: forall b d, j b <> Some (l, d)) end.
+      { intros b d J. match goal with X: Genv.find_symbol _ i = Some _ |- _ => pose proof (CL _ _ _ _ J X) end. congruence. }
+      match goal with X: assign_loc _ _ _ _ _ _ _ _ |- _ => inv X end.
+      - match goal with X: Mem.storev _ _ _ _ = Some _ |- _ => simpl in X; destruct (zle _ _); [ | discriminate X] end.
+        eapply Mem.store_outside_inject; eauto. intros * J. exfalso. eapply OUT; eauto.
+      - eapply Mem.storebytes_outside_inject; eauto. intros * J. exfalso. eapply OUT; eauto. }
+    destruct (fst (both p texts e le m e0)) as [[[b ofs] bf] | ] eqn:PL;
+      [ | destruct (elsewhere texts e e0) eqn:EW; [exact (OTHER eq_refl NX) | discriminate]].
+    destruct bf; [ | destruct (elsewhere texts e e0) eqn:EW; [exact (OTHER eq_refl NX) | discriminate]]. clear OTHER.
     step_of ST.
-    match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => pose proof (proj2 (both_ok _ _ _ _ _ _ _ E T M) _ _ _ _ X) as IP end.
+    match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => pose proof (proj2 (both_ok _ _ _ _ _ _ _ E T M TX) _ _ _ _ X) as IP end.
     rewrite PL in IP. destruct IP as [IP <-].
-    destruct (assign _ _ _ _ _ _) as [m1 | ] eqn:AS; inv NX. exists j. constructor; auto.
+    destruct (assign _ _ _ _ _ _) as [m1 | ] eqn:AS; inv NX. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto.
     eapply assign_same; [exact M | exact IP | | exact AS | eassumption]. eapply converted_same; eauto.
   + (* set *)
-    inv NX. step_of ST. exists j. constructor; auto. intros x w. rewrite !PTree.gsspec.
+    inv NX. step_of ST. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto. intros x w. rewrite !PTree.gsspec.
     destruct (peq x i); [ | apply T]. intros X; inv X. eapply value_same; eauto.
   + (* call *)
     destruct e0; try discriminate. destruct t0; try discriminate.
@@ -554,43 +603,45 @@ Proof.
       assert (Z: Genv.find_def (globalenv p) b1 = Some (Gfun (Internal f1))) by exact D2.
       assert (Z1: Genv.find_def (globalenv p) b1 = Some (Gfun fd)) by exact FF. congruence. }
     match goal with X: converted_to (Internal _) _ _ |- _ => apply converted_inside in X; subst end.
-    exists j. constructor; auto. constructor; auto. eapply arguments_same; eauto.
-  + (* sequence *) inv NX. step_of ST. exists j. constructor; auto. constructor; auto.
+    exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto. constructor; auto. eapply arguments_same; eauto.
+  + (* sequence *) inv NX. step_of ST. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto. constructor; auto.
   + (* if *)
     destruct (bool_val _ _ _) as [b | ] eqn:BV; inv NX. step_of ST.
-    match goal with X: eval_expr _ _ _ _ _ _ |- _ => pose proof (value_same _ _ _ _ _ _ _ E T M _ _ X) as V end.
+    match goal with X: eval_expr _ _ _ _ _ _ |- _ => pose proof (value_same _ _ _ _ _ _ _ E T M TX _ _ X) as V end.
     pose proof (bool_val_inject _ _ _ _ _ _ _ BV V M) as BV2.
     match goal with X: bool_val _ _ m' = Some ?b2 |- _ => assert (b2 = b) by congruence; subst b2 end.
-    exists j. constructor; auto.
-  + (* loop *) inv NX. step_of ST. exists j. constructor; auto. constructor; auto.
-  + (* break *) inv C; inv NX; step_of ST; not_K; try (exists j; constructor; auto; fail).
-  + (* continue *) inv C; inv NX; step_of ST; not_K; try (exists j; constructor; auto; fail);
-    exists j; constructor; auto; constructor; auto.
+    exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto.
+  + (* loop *) inv NX. step_of ST. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto. constructor; auto.
+  + (* break *) inv C; inv NX; step_of ST; not_K; try (exists j; split; [apply inject_incr_refl | split; [exact CL | ]]; constructor; auto; fail).
+  + (* continue *) inv C; inv NX; step_of ST; not_K; try (exists j; split; [apply inject_incr_refl | split; [exact CL | ]]; constructor; auto; fail);
+    exists j; split; [apply inject_incr_refl | split; [exact CL | ]]; constructor; auto; constructor; auto.
   + (* return *)
-    destruct o as [a | ]; step_of ST; exists j; (eapply return_same; [exact C | exact E | exact M | | exact NX | eassumption]).
+    destruct o as [a | ]; step_of ST; exists j; (split; [apply inject_incr_refl | split; [exact CL | eapply return_same]]; [exact C | exact E | exact M | | exact NX | eassumption]).
     * eapply converted_same; eauto.
     * auto.
   + (* switch *)
     destruct (sem_switch_arg _ _) as [n | ] eqn:SW; inv NX. step_of ST.
-    match goal with X: eval_expr _ _ _ _ _ _ |- _ => pose proof (value_same _ _ _ _ _ _ _ E T M _ _ X) as V end.
+    match goal with X: eval_expr _ _ _ _ _ _ |- _ => pose proof (value_same _ _ _ _ _ _ _ E T M TX _ _ X) as V end.
     match goal with X: sem_switch_arg ?v _ = Some ?n2 |- _ => assert (n2 = n) end.
     { unfold sem_switch_arg in *. match type of V with Val.inject _ ?w _ => destruct w end;
       destruct (classify_switch _); try discriminate; inv V; congruence. }
-    subst. exists j. constructor; auto. constructor; auto.
-  + (* label *) inv NX. step_of ST. exists j. constructor; auto.
+    subst. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto. constructor; auto.
+  + (* label *) inv NX. step_of ST. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto.
 - (* entering a function *)
   rename H into C, H0 into A, H1 into M. destruct fd as [f | ]; simpl in NX; try discriminate.
   destruct (variables p _ _ _) as [[e m1] | ] eqn:V; [ | discriminate].
   destruct (bind_parameter_temps _ _ _) as [le | ] eqn:B; inv NX. step_of ST.
   match goal with X: function_entry2 _ _ _ _ _ _ _ |- _ => inv X end.
-  edestruct variables_same as (j1 & IN & E1 & M1); [ | exact M | exact V | eassumption | ].
+  edestruct variables_same as (j1 & IN & NW & E1 & M1); [ | exact M | exact V | eassumption | ].
   { intros x. unfold empty_env. rewrite PTree.gempty. exact I. }
-  exists j1. constructor; auto. eapply same_cont_more; eauto.
+  exists j1. split; [exact IN | ]. split.
+  { intros b b1 d x J1 F. destruct (NW _ _ _ J1) as [J | N]; [eapply CL; eauto | ]. exfalso. apply N. eapply UP; eauto. }
+  constructor; auto. eapply same_cont_more; eauto.
   eapply bind_same; [ | | exact B | eassumption]; [ | apply undef_same].
   eapply list_forall2_imply; [exact A | intros; eapply val_inject_incr; eauto].
 - (* returning to a caller *)
   rename H into C, H0 into V, H1 into M. destruct k; simpl in NX; try discriminate. inv NX. inv C.
-  step_of ST. exists j. constructor; auto. destruct o as [x | ]; simpl; auto.
+  step_of ST. exists j; split; [apply inject_incr_refl | split; [exact CL | ]]. constructor; auto. destruct o as [x | ]; simpl; auto.
   intros y w. rewrite !PTree.gsspec. destruct (peq y x); auto. intros X; inv X. exact V.
 Qed.
 
@@ -731,13 +782,13 @@ Qed.
 (** Every state that a run gets to is related to one here, or nothing can call [malloc] any more. *)
 
 Definition fine (r: state) : Prop :=
-  quiet_state r \/ exists n j s, same j s r /\ follow_up p idle n s = true
+  quiet_state r \/ exists n j s, seen j /\ clear j /\ symbols_valid (memory r) /\ same j s r /\ follow_up p texts idle n s = true
     /\ at_end s.
 
 Lemma call_cont_is: forall k, is_call_cont (call_cont k).
 Proof using. induction k; simpl; auto. Qed.
 
-Lemma next_cont: forall s s1, next p s = Some s1 -> at_end s -> at_end s1.
+Lemma next_cont: forall s s1, next p texts s = Some s1 -> at_end s -> at_end s1.
 Proof using.
   assert (RET: forall v k e m s1, return_ p v k e m = Some s1 -> at_end s1).
   { unfold return_; intros * R. destruct (Mem.free_list _ _); inv R. apply call_cont_is. }
@@ -745,7 +796,8 @@ Proof using.
 - destruct s; simpl in N; try discriminate; try (inv N; exact I);
   try (match type of N with match ?x with _ => _ end = _ => destruct x; inv N; exact I end).
   + destruct k; try (inv N; exact I); eapply RET; exact N.
-  + destruct (fst (both p e le m e0)) as [[[b ofs] []] | ]; try discriminate. destruct (assign _ _ _ _ _ _); inv N. exact I.
+  + destruct (fst (both p texts e le m e0)) as [[[b ofs] []] | ];
+      try (destruct (elsewhere _ _ _); inv N; exact I). destruct (assign _ _ _ _ _ _); inv N. exact I.
   + destruct e0; try discriminate. destruct t; try discriminate. destruct (e!i); try discriminate.
     destruct ((prog_defmap p)!i) as [[[ | ] | ] | ]; inv N. exact I.
   + destruct o; eapply RET; exact N.
@@ -755,18 +807,19 @@ Qed.
 
 Lemma fine_step: forall r t r1, fine r -> ~ returned K r -> loose_step ge r t r1 -> fine r1.
 Proof.
-  intros * [Q | (n & j & s & SA & F & CC)] NR ST; [left; eapply quiet_step; eauto | ].
-  destruct (next p s) as [s1 | ] eqn:NX.
-- destruct (next_same _ _ _ _ _ _ SA NX NR ST) as (j1 & SA1).
+  intros * [Q | (n & j & s & TX & CL & UP & SA & F & CC)] NR ST; [left; eapply quiet_step; eauto | ].
+  destruct (next p texts s) as [s1 | ] eqn:NX.
+- destruct (next_same _ _ _ _ _ _ TX CL UP SA NX NR ST) as (j1 & IN & CL1 & SA1).
   destruct n; simpl in F; rewrite NX in F; [discriminate | ].
-  right. exists n, j1, s1. split; auto. split; auto. eapply next_cont; eauto.
+  right. exists n, j1, s1. split; [eapply seen_more; eauto | ]. split; [exact CL1 | ].
+  split; [intros x b FS; exact (proj1 (older_step _ _ _ _ ST) _ (UP _ _ FS)) | ]. split; auto. split; auto. eapply next_cont; eauto.
 - left. eapply quiet_step; [ | exact NR | exact ST]. eapply stopped_quiet; eauto.
   destruct n; simpl in F; rewrite NX in F; exact F.
 Qed.
 
 Lemma fine_no_malloc: forall r, fine r -> ~ calls_malloc r.
 Proof.
-  intros * [Q | (n & j & s & SA & F & CC)]; [apply quiet_no_malloc; auto | ].
+  intros * [Q | (n & j & s & TX & CL & UP & SA & F & CC)]; [apply quiet_no_malloc; auto | ].
   intros M. inv SA; try contradiction. destruct fd as [ | ef targs tres cc]; try contradiction. destruct ef; try contradiction.
   destruct n; discriminate F.
 Qed.
@@ -782,19 +835,20 @@ Proof using.
   induction params as [ | [x ty] params]; destruct args; simpl; intros; try discriminate; auto. f_equal. eauto.
 Qed.
 
-Theorem exact_right: forall n f args m, exact p idle n (Internal f) = true ->
+Theorem exact_right: forall m0 j n f args m, exact p texts idle m0 n (Internal f) = true ->
+  seen j -> clear j -> symbols_valid m -> Mem.inject j m0 m ->
   forall i r, runs ge K i (Callstate (Internal f) args K m) r -> ~ calls_malloc r.
 Proof.
-  intros * E * R.
+  intros * E TX CL UP MI * R.
   assert (LEN: length args = length (fn_params f) \/ r = Callstate (Internal f) args K m).
   { inv R; auto. left. match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end.
     match goal with X: function_entry2 _ _ _ _ _ _ _ |- _ => inv X end. eapply bind_length; eauto. }
   destruct LEN as [LEN | ->]; [ | exact (fun X => X)].
   assert (F: fine (Callstate (Internal f) args K m)).
-  { right. exists n, (fun _ => None), (start (Internal f)). split; [ | split; [exact E | exact I]].
+  { right. exists n, j, (start m0 (Internal f)). split; [exact TX | ]. split; [exact CL | ]. split; [exact UP | ]. split; [ | split; [exact E | exact I]].
     constructor; [constructor | | ].
     - revert LEN. generalize (fn_params f). clear. induction args; destruct l; simpl; intros; try discriminate; constructor; auto.
-    - apply empty_inject. }
+    - exact MI. }
   apply fine_no_malloc. revert F. clear - R IDLE KK. remember (Callstate (Internal f) args K m) as s0. clear Heqs0.
   induction R; auto. intros. apply IHR. eapply fine_step; eauto.
 Qed.
@@ -805,31 +859,43 @@ End PROOF.
 
 Definition never_calls (p: program) (g: ident) : Prop :=
   forall fd, In (g, Gfun fd) (prog_defs p) -> forall K, is_call_cont K ->
-  forall args m i r, runs (globalenv p) K i (Callstate fd args K m) r -> ~ calls_malloc r.
+  forall args m i r, symbols_valid p m -> runs (globalenv p) K i (Callstate fd args K m) r -> ~ calls_malloc r.
 
 (** Among the functions in [l]. The number of steps is limited, so that this always ends soon. *)
 
 Definition most_steps : nat := 4096.
 
-Definition memoryless (p: program) (l: list ident) : PTree.t unit :=
+Definition among (p: program) (tm: PTree.t block * mem) (l: list ident) : PTree.t unit :=
   let idle := idle_in (idlers p) in
   fold_left (fun t g =>
     match (prog_defmap p)!g with
-    | Some (Gfun (Internal f)) => if exact p idle most_steps (Internal f) then PTree.set g tt t else t
+    | Some (Gfun (Internal f)) => if exact p (fst tm) idle (snd tm) most_steps (Internal f) then PTree.set g tt t else t
     | _ => t end) l (PTree.empty _).
+
+Lemma among_right: forall p tm l g, idle_in (among p tm l) g = true -> exists f, (prog_defmap p)!g = Some (Gfun (Internal f)) /\
+  exact p (fst tm) (idle_in (idlers p)) (snd tm) most_steps (Internal f) = true.
+Proof.
+  intros p tm l g. unfold among. set (idle := idle_in (idlers p)).
+  set (good := exists f, (prog_defmap p)!g = Some (Gfun (Internal f)) /\ exact p (fst tm) idle (snd tm) most_steps (Internal f) = true).
+  assert (G: forall l t, (idle_in t g = true -> good) ->
+    idle_in (fold_left (fun t g => match (prog_defmap p)!g with
+      | Some (Gfun (Internal f)) => if exact p (fst tm) idle (snd tm) most_steps (Internal f) then PTree.set g tt t else t
+      | _ => t end) l t) g = true -> good).
+  { induction l0 as [ | g1 l0 IH]; simpl; auto. intros t H. apply IH.
+    destruct ((prog_defmap p)!g1) as [[[f | ] | ] | ] eqn:D; auto. destruct (exact _ _ _ _ _ _) eqn:E; auto.
+    unfold idle_in at 1. rewrite PTree.gsspec. destruct (peq g g1); [ | exact H]. subst g1. intros _. exists f. auto. }
+  apply G. unfold idle_in. rewrite PTree.gempty. discriminate.
+Qed.
+
+Definition memoryless (p: program) (l: list ident) : PTree.t unit := among p (PTree.empty _, Mem.empty) l.
 
 Theorem memoryless_right: forall p l g, list_norepet (map fst (prog_defs p)) -> idle_in (memoryless p l) g = true -> never_calls p g.
 Proof.
-  intros * NR. unfold memoryless. set (idle := idle_in (idlers p)).
-  assert (G: forall l t, (idle_in t g = true -> never_calls p g) ->
-    idle_in (fold_left (fun t g => match (prog_defmap p)!g with
-      | Some (Gfun (Internal f)) => if exact p idle most_steps (Internal f) then PTree.set g tt t else t
-      | _ => t end) l t) g = true -> never_calls p g).
-  { induction l0 as [ | g1 l0 IH]; simpl; auto. intros t H. apply IH.
-    destruct ((prog_defmap p)!g1) as [[[f | ] | ] | ] eqn:D; auto. destruct (exact _ _ _ _) eqn:E; auto.
-    unfold idle_in at 1. rewrite PTree.gsspec. destruct (peq g g1); [ | exact H]. subst g1. intros _.
-    intros fd I K KK args m i r R.
-    assert (D1: (prog_defmap p)!g = Some (Gfun fd)) by (apply prog_defmap_norepet; auto).
-    assert (fd = Internal f) by congruence. subst fd. eapply exact_right; eauto. apply idlers_ok. }
-  apply G. unfold idle_in. rewrite PTree.gempty. discriminate.
+  intros * NR H. apply among_right in H. destruct H as (f & D & E). simpl in E. intros fd I K KK args m i r UP R.
+  assert (D1: (prog_defmap p)!g = Some (Gfun fd)) by (apply prog_defmap_norepet; auto).
+  assert (fd = Internal f) by congruence. subst fd. eapply exact_right; eauto using empty_inject.
+- apply idlers_ok.
+- intros x b T. rewrite PTree.gempty in T. discriminate.
+- intros b b' d x J. discriminate.
 Qed.
+

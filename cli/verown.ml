@@ -203,10 +203,12 @@ let () =
   let found = find_leaks sp cl p in
   (* What follows memory instead of signatures shows that some reports are wrong. *)
   let proof = lazy (from_memory sp cl p) in
-  let leaking = ref 0 and dropped = ref [] in
+  let leaking = ref 0 and dropped = ref [] and by_text = ref [] in
   let print_leak what id v finding = match v, finding with
     | Good, Leaky _ when main <> None && (Lazy.force proof).everything -> dropped := what :: !dropped
-    | Good, Leaky _ when main <> None && List.mem id (Lazy.force proof).cleared -> dropped := what :: !dropped
+    | Good, Leaky _ when main <> None && List.mem id (Lazy.force proof).cleared ->
+        dropped := what :: !dropped;
+        if List.mem id (Lazy.force proof).by_texts then by_text := name id :: !by_text
     | Good, Leaky l ->
         incr leaking;
         Printf.printf "leak      %s\n          %s\n          at: %s\n" what (Show.leak file.names l)
@@ -482,6 +484,9 @@ let () =
     if !dropped <> [] && not freed then
       Printf.printf "Proved without trusting any signature, for each call of these functions: when it returns, free has taken back \
                      everything that malloc returned during the call: %s.\n" (list (List.sort_uniq compare !dropped));
+    if !by_text <> [] then
+      Printf.printf "What is proved for these assumes that functions without a body leave string literals readable: %s.\n"
+        (list (List.sort_uniq compare !by_text));
     if freed then
       Printf.printf "%sProved without trusting any signature: when %s returns, free has taken back \
                      everything that malloc returned.\n"

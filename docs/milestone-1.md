@@ -595,8 +595,12 @@ path. The [promises](#promises) say what a call does with the block.
 The check knows nothing about numbers. [`Exact.v`](../theories/Exact.v) adds that for functions that never call `malloc`. It runs a function, starting with an empty memory and
 unknown arguments, and the unknown value is CompCert's `Vundef`. `next_same` says that every step of a real run does the same, up to a memory injection: whatever is known here
 is true there. `exact_right` concludes that no run of the function calls `malloc`, if the one here ends without such a call, or stops where nothing that can follow
-calls it. `Freed.v` then takes this as a fact about the function, so the functions that call it profit too. Rocq cannot run this check itself, because
+calls it. The value of a global variable is never known in this run, and what is assigned to it is lost. `Freed.v` then takes this as a fact about the function, so the functions that call it profit too. Rocq cannot run this check itself, because
 CompCert's memory does not compute inside Rocq. Only the extracted tool uses it.
+
+[`Texts.v`](../theories/Texts.v) starts the same run in a memory with the program's string literals. For a real run, `holds_step` says that a block which nobody can write to
+keeps its contents, from the start of the program on. Functions without a body could take away the permission to read it, in CompCert's axioms, so `texts_stay` assumes that
+they do not. This is only used for reports about a function itself, not for its callers.
 
 A structure like `owned_Widget` is in memory, so any call could change it. That it does not is proved in
 [`Reach.v`](../theories/Reach.v), for a variable whose address the program only gives to functions that

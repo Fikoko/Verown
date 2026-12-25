@@ -598,6 +598,18 @@ in [`Exact.v`](../theories/Exact.v). The run stops where something is not known:
 depends on it. Then the function is accepted only if nothing that can still come calls `malloc`. It also stops after 4096 steps. Examples are in
 [`numbered.c`](../tests/cli/numbered.c).
 
+It can also depend on a text. `cstr_alloc_sub("hello", 5, 1)` allocates nothing, because "hello" has five letters. So if a report about a function
+without parameters is still there, the tool runs the function again, with the program's string literals and other constant arrays of
+bytes in memory. This is `memoryless_with_right`, in [`Texts.v`](../theories/Texts.v). It needs an assumption: functions without a body, like `printf`, leave
+string literals readable. CompCert's semantics does not say so. The tool prints it if a report is dropped because of this:
+
+```
+What is proved for these assumes that functions without a body leave string literals readable: ok_rest.
+```
+
+Here the run must get to the end of the function, so it may not call any function without a body. What this finds is only used for reports about the function itself.
+Examples are in [`texts.c`](../tests/cli/texts.c).
+
 This is `cleared_frees`, in [`Tool.v`](../theories/Tool.v). If it holds for the entry point, no function has a leak, and the tool says:
 
 ```
@@ -610,7 +622,8 @@ A report is not dropped in these cases:
   [`cleared.c`](../tests/cli/cleared.c). The tool looks at the bodies of the functions that return new resources: each must
   return memory from `malloc`, or have no other pointers to return than those from `malloc` or from its caller. Or the function in the report has no parameters,
   and neither it nor anything it calls uses a global variable that could hold a pool, or a function without a body that gives resources, and each function that gives a new resource leaves it in a structure, and gets no other pointer. **That this test finds every pool is not proved.** It is careful, but a
-  function that sometimes takes from a pool and sometimes from `malloc`, in a way that the test does not see, could hide a leak of the pool. A
+  function that sometimes takes from a pool and sometimes from `malloc`, in a way that the test does not see, could hide a leak of the pool. So
+  a function that uses a global variable which could be a pool never counts as one that returns memory from `malloc`. A
   leak of memory from `malloc` cannot be hidden.
 - The function has a claim with a `drop` or `move` parameter. What it was given to release was not made during the call.
 - `--functions-only`: the proof is about programs with an entry point.

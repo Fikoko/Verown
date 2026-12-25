@@ -53,6 +53,13 @@ for f in $(sed -n 's/^int \(\(ok\|wrong\|leak\)_[a-z_]*\)(void).*/\1/p' tests/cl
 done
 run --guess $u
 
+# And where it depends on what is in a string literal.
+u="tests/cli/texts.v signatures/libc.sig signatures/stdio.sig tests/cli/texts.sig"
+for f in $(sed -n 's/^int \(\(ok\|wrong\|leak\)_[a-z_]*\)(void).*/\1/p' tests/cli/texts.c); do
+  run --guess --entry $f $u
+done
+run --guess $u
+
 # Structures that own nothing, because the pointer that they start with is null.
 u="tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig"
 for f in $(sed -n 's/^int \(\(ok\|leak\)_[a-z_]*\)(void).*/\1/p' tests/cli/starting.c); do

@@ -77,12 +77,15 @@ Definition ___compcert_va_composite : ident := $"__compcert_va_composite".
 Definition ___compcert_va_float64 : ident := $"__compcert_va_float64".
 Definition ___compcert_va_int32 : ident := $"__compcert_va_int32".
 Definition ___compcert_va_int64 : ident := $"__compcert_va_int64".
+Definition _bytes : ident := $"bytes".
 Definition _cap : ident := $"cap".
 Definition _first : ident := $"first".
 Definition _free : ident := $"free".
+Definition _from_pool : ident := $"from_pool".
 Definition _i : ident := $"i".
 Definition _items : ident := $"items".
 Definition _leak_after_remove : ident := $"leak_after_remove".
+Definition _leak_from_pool : ident := $"leak_from_pool".
 Definition _leak_loop : ident := $"leak_loop".
 Definition _leak_one_more : ident := $"leak_one_more".
 Definition _leak_own_store : ident := $"leak_own_store".
@@ -1293,6 +1296,52 @@ Definition f_wrong_moved_back := {|
               (Sreturn (Some (Econst_int (Int.repr 0) tint))))))))))
 |}.
 
+Definition v_bytes := {|
+  gvar_info := (tarray tschar 8);
+  gvar_init := (Init_space 8 :: nil);
+  gvar_readonly := false;
+  gvar_volatile := false
+|}.
+
+Definition f_from_pool := {|
+  fn_return := (tptr tschar);
+  fn_callconv := cc_default;
+  fn_params := ((_n, tint) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_t'2, (tptr tvoid)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Sifthenelse (Ebinop Oeq (Etempvar _n tint) (Econst_int (Int.repr 0) tint)
+                 tint)
+    (Sset _t'1
+      (Ecast
+        (Ebinop Oadd (Evar _bytes (tarray tschar 8))
+          (Econst_int (Int.repr 0) tint) (tptr tschar)) (tptr tvoid)))
+    (Ssequence
+      (Scall (Some _t'2)
+        (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+        ((Etempvar _n tint) :: nil))
+      (Sset _t'1 (Ecast (Etempvar _t'2 (tptr tvoid)) (tptr tvoid)))))
+  (Sreturn (Some (Etempvar _t'1 (tptr tvoid)))))
+|}.
+
+Definition f_leak_from_pool := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tschar)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _from_pool (Tfunction (tint :: nil) (tptr tschar) cc_default))
+      ((Econst_int (Int.repr 0) tint) :: nil))
+    (Sset _p (Etempvar _t'1 (tptr tschar))))
+  (Sreturn (Some (Ebinop One (Etempvar _p (tptr tschar))
+                   (Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid)) tint))))
+|}.
+
 Definition f_main := {|
   fn_return := tint;
   fn_callconv := cc_default;
@@ -1617,16 +1666,19 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_leak_realloc, Gfun(Internal f_leak_realloc)) ::
  (_wrong_long, Gfun(Internal f_wrong_long)) ::
  (_wrong_moved_back, Gfun(Internal f_wrong_moved_back)) ::
+ (_bytes, Gvar v_bytes) :: (_from_pool, Gfun(Internal f_from_pool)) ::
+ (_leak_from_pool, Gfun(Internal f_leak_from_pool)) ::
  (_main, Gfun(Internal f_main)) :: nil).
 
 Definition public_idents : list ident :=
-(_main :: _wrong_moved_back :: _wrong_long :: _leak_realloc ::
- _realloc_push :: _leak_shared :: _leak_pool :: _leak_after_remove ::
- _leak_unknown :: _leak_loop :: _leak_one_more :: _leak_own_store ::
- _ok_removed :: _ok_condition :: _ok_copied :: _ok_loop :: _ok_full ::
- _ok_empty :: _store_push :: _pool_push :: _small_free :: _small_remove ::
- _small_push :: _small_init :: _memmove :: _memcpy :: _free :: _realloc ::
- _malloc :: _rand :: ___builtin_debug :: ___builtin_write32_reversed ::
+(_main :: _leak_from_pool :: _from_pool :: _wrong_moved_back ::
+ _wrong_long :: _leak_realloc :: _realloc_push :: _leak_shared ::
+ _leak_pool :: _leak_after_remove :: _leak_unknown :: _leak_loop ::
+ _leak_one_more :: _leak_own_store :: _ok_removed :: _ok_condition ::
+ _ok_copied :: _ok_loop :: _ok_full :: _ok_empty :: _store_push ::
+ _pool_push :: _small_free :: _small_remove :: _small_push :: _small_init ::
+ _memmove :: _memcpy :: _free :: _realloc :: _malloc :: _rand ::
+ ___builtin_debug :: ___builtin_write32_reversed ::
  ___builtin_write16_reversed :: ___builtin_read32_reversed ::
  ___builtin_read16_reversed :: ___builtin_fnmsub :: ___builtin_fnmadd ::
  ___builtin_fmsub :: ___builtin_fmadd :: ___builtin_fmin ::

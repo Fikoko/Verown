@@ -48,8 +48,9 @@ tool reports it. It also reports the leak when `fclose` is removed.
   [`str.sig`](../tests/canon-c/str.sig). They are trusted, and the tool says which parts it could not prove.
 - When a second `cstr_free`, a use after `cstr_free` or a second `option_charp_unwrap` is added to
   `alloc_copy_valid`, the tool reports it. It also reports the leak when `cstr_free` is removed.
-- It also reports two leaks that are not there. In these tests the function returns no string, because an index is
-  out of range or an element is null. When a test passes `NULL` as the only text, the tool [does see](command-line.md#wrong-reports) that nothing is allocated.
+- Some tests free nothing, because the function returns no string: an index is out of range, an element is null, or the only text is `NULL`. The tool
+  [sees that nothing is allocated](command-line.md#wrong-reports), and reports nothing. For the first two it runs the test with its texts, and assumes that functions without a body leave string
+  literals readable. If "hello" is changed to "hello!" there, or the `NULL` to a text, it reports the leak.
 
 **`vec`, `dynvec` and `dynstring`** are containers that own memory through a field:
 

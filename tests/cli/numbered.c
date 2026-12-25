@@ -197,4 +197,9 @@ int wrong_moved_back(void)
   return 0;
 }
 
+/* From a pool of the program or from malloc, depending on the number. The signature calls both new. */
+static char bytes[8];
+char *from_pool(int n) { return n == 0 ? &bytes[0] : malloc(n); }
+int leak_from_pool(void) { char *p = from_pool(0); return p != NULL; }
+
 int main(void) { return ok_empty(); }

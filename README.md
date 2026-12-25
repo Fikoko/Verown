@@ -150,6 +150,7 @@ This is expected to take years, not months.
 | [`Reach.v`](theories/Reach.v) | Proof that a call does not change a variable whose address it was not given |
 | [`Untouched.v`](theories/Untouched.v) | Proof that a structure still starts with the pointer that a function left there, and that some functions leave it empty. The leak check uses this |
 | [`Exact.v`](theories/Exact.v) | Runs a function with the numbers in it, and the proof that if this run never calls `malloc`, no run does |
+| [`Texts.v`](theories/Texts.v) | The same with the program's string literals in memory, and the proof that they stay there |
 | [`Freed.v`](theories/Freed.v) | A check that follows memory instead of signatures, and the proof that when an accepted program returns, or a call of an accepted function, `free` has taken back everything that `malloc` returned |
 | [`Updates.v`](theories/Updates.v), [`Renewals.v`](theories/Renewals.v) | A check of the functions that replace the memory of a structure, and the proof that those it accepts release the old memory or leave it in the structure |
 | [`Trust.v`](theories/Trust.v) | Runs these checks for a whole program, and lists what is still assumed |

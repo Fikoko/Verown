@@ -1477,7 +1477,7 @@ Proof.
     apply orb_true_iff in FATES. destruct FATES as [X | X]; auto. apply andb_true_iff in X. destruct X as [X Y].
     apply is_best_eq in Y. auto. }
   induction N as [ | N IH]; intros * I L; destruct (EACH _ _ _ I L) as [[NV _] | OK];
-  try (intros i k args m v m' J b o _ KK M; destruct (never_makes _ _ _ _ _ _ _ (NEVER _ NV _ I _ KK _ _) M); fail).
+  try (intros i k args m v m' J b o _ KK M W; destruct (never_makes _ _ _ _ _ _ _ (fun i r => NEVER _ NV _ I _ KK _ _ i r (fun x b1 F => proj1 (w_globals _ _ _ _ W _ _ F))) M); fail).
 - intros i k args m v m' J b o LI _ M. replace i with O in M by lia. inv M.
 - destruct fd as [f | ef targs tres cc]; simpl in OK.
   + eapply body_settles; eauto.

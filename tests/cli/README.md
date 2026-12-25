@@ -34,13 +34,14 @@ Run them with `make test`.
 | `volatiles.c` | `volatile` variables and compiler builtins, used well and badly |
 | `unfreed.c` | Functions that release everything, and functions that leak |
 | `cleared.c` | Functions that never release what a signature calls new: in some of them nothing was allocated, the others leak |
+| `texts.c` | Functions that allocate memory, or do not, because of what is in a string literal |
 | `starting.c` | Structures that start with the pointer they own, where a null test or an init function shows that they own nothing, and others that only look like it |
 | `numbered.c` | A vector that keeps its first elements in the structure itself: whether something leaks depends on how many it gets |
 | `*.sig` | Signatures, some of them wrong on purpose |
 | `verdicts.sh` | Runs the tool on the tests here and in `../canon-c`, and on invalid input |
 | `verdicts.txt` | What it must print. After an intended change, copy `build/verdicts.txt` over it |
 
-`syntax.v`, `reasons.v`, `unfreed.v`, `cleared.v`, `starting.v`, `numbered.v`, `reads.v`, `pointers.v`, `paths.v`, `fields.v`, `containers.v`, `growing.v`, `lengths.v`, `copies.v`, `detached.v`, `renewing.v`, `extending.v`, `comparing.v`, `filling.v`, `helpers.v`, `addresses.v`, `switches.v`, `volatiles.v`, `jumps.v`, `setjmp.v`, `setjmp-loops.v`, `variadic.v`, `numbers.v`, `printing.v`, `overlapping.v`, `inside.v`, `named.v` and `taken.v` were generated with CompCert 3.18's `clightgen` for x86_64 Linux:
+`syntax.v`, `reasons.v`, `unfreed.v`, `cleared.v`, `starting.v`, `texts.v`, `numbered.v`, `reads.v`, `pointers.v`, `paths.v`, `fields.v`, `containers.v`, `growing.v`, `lengths.v`, `copies.v`, `detached.v`, `renewing.v`, `extending.v`, `comparing.v`, `filling.v`, `helpers.v`, `addresses.v`, `switches.v`, `volatiles.v`, `jumps.v`, `setjmp.v`, `setjmp-loops.v`, `variadic.v`, `numbers.v`, `printing.v`, `overlapping.v`, `inside.v`, `named.v` and `taken.v` were generated with CompCert 3.18's `clightgen` for x86_64 Linux:
 
 ```bash
 clightgen -fstruct-passing -fall -o syntax.v syntax.c
@@ -69,6 +70,7 @@ clightgen -fstruct-passing -o paths.v paths.c
 ```bash
 clightgen -fstruct-passing -o cleared.v cleared.c
 clightgen -fstruct-passing -o starting.v starting.c
+clightgen -fstruct-passing -o texts.v texts.c
 clightgen -fstruct-passing -o numbered.v numbered.c
 clightgen -fstruct-passing -o fields.v fields.c
 clightgen -fstruct-passing -o containers.v containers.c
