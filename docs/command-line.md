@@ -574,6 +574,13 @@ Leaks: 1 of the functions above may leak.
 Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_empty, ok_null.
 ```
 
+Sometimes it depends on numbers whether something is allocated. A container that keeps its first four elements in the structure itself calls
+`malloc` only for the fifth. If the check above does not accept a function, the tool runs it, with CompCert's own definitions of C's values and memory. It follows every
+call into its body, and counts. If the run ends without a call of `malloc`, no run of the function calls it: this is `exact_right`,
+in [`Exact.v`](../theories/Exact.v). The run stops where something is not known: an argument, what a function without a body returned or changed, or a global variable, if the next step
+depends on it. Then the function is accepted only if nothing that can still come calls `malloc`. It also stops after 4096 steps. Examples are in
+[`numbered.c`](../tests/cli/numbered.c).
+
 This is `cleared_frees`, in [`Tool.v`](../theories/Tool.v). If it holds for the entry point, no function has a leak, and the tool says:
 
 ```
@@ -582,9 +589,10 @@ No leaks. Proved without trusting any signature: when main returns, free has tak
 
 A report is not dropped in these cases:
 
-- The resource may not come from `malloc`. The proof says nothing about `calloc`, `fopen` or a pool in the program itself, like `pool_take` in
+- The resource may not come from `malloc`. The proof says nothing about `calloc`, `realloc`, `fopen` or a pool in the program itself, like `pool_take` in
   [`cleared.c`](../tests/cli/cleared.c). The tool looks at the bodies of the functions that return new resources: each must
-  return memory from `malloc`, or have no other pointers to return than those from `malloc` or from its caller. **That this test finds every pool is not proved.** It is careful, but a
+  return memory from `malloc`, or have no other pointers to return than those from `malloc` or from its caller. Or the function in the report has no parameters,
+  and neither it nor anything it calls uses a global variable that could hold a pool, or a function without a body that gives resources, and each function that gives a new resource leaves it in a structure, and gets no other pointer. **That this test finds every pool is not proved.** It is careful, but a
   function that sometimes takes from a pool and sometimes from `malloc`, in a way that the test does not see, could hide a leak of the pool. A
   leak of memory from `malloc` cannot be hidden.
 - The function has a claim with a `drop` or `move` parameter. What it was given to release was not made during the call.

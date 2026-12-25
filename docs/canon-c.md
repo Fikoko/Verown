@@ -115,8 +115,10 @@ tool reports it. It also reports the leak when `fclose` is removed.
   original. That works as long as the elements are in the structure. If they were on the heap, both copies would own the same memory. The tool does not know
   which it is, and rejects the function, so also the program. Without this function, the program is accepted.
 - When a pointer to the elements is used after a `push` or a `free`, a copy is freed as well, or the elements are given to `free`, the tool reports it.
-- It reports leaks in 8 of the functions, where the vector is not freed at the end. No memory is lost there, because the elements are still in
-  the structure.
+- In 7 of the functions the vector is not freed at the end. No memory is lost there, because the elements are still in the structure. The tool
+  proves that, by running these functions with [the numbers in them](command-line.md#wrong-reports), and reports nothing.
+- It reports a leak in `test_free` that is not there. The vector moves to the heap there and is freed, and then gets another element, in the structure
+  again. The elements move with `memcpy`, and CompCert's semantics says too little about `memcpy` to know what is in memory after that.
 - To keep no copies of pointers and release only what their signatures say is proved for 19 of the 21 functions for `int`, and 15 for the other type. Among the
   others is `smallvec_int_spill`, which moves the elements, so it is assumed for that one. `push`, `insert` and `extend` call it. That these
   three only use live memory and release what they replace, and that `free` releases the memory, is assumed as well. The tool lists all of this.

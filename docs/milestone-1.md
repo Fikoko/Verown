@@ -585,6 +585,12 @@ on the arguments: many functions allocate nothing if a pointer is null or a size
 a body, the check first follows which variables are null, until a call makes a block. Then it follows one block at a time, from the call that made it, and must see it released or returned on every
 path. The [promises](#promises) say what a call does with the block.
 
+The check knows nothing about numbers. [`Exact.v`](../theories/Exact.v) adds that for functions that never call `malloc`. It runs a function, starting with an empty memory and
+unknown arguments, and the unknown value is CompCert's `Vundef`. `next_same` says that every step of a real run does the same, up to a memory injection: whatever is known here
+is true there. `exact_right` concludes that no run of the function calls `malloc`, if the one here ends without such a call, or stops where nothing that can follow
+calls it. `Freed.v` then takes this as a fact about the function, so the functions that call it profit too. Rocq cannot run this check itself, because
+CompCert's memory does not compute inside Rocq. Only the extracted tool uses it.
+
 A structure like `owned_Widget` is in memory, so any call could change it. That it does not is proved in
 [`Reach.v`](../theories/Reach.v), for a variable whose address the program only gives to functions that
 do not keep it:

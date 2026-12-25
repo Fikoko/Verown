@@ -1278,25 +1278,28 @@ $ verown --guess --entry ok_empty tests/cli/cleared.v signatures/libc.sig tests/
 guessed   0 claims
 ok        ok_empty (entry point)
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 22 functions without a signature (--verbose lists them).
+Not examined: 23 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks. Proved without trusting any signature: when ok_empty returns, free has taken back everything that malloc returned.
 exit 0
@@ -1305,25 +1308,28 @@ $ verown --guess --entry ok_none tests/cli/cleared.v signatures/libc.sig tests/c
 guessed   0 claims
 ok        ok_none (entry point)
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 22 functions without a signature (--verbose lists them).
+Not examined: 23 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks. Proved without trusting any signature: when ok_none returns, free has taken back everything that malloc returned.
 exit 0
@@ -1332,25 +1338,28 @@ $ verown --guess --entry ok_some tests/cli/cleared.v signatures/libc.sig tests/c
 guessed   0 claims
 ok        ok_some (entry point)
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 22 functions without a signature (--verbose lists them).
+Not examined: 23 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_some returns, everything that a trusted function returned as new has been released.
 Proved without trusting any signature: when ok_some returns, free has taken back everything that malloc returned.
@@ -1361,25 +1370,28 @@ $ verown --guess --entry ok_null tests/cli/cleared.v signatures/libc.sig tests/c
 guessed   0 claims
 ok        ok_null (entry point)
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 22 functions without a signature (--verbose lists them).
+Not examined: 23 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks. Proved without trusting any signature: when ok_null returns, free has taken back everything that malloc returned.
 exit 0
@@ -1388,25 +1400,28 @@ $ verown --guess --entry ok_zero tests/cli/cleared.v signatures/libc.sig tests/c
 guessed   0 claims
 ok        ok_zero (entry point)
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 22 functions without a signature (--verbose lists them).
+Not examined: 23 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks. Proved without trusting any signature: when ok_zero returns, free has taken back everything that malloc returned.
 exit 0
@@ -1415,25 +1430,28 @@ $ verown --guess --entry ok_no_option tests/cli/cleared.v signatures/libc.sig te
 guessed   0 claims
 ok        ok_no_option (entry point)
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 22 functions without a signature (--verbose lists them).
+Not examined: 23 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks. Proved without trusting any signature: when ok_no_option returns, free has taken back everything that malloc returned.
 exit 0
@@ -1445,25 +1463,28 @@ leak      leak_option (entry point)
           the resource from `make_option(&_res, &x, 3)` may never be released
           at: return o.some != 0;
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 22 functions without a signature (--verbose lists them).
+Not examined: 23 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 exit 0
@@ -1475,25 +1496,28 @@ leak      wrong_failed (entry point)
           the resource from `vec_make(&v, 4)` may never be released
           at: return 1;
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 22 functions without a signature (--verbose lists them).
+Not examined: 23 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 exit 0
@@ -1502,25 +1526,28 @@ $ verown --guess --entry ok_length tests/cli/cleared.v signatures/libc.sig tests
 guessed   0 claims
 ok        ok_length (entry point)
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 22 functions without a signature (--verbose lists them).
+Not examined: 23 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_length returns, everything that a trusted function returned as new has been released.
 Proved without trusting any signature: when ok_length returns, free has taken back everything that malloc returned.
@@ -1534,25 +1561,28 @@ leak      leak_some (entry point)
           the resource from `vec_make(&v, 4)` may never be released
           at: return v.len == 0;
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 22 functions without a signature (--verbose lists them).
+Not examined: 23 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 exit 0
@@ -1564,25 +1594,28 @@ leak      leak_one (entry point)
           the resource from `numbers(&x, 1)` may never be released
           at: return p != 0;
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 22 functions without a signature (--verbose lists them).
+Not examined: 23 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 exit 0
@@ -1594,25 +1627,28 @@ leak      leak_twice (entry point)
           the resource from `vec_make(&v, 4)` may be lost: the last variable that holds it gets another value
           at: vec_make(&v, 0);
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 22 functions without a signature (--verbose lists them).
+Not examined: 23 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 exit 0
@@ -1624,25 +1660,28 @@ leak      leak_other (entry point)
           the resource from `vec_make(&v, 4)` may never be released
           at: return 0;
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 22 functions without a signature (--verbose lists them).
+Not examined: 23 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 exit 0
@@ -1654,25 +1693,28 @@ leak      leak_pool (entry point)
           the resource from `pool_take()` may never be released
           at: return p != 0;
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 22 functions without a signature (--verbose lists them).
+Not examined: 23 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 Proved without trusting any signature: when leak_pool returns, free has taken back everything that malloc returned.
@@ -1685,25 +1727,28 @@ leak      leak_pool_too (entry point)
           the resource from `pool_take()` may never be released
           at: return p != 0;
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 22 functions without a signature (--verbose lists them).
+Not examined: 23 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 Proved without trusting any signature: when leak_pool_too returns, free has taken back everything that malloc returned.
@@ -1716,25 +1761,28 @@ leak      leak_store (entry point)
           the resource from `store_take(&s)` may never be released
           at: return p != 0;
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 22 functions without a signature (--verbose lists them).
+Not examined: 23 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 Proved without trusting any signature: when leak_store returns, free has taken back everything that malloc returned.
@@ -1747,25 +1795,28 @@ leak      leak_any (entry point)
           the resource from `any_take()` may never be released
           at: return p != 0;
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 22 functions without a signature (--verbose lists them).
+Not examined: 23 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 exit 0
@@ -1777,53 +1828,93 @@ leak      leak_calloc (entry point)
           the resource from `calloc(4, sizeof(...))` may never be released
           at: return p != 0;
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 22 functions without a signature (--verbose lists them).
+Not examined: 23 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 Proved without trusting any signature: when leak_calloc returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry leak_realloc tests/cli/cleared.v signatures/libc.sig tests/cli/cleared.sig
+guessed   0 claims
+ok        leak_realloc (entry point)
+leak      leak_realloc (entry point)
+          the resource from `fresh()` may never be released
+          at: return p != 0;
+
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          any_take
+          fresh
+          pool_take
+          store_take, because of: return t'1;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
+          numbers, because of: p[0] = from[0];
+          pool_take, not checked because of the failure above
+          store_take, not checked because of the failure above
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
+Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
+Proved to release, return or store the resource as their signatures say: free, vec_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          pool_give, to release argument 1
+Not examined: 23 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+Proved without trusting any signature: when leak_realloc returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --guess --entry ok_all tests/cli/cleared.v signatures/libc.sig tests/cli/cleared.sig
 guessed   5 claims (--verbose lists them)
 ok        ok_all (entry point)
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 17 functions without a signature (--verbose lists them).
+Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks. Proved without trusting any signature: when ok_all returns, free has taken back everything that malloc returned.
 exit 0
@@ -1835,25 +1926,28 @@ leak      leak_some
           at: return v.len == 0;
 ok        leak_part (entry point)
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 19 functions without a signature (--verbose lists them).
+Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_empty, ok_null.
@@ -1862,8 +1956,8 @@ exit 0
 $ verown --guess --entry leak_mentioned tests/cli/cleared.v signatures/libc.sig tests/cli/cleared.sig
 no claim  main
           `leak_mentioned` has no signature
-          at: t'15 = leak_mentioned();
-guessed   21 claims (--verbose lists them)
+          at: t'16 = leak_mentioned();
+guessed   22 claims (--verbose lists them)
 leak      leak_any
           the resource from `any_take()` may never be released
           at: return p != 0;
@@ -1884,6 +1978,9 @@ leak      leak_pool
           at: return p != 0;
 leak      leak_pool_too
           the resource from `pool_take()` may never be released
+          at: return p != 0;
+leak      leak_realloc
+          the resource from `fresh()` may never be released
           at: return p != 0;
 leak      leak_some
           the resource from `vec_make(&v, 4)` may never be released
@@ -1904,20 +2001,23 @@ rejected  leak_mentioned (entry point)
           a call through a pointer could reach `main`, which has the same type and no claim
           at: t'2 = f();
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
@@ -1928,7 +2028,7 @@ exit 1
 
 $ verown --guess --functions-only tests/cli/cleared.v signatures/libc.sig tests/cli/cleared.sig
 no claim  2 functions that call these
-guessed   21 claims (--verbose lists them)
+guessed   22 claims (--verbose lists them)
 leak      leak_any
           the resource from `any_take()` may never be released
           at: return p != 0;
@@ -1949,6 +2049,9 @@ leak      leak_pool
           at: return p != 0;
 leak      leak_pool_too
           the resource from `pool_take()` may never be released
+          at: return p != 0;
+leak      leak_realloc
+          the resource from `fresh()` may never be released
           at: return p != 0;
 leak      leak_some
           the resource from `vec_make(&v, 4)` may never be released
@@ -1981,52 +2084,58 @@ leak      wrong_failed
           the resource from `vec_make(&v, 4)` may never be released
           at: return 1;
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
 Not examined: 2 functions without a signature (--verbose lists them).
 The functions fit their claims. This says nothing about a program that uses them.
-Leaks: 17 of the functions above may leak.
+Leaks: 18 of the functions above may leak.
 exit 0
 
 $ verown --guess --no-leaks --entry ok_all tests/cli/cleared.v signatures/libc.sig tests/cli/cleared.sig
 guessed   5 claims (--verbose lists them)
 ok        ok_all (entry point)
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 17 functions without a signature (--verbose lists them).
+Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks. Proved without trusting any signature: when ok_all returns, free has taken back everything that malloc returned.
 exit 0
@@ -2038,30 +2147,594 @@ leak      leak_some
           at: return v.len == 0;
 ok        leak_part (entry point)
 
-Trusted signatures: any_take, calloc, free, make_option, malloc, numbers, pool_give, pool_take, store_take, vec_empty, vec_free, vec_make.
+Trusted signatures: any_take, calloc, free, fresh, make_option, malloc, numbers, pool_give, pool_take, realloc, store_take, vec_empty, vec_free, vec_make.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, make_option, malloc, numbers, pool_give, vec_empty, vec_free, vec_make.
-Assumed to keep no copies of pointers and release only what their signatures say: calloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, realloc.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           any_take
+          fresh
           pool_take
           store_take, because of: return t'1;
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: make_option, pool_give, vec_empty, vec_free, vec_make.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           any_take, not checked because of the failure above
+          fresh, not checked because of the failure above
           numbers, because of: p[0] = from[0];
           pool_take, not checked because of the failure above
           store_take, not checked because of the failure above
-Assumed to leave only valid pointers behind: any_take, calloc, numbers, pool_take, store_take.
+Assumed to leave only valid pointers behind: any_take, calloc, fresh, numbers, pool_take, realloc, store_take.
+Assumed to release nothing if they return NULL: realloc.
 Proved to leave new memory only where their signatures say: make_option, vec_empty, vec_make.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_give, to release argument 1
-Not examined: 19 functions without a signature (--verbose lists them).
+Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_empty, ok_null.
 Rejected, because of --no-leaks.
 exit 1
+
+$ verown --guess --entry ok_empty tests/cli/numbered.v signatures/libc.sig signatures/string.sig tests/cli/numbered.sig
+guessed   0 claims
+ok        ok_empty (entry point)
+
+Trusted signatures: free, malloc, memcpy, memmove, pool_push, rand, realloc, realloc_push, small_free, small_init, small_push, small_remove, store_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, pool_push, realloc_push, small_free, small_push, small_remove.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memmove, rand, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          small_init, because of: v->items = v->first;
+          store_push, because of: v->items = s->free;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: pool_push, realloc_push, small_free, small_push, small_remove.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+Assumed to leave only valid pointers behind: memcpy, memmove, rand, realloc, small_init, store_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: pool_push, realloc_push, small_push, store_push.
+Proved to leave new memory only where their signatures say, if the next ones do: pool_push, realloc_push, small_push.
+Assumed to leave new memory only where their signatures say: memcpy, realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 16 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks. Proved without trusting any signature: when ok_empty returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry ok_full tests/cli/numbered.v signatures/libc.sig signatures/string.sig tests/cli/numbered.sig
+guessed   0 claims
+ok        ok_full (entry point)
+
+Trusted signatures: free, malloc, memcpy, memmove, pool_push, rand, realloc, realloc_push, small_free, small_init, small_push, small_remove, store_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, pool_push, realloc_push, small_free, small_push, small_remove.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memmove, rand, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          small_init, because of: v->items = v->first;
+          store_push, because of: v->items = s->free;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: pool_push, realloc_push, small_free, small_push, small_remove.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+Assumed to leave only valid pointers behind: memcpy, memmove, rand, realloc, small_init, store_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: pool_push, realloc_push, small_push, store_push.
+Proved to leave new memory only where their signatures say, if the next ones do: pool_push, realloc_push, small_push.
+Assumed to leave new memory only where their signatures say: memcpy, realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 16 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks. Proved without trusting any signature: when ok_full returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry ok_loop tests/cli/numbered.v signatures/libc.sig signatures/string.sig tests/cli/numbered.sig
+guessed   0 claims
+ok        ok_loop (entry point)
+
+Trusted signatures: free, malloc, memcpy, memmove, pool_push, rand, realloc, realloc_push, small_free, small_init, small_push, small_remove, store_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, pool_push, realloc_push, small_free, small_push, small_remove.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memmove, rand, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          small_init, because of: v->items = v->first;
+          store_push, because of: v->items = s->free;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: pool_push, realloc_push, small_free, small_push, small_remove.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+Assumed to leave only valid pointers behind: memcpy, memmove, rand, realloc, small_init, store_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: pool_push, realloc_push, small_push, store_push.
+Proved to leave new memory only where their signatures say, if the next ones do: pool_push, realloc_push, small_push.
+Assumed to leave new memory only where their signatures say: memcpy, realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 16 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks. Proved without trusting any signature: when ok_loop returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry ok_copied tests/cli/numbered.v signatures/libc.sig signatures/string.sig tests/cli/numbered.sig
+guessed   0 claims
+ok        ok_copied (entry point)
+
+Trusted signatures: free, malloc, memcpy, memmove, pool_push, rand, realloc, realloc_push, small_free, small_init, small_push, small_remove, store_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, pool_push, realloc_push, small_free, small_push, small_remove.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memmove, rand, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          small_init, because of: v->items = v->first;
+          store_push, because of: v->items = s->free;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: pool_push, realloc_push, small_free, small_push, small_remove.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+Assumed to leave only valid pointers behind: memcpy, memmove, rand, realloc, small_init, store_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: pool_push, realloc_push, small_push, store_push.
+Proved to leave new memory only where their signatures say, if the next ones do: pool_push, realloc_push, small_push.
+Assumed to leave new memory only where their signatures say: memcpy, realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 16 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks. Proved without trusting any signature: when ok_copied returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry ok_condition tests/cli/numbered.v signatures/libc.sig signatures/string.sig tests/cli/numbered.sig
+guessed   0 claims
+ok        ok_condition (entry point)
+
+Trusted signatures: free, malloc, memcpy, memmove, pool_push, rand, realloc, realloc_push, small_free, small_init, small_push, small_remove, store_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, pool_push, realloc_push, small_free, small_push, small_remove.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memmove, rand, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          small_init, because of: v->items = v->first;
+          store_push, because of: v->items = s->free;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: pool_push, realloc_push, small_free, small_push, small_remove.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+Assumed to leave only valid pointers behind: memcpy, memmove, rand, realloc, small_init, store_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: pool_push, realloc_push, small_push, store_push.
+Proved to leave new memory only where their signatures say, if the next ones do: pool_push, realloc_push, small_push.
+Assumed to leave new memory only where their signatures say: memcpy, realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 16 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks. Proved without trusting any signature: when ok_condition returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry ok_removed tests/cli/numbered.v signatures/libc.sig signatures/string.sig tests/cli/numbered.sig
+guessed   0 claims
+ok        ok_removed (entry point)
+
+Trusted signatures: free, malloc, memcpy, memmove, pool_push, rand, realloc, realloc_push, small_free, small_init, small_push, small_remove, store_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, pool_push, realloc_push, small_free, small_push, small_remove.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memmove, rand, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          small_init, because of: v->items = v->first;
+          store_push, because of: v->items = s->free;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: pool_push, realloc_push, small_free, small_push, small_remove.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+Assumed to leave only valid pointers behind: memcpy, memmove, rand, realloc, small_init, store_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: pool_push, realloc_push, small_push, store_push.
+Proved to leave new memory only where their signatures say, if the next ones do: pool_push, realloc_push, small_push.
+Assumed to leave new memory only where their signatures say: memcpy, realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 16 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks. Proved without trusting any signature: when ok_removed returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry leak_own_store tests/cli/numbered.v signatures/libc.sig signatures/string.sig tests/cli/numbered.sig
+guessed   0 claims
+ok        leak_own_store (entry point)
+leak      leak_own_store (entry point)
+          the resource from `small_init(&v)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc, memcpy, memmove, pool_push, rand, realloc, realloc_push, small_free, small_init, small_push, small_remove, store_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, pool_push, realloc_push, small_free, small_push, small_remove.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memmove, rand, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          small_init, because of: v->items = v->first;
+          store_push, because of: v->items = s->free;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: pool_push, realloc_push, small_free, small_push, small_remove.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+Assumed to leave only valid pointers behind: memcpy, memmove, rand, realloc, small_init, store_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: pool_push, realloc_push, small_push, store_push.
+Proved to leave new memory only where their signatures say, if the next ones do: pool_push, realloc_push, small_push.
+Assumed to leave new memory only where their signatures say: memcpy, realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 16 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+Proved without trusting any signature: when leak_own_store returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry leak_one_more tests/cli/numbered.v signatures/libc.sig signatures/string.sig tests/cli/numbered.sig
+guessed   0 claims
+ok        leak_one_more (entry point)
+leak      leak_one_more (entry point)
+          the resource from `small_push(&v, 4)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc, memcpy, memmove, pool_push, rand, realloc, realloc_push, small_free, small_init, small_push, small_remove, store_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, pool_push, realloc_push, small_free, small_push, small_remove.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memmove, rand, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          small_init, because of: v->items = v->first;
+          store_push, because of: v->items = s->free;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: pool_push, realloc_push, small_free, small_push, small_remove.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+Assumed to leave only valid pointers behind: memcpy, memmove, rand, realloc, small_init, store_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: pool_push, realloc_push, small_push, store_push.
+Proved to leave new memory only where their signatures say, if the next ones do: pool_push, realloc_push, small_push.
+Assumed to leave new memory only where their signatures say: memcpy, realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 16 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --entry leak_loop tests/cli/numbered.v signatures/libc.sig signatures/string.sig tests/cli/numbered.sig
+guessed   0 claims
+ok        leak_loop (entry point)
+leak      leak_loop (entry point)
+          the resource from `small_init(&v)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc, memcpy, memmove, pool_push, rand, realloc, realloc_push, small_free, small_init, small_push, small_remove, store_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, pool_push, realloc_push, small_free, small_push, small_remove.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memmove, rand, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          small_init, because of: v->items = v->first;
+          store_push, because of: v->items = s->free;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: pool_push, realloc_push, small_free, small_push, small_remove.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+Assumed to leave only valid pointers behind: memcpy, memmove, rand, realloc, small_init, store_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: pool_push, realloc_push, small_push, store_push.
+Proved to leave new memory only where their signatures say, if the next ones do: pool_push, realloc_push, small_push.
+Assumed to leave new memory only where their signatures say: memcpy, realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 16 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --entry leak_unknown tests/cli/numbered.v signatures/libc.sig signatures/string.sig tests/cli/numbered.sig
+guessed   0 claims
+ok        leak_unknown (entry point)
+leak      leak_unknown (entry point)
+          the resource from `small_init(&v)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc, memcpy, memmove, pool_push, rand, realloc, realloc_push, small_free, small_init, small_push, small_remove, store_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, pool_push, realloc_push, small_free, small_push, small_remove.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memmove, rand, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          small_init, because of: v->items = v->first;
+          store_push, because of: v->items = s->free;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: pool_push, realloc_push, small_free, small_push, small_remove.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+Assumed to leave only valid pointers behind: memcpy, memmove, rand, realloc, small_init, store_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: pool_push, realloc_push, small_push, store_push.
+Proved to leave new memory only where their signatures say, if the next ones do: pool_push, realloc_push, small_push.
+Assumed to leave new memory only where their signatures say: memcpy, realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 16 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --entry leak_after_remove tests/cli/numbered.v signatures/libc.sig signatures/string.sig tests/cli/numbered.sig
+guessed   0 claims
+ok        leak_after_remove (entry point)
+leak      leak_after_remove (entry point)
+          the resource from `small_push(&v, 5)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc, memcpy, memmove, pool_push, rand, realloc, realloc_push, small_free, small_init, small_push, small_remove, store_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, pool_push, realloc_push, small_free, small_push, small_remove.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memmove, rand, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          small_init, because of: v->items = v->first;
+          store_push, because of: v->items = s->free;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: pool_push, realloc_push, small_free, small_push, small_remove.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+Assumed to leave only valid pointers behind: memcpy, memmove, rand, realloc, small_init, store_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: pool_push, realloc_push, small_push, store_push.
+Proved to leave new memory only where their signatures say, if the next ones do: pool_push, realloc_push, small_push.
+Assumed to leave new memory only where their signatures say: memcpy, realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 16 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --entry leak_pool tests/cli/numbered.v signatures/libc.sig signatures/string.sig tests/cli/numbered.sig
+guessed   0 claims
+ok        leak_pool (entry point)
+leak      leak_pool (entry point)
+          the resource from `small_init(&v)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc, memcpy, memmove, pool_push, rand, realloc, realloc_push, small_free, small_init, small_push, small_remove, store_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, pool_push, realloc_push, small_free, small_push, small_remove.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memmove, rand, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          small_init, because of: v->items = v->first;
+          store_push, because of: v->items = s->free;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: pool_push, realloc_push, small_free, small_push, small_remove.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+Assumed to leave only valid pointers behind: memcpy, memmove, rand, realloc, small_init, store_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: pool_push, realloc_push, small_push, store_push.
+Proved to leave new memory only where their signatures say, if the next ones do: pool_push, realloc_push, small_push.
+Assumed to leave new memory only where their signatures say: memcpy, realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 16 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+Proved without trusting any signature: when leak_pool returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry leak_shared tests/cli/numbered.v signatures/libc.sig signatures/string.sig tests/cli/numbered.sig
+guessed   0 claims
+ok        leak_shared (entry point)
+leak      leak_shared (entry point)
+          the resource from `small_init(&v)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc, memcpy, memmove, pool_push, rand, realloc, realloc_push, small_free, small_init, small_push, small_remove, store_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, pool_push, realloc_push, small_free, small_push, small_remove.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memmove, rand, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          small_init, because of: v->items = v->first;
+          store_push, because of: v->items = s->free;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: pool_push, realloc_push, small_free, small_push, small_remove.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+Assumed to leave only valid pointers behind: memcpy, memmove, rand, realloc, small_init, store_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: pool_push, realloc_push, small_push, store_push.
+Proved to leave new memory only where their signatures say, if the next ones do: pool_push, realloc_push, small_push.
+Assumed to leave new memory only where their signatures say: memcpy, realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 16 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+Proved without trusting any signature: when leak_shared returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry leak_realloc tests/cli/numbered.v signatures/libc.sig signatures/string.sig tests/cli/numbered.sig
+guessed   0 claims
+ok        leak_realloc (entry point)
+leak      leak_realloc (entry point)
+          the resource from `small_init(&v)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc, memcpy, memmove, pool_push, rand, realloc, realloc_push, small_free, small_init, small_push, small_remove, store_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, pool_push, realloc_push, small_free, small_push, small_remove.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memmove, rand, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          small_init, because of: v->items = v->first;
+          store_push, because of: v->items = s->free;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: pool_push, realloc_push, small_free, small_push, small_remove.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+Assumed to leave only valid pointers behind: memcpy, memmove, rand, realloc, small_init, store_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: pool_push, realloc_push, small_push, store_push.
+Proved to leave new memory only where their signatures say, if the next ones do: pool_push, realloc_push, small_push.
+Assumed to leave new memory only where their signatures say: memcpy, realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 16 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+Proved without trusting any signature: when leak_realloc returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry wrong_long tests/cli/numbered.v signatures/libc.sig signatures/string.sig tests/cli/numbered.sig
+guessed   0 claims
+ok        wrong_long (entry point)
+leak      wrong_long (entry point)
+          the resource from `small_push(&v, s)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc, memcpy, memmove, pool_push, rand, realloc, realloc_push, small_free, small_init, small_push, small_remove, store_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, pool_push, realloc_push, small_free, small_push, small_remove.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memmove, rand, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          small_init, because of: v->items = v->first;
+          store_push, because of: v->items = s->free;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: pool_push, realloc_push, small_free, small_push, small_remove.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+Assumed to leave only valid pointers behind: memcpy, memmove, rand, realloc, small_init, store_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: pool_push, realloc_push, small_push, store_push.
+Proved to leave new memory only where their signatures say, if the next ones do: pool_push, realloc_push, small_push.
+Assumed to leave new memory only where their signatures say: memcpy, realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 16 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --entry wrong_moved_back tests/cli/numbered.v signatures/libc.sig signatures/string.sig tests/cli/numbered.sig
+guessed   0 claims
+ok        wrong_moved_back (entry point)
+leak      wrong_moved_back (entry point)
+          the resource from `small_push(&v, 5)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc, memcpy, memmove, pool_push, rand, realloc, realloc_push, small_free, small_init, small_push, small_remove, store_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, pool_push, realloc_push, small_free, small_push, small_remove.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memmove, rand, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          small_init, because of: v->items = v->first;
+          store_push, because of: v->items = s->free;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: pool_push, realloc_push, small_free, small_push, small_remove.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+Assumed to leave only valid pointers behind: memcpy, memmove, rand, realloc, small_init, store_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: pool_push, realloc_push, small_push, store_push.
+Proved to leave new memory only where their signatures say, if the next ones do: pool_push, realloc_push, small_push.
+Assumed to leave new memory only where their signatures say: memcpy, realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 16 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess tests/cli/numbered.v signatures/libc.sig signatures/string.sig tests/cli/numbered.sig
+guessed   1 claim (--verbose lists them)
+ok        main (entry point)
+
+Trusted signatures: free, malloc, memcpy, memmove, pool_push, rand, realloc, realloc_push, small_free, small_init, small_push, small_remove, store_push.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, pool_push, realloc_push, small_free, small_push, small_remove.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memmove, rand, realloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          small_init, because of: v->items = v->first;
+          store_push, because of: v->items = s->free;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: pool_push, realloc_push, small_free, small_push, small_remove.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+Assumed to leave only valid pointers behind: memcpy, memmove, rand, realloc, small_init, store_push.
+Assumed to release nothing if they return NULL: realloc.
+Assumed to release what they replace in the variable that they update: pool_push, realloc_push, small_push, store_push.
+Proved to leave new memory only where their signatures say, if the next ones do: pool_push, realloc_push, small_push.
+Assumed to leave new memory only where their signatures say: memcpy, realloc.
+Could not be proved to leave new memory only where their signatures say, so the proofs do not follow this memory:
+          small_init, not checked because of the failure above
+          store_push, not checked because of the failure above
+          That it is never accessed after its release relies on the signatures.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          small_free, to release argument 1
+Not examined: 15 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks. Proved without trusting any signature: when main returns, free has taken back everything that malloc returned.
+exit 0
 
 $ verown --guess --verbose --entry ok_walk tests/cli/reads.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
 guessed   2 claims
@@ -6259,7 +6932,7 @@ Could not be proved to release, return or store the resource as their signatures
 Not examined: 10 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_again returns, everything that a trusted function returned as new has been released.
-This relies on the signatures. It could not be proved from what happens in memory.
+Proved without trusting any signature: when ok_again returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --entry ok_handed_on tests/cli/inside.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inside.sig
@@ -6283,7 +6956,7 @@ Could not be proved to release, return or store the resource as their signatures
 Not examined: 10 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_handed_on returns, everything that a trusted function returned as new has been released.
-This relies on the signatures. It could not be proved from what happens in memory.
+Proved without trusting any signature: when ok_handed_on returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --entry ok_texts tests/cli/inside.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inside.sig

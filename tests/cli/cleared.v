@@ -84,6 +84,7 @@ Definition _calloc : ident := $"calloc".
 Definition _cap : ident := $"cap".
 Definition _f : ident := $"f".
 Definition _free : ident := $"free".
+Definition _fresh : ident := $"fresh".
 Definition _from : ident := $"from".
 Definition _items : ident := $"items".
 Definition _leak_any : ident := $"leak_any".
@@ -95,6 +96,7 @@ Definition _leak_other : ident := $"leak_other".
 Definition _leak_part : ident := $"leak_part".
 Definition _leak_pool : ident := $"leak_pool".
 Definition _leak_pool_too : ident := $"leak_pool_too".
+Definition _leak_realloc : ident := $"leak_realloc".
 Definition _leak_some : ident := $"leak_some".
 Definition _leak_store : ident := $"leak_store".
 Definition _leak_twice : ident := $"leak_twice".
@@ -118,6 +120,7 @@ Definition _p : ident := $"p".
 Definition _pool : ident := $"pool".
 Definition _pool_give : ident := $"pool_give".
 Definition _pool_take : ident := $"pool_take".
+Definition _realloc : ident := $"realloc".
 Definition _s : ident := $"s".
 Definition _some : ident := $"some".
 Definition _store_take : ident := $"store_take".
@@ -137,6 +140,7 @@ Definition _t'12 : ident := 139%positive.
 Definition _t'13 : ident := 140%positive.
 Definition _t'14 : ident := 141%positive.
 Definition _t'15 : ident := 142%positive.
+Definition _t'16 : ident := 143%positive.
 Definition _t'2 : ident := 129%positive.
 Definition _t'3 : ident := 130%positive.
 Definition _t'4 : ident := 131%positive.
@@ -944,6 +948,50 @@ Definition f_leak_calloc := {|
                      tint)))))
 |}.
 
+Definition f_fresh := {|
+  fn_return := (tptr tint);
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := nil;
+  fn_temps := ((_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Scall (Some _t'1)
+    (Evar _realloc (Tfunction ((tptr tvoid) :: tulong :: nil) (tptr tvoid)
+                     cc_default))
+    ((Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid)) ::
+     (Esizeof tint tulong) :: nil))
+  (Sreturn (Some (Etempvar _t'1 (tptr tvoid)))))
+|}.
+
+Definition f_leak_realloc := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_v, (Tstruct __214 noattr)) ::
+              (__res, (Tstruct __214 noattr)) :: nil);
+  fn_temps := ((_p, (tptr tint)) :: (_t'1, (tptr tint)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall None
+      (Evar _vec_empty (Tfunction ((tptr (Tstruct __214 noattr)) :: nil)
+                         tvoid
+                         {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+      ((Eaddrof (Evar __res (Tstruct __214 noattr))
+         (tptr (Tstruct __214 noattr))) :: nil))
+    (Sassign (Evar _v (Tstruct __214 noattr))
+      (Evar __res (Tstruct __214 noattr))))
+  (Ssequence
+    (Ssequence
+      (Scall (Some _t'1) (Evar _fresh (Tfunction nil (tptr tint) cc_default))
+        nil)
+      (Sset _p (Etempvar _t'1 (tptr tint))))
+    (Sreturn (Some (Ebinop One (Etempvar _p (tptr tint))
+                     (Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid))
+                     tint)))))
+|}.
+
 Definition f_ok_all := {|
   fn_return := tint;
   fn_callconv := cc_default;
@@ -1019,11 +1067,12 @@ Definition f_main := {|
   fn_callconv := cc_default;
   fn_params := nil;
   fn_vars := nil;
-  fn_temps := ((_t'15, tint) :: (_t'14, tint) :: (_t'13, tint) ::
-               (_t'12, tint) :: (_t'11, tint) :: (_t'10, tint) ::
-               (_t'9, tint) :: (_t'8, tint) :: (_t'7, tint) ::
-               (_t'6, tint) :: (_t'5, tint) :: (_t'4, tint) ::
-               (_t'3, tint) :: (_t'2, tint) :: (_t'1, tint) :: nil);
+  fn_temps := ((_t'16, tint) :: (_t'15, tint) :: (_t'14, tint) ::
+               (_t'13, tint) :: (_t'12, tint) :: (_t'11, tint) ::
+               (_t'10, tint) :: (_t'9, tint) :: (_t'8, tint) ::
+               (_t'7, tint) :: (_t'6, tint) :: (_t'5, tint) ::
+               (_t'4, tint) :: (_t'3, tint) :: (_t'2, tint) ::
+               (_t'1, tint) :: nil);
   fn_body :=
 (Ssequence
   (Ssequence
@@ -1041,44 +1090,48 @@ Definition f_main := {|
                           (Ssequence
                             (Ssequence
                               (Ssequence
-                                (Scall (Some _t'1)
-                                  (Evar _ok_all (Tfunction nil tint
-                                                  cc_default)) nil)
-                                (Scall (Some _t'2)
-                                  (Evar _ok_some (Tfunction nil tint
+                                (Ssequence
+                                  (Scall (Some _t'1)
+                                    (Evar _ok_all (Tfunction nil tint
+                                                    cc_default)) nil)
+                                  (Scall (Some _t'2)
+                                    (Evar _ok_some (Tfunction nil tint
+                                                     cc_default)) nil))
+                                (Scall (Some _t'3)
+                                  (Evar _wrong_failed (Tfunction nil tint
+                                                        cc_default)) nil))
+                              (Scall (Some _t'4)
+                                (Evar _ok_length (Tfunction nil tint
                                                    cc_default)) nil))
-                              (Scall (Some _t'3)
-                                (Evar _wrong_failed (Tfunction nil tint
-                                                      cc_default)) nil))
-                            (Scall (Some _t'4)
-                              (Evar _ok_length (Tfunction nil tint
-                                                 cc_default)) nil))
-                          (Scall (Some _t'5)
-                            (Evar _leak_twice (Tfunction nil tint cc_default))
+                            (Scall (Some _t'5)
+                              (Evar _leak_twice (Tfunction nil tint
+                                                  cc_default)) nil))
+                          (Scall (Some _t'6)
+                            (Evar _leak_other (Tfunction nil tint cc_default))
                             nil))
-                        (Scall (Some _t'6)
-                          (Evar _leak_other (Tfunction nil tint cc_default))
+                        (Scall (Some _t'7)
+                          (Evar _leak_one (Tfunction nil tint cc_default))
                           nil))
-                      (Scall (Some _t'7)
-                        (Evar _leak_one (Tfunction nil tint cc_default)) nil))
-                    (Scall (Some _t'8)
-                      (Evar _leak_unknown (Tfunction (tlong :: nil) tint
-                                            cc_default))
-                      ((Evar _taken tint) :: nil)))
-                  (Scall (Some _t'9)
-                    (Evar _leak_pool_too (Tfunction nil tint cc_default))
-                    nil))
-                (Scall (Some _t'10)
-                  (Evar _leak_any (Tfunction nil tint cc_default)) nil))
-              (Scall (Some _t'11)
-                (Evar _leak_store (Tfunction nil tint cc_default)) nil))
-            (Scall (Some _t'12)
-              (Evar _leak_option (Tfunction nil tint cc_default)) nil))
-          (Scall (Some _t'13)
-            (Evar _leak_calloc (Tfunction nil tint cc_default)) nil))
-        (Scall (Some _t'14) (Evar _leak_part (Tfunction nil tint cc_default))
+                      (Scall (Some _t'8)
+                        (Evar _leak_unknown (Tfunction (tlong :: nil) tint
+                                              cc_default))
+                        ((Evar _taken tint) :: nil)))
+                    (Scall (Some _t'9)
+                      (Evar _leak_pool_too (Tfunction nil tint cc_default))
+                      nil))
+                  (Scall (Some _t'10)
+                    (Evar _leak_any (Tfunction nil tint cc_default)) nil))
+                (Scall (Some _t'11)
+                  (Evar _leak_store (Tfunction nil tint cc_default)) nil))
+              (Scall (Some _t'12)
+                (Evar _leak_option (Tfunction nil tint cc_default)) nil))
+            (Scall (Some _t'13)
+              (Evar _leak_calloc (Tfunction nil tint cc_default)) nil))
+          (Scall (Some _t'14)
+            (Evar _leak_realloc (Tfunction nil tint cc_default)) nil))
+        (Scall (Some _t'15) (Evar _leak_part (Tfunction nil tint cc_default))
           nil))
-      (Scall (Some _t'15)
+      (Scall (Some _t'16)
         (Evar _leak_mentioned (Tfunction nil tint cc_default)) nil))
     (Sreturn (Some (Ebinop Oadd
                      (Ebinop Oadd
@@ -1094,20 +1147,22 @@ Definition f_main := {|
                                          (Ebinop Oadd
                                            (Ebinop Oadd
                                              (Ebinop Oadd
-                                               (Etempvar _t'1 tint)
-                                               (Etempvar _t'2 tint) tint)
-                                             (Etempvar _t'3 tint) tint)
-                                           (Etempvar _t'4 tint) tint)
-                                         (Etempvar _t'5 tint) tint)
-                                       (Etempvar _t'6 tint) tint)
-                                     (Etempvar _t'7 tint) tint)
-                                   (Etempvar _t'8 tint) tint)
-                                 (Etempvar _t'9 tint) tint)
-                               (Etempvar _t'10 tint) tint)
-                             (Etempvar _t'11 tint) tint)
-                           (Etempvar _t'12 tint) tint) (Etempvar _t'13 tint)
-                         tint) (Etempvar _t'14 tint) tint)
-                     (Etempvar _t'15 tint) tint))))
+                                               (Ebinop Oadd
+                                                 (Etempvar _t'1 tint)
+                                                 (Etempvar _t'2 tint) tint)
+                                               (Etempvar _t'3 tint) tint)
+                                             (Etempvar _t'4 tint) tint)
+                                           (Etempvar _t'5 tint) tint)
+                                         (Etempvar _t'6 tint) tint)
+                                       (Etempvar _t'7 tint) tint)
+                                     (Etempvar _t'8 tint) tint)
+                                   (Etempvar _t'9 tint) tint)
+                                 (Etempvar _t'10 tint) tint)
+                               (Etempvar _t'11 tint) tint)
+                             (Etempvar _t'12 tint) tint)
+                           (Etempvar _t'13 tint) tint) (Etempvar _t'14 tint)
+                         tint) (Etempvar _t'15 tint) tint)
+                     (Etempvar _t'16 tint) tint))))
   (Sreturn (Some (Econst_int (Int.repr 0) tint))))
 |}.
 
@@ -1386,6 +1441,11 @@ Definition global_definitions : list (ident * globdef fundef type) :=
                    (mksignature (AST.Xlong :: AST.Xlong :: nil) AST.Xptr
                      cc_default)) (tulong :: tulong :: nil) (tptr tvoid)
      cc_default)) ::
+ (_realloc,
+   Gfun(External (EF_external "realloc"
+                   (mksignature (AST.Xptr :: AST.Xlong :: nil) AST.Xptr
+                     cc_default)) ((tptr tvoid) :: tulong :: nil)
+     (tptr tvoid) cc_default)) ::
  (_free, Gfun(External EF_free ((tptr tvoid) :: nil) tvoid cc_default)) ::
  (_vec_empty, Gfun(Internal f_vec_empty)) ::
  (_vec_make, Gfun(Internal f_vec_make)) ::
@@ -1415,37 +1475,40 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_leak_store, Gfun(Internal f_leak_store)) ::
  (_leak_any, Gfun(Internal f_leak_any)) ::
  (_leak_calloc, Gfun(Internal f_leak_calloc)) ::
+ (_fresh, Gfun(Internal f_fresh)) ::
+ (_leak_realloc, Gfun(Internal f_leak_realloc)) ::
  (_ok_all, Gfun(Internal f_ok_all)) ::
  (_leak_part, Gfun(Internal f_leak_part)) ::
  (_leak_mentioned, Gfun(Internal f_leak_mentioned)) ::
  (_main, Gfun(Internal f_main)) :: nil).
 
 Definition public_idents : list ident :=
-(_main :: _leak_mentioned :: _leak_part :: _ok_all :: _leak_calloc ::
- _leak_any :: _leak_store :: _leak_pool_too :: _leak_pool :: _leak_unknown ::
- _leak_other :: _leak_twice :: _leak_one :: _leak_some :: _ok_length ::
- _wrong_failed :: _leak_option :: _ok_no_option :: _ok_zero :: _ok_null ::
- _ok_some :: _ok_none :: _ok_empty :: _any_take :: _store_take ::
- _pool_give :: _pool_take :: _numbers :: _make_option :: _vec_free ::
- _vec_make :: _vec_empty :: _free :: _calloc :: _malloc ::
- ___builtin_debug :: ___builtin_write32_reversed ::
- ___builtin_write16_reversed :: ___builtin_read32_reversed ::
- ___builtin_read16_reversed :: ___builtin_fnmsub :: ___builtin_fnmadd ::
- ___builtin_fmsub :: ___builtin_fmadd :: ___builtin_fmin ::
- ___builtin_fmax :: ___builtin_expect :: ___builtin_unreachable ::
- ___builtin_va_end :: ___builtin_va_copy :: ___builtin_va_arg ::
- ___builtin_va_start :: ___builtin_membar :: ___builtin_annot_intval ::
- ___builtin_annot :: ___builtin_sel :: ___builtin_memcpy_aligned ::
- ___builtin_sqrt :: ___builtin_fsqrt :: ___builtin_fabsf ::
- ___builtin_fabs :: ___builtin_ctzll :: ___builtin_ctzl :: ___builtin_ctz ::
- ___builtin_clzll :: ___builtin_clzl :: ___builtin_clz ::
- ___builtin_bswap16 :: ___builtin_bswap32 :: ___builtin_bswap ::
- ___builtin_bswap64 :: ___builtin_ais_annot :: ___compcert_i64_umulh ::
- ___compcert_i64_smulh :: ___compcert_i64_sar :: ___compcert_i64_shr ::
- ___compcert_i64_shl :: ___compcert_i64_umod :: ___compcert_i64_smod ::
- ___compcert_i64_udiv :: ___compcert_i64_sdiv :: ___compcert_i64_utof ::
- ___compcert_i64_stof :: ___compcert_i64_utod :: ___compcert_i64_stod ::
- ___compcert_i64_dtou :: ___compcert_i64_dtos :: ___compcert_va_composite ::
+(_main :: _leak_mentioned :: _leak_part :: _ok_all :: _leak_realloc ::
+ _fresh :: _leak_calloc :: _leak_any :: _leak_store :: _leak_pool_too ::
+ _leak_pool :: _leak_unknown :: _leak_other :: _leak_twice :: _leak_one ::
+ _leak_some :: _ok_length :: _wrong_failed :: _leak_option ::
+ _ok_no_option :: _ok_zero :: _ok_null :: _ok_some :: _ok_none ::
+ _ok_empty :: _any_take :: _store_take :: _pool_give :: _pool_take ::
+ _numbers :: _make_option :: _vec_free :: _vec_make :: _vec_empty :: _free ::
+ _realloc :: _calloc :: _malloc :: ___builtin_debug ::
+ ___builtin_write32_reversed :: ___builtin_write16_reversed ::
+ ___builtin_read32_reversed :: ___builtin_read16_reversed ::
+ ___builtin_fnmsub :: ___builtin_fnmadd :: ___builtin_fmsub ::
+ ___builtin_fmadd :: ___builtin_fmin :: ___builtin_fmax ::
+ ___builtin_expect :: ___builtin_unreachable :: ___builtin_va_end ::
+ ___builtin_va_copy :: ___builtin_va_arg :: ___builtin_va_start ::
+ ___builtin_membar :: ___builtin_annot_intval :: ___builtin_annot ::
+ ___builtin_sel :: ___builtin_memcpy_aligned :: ___builtin_sqrt ::
+ ___builtin_fsqrt :: ___builtin_fabsf :: ___builtin_fabs ::
+ ___builtin_ctzll :: ___builtin_ctzl :: ___builtin_ctz :: ___builtin_clzll ::
+ ___builtin_clzl :: ___builtin_clz :: ___builtin_bswap16 ::
+ ___builtin_bswap32 :: ___builtin_bswap :: ___builtin_bswap64 ::
+ ___builtin_ais_annot :: ___compcert_i64_umulh :: ___compcert_i64_smulh ::
+ ___compcert_i64_sar :: ___compcert_i64_shr :: ___compcert_i64_shl ::
+ ___compcert_i64_umod :: ___compcert_i64_smod :: ___compcert_i64_udiv ::
+ ___compcert_i64_sdiv :: ___compcert_i64_utof :: ___compcert_i64_stof ::
+ ___compcert_i64_utod :: ___compcert_i64_stod :: ___compcert_i64_dtou ::
+ ___compcert_i64_dtos :: ___compcert_va_composite ::
  ___compcert_va_float64 :: ___compcert_va_int64 :: ___compcert_va_int32 ::
  nil).
 

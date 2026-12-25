@@ -10,6 +10,7 @@
   - what they do with the block, from [Promises];
   - what they cannot do, from [Reach]: a structure whose address they do not get stays as it is;
   - where they can leave a block that they make themselves: see [fate].
+  About some functions it is known that they never call [malloc], from [Exact].
 
   Before the block is made, the check follows which variables are null. So it knows that a function that starts with
   [if (size == 0) return NULL;] makes nothing if [size] is 0. *)
@@ -20,6 +21,9 @@ From compcert Require Import Smallstep Ctypes Cop Clight.
 From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Simulation Checker Provenance Frames Runs Primitives
   Inside Leaks Promises Reach.
+From Verown Require Exact.
+
+Notation calls_malloc := Exact.calls_malloc.
 
 (** ** The check *)
 
@@ -357,9 +361,14 @@ Definition fate_table := PTree.t (list fate).
 
 Definition fates_in (t: fate_table) : fates := fun id => match t!id with Some l => used l | None => nil end.
 
-Definition fates_ok (p: program) facts quiet (left: fates) : bool :=
+(** The functions in [never] never call [malloc]: see [Exact]. *)
+
+Definition fits_function (p: program) facts quiet (never: ident -> bool) (left: fates) (g: ident) (fd: fundef) (ft: fate) : bool :=
+  (never g && is_best ft) || fate_ok p facts quiet left fd ft.
+
+Definition fates_ok (p: program) facts quiet never (left: fates) : bool :=
   forallb (fun x => match snd x with
-                    | Gfun fd => forallb (fate_ok p facts quiet left fd) (left (fst x))
+                    | Gfun fd => forallb (fits_function p facts quiet never left (fst x) fd) (left (fst x))
                     | _ => true end) (prog_defs p).
 
 (** Start with all that could be true of every function, and take back what turns out to be wrong. *)
@@ -367,16 +376,16 @@ Definition fates_ok (p: program) facts quiet (left: fates) : bool :=
 Fixpoint still_ok (ok: fate -> bool) (l: list fate) : list fate :=
   match l with nil => nil | q :: l => if ok q then (if is_best q then q :: l else q :: still_ok ok l) else still_ok ok l end.
 
-Definition next_fates (p: program) facts quiet (t: fate_table) : fate_table :=
+Definition next_fates (p: program) facts quiet never (t: fate_table) : fate_table :=
   let left := fates_in t in
   fold_left (fun t' x =>
     match snd x, t!(fst x) with
-    | Gfun fd, Some l => PTree.set (fst x) (still_ok (fate_ok p facts quiet left fd) l) t'
+    | Gfun fd, Some l => PTree.set (fst x) (still_ok (fits_function p facts quiet never left (fst x) fd) l) t'
     | _, _ => t' end) (prog_defs p) (PTree.empty _).
 
-Fixpoint find_fates (n: nat) (p: program) facts quiet (t: fate_table) : fate_table :=
-  if fates_ok p facts quiet (fates_in t) then t
-  else match n with O => PTree.empty _ | S n => find_fates n p facts quiet (next_fates p facts quiet t) end.
+Fixpoint find_fates (n: nat) (p: program) facts quiet never (t: fate_table) : fate_table :=
+  if fates_ok p facts quiet never (fates_in t) then t
+  else match n with O => PTree.empty _ | S n => find_fates n p facts quiet never (next_fates p facts quiet never t) end.
 
 Definition possible_fates (fd: fundef) : list fate :=
   match fd with
@@ -424,21 +433,22 @@ Definition quiets (p: program) : PTree.t (list nat) :=
              | _ => t end) (prog_defs p) (PTree.empty _) in
   prune_quiet (S (length (flat_map snd (PTree.elements t)))) p t.
 
-Definition fates_of (p: program) : fate_table :=
+Definition fates_with (never: ident -> bool) (p: program) : fate_table :=
   let t := first_fates p in
-  find_fates (S (length (flat_map snd (PTree.elements t)))) p (facts_in (promises p)) (quiet_in (quiets p)) t.
+  find_fates (S (length (flat_map snd (PTree.elements t)))) p (facts_in (promises p)) (quiet_in (quiets p)) never t.
+
+Definition fates_of (p: program) : fate_table := fates_with (fun _ => false) p.
 
 (** The functions that free every block that is made during a call. *)
 
-Definition freeing (p: program) : list ident :=
-  let t := fates_of p in map fst (filter (fun x => existsb is_best (fates_in t (fst x))) (PTree.elements t)).
+Definition freeing (never: ident -> bool) (p: program) : list ident :=
+  let t := fates_with never p in map fst (filter (fun x => existsb is_best (fates_in t (fst x))) (PTree.elements t)).
 
-Definition all_freed (p: program) : bool := existsb is_best (fates_in (fates_of p) (prog_main p)).
+Definition main_is_best (never: ident -> bool) (p: program) : bool := existsb is_best (fates_in (fates_with never p) (prog_main p)).
+
+Definition all_freed (p: program) : bool := main_is_best (fun _ => false) p.
 
 (** ** Runs in which [malloc] makes a block *)
-
-Definition calls_malloc (s: state) : Prop :=
-  match s with Callstate (External EF_malloc _ _ _) _ _ _ => True | _ => False end.
 
 Section MAKES.
 
@@ -1437,7 +1447,9 @@ Section PROGRAM.
 Variables (p: program) (t: PTree.t (list promise)) (quiet: ident -> list nat) (left: fates).
 Hypothesis PROMISES: all_ok p t = true.
 Hypothesis QUIET: quiet_ok p quiet.
-Hypothesis FATES: fates_ok p (facts_in t) quiet left = true.
+Variable never: ident -> bool.
+Hypothesis NEVER: forall g, never g = true -> Exact.never_calls p g.
+Hypothesis FATES: fates_ok p (facts_in t) quiet never left = true.
 
 Lemma named: forall g b1 fd, Genv.find_symbol (globalenv p) g = Some b1 ->
   Genv.find_funct_ptr (globalenv p) b1 = Some fd -> In (g, Gfun fd) (prog_defs p).
@@ -1447,14 +1459,23 @@ Proof.
   apply Genv.find_funct_ptr_iff. exact P.
 Qed.
 
+Lemma never_makes: forall ge k b o n s s', (forall i r, runs ge k i s r -> ~ calls_malloc r) -> makes ge b o k n s s' -> False.
+Proof using.
+  intros * H M. induction M; [exact (H O s1 (runs_none _ _ _) H0) | ].
+  apply IHM. intros i r R. apply (H (S i)). econstructor; eauto.
+Qed.
+
 Theorem all_settled: forall N g fd q, In (g, Gfun fd) (prog_defs p) -> In q (left g) ->
   settled (globalenv p) N fd q.
 Proof.
   assert (EACH: forall g fd q, In (g, Gfun fd) (prog_defs p) -> In q (left g) ->
-    fate_ok p (facts_in t) quiet left fd q = true).
+    (never g = true /\ q = best) \/ fate_ok p (facts_in t) quiet left fd q = true).
   { intros * I L. unfold fates_ok in FATES. rewrite forallb_forall in FATES. specialize (FATES _ I).
-    simpl in FATES. rewrite forallb_forall in FATES. auto. }
-  induction N as [ | N IH]; intros * I L; pose proof (EACH _ _ _ I L) as OK.
+    simpl in FATES. rewrite forallb_forall in FATES. specialize (FATES _ L). unfold fits_function in FATES.
+    apply orb_true_iff in FATES. destruct FATES as [X | X]; auto. apply andb_true_iff in X. destruct X as [X Y].
+    apply is_best_eq in Y. auto. }
+  induction N as [ | N IH]; intros * I L; destruct (EACH _ _ _ I L) as [[NV _] | OK];
+  try (intros i k args m v m' J b o _ KK M; destruct (never_makes _ _ _ _ _ _ _ (NEVER _ NV _ I _ KK _ _) M); fail).
 - intros i k args m v m' J b o LI _ M. replace i with O in M by lia. inv M.
 - destruct fd as [f | ef targs tres cc]; simpl in OK.
   + eapply body_settles; eauto.
@@ -1471,12 +1492,12 @@ End PROGRAM.
 
 (** ** What the tables contain is right *)
 
-Lemma find_fates_ok: forall n p facts quiet t0,
-  fates_ok p facts quiet (fates_in (find_fates n p facts quiet t0)) = true.
+Lemma find_fates_ok: forall n p facts quiet never t0,
+  fates_ok p facts quiet never (fates_in (find_fates n p facts quiet never t0)) = true.
 Proof.
-  assert (E: forall p facts quiet, fates_ok p facts quiet (fates_in (PTree.empty _)) = true).
+  assert (E: forall p facts quiet never, fates_ok p facts quiet never (fates_in (PTree.empty _)) = true).
   { intros. unfold fates_ok. apply forallb_forall. intros [id [fd | ]] _; simpl; auto. }
-  induction n; intros; simpl; destruct (fates_ok p facts quiet (fates_in t0)) eqn:OK; auto.
+  induction n; intros; simpl; destruct (fates_ok p facts quiet never (fates_in t0)) eqn:OK; auto.
 Qed.
 
 Lemma prune_quiet_ok: forall n p t, quiets_ok p (prune_quiet n p t) = true.
@@ -1493,10 +1514,12 @@ Proof.
   unfold quiet_in at 2. rewrite G. exact OK.
 Qed.
 
-Lemma fates_right: forall p N g fd q, In (g, Gfun fd) (prog_defs p) -> In q (fates_in (fates_of p) g) ->
+Definition right (p: program) (never: ident -> bool) : Prop := forall g, never g = true -> Exact.never_calls p g.
+
+Lemma fates_right: forall never p N g fd q, right p never -> In (g, Gfun fd) (prog_defs p) -> In q (fates_in (fates_with never p) g) ->
   settled (globalenv p) N fd q.
 Proof.
-  intros. eapply all_settled with (t := promises p) (quiet := quiet_in (quiets p)); eauto.
+  intros * NV. intros. eapply all_settled with (t := promises p) (quiet := quiet_in (quiets p)) (never := never); eauto.
 - apply prune_ok.
 - apply quiets_right.
 - apply find_fates_ok.
@@ -1529,7 +1552,7 @@ Qed.
 (** When [main] returns, [free] has taken back every block that a call of [malloc] returned
   during the run. No signature is involved. *)
 
-Theorem everything_freed: forall p, all_freed p = true ->
+Theorem everything_freed_with: forall never p, right p never -> main_is_best never p = true ->
   forall s0 t1 targs tres cc args k1 m1 t2 b o k2 m2 t3 v m,
   initial_state p s0 ->
   star loose_step (globalenv p) s0 t1 (Callstate (External EF_malloc targs tres cc) args k1 m1) ->
@@ -1538,7 +1561,7 @@ Theorem everything_freed: forall p, all_freed p = true ->
   star loose_step (globalenv p) (Returnstate (Vptr b o) k2 m2) t3 (Returnstate v Kstop m) ->
   freed m b o.
 Proof.
-  intros p AF * IS S1 ST S2. unfold all_freed in AF. apply existsb_exists in AF. destruct AF as (q & L & Q).
+  intros never p NV AF * IS S1 ST S2. unfold main_is_best in AF. apply existsb_exists in AF. destruct AF as (q & L & Q).
   apply is_best_eq in Q. subst q.
   destruct (star_runs _ _ _ _ S1) as (n1 & R1). destruct (star_runs _ _ _ _ S2) as (n2 & R2).
   assert (M: exists n, makes (globalenv p) b o Kstop n s0 (Returnstate v Kstop m)).
@@ -1552,12 +1575,22 @@ Proof.
 - split; [intros j [] | discriminate].
 Qed.
 
+Corollary everything_freed: forall p, all_freed p = true ->
+  forall s0 t1 targs tres cc args k1 m1 t2 b o k2 m2 t3 v m,
+  initial_state p s0 ->
+  star loose_step (globalenv p) s0 t1 (Callstate (External EF_malloc targs tres cc) args k1 m1) ->
+  loose_step (globalenv p) (Callstate (External EF_malloc targs tres cc) args k1 m1) t2
+    (Returnstate (Vptr b o) k2 m2) ->
+  star loose_step (globalenv p) (Returnstate (Vptr b o) k2 m2) t3 (Returnstate v Kstop m) ->
+  freed m b o.
+Proof. intros p. apply everything_freed_with. intros g X; discriminate. Qed.
+
 (** ** Calls of one function
 
   The same for each call of a function in [freeing], whenever a run of the program gets there: when the call returns, [free]
   has taken back what [malloc] returned during the call. *)
 
-Theorem call_frees: forall p id fd, In id (freeing p) -> (prog_defmap p)!id = Some (Gfun fd) ->
+Theorem call_frees: forall never p id fd, right p never -> In id (freeing never p) -> (prog_defmap p)!id = Some (Gfun fd) ->
   forall s0 t0 args k m, initial_state p s0 -> star loose_step (globalenv p) s0 t0 (Callstate fd args k m) ->
   forall n1 targs tres cc args1 k1 m1 t b o k2 m2 n2 v m',
   runs (globalenv p) k n1 (Callstate fd args k m) (Callstate (External EF_malloc targs tres cc) args1 k1 m1) ->
@@ -1565,7 +1598,7 @@ Theorem call_frees: forall p id fd, In id (freeing p) -> (prog_defmap p)!id = So
   runs (globalenv p) k n2 (Returnstate (Vptr b o) k2 m2) (Returnstate v k m') ->
   freed m' b o.
 Proof.
-  intros * I D * IS S0 * R1 ST R2. unfold freeing in I. apply in_map_iff in I. destruct I as ([id1 l] & E & I).
+  intros * NV I D * IS S0 * R1 ST R2. unfold freeing in I. apply in_map_iff in I. destruct I as ([id1 l] & E & I).
   simpl in E. subst id1. apply filter_In in I. destruct I as [_ Q]. simpl in Q.
   apply existsb_exists in Q. destruct Q as (q & L & Q). apply is_best_eq in Q. subst q.
   assert (M: exists n, makes (globalenv p) b o k n (Callstate fd args k m) (Returnstate v k m')).
@@ -1578,7 +1611,7 @@ Proof.
   destruct F as (J & F). inv F.
   assert (IP: In (id, Gfun fd) (prog_defs p)).
   { change (In (id, Gfun fd) (AST.prog_defs (program_of_program p))). apply in_prog_defmap. exact D. }
-  pose proof (fates_right p n _ _ _ IP L) as SE.
+  pose proof (fates_right never p n _ _ _ NV IP L) as SE.
   destruct (SE n k args m v m' J b o) as [X | [[X _] | (n3 & a & X & _)]]; auto; try discriminate.
 - intros a IA. apply In_nth_error in IA. destruct IA as (j & NA).
   match goal with X: forall j v, nth_error args j = Some v -> _ |- _ => pose proof (X _ _ NA) as Y end.

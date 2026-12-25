@@ -114,6 +114,9 @@ int leak_any(void) { int *p = any_take(); return p != NULL; }
 
 int leak_calloc(void) { vec v = vec_empty(); int *p = calloc(4, sizeof(int)); return p != NULL; }
 
+int *fresh(void) { return realloc(NULL, sizeof(int)); }
+int leak_realloc(void) { vec v = vec_empty(); int *p = fresh(); return p != NULL; }
+
 int ok_all(void) { return ok_empty() + ok_none() + ok_null() + ok_zero() + ok_no_option(); }
 
 /* Only some of the functions that it calls leak. */
@@ -125,5 +128,5 @@ int leak_mentioned(void) { int (*f)(void) = leak_pool; return ok_empty() + f(); 
 int main(void)
 {
   return ok_all() + ok_some() + wrong_failed() + ok_length() + leak_twice() + leak_other() + leak_one()
-    + leak_unknown(taken) + leak_pool_too() + leak_any() + leak_store() + leak_option() + leak_calloc() + leak_part() + leak_mentioned();
+    + leak_unknown(taken) + leak_pool_too() + leak_any() + leak_store() + leak_option() + leak_calloc() + leak_realloc() + leak_part() + leak_mentioned();
 }

@@ -8,3 +8,4 @@ trust pool_give(drop)
 trust any_take() -> owned
 trust make_option(out, untracked, untracked) -> owned
 trust store_take(untracked) -> owned
+trust fresh() -> owned

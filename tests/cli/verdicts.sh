@@ -46,6 +46,13 @@ run --guess --functions-only $u
 run --guess --no-leaks --entry ok_all $u
 run --guess --no-leaks --entry leak_part $u
 
+# The same where it depends on numbers.
+u="tests/cli/numbered.v signatures/libc.sig signatures/string.sig tests/cli/numbered.sig"
+for f in $(sed -n 's/^int \(\(ok\|wrong\|leak\)_[a-z_]*\)(void).*/\1/p' tests/cli/numbered.c); do
+  run --guess --entry $f $u
+done
+run --guess $u
+
 # Pointers read from memory. The claims are guessed.
 std="signatures/libc.sig signatures/string.sig signatures/stdio.sig"
 for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/reads.c); do

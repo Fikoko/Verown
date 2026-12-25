@@ -33,7 +33,9 @@ Print Assumptions container_no_leaks.
 Print Assumptions promises_kept.
 Print Assumptions delivery_sound.
 Print Assumptions call_reach.
+Print Assumptions Exact.exact_right.
 Print Assumptions everything_freed.
+Print Assumptions main_frees_all.
 Print Assumptions cleared_frees.
 Print Assumptions function_upholds.
 Print Assumptions renewals_sound.
