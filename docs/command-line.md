@@ -412,7 +412,18 @@ right. [The design](milestone-1.md) explains what that covers. In particular:
 - Pointers that are **read from memory** are not tracked. A program may use them, but not release them or
   give them away: nothing is known about who owns them. The same holds for pointers made from integers
   that are not computed from a tracked pointer, for `untracked` parameters, and for what a function returns if its signature does not say what it is.
-  Reading a pointer from the memory of a tracked resource is rejected, as it might not outlive it.
+- Pointers that are **read from inside a tracked object**, as in `node->next` or `item->name`, are borrowed from that object, so they may not be
+  used after it was released:
+
+  ```c
+  for (struct node *e = list; e != NULL; e = e->next) puts(e->name);   // accepted
+  list_free(list);
+  puts(name);                     // rejected, if `name` was read from the list
+  ```
+
+  They cannot be released or given away, even where that would be right, as after `n->next = NULL`. The other way round, the tool does not see if `n->name` is
+  released through another pointer, or by a trusted function that only borrows `n`. Such a pointer cannot be stored in a global variable, in memory, in a local structure, or in a
+  local variable whose address is taken, since the tool would lose sight of it there.
 - A **number that is computed from an address** is followed like the pointer, so `(char *)(((uintptr_t)p + 15) & ~(uintptr_t)15)` may not be used after
   `free(p)`. That holds for `+`, `-`, `&`, `|` and `^`. The results of `*`, `/`, `%`, `<<` and `>>` are not followed: the
   tool does not see a mistake that uses `(char *)((uintptr_t)p / 16 * 16)`.

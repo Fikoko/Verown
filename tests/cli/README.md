@@ -8,6 +8,7 @@ Run them with `make test`.
 | `syntax.c` | Uses as many constructs as possible. Rocq proves that the tool reads its Clight as Rocq does |
 | `reasons.c` | One function for each reason to reject |
 | `reads.c` | What may be done with pointers that are read from memory. `verown --guess` finds the claims |
+| `inner.c` | Pointers inside a tracked object, as in `node->next`: programs that walk a list, print a name or release too much, right and wrong |
 | `pointers.c` | Calls through function pointers |
 | `paths.c` | Functions with far too many paths to check each one |
 | `fields.c` | A vector that owns its memory through a field, used well and badly |

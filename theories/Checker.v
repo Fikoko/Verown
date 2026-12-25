@@ -47,27 +47,47 @@ Definition converts (ty: type) (a: expr) : bool :=
   || match typeof a with Tpointer _ _ | Tarray _ _ _ | Tfunction _ _ _ => true | _ => false end
   || match a with Econst_int _ _ | Econst_long _ _ => true | _ => false end.
 
-(** [plain ce E lv a]: evaluating [a] loads no pointer from the memory of a tracked resource.
-  Such a pointer may lead to memory that goes away with the resource, and the monitor would
-  not see that. Pointers found in other memory do not point to a tracked resource: see
-  [Provenance]. A structure may be read there if [numbers_only] says that it has no pointers. *)
+(** Pointers in the memory of a tracked resource may lead to memory that goes away with it. What the monitor
+  sees of them is the borrow that [fetch] makes. [plain ce E lv a]: the value of [a] has no such pointer that [fetch] misses, as in a
+  structure that is loaded as a whole. [numbers_only] says that a structure has no pointers. What is only used to find [a], as [s->next] in
+  [s->next->len], is part of what the monitor sees used, so it does not matter here. Pointers found in other
+  memory do not point to a tracked resource: see [Provenance]. *)
 
 Definition untracked (E: penv) (l: list place) : bool :=
   forallb (fun q => match lookup E q with Some _ => false | None => true end) l.
 
+(** What [a] points to does not belong to a tracked resource. *)
+
+Definition leads_outside (E: penv) (lv: bool) (a: expr) : bool :=
+  untracked E (roots lv a) && match read_from lv a with Some b => untracked E (roots false b) | None => true end.
+
 Fixpoint plain (ce: composite_env) (E: penv) (lv: bool) (a: expr) : bool :=
   match a with
   | Ederef a ty =>
-      (lv || negb (holds_pointer ty) || numbers_only ce 20 ty || untracked E (roots false a)) && plain ce E false a
+      if lv || negb (loads ty) && negb (copied ty) then plain ce E false a
+      else negb (holds_pointer ty) || numbers_only ce 20 ty || leads_outside E false a
   | Efield a _ ty =>
-      (lv || negb (holds_pointer ty) || numbers_only ce 20 ty
-       || match var_base a with Some _ => true | None => untracked E (roots true a) end)
-      && plain ce E true a
+      match var_base a with
+      | Some _ => true
+      | None =>
+          if lv || negb (loads ty) && negb (copied ty) then plain ce E true a
+          else negb (holds_pointer ty) || numbers_only ce 20 ty || leads_outside E true a
+      end
   | Eaddrof a _ => plain ce E true a
-  | Eunop _ a _ | Ecast a _ => plain ce E false a
-  | Ebinop _ a b _ => plain ce E false a && plain ce E false b
+  | Ecast a _ => plain ce E false a
+  | Ebinop op a b _ => forallb (fun x => x) (sources op (typeof a) (typeof b) (plain ce E false a) (plain ce E false b))
   | _ => true
   end.
+
+(** For values that go through [fetch]. *)
+
+Definition traced (ce: composite_env) (E: penv) (a: expr) : bool :=
+  match read_from false a with Some _ => true | None => plain ce E false a end.
+
+(** [a] is a pointer that was read from a tracked resource. *)
+
+Definition found (E: penv) (a: expr) : bool :=
+  match read_from false a with Some b => negb (untracked E (roots false b)) | None => false end.
 
 (** The checker only needs to know which variables are local. *)
 
@@ -353,9 +373,6 @@ Definition hidden_in (sp: spec) (e: env) (s: statement) : ident -> bool :=
 (** Two variables with the same abstract handle hold the same resource only if that
   handle is still usable. So a value that may come from both needs that. *)
 
-Definition place_eq (p q: place) : {p = q} + {p <> q}.
-Proof. decide equality; apply peq. Defined.
-
 Definition is_tracked (E: penv) (p: place) : bool :=
   match lookup E p with Some _ => true | None => false end.
 
@@ -453,6 +470,14 @@ Definition enough_for (sg: fsig) (a: expr) (E: penv) (al: list expr) : bool :=
          && forallb (fun m => match m with PBorrow | POverlap => true | _ => false end) (skipn (length tys) (sig_params sg))
      | _ => false
      end.
+
+(** The same for pointers that were read from a tracked resource: nobody checks those that are passed as [untracked], or after the
+  arguments that the signature lists. *)
+
+Definition none_lost (sg: fsig) (E: penv) (al: list expr) : bool :=
+  forallb (fun j => match nth_error al j with
+                    | Some a => negb (found E a) || match nth_error (sig_params sg) j with Some PIgnore | None => false | Some _ => true end
+                    | None => true end) (seq 0 (length al)).
 
 Definition names_function (a: expr) : bool :=
   match typeof a with Tfunction _ _ _ => true | _ => false end.
@@ -743,13 +768,15 @@ Definition check_after {A} (r: outcome (A * ledger)) (s: statement) (E: penv) (L
 
 Definition call_effect (E: penv) (sg: fsig) (a: expr) (al: list expr) : M (option handle) :=
   bind (use_places E (uses false a ++ flat_map (uses false) al)) (fun _ =>
-  bind (pass (sig_params sg) (map (handle_of E) al)) (fun hl =>
-  produce (sig_result sg) hl)).
+  bind (fetch_all E al) (fun hl =>
+  bind (pass (sig_params sg) hl) (fun hl =>
+  produce (sig_result sg) hl))).
 
 Definition strict_effect (E: penv) (sg: fsig) (a: expr) (al: list expr) : M (option handle) :=
   bind (use_places E (uses false a ++ flat_map (uses false) al)) (fun _ =>
-  bind (strict_pass (sig_params sg) (map (handle_of E) al)) (fun hl =>
-  produce (sig_result sg) hl)).
+  bind (fetch_all E al) (fun hl =>
+  bind (strict_pass (sig_params sg) hl) (fun hl =>
+  produce (sig_result sg) hl))).
 
 (** The same for a function with a claim. *)
 
@@ -759,8 +786,9 @@ Definition listed {A: Type} (sg: fsig) (l: list A) : list A := firstn (length (s
 
 Definition claim_effect (E: penv) (sg: fsig) (a: expr) (al: list expr) : M (option handle) :=
   bind (use_places E (uses false a ++ flat_map (uses false) al)) (fun _ =>
-  bind (claim_call sg (listed sg (map (handle_of E) al))) (fun _ =>
-  claim_result (sig_result sg) (listed sg (map (handle_of E) al)))).
+  bind (fetch_all E al) (fun hl =>
+  bind (claim_call sg (listed sg hl)) (fun _ =>
+  claim_result (sig_result sg) (listed sg hl)))).
 
 (** [a] names a function, and is not a variable that points to one. *)
 
@@ -897,18 +925,18 @@ Arguments passes_place : simpl never.
 (** The reason why the conditions on an assignment or a call do not hold. *)
 
 Definition why_not_expr (ce: composite_env) (E: penv) (a: expr) : reason :=
-  if plain ce E false a then SeveralPointers else LoadsPointer.
+  if traced ce E a then SeveralPointers else LoadsPointer.
 
-Definition why_not_assign (ce: composite_env) (E: penv) (a1 a2: expr) : reason :=
-  if plain ce E true a1 && plain ce E false a2
+Definition why_not_assign (ce: composite_env) (E: penv) (a2: expr) : reason :=
+  if plain ce E false a2 && negb (found E a2)
   then if single E a2 then StoresPointer else SeveralPointers
   else LoadsPointer.
 
 Definition why_not_call (ce: composite_env) (E: penv) (sg: fsig) (al: list expr) : reason :=
-  if negb (none_ignored sg E al) then Violation Malformed else
+  if negb (none_ignored sg E al && none_lost sg E al) then Violation Malformed else
   if Nat.leb (length (sig_params sg)) (length al)
-  then if forallb (plain ce E false) al
-       then if forallb (single E) al then WrongArguments else SeveralPointers
+  then if forallb (traced ce E) al
+       then if forallb (single_fetch E) al then WrongArguments else SeveralPointers
        else LoadsPointer
   else WrongArguments.
 
@@ -938,19 +966,19 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) {
   match s with
   | Sskip => K E L
   | Sset id a =>
-      guard (plain ce E false a && single E a) (bad (why_not_expr ce E a))
-      (check_after (use_places E (uses false a) L) s E L
-                   (fun _ => K (set_temp id (handle_of E a) E)))
+      guard (traced ce E a && single_fetch E a) (bad (why_not_expr ce E a))
+      (check_after (bind (use_places E (uses false a)) (fun _ => fetch E a) L) s E L
+                   (fun h => K (set_temp id h E)))
   | Sassign a1 a2 =>
-      guard (plain ce E true a1 && plain ce E false a2
-             && single E a2 && store_ok E e a1 a2) (bad (why_not_assign ce E a1 a2))
+      guard (plain ce E false a2 && negb (found E a2)
+             && single E a2 && store_ok E e a1 a2) (bad (why_not_assign ce E a2))
       (check_after (use_places E (accessed a1 ++ uses true a1 ++ uses false a2 ++ copied_from a1 a2) L) s E L
                    (fun _ => K (assign_place E e a1 a2)))
   | Scall optid a al =>
       match callee (trusted J) e a with
       | Some sg =>
-          guard (enough_for sg a E al && none_ignored sg E al
-                 && forallb (plain ce E false) al && forallb (single E) al
+          guard (enough_for sg a E al && none_ignored sg E al && none_lost sg E al
+                 && forallb (traced ce E) al && forallb (single_fetch E) al
                  && match sig_out sg with
                     | None => true
                     | Some i => no_variable al i
@@ -966,8 +994,8 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) {
       match callee (claims J) e a with
       | Some sg =>
           guard (is_function a
-                 && enough_args sg a E al
-                 && forallb (plain ce E false) al && forallb (single E) al)
+                 && enough_args sg a E al && none_lost sg E al
+                 && forallb (traced ce E) al && forallb (single_fetch E) al)
                 (bad (why_not_call ce E sg al))
           (guard (inner J || gives_known e (strangers J) E (sig_params sg) al) (bad UnknownPointer)
           (check_after (claim_effect E sg a al L) s E L (fun res => K (set_opt optid res E))))
@@ -979,7 +1007,8 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) {
       | MayReach id => Fail (bad (MayCall id))
       | Reaches l =>
           guard (forallb (fun sg => Nat.eqb (length (sig_params sg)) (length al)) l
-                 && forallb (plain ce E false) al && forallb (single E) al)
+                 && forallb (fun sg => none_lost sg E al) l
+                 && forallb (traced ce E) al && forallb (single_fetch E) al)
                 (bad (why_not_call ce E (hd (mk_fsig nil RNone) l) al))
           (guard (forallb (fun sg => gives_known e (strangers J) E (sig_params sg) al) l)
                  (bad UnknownPointer)
@@ -992,7 +1021,6 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) {
       end
   | Ssequence s1 s2 => exec J d false s1 (exec J d q s2 K Kb Kc) Kb Kc E L
   | Sifthenelse a s1 s2 =>
-      guard (plain ce E false a) (bad LoadsPointer)
       (check_after (use_places E (tested a ++ uses false a) L) s E L
                    (fun _ L' => join (pinned_res J) q (fun q' K =>
                       both (exec J d q' s1 K Kb Kc E L') (exec J d q' s2 K Kb Kc E L')) K))
@@ -1006,11 +1034,10 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) {
   | Scontinue => Kc E L
   | Sreturn None => located s (on_return J None L)
   | Sreturn (Some a) =>
-      guard (plain ce E false a && single E a) (bad (why_not_expr ce E a))
-      (check_after (use_places E (uses false a) L) s E L
-                   (fun _ L' => located s (on_return J (handle_of E a) L')))
+      guard (traced ce E a && single_fetch E a) (bad (why_not_expr ce E a))
+      (check_after (bind (use_places E (uses false a)) (fun _ => fetch E a) L) s E L
+                   (fun h L' => located s (on_return J h L')))
   | Sswitch a sl =>
-      guard (plain ce E false a) (bad LoadsPointer)
       (check_after (use_places E (uses false a) L) s E L
                    (fun _ L' => join (pinned_res J) q (fun q' K => exec_entries J d q' sl false K K Kc E L') K))
   | _ => Fail (bad Unsupported)
@@ -1537,8 +1564,41 @@ Proof.
   exists L', rh', rr'; eauto using erel_later.
 Qed.
 
+(** The same followed by [fetch]. *)
+
+Lemma fetch_ok: forall C Ea A E L l a x A',
+  stands_for C Ea A E L -> single_fetch Ea a = true -> bind (use_places Ea l) (fun _ => fetch Ea a) A = Ok (x, A') ->
+  exists y L' rh rr, bind (use_places E l) (fun _ => fetch E a) L = Ok (y, L') /\ rel C rh rr A' L' /\ erel rh A' Ea E
+    /\ vrel rh A' x y /\ respects C L L'.
+Proof.
+  intros * (rh & rr & R & X) S U.
+  assert (SIM: simulates C rh rr A L vrel (bind (use_places Ea l) (fun _ => fetch Ea a)) (bind (use_places E l) (fun _ => fetch E a))).
+  { eapply sim_bind. eapply sim_use_places; eauto. intros. apply sim_fetch; eauto using erel_later. }
+  destruct (SIM _ _ U) as (rh' & rr' & y & L' & P & Q & LT & RS & V).
+  exists y, L', rh', rr'. eauto 8 using erel_later.
+Qed.
+
+Lemma fetch_all_ok: forall C Ea A E L l al x A',
+  stands_for C Ea A E L -> forallb (single_fetch Ea) al = true -> bind (use_places Ea l) (fun _ => fetch_all Ea al) A = Ok (x, A') ->
+  exists y L' rh rr, bind (use_places E l) (fun _ => fetch_all E al) L = Ok (y, L') /\ rel C rh rr A' L' /\ erel rh A' Ea E
+    /\ Forall2 (vrel rh A') x y /\ respects C L L'.
+Proof.
+  intros * (rh & rr & R & X) S U.
+  assert (SIM: simulates C rh rr A L vrel_list (bind (use_places Ea l) (fun _ => fetch_all Ea al)) (bind (use_places E l) (fun _ => fetch_all E al))).
+  { eapply sim_bind. eapply sim_use_places; eauto. intros. apply sim_fetch_all; eauto using erel_later. }
+  destruct (SIM _ _ U) as (rh' & rr' & y & L' & P & Q & LT & RS & V).
+  exists y, L', rh', rr'. eauto 8 using erel_later.
+Qed.
+
+Lemma fetch_all_length: forall E al L hl L', fetch_all E al L = Ok (hl, L') -> length hl = length al.
+Proof.
+  induction al; simpl; unfold bind, ret; intros L hl L' H; [inv H; auto | ].
+  destruct (fetch E a L) as [[h L1] | ]; [ | discriminate]. destruct (fetch_all E al L1) as [[hl1 L2] | ] eqn:F; [ | discriminate].
+  inv H. simpl. f_equal. eauto.
+Qed.
+
 Lemma call_ok: forall C Ea A E L sg a al x A',
-  stands_for C Ea A E L -> forallb (single Ea) al = true ->
+  stands_for C Ea A E L -> forallb (single_fetch Ea) al = true ->
   strict_effect Ea sg a al A = Ok (x, A') ->
   exists y L' rh rr, call_effect E sg a al L = Ok (y, L')
     /\ rel C rh rr A' L' /\ erel rh A' Ea E /\ vrel rh A' x y /\ respects C L L'.
@@ -1546,8 +1606,8 @@ Proof.
   intros * (rh & rr & R & X) S CE.
   assert (SIM: simulates C rh rr A L vrel (strict_effect Ea sg a al) (call_effect E sg a al)).
   { unfold call_effect. eapply sim_bind. eapply sim_use_places; eauto.
+    intros. eapply sim_bind. eapply sim_fetch_all; eauto using erel_later.
     intros. eapply sim_bind. eapply sim_pass; eauto.
-    apply vrel_handles; auto. eapply erel_later; eauto.
     intros. eapply sim_produce; eauto. }
   destruct (SIM _ _ CE) as (rh' & rr' & y & L' & P & Q & LT & RS & V).
   exists y, L', rh', rr'; eauto 8 using erel_later.
@@ -1582,17 +1642,18 @@ Lemma ghost_call: forall g E f optid a al k e le m sg L y L',
 Proof.
   intros * CE P. simpl. rewrite CE. unfold call_effect, bind in *.
   destruct (use_places _ _ L) as [[? ?] | ]; try discriminate.
+  destruct (fetch_all _ _ _) as [[? ?] | ]; try discriminate.
   destruct (pass _ _ _) as [[? ?] | ]; try discriminate.
   rewrite P. destruct (deliver sg E e al y); auto.
 Qed.
 
-Lemma ghost_follow: forall g E f optid a al k e le m L L',
+Lemma ghost_follow: forall g E f optid a al k e le m L hl L',
   callee sp e a = None ->
-  use_places E (uses false a ++ flat_map (uses false) al) L = Ok (tt, L') ->
+  bind (use_places E (uses false a ++ flat_map (uses false) al)) (fun _ => fetch_all E al) L = Ok (hl, L') ->
   followed_step sp g E (State f (Scall optid a al) k e le m) L =
-  Ok (enter g (Followed penv_empty) (map (handle_of E) al), L').
+  Ok (enter g (Followed penv_empty) hl, L').
 Proof.
-  intros * CE U. simpl. unfold bind. rewrite U, CE. auto.
+  intros * CE U. simpl. unfold bind in *. destruct (use_places _ _ L) as [[? ?] | ]; [ | discriminate]. rewrite U, CE. auto.
 Qed.
 
 (** ** Calling a function that has a claim *)
@@ -1713,16 +1774,16 @@ Proof.
   destruct s0; simpl in CK; apply guard_pass in CK; destruct CK as [_ CK]; try discriminate.
 - split_checks. destruct (uses_ok _ _ _ _ _ _ _ _ SF ABS) as (L' & rh & rr & U & _).
   simpl. unfold bind, ret. rewrite U. discriminate.
-- split_checks. destruct (uses_ok _ _ _ _ _ _ _ _ SF ABS) as (L' & rh & rr & U & _).
-  simpl. unfold bind, ret. rewrite U. discriminate.
+- split_checks. match goal with S: single_fetch _ _ = true |- _ => destruct (fetch_ok _ _ _ _ _ _ _ _ _ SF S ABS) as (y & L' & rh & rr & U & _) end.
+  simpl. unfold bind, ret in *. destruct (use_places _ _ L) as [[? ?] | ]; [ | discriminate]. rewrite U. discriminate.
 - destruct (callee sp e0 e1) as [sg | ] eqn:CE.
   + rewrite (agree_callee _ _ _ _ AG) in CE. split_checks.
-    match goal with S: forallb (single _) _ = true |- _ =>
+    match goal with S: forallb (single_fetch _) _ = true |- _ =>
       destruct (call_ok _ _ _ _ _ _ _ _ _ _ SF S ABS) as (y & L' & rh & rr & U & _) end.
     rewrite (ghost_call _ _ _ _ _ _ _ _ _ _ _ _ _ _ CE U). discriminate.
   + rewrite (agree_callee _ _ _ _ AG) in CE.
-    assert (EFF: exists sg z, claim_effect Ea sg e1 l A = Ok z).
-    { destruct (callee cl e0 e1) as [sg | ]; [split_checks; eauto | ].
+    assert (EFF: forallb (single_fetch Ea) l = true /\ exists sg z, claim_effect Ea sg e1 l A = Ok z).
+    { destruct (callee cl e0 e1) as [sg | ]; [split_checks; split; eauto | ].
       destruct (through e1); [ | discriminate].
       destruct (pointed cl p t) as [sgs | ] eqn:PT; [ | discriminate].
       destruct (pointed_some _ _ PT) as (sg & I). split_checks.
@@ -1730,16 +1791,18 @@ Proof.
         change (pin_of C) with (pinned_res (job_of i f e0 C R Fm)) in X;
         apply join_pass in X; destruct X as (q' & K' & X & _) end.
       match goal with X: each _ _ = Pass |- _ => pose proof (each_pass _ _ _ X _ I) as Y end.
-      simpl in Y. split_checks. eauto. }
-    destruct EFF as (sg & [y A2] & ABS). unfold claim_effect, bind in ABS.
+      simpl in Y. split_checks. split; eauto. }
+    destruct EFF as (SG & sg & [y A2] & ABS). unfold claim_effect, bind in ABS.
     destruct (use_places _ _ A) as [[u A1] | ] eqn:UA; try discriminate.
-    destruct (uses_ok _ _ _ _ _ _ _ _ SF UA) as (L' & rh & rr & U & _).
-    rewrite (ghost_follow _ _ _ _ _ _ _ _ _ _ _ _ CE U). discriminate.
+    destruct (fetch_all _ _ A1) as [[hl A3] | ] eqn:FA; try discriminate.
+    destruct (fetch_all_ok _ _ _ _ _ (uses false e1 ++ flat_map (uses false) l) _ hl A3 SF SG) as (hl' & L' & rh & rr & U & _);
+      [unfold bind; rewrite UA; exact FA | ].
+    rewrite (ghost_follow _ _ _ _ _ _ _ _ _ _ _ _ _ CE U). discriminate.
 - split_checks. destruct (uses_ok _ _ _ _ _ _ _ _ SF ABS) as (L' & rh & rr & U & _).
   simpl. unfold bind, ret. rewrite U. discriminate.
 - destruct o; simpl; [ | discriminate].
-  split_checks. destruct (uses_ok _ _ _ _ _ _ _ _ SF ABS) as (L' & rh & rr & U & _).
-  unfold bind, ret. rewrite U. discriminate.
+  split_checks. match goal with S: single_fetch _ _ = true |- _ => destruct (fetch_ok _ _ _ _ _ _ _ _ _ SF S ABS) as (y & L' & rh & rr & U & _) end.
+  unfold bind, ret in *. destruct (use_places _ _ L) as [[? ?] | ]; [ | discriminate]. rewrite U. discriminate.
 - split_checks. destruct (uses_ok _ _ _ _ _ _ _ _ SF ABS) as (L' & rh & rr & U & _).
   simpl. unfold bind, ret. rewrite U. discriminate.
 Qed.
@@ -1785,35 +1848,37 @@ Qed.
 Lemma good_claim_call: forall i C R Fm fl optid f0 e0 e le k E Ea A L K Kb Kc a al sg f res A' vargs m,
   agree e0 e -> stack L C R (call_cont k) fl -> follows (job_of i f0 e0 C R Fm) k K Kb Kc ->
   stands_for C Ea A E L ->
-  (length (sig_params sg) <= length al)%nat -> forallb (single Ea) al = true ->
+  (length (sig_params sg) <= length al)%nat -> forallb (single_fetch Ea) al = true ->
   check_claim n sp cl (pointed cl p) f sg = true ->
   claim_effect Ea sg a al A = Ok (res, A') -> K (set_opt optid res Ea) A' = Pass ->
-  forall x L', use_places E (uses false a ++ flat_map (uses false) al) L = Ok (x, L') ->
+  forall x L', bind (use_places E (uses false a ++ flat_map (uses false) al)) (fun _ => fetch_all E al) L = Ok (x, L') ->
   good_in (Callstate (Internal f) vargs (Kcall optid f0 e le k) m,
-        mk_ghost (Followed penv_empty) (Followed E :: fl) (map (handle_of E) al) None, L').
+        mk_ghost (Followed penv_empty) (Followed E :: fl) x None, L').
 Proof.
   intros * AG ST F SF LEN SG CC EFF NEXT x L' U'.
   unfold claim_effect, bind in EFF.
-  destruct (use_places Ea _ A) as [[u A1] | ] eqn:UA; try discriminate.
+  destruct (use_places Ea _ A) as [[u A0] | ] eqn:UA; try discriminate.
+  destruct (fetch_all Ea al A0) as [[hl A1] | ] eqn:FA; try discriminate.
   destruct (claim_call sg _ A1) as [[u' A2] | ] eqn:CA; try discriminate.
-  destruct (uses_ok _ _ _ _ _ _ _ _ SF UA) as (L1 & rh & rr & U & R1 & X & RS).
-  rewrite U in U'. inv U'.
-  pose proof (Forall2_firstn _ _ _ _ _ (length (sig_params sg)) (vrel_handles _ _ _ _ _ X SG)) as V.
-  assert (LEN': length (sig_params sg) = length (listed sg (map (handle_of Ea) al)))
-    by (unfold listed; rewrite firstn_length, map_length; lia).
+  destruct (fetch_all_ok _ _ _ _ _ (uses false a ++ flat_map (uses false) al) _ hl A1 SF SG) as (hl' & L1 & rh & rr & U & R1 & X & V0 & RS);
+    [unfold bind; rewrite UA; exact FA | ].
+  rewrite U in U'. inv U'. pose proof (fetch_all_length _ _ _ _ _ FA) as LH.
+  pose proof (Forall2_firstn _ _ _ _ _ (length (sig_params sg)) V0) as V.
+  assert (LEN': length (sig_params sg) = length (listed sg hl))
+    by (unfold listed; rewrite firstn_length; lia).
   destruct (claim_call_inv _ _ _ _ _ _ _ _ _ _ R1 V LEN' CA) as (R2 & LT & HS & ND & AP).
   unfold check_claim in CC. split_checks.
   set (lp := fst (enter_params (sig_params sg) ledger_init)) in *.
   destruct (enter_callee _ _ _ _ _ _ _ _ _ (sig_result sg) R1 R2 LT HS ND AP)
     as (rhk & rrk & RK & VK). fold lp in RK, VK.
-  set (pn := pin_for (sig_result sg) lp (listed sg (map (handle_of E) al)) L') in *.
+  set (pn := pin_for (sig_result sg) lp (listed sg x) L') in *.
   assert (PN: option_map fst pn = pinned (sig_result sg) lp) by apply pin_for_pinned.
   assert (NP: length lp = length (sig_params sg)).
-  { rewrite (Forall2_length VK). unfold listed. rewrite firstn_length, map_length. lia. }
+  { rewrite (Forall2_length VK). unfold listed. rewrite firstn_length, <- (Forall2_length V0). lia. }
   eapply good_call_more with (i := false) (lp := lp) (C := callee_context C rh rr A2 pn)
     (R := returns (sig_result sg) (option_map fst pn)); eauto.
 - exact I.
-- eapply stack_call with (Ea := Ea) (la := listed sg (map (handle_of Ea) al));
+- eapply stack_call with (Ea := Ea) (la := listed sg hl);
     try exact EFF; try exact NEXT; eauto using erel_later.
   + eapply stack_respects; eauto. apply R1.
   + eapply known_handles. eapply vrel_list_later; eauto.
@@ -1848,16 +1913,16 @@ Proof.
     rewrite <- (agree_assign_place _ _ _ _ _ AG). apply erel_assign_place; auto.
     intros; eapply store_ok_fields; eauto.
   + (* set *)
-    split_checks. destruct (uses_ok _ _ _ _ _ _ _ _ SF ABS) as (L1 & rh & rr & U & R1 & X & RS).
-    simpl in GS. unfold bind, ret in GS. rewrite U in GS. inv GS.
+    split_checks. match goal with S: single_fetch _ _ = true |- _ => destruct (fetch_ok _ _ _ _ _ _ _ _ _ SF S ABS) as (y & L1 & rh & rr & U & R1 & X & V & RS) end.
+    simpl in GS. unfold bind, ret in GS, U. destruct (use_places _ _ L) as [[? ?] | ]; [ | discriminate]. rewrite U in GS. inv GS.
     eapply good_body with (d := d); eauto. eapply stack_respects; eauto; apply R1.
     exists rh, rr; split; auto.
-    apply erel_set_temp; auto. apply vrel_handle_of; auto.
+    apply erel_set_temp; auto.
   + (* call *)
     destruct (callee sp e0 a) as [sg | ] eqn:CE.
     * (* to a primitive *)
       rewrite (agree_callee _ _ _ _ AG) in CE. split_checks.
-      match goal with S: forallb (single _) _ = true |- _ =>
+      match goal with S: forallb (single_fetch _) _ = true |- _ =>
         destruct (call_ok _ _ _ _ _ _ _ _ _ _ SF S ABS)
           as (y & L1 & rh & rr & U & R1 & X & V & RS) end.
       rewrite (ghost_call _ _ _ _ _ _ _ _ _ _ _ _ _ _ CE U) in GS. inv GS.
@@ -1870,7 +1935,7 @@ Proof.
       rewrite (agree_callee _ _ _ _ AG) in CE.
       assert (CALL: exists f1 sg res A', fd = Internal f1
         /\ check_claim n sp cl (pointed cl p) f1 sg = true
-        /\ (length (sig_params sg) <= length al0)%nat /\ forallb (single Ea) al0 = true
+        /\ (length (sig_params sg) <= length al0)%nat /\ forallb (single_fetch Ea) al0 = true
         /\ claim_effect Ea sg a al0 A = Ok (res, A')
         /\ exists K', follows (job_of i f e0 C R Fm) k K' Kb Kc /\ K' (set_opt optid res Ea) A' = Pass).
       { destruct (callee cl e0 a) as [sg | ] eqn:CC.
@@ -1894,8 +1959,10 @@ Proof.
       destruct CALL as (fc & sg & res & A' & -> & CF & LEN & SG & ABS & K' & F' & NEXT).
       pose proof ABS as ABS'. unfold claim_effect, bind in ABS'.
       destruct (use_places _ _ A) as [[u A1] | ] eqn:UA; try discriminate.
-      destruct (uses_ok _ _ _ _ _ _ _ _ SF UA) as (L1 & rh & rr & U & _).
-      rewrite (ghost_follow _ _ _ _ _ _ _ _ _ _ _ _ CE U) in GS. inv GS.
+      destruct (fetch_all _ _ A1) as [[hl A3] | ] eqn:FA; try discriminate.
+      destruct (fetch_all_ok _ _ _ _ _ (uses false a ++ flat_map (uses false) al0) _ hl A3 SF SG) as (hl' & L1 & rh & rr & U & _);
+        [unfold bind; rewrite UA; exact FA | ].
+      rewrite (ghost_follow _ _ _ _ _ _ _ _ _ _ _ _ _ CE U) in GS. inv GS.
       unfold enter; simpl. eapply good_claim_call; eauto.
   + (* sequence *)
     inv GS. eapply good_body; eauto. constructor; eauto.
@@ -1944,10 +2011,9 @@ Proof.
     split_checks. inv GS. destruct SF as (rh & rr & R1 & X).
     eapply good_return with (oa := None); eauto. reflexivity.
   + (* return with a value *)
-    split_checks. destruct (uses_ok _ _ _ _ _ _ _ _ SF ABS) as (L1 & rh & rr & U & R1 & X & RS).
-    simpl in GS. unfold bind, ret in GS. rewrite U in GS. inv GS.
+    split_checks. match goal with S: single_fetch _ _ = true |- _ => destruct (fetch_ok _ _ _ _ _ _ _ _ _ SF S ABS) as (y & L1 & rh & rr & U & R1 & X & V & RS) end.
+    simpl in GS. unfold bind, ret in GS, U. destruct (use_places _ _ L) as [[? ?] | ]; [ | discriminate]. rewrite U in GS. inv GS.
     eapply good_return; eauto. eapply stack_respects; eauto; apply R1.
-    apply vrel_handle_of; auto.
   + (* end of the function *)
     inv GS. match goal with X: is_call_cont _ |- _ => rename X into IC end.
     destruct (follows_end_inv _ _ _ _ _ F IC) as (LD & _).

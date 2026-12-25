@@ -2131,7 +2131,9 @@ Proof.
   destruct TI as (OP & _ & UN & TC). simpl in OP. apply open_app in OP. destruct OP as [_ OP].
   apply open_app in OP. destruct OP as [OD OA].
   unfold ghost_step in GS; simpl in GS. unfold bind at 1 in GS.
-  destruct (use_places E _ L) as [[u L1] | ] eqn:UP; [ | discriminate GS].
+  destruct (use_places E _ L) as [[u L0] | ] eqn:UP; [ | discriminate GS]. unfold bind at 1 in GS.
+  destruct (fetch_all E al L0) as [[hl0 L1] | ] eqn:FT; [ | discriminate GS].
+  destruct (fetched_moves _ _ _ _ _ FT) as [MV0 I1]. pose proof (fetched_args _ _ _ _ _ FT) as AGR.
   rewrite CE in TC, OA, GS. destruct TC as (NF & FR & NMA & OUT). unfold bind at 1 in GS.
   destruct (pass _ _ L1) as [[hl' L2] | ] eqn:PS; [ | discriminate GS]. clear GS.
   inv_loose ST.
@@ -2156,19 +2158,21 @@ Proof.
   apply run_to_runs in RUN. destruct RUN as (n & RUN).
   assert (T: tracked B b) by (unfold tracked; congruence).
   assert (PA: snd (sg, false) = true -> plain_args (private H) sg vargs) by (intros Y; discriminate Y).
-  assert (I1: inv L1).
+  assert (I2: inv L0).
   { pose proof (safe_use_all (map (lookup E) (uses false a ++ flat_map (uses false) al)) L I0) as Q.
     unfold use_places in UP. rewrite UP in Q. exact Q. }
-  assert (MV: moves L L1) by (split; [eapply steady_use_all | eapply fading_use_all]; eauto).
+  specialize (I1 I2).
+  assert (MV: moves L L1).
+  { eapply moves_trans; [ | exact MV0]. split; [eapply steady_use_all | eapply fading_use_all]; eauto. }
   assert (DJ: parted (tracked B) (private H) sg vargs m).
   { intros i j b1 o1 b2 o2 b0 LT M1 V1 R1 M2 V2 R2 TB0. unfold tracked in TB0.
     destruct (B b0) as [r0 | ] eqn:B0; [ | congruence].
     edestruct (arg_handle) with (j := i) (b := b0) as (h1 & N1 & RS1);
-      [exact W | exact F | exact EL | exact OD | exact UN | exact V1 | exact R1 | exact B0 | ].
+      [exact W | exact F | exact EL | exact OD | exact UN | exact V1 | exact R1 | exact B0 | ]. apply AGR in N1.
     edestruct (arg_handle) with (j := j) (b := b0) as (h2 & N2 & RS2);
       [exact W | exact F | exact EL | exact OD | exact UN | exact V2 | | exact B0 | ].
     { auto. }
-    eapply pass_apart; [exact I1 | exact PS | exact LT | exact M1 | exact M2 | exact N1 | exact N2 | |].
+    apply AGR in N2. eapply pass_apart; [exact I1 | exact PS | exact LT | exact M1 | exact M2 | exact N1 | exact N2 | |].
     - eapply pass_has; [exact I1 | exact PS | exact M1 | discriminate | exact N1 | eapply has_moves; [ | exact RS1]].
       exact MV.
     - eapply pass_has; [exact I1 | exact PS | exact M2 | discriminate | exact N2 | eapply has_moves; [ | exact RS2]].
@@ -2191,16 +2195,16 @@ Proof.
   split; auto. destruct LE as (j & md & b1 & o & N1 & NI & N2 & R).
   edestruct arg_handle as (h & N3 & RS);
     [exact W | exact F | exact EL | exact OD | exact UN | exact N2 | exact R | exact X | ].
-  assert (R1: res L1 h r)
+  apply AGR in N3. assert (R1: res L1 h r)
     by (eapply pass_has; [exact I1 | exact PS | exact N1 | exact NI | exact N3 | eapply has_moves; eauto]).
   assert (LV: is_live (own L1) r = true)
     by (eapply pass_was_live; [exact I1 | exact PS | exact N1 | exact NI | exact N3 | exact R1]).
   assert (KN: (live (own L))!r <> None).
   { destruct RS as [RS | (r' & Y1 & Y2 & _)]; [eapply res_known; eauto | ].
-    assert (Y3: res L1 h r') by (eapply steady_use_all; eauto).
+    assert (Y3: res L1 h r') by (eapply (proj1 MV); eauto).
     destruct R1 as (s1 & Z1 & <-). destruct Y3 as (s2 & Z2 & <-).
     replace s1 with s2 by congruence. exact Y2. }
-  destruct (fading_use_all _ _ _ _ UP _ KN) as (_ & Z). exact (Z LV).
+  destruct (proj2 MV _ KN) as (_ & Z). exact (Z LV).
 Qed.
 
 End ACCEPTED.

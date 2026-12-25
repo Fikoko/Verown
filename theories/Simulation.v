@@ -1019,6 +1019,37 @@ Proof.
   apply andb_true_iff in S; destruct S; auto using vrel_handle_of.
 Qed.
 
+(** The same for a pointer that was read from memory. *)
+
+Definition single_fetch (E: penv) (a: expr) : bool :=
+  match read_from false a with Some b => single E b | None => single E a end.
+
+Lemma single_fetched: forall E a, single_fetch E a = true -> single E a = true.
+Proof.
+  unfold single_fetch; intros E a S. destruct (read_from false a) eqn:O; auto.
+  unfold single. rewrite (read_from_roots _ _ _ O). reflexivity.
+Qed.
+
+Lemma sim_fetch: forall C rh rr A L Ea E a,
+  rel C rh rr A L -> erel rh A Ea E -> single_fetch Ea a = true ->
+  simulates C rh rr A L vrel (fetch Ea a) (fetch E a).
+Proof.
+  unfold single_fetch, fetch; intros * R X S. destruct (read_from false a).
+- apply sim_borrow; auto using vrel_handle_of.
+- apply sim_ret; auto using vrel_handle_of.
+Qed.
+
+Lemma sim_fetch_all: forall C Ea E al rh rr A L,
+  rel C rh rr A L -> erel rh A Ea E -> forallb (single_fetch Ea) al = true ->
+  simulates C rh rr A L vrel_list (fetch_all Ea al) (fetch_all E al).
+Proof.
+  induction al; simpl; intros * R X S. { apply sim_ret; auto. constructor. }
+  apply andb_true_iff in S. destruct S as [S1 S2].
+  eapply sim_bind. { apply sim_fetch; auto. }
+  intros. eapply sim_bind. { apply IHal; eauto using erel_later. }
+  intros. apply sim_ret; auto. constructor; eauto using vrel_later.
+Qed.
+
 Lemma vrel_stored: forall rh A Ea E a1 a2,
   erel rh A Ea E -> single Ea a2 = true -> vrel rh A (stored_handle Ea a1 a2) (stored_handle E a1 a2).
 Proof.

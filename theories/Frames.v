@@ -820,6 +820,9 @@ Proof.
   destruct ty; auto. cbn [number_arg fst snd] in *. eapply number_value_known; eauto.
 Qed.
 
+Lemma singles_fetched: forall E al, forallb (single_fetch E) al = true -> forallb (single E) al = true.
+Proof. intros E al. rewrite !forallb_forall. auto using single_fetched. Qed.
+
 Lemma exec_tight: forall J d q s K Kb Kc C Ea A E L e,
   exec J d q s K Kb Kc Ea A = Pass -> agree (local_env J) e -> stands_for C Ea A E L ->
   inner J = false -> tight (structures (by_pointer J)) (trusted J) (hidden J) e E s.
@@ -839,14 +842,14 @@ Proof.
     - split_checks. eexists; split; [ | reflexivity].
       repeat match goal with Y: _ = true |- _ => rewrite Y; clear Y end. auto.
     - split_checks. eexists; split; [ | reflexivity].
-      match goal with Y: single _ _ = true |- _ => rewrite Y end. auto.
+      match goal with Y: single_fetch _ _ = true |- _ => rewrite (single_fetched _ _ Y) end. auto.
     - destruct (callee (trusted J) (local_env J) e0);
         [ | destruct (callee (claims J) _ _);
             [ | destruct (through e0); [ | discriminate]; destruct (by_pointer J _)]];
       try discriminate; split_checks; (eexists; split; [ | reflexivity]);
-      match goal with Y: forallb (single _) _ = true |- _ => rewrite Y end; auto.
+      match goal with Y: forallb (single_fetch _) _ = true |- _ => rewrite (singles_fetched _ _ Y) end; auto.
     - destruct o; [ | exists Pass; auto]. split_checks. eexists; split; [ | reflexivity].
-      match goal with Y: single _ _ = true |- _ => rewrite Y end. auto. }
+      match goal with Y: single_fetch _ _ = true |- _ => rewrite (single_fetched _ _ Y) end. auto. }
   clear CK. destruct CO as [CO (z & -> & CK)]. symmetry in CK.
   unfold contained in CO. apply andb_true_iff in CO. destruct CO as [CO CS].
   apply andb_true_iff in CO. destruct CO as [NH RG].
@@ -1094,6 +1097,66 @@ Proof.
 Qed.
 
 (** ** Evaluation in a followed function *)
+
+(** What [fetch] gives is good too: a value that was read from memory does not point to a tracked resource. *)
+
+Lemma fetched_value: forall L0 E a L o L' B H m v, fetch E a L = Ok (o, L') ->
+  value_ok L0 B H m v (handle_of E a) -> value_ok L0 B H m v o.
+Proof.
+  unfold fetch; intros * F V. destruct (read_from false a) as [x | ] eqn:R; [ | inv F; exact V].
+  intros b ofs P. destruct (V _ _ P) as (X & Y & Z). split; auto. split; auto. intros r T.
+  destruct (Z _ T) as (h & Q & _). unfold handle_of in Q. rewrite (read_from_roots _ _ _ R) in Q. discriminate.
+Qed.
+
+Lemma fetched_values: forall L0 E B H m al L hl L' n vl, fetch_all E al L = Ok (hl, L') ->
+  Forall2 (value_ok L0 B H m) vl (firstn n (map (handle_of E) al)) -> Forall2 (value_ok L0 B H m) vl (firstn n hl).
+Proof.
+  induction al; simpl; unfold bind, ret; intros L hl L' n vl F V; [inv F; exact V | ].
+  destruct (fetch E a L) as [[h L1] | ] eqn:F1; [ | discriminate].
+  destruct (fetch_all E al L1) as [[hl1 L2] | ] eqn:F2; [ | discriminate]. inv F.
+  destruct n; [exact V | ]. simpl in V |- *. inv V.
+  constructor; eauto using fetched_value.
+Qed.
+
+(** A value that has a handle keeps it. *)
+
+Lemma fetched_keeps: forall E a L o L' h, fetch E a L = Ok (o, L') -> handle_of E a = Some h -> o = Some h.
+Proof.
+  unfold fetch; intros * F HO. destruct (read_from false a) as [x | ] eqn:R; [ | inv F; exact HO].
+  unfold handle_of in HO. rewrite (read_from_roots _ _ _ R) in HO. discriminate.
+Qed.
+
+Lemma fetched_args: forall E al L hl L', fetch_all E al L = Ok (hl, L') ->
+  forall i h, nth_error (map (handle_of E) al) i = Some (Some h) -> nth_error hl i = Some (Some h).
+Proof.
+  induction al; simpl; unfold bind, ret; intros L hl L' F i h N; [destruct i; discriminate | ].
+  destruct (fetch E a L) as [[o L1] | ] eqn:F1; [ | discriminate].
+  destruct (fetch_all E al L1) as [[hl1 L2] | ] eqn:F2; [ | discriminate]. inv F.
+  destruct i; simpl in *; [ | eauto]. f_equal. eapply fetched_keeps; eauto. congruence.
+Qed.
+
+Lemma steady_fetch: forall E a, steady (fetch E a).
+Proof. intros. unfold fetch. destruct (read_from false a); [apply steady_derive | apply steady_ret]. Qed.
+
+Lemma steady_fetch_all: forall E al, steady (fetch_all E al).
+Proof. induction al; simpl; auto using steady_ret, steady_bind, steady_fetch. Qed.
+
+Lemma fading_fetch: forall E a, fading (fetch E a).
+Proof. intros. unfold fetch. destruct (read_from false a); [apply fading_derive | apply fading_ret]. Qed.
+
+Lemma fading_fetch_all: forall E al, fading (fetch_all E al).
+Proof. induction al; simpl; auto using fading_ret, fading_bind, fading_fetch. Qed.
+
+Lemma moves_trans: forall L1 L2 L3, moves L1 L2 -> moves L2 L3 -> moves L1 L3.
+Proof. intros * [X1 Y1] [X2 Y2]. split; [eapply keeps_trans | eapply fades_trans]; eauto. Qed.
+
+(** The state after [fetch_all]. *)
+
+Lemma fetched_moves: forall E al L hl L', fetch_all E al L = Ok (hl, L') -> moves L L' /\ (inv L -> inv L').
+Proof.
+  intros * F. split; [split; [eapply steady_fetch_all | eapply fading_fetch_all]; eauto | ].
+  intros I. pose proof (safe_fetch_all E al L I) as X. rewrite F in X. exact X.
+Qed.
 
 Section EVAL.
 

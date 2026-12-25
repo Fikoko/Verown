@@ -345,8 +345,7 @@ Definition f_loads := {|
   fn_callconv := cc_default;
   fn_params := nil;
   fn_vars := nil;
-  fn_temps := ((_p, (tptr (Tstruct _list noattr))) ::
-               (_q, (tptr (Tstruct _list noattr))) :: (_t'1, (tptr tvoid)) ::
+  fn_temps := ((_p, (tptr (Tstruct _list noattr))) :: (_t'1, (tptr tvoid)) ::
                nil);
   fn_body :=
 (Ssequence
@@ -356,13 +355,15 @@ Definition f_loads := {|
       ((Econst_int (Int.repr 16) tint) :: nil))
     (Sset _p (Etempvar _t'1 (tptr tvoid))))
   (Ssequence
-    (Sset _q
+    (Sassign (Evar _global (tptr (Tstruct _list noattr)))
       (Efield
         (Ederef (Etempvar _p (tptr (Tstruct _list noattr)))
           (Tstruct _list noattr)) _next (tptr (Tstruct _list noattr))))
-    (Sreturn (Some (Efield
-                     (Ederef (Etempvar _q (tptr (Tstruct _list noattr)))
-                       (Tstruct _list noattr)) _value tint)))))
+    (Ssequence
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr (Tstruct _list noattr))) :: nil))
+      (Sreturn (Some (Econst_int (Int.repr 0) tint))))))
 |}.
 
 Definition f_loads_as_integer := {|

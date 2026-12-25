@@ -96,6 +96,12 @@ for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/re
 done
 run --guess tests/cli/reasons.v signatures/libc.sig
 
+# Pointers inside a tracked object.
+for f in $(sed -n 's/^int \(\(ok\|bad\|strict\)_[a-z_]*\)(void).*/\1/p' tests/cli/inner.c); do
+  run --entry $f tests/cli/inner.v $std tests/cli/inner.sig
+done
+run --guess --verbose --entry ok_walk tests/cli/inner.v $std tests/cli/inner.sig
+
 # Many paths.
 for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/paths.c); do
   run --entry $f tests/cli/paths.v signatures/libc.sig signatures/stdio.sig

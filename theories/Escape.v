@@ -1360,14 +1360,15 @@ Qed.
 
 Hypothesis FG: renews sg = true -> forall b, droppable (private H) sg vargs m b -> B b = None.
 
-Lemma primitive_pending: forall L1 L2 hl' res0,
+Lemma primitive_pending: forall L1 L2 hl hl' res0,
   inv L -> fits_result sg = true ->
-  pass (sig_params sg) (map (handle_of E) al) L = Ok (hl', L1) ->
+  (forall i h, nth_error (map (handle_of E) al) i = Some (Some h) -> nth_error hl i = Some (Some h)) ->
+  pass (sig_params sg) hl L = Ok (hl', L1) ->
   produce (sig_result sg) hl' L1 = Ok (res0, L2) ->
   pending L2 B H m e E sg vargs res0 (snd (deliver sg E e al res0)) (fst (deliver sg E e al res0)).
 Proof.
-  intros * I FR PS PR. constructor.
-- intros b r IS X. destruct (source_handle _ _ IS X) as (j & h & CF & N & RS).
+  intros * I FR AGR PS PR. constructor.
+- intros b r IS X. destruct (source_handle _ _ IS X) as (j & h & CF & N & RS). apply AGR in N.
   destruct (comes_from_cases _ _ CF) as [SR | (_ & md & MJ & RN)].
   2: { exfalso. destruct md; try discriminate RN; simpl in RN.
     - unfold fits_result, moving in FR, RN. destruct (sig_result sg); try discriminate; destruct (sig_out sg); try discriminate.
@@ -1669,7 +1670,7 @@ Proof.
   intros. unfold ghost_step. destruct (current g); [ | apply steady_ret ].
   unfold followed_step, use_places.
   repeat first
-    [ apply steady_ret | apply steady_use_all | apply steady_pass | apply steady_produce
+    [ apply steady_ret | apply steady_use_all | apply steady_fetch | apply steady_fetch_all | apply steady_pass | apply steady_produce
     | apply steady_bind | progress intros
     | match goal with |- steady (match ?x with _ => _ end) => destruct x end ].
 Qed.
@@ -1679,7 +1680,7 @@ Proof.
   intros. unfold ghost_step. destruct (current g); [ | apply fading_ret ].
   unfold followed_step, use_places.
   repeat first
-    [ apply fading_ret | apply fading_use_all | apply fading_pass | apply fading_produce
+    [ apply fading_ret | apply fading_use_all | apply fading_fetch | apply fading_fetch_all | apply fading_pass | apply fading_produce
     | apply fading_bind | progress intros
     | match goal with |- fading (match ?x with _ => _ end) => destruct x end ].
 Qed.
@@ -1778,6 +1779,8 @@ Proof.
        | _ => simpl in GS; unfold bind, ret in GS;
               try (match type of GS with match ?x with _ => _ end = _ =>
                      destruct x as [[? ?] | ]; try discriminate GS end);
+              try (match type of GS with match ?x with _ => _ end = _ =>
+                     destruct x as [[? ?] | ] eqn:FT; try discriminate GS end);
               inv GS; try (apply MOVE; auto; fail)
        end).
   + (* assign *)
@@ -1793,17 +1796,19 @@ Proof.
     destruct TI as (O & _ & U). simpl in O. apply open_app in O. destruct O as [O1 O2].
     eapply safe_body with (H := H); eauto.
     * eapply world_cont; eauto. intros; eapply running_cont; eauto.
-    * apply (frame_set _ _ _ _ _ _ _ _ _ _ _ (Some id)); auto. eapply eval_value; eauto.
+    * apply (frame_set _ _ _ _ _ _ _ _ _ _ _ (Some id)); auto. eapply fetched_value; [exact FT | ]. eapply eval_value; eauto.
   + (* call *)
     destruct TI as (O & _ & UN & TC). simpl in O. apply open_app in O. destruct O as [_ O].
     apply open_app in O. destruct O as [OD OA].
     simpl in GS. unfold bind at 1 in GS.
-    destruct (use_places E _ L) as [[u L1] | ] eqn:UP; [ | discriminate GS].
-    pose proof (steady_use_all _ _ _ _ UP) as K1.
-    assert (MV1: moves L L1) by (split; [exact K1 | exact (fading_use_all _ _ _ _ UP)]).
-    assert (I1: inv L1) by (pose proof (safe_use_all (map (lookup E)
+    destruct (use_places E _ L) as [[u L0] | ] eqn:UP; [ | discriminate GS]. unfold bind at 1 in GS.
+    destruct (fetch_all E al0 L0) as [[hl0 L1] | ] eqn:FT; [ | discriminate GS].
+    destruct (fetched_moves _ _ _ _ _ FT) as [MV0 I1].
+    assert (MV1: moves L L1) by (eapply moves_trans; [split; [exact (steady_use_all _ _ _ _ UP) | exact (fading_use_all _ _ _ _ UP)] | exact MV0]).
+    pose proof (proj1 MV1) as K1. pose proof (fetched_args _ _ _ _ _ FT) as AGR.
+    specialize (I1 ltac:(pose proof (safe_use_all (map (lookup E)
       (uses false a ++ flat_map (uses false) al0)) L IL0) as X; unfold use_places in UP;
-      rewrite UP in X; exact X).
+      rewrite UP in X; exact X)).
     assert (F1: Frames.frame_ok sp ge L1 B H m (length fl) f e le E) by (eapply frame_keeps with (L := L); eauto).
     destruct (callee sp e a) as [sg | ] eqn:CE.
     * destruct TC as (NF & FR & NMA & OUT). unfold bind at 1 in GS.
@@ -1825,7 +1830,7 @@ Proof.
         eapply open_not_hidden with (2 := OA); eauto. eapply vars_private; eauto. }
       assert (HR: forall j h r0, nth_error (sig_params sg) j = Some PDrop ->
                 nth_error (map (handle_of E) al0) j = Some (Some h) -> has L h r0 -> res L h r0).
-      { intros j h r0 MD N [R | (r1 & R & KN & DD)]; auto. exfalso.
+      { intros j h r0 MD N [R | (r1 & R & KN & DD)]; auto. exfalso. apply AGR in N.
         assert (LV: is_live (own L1) r1 = true)
           by (eapply (pass_was_live _ _ _ _ _ j); eauto; discriminate).
         destruct MV1 as [_ FD1]. destruct (FD1 _ KN) as (_ & Z). rewrite Z in DD; auto. discriminate. }
@@ -1836,7 +1841,7 @@ Proof.
           [exact W | exact F | exact EL | exact OD | exact UN | exact DR | exact X | ].
         apply (HR _ _ _ MD N) in RS. apply K1 in RS.
         assert (KN: (live (own L1))!r0 <> None) by (eapply res_known; eauto).
-        pose proof (pass_drops _ _ _ _ _ _ _ _ PS MD N RS KN) as NL.
+        pose proof (pass_drops _ _ _ _ _ _ _ _ PS MD (AGR _ _ N) RS KN) as NL.
         destruct (fading_pass _ _ _ _ _ PS _ KN) as (KN2 & _).
         destruct (fading_produce _ _ _ _ _ PR _ KN2) as (_ & Z). rewrite Z in NL; auto. discriminate. }
       assert (L3 = L') by (destruct (deliver sg E e al0 res0); inv GS; auto). subst L3.
@@ -1872,7 +1877,7 @@ Proof.
       { intros b r X. destruct (forget_cases sg E al0 L _ _ _ X) as [Y | (j & h & MD & N & RS)]; auto.
         right. apply K1 in RS.
         assert (KN: (live (own L1))!r <> None) by (eapply res_known; eauto).
-        pose proof (pass_drops _ _ _ _ _ _ _ _ PS MD N RS KN) as NL.
+        pose proof (pass_drops _ _ _ _ _ _ _ _ PS MD (AGR _ _ N) RS KN) as NL.
         destruct (fading_pass _ _ _ _ _ PS _ KN) as (KN2 & _).
         destruct (fading_produce _ _ _ _ _ PR _ KN2) as (_ & Z). destruct (is_live (own L') r); auto.
         rewrite Z in NL; auto. }
@@ -1898,7 +1903,7 @@ Proof.
     * inv GS. unfold enter in *; simpl in *. inv G'.
       eapply safe_call with (H := H); eauto.
       { eapply world_cont; eauto. intros; eapply running_cont; eauto. }
-      { eapply followed_args; eauto. }
+      { eapply fetched_values; [exact FT | ]. eapply followed_args; eauto. }
       { constructor; auto. }
   + (* builtin *)
     exfalso. inv G. match goal with X: exec _ _ _ _ _ _ _ _ _ = Pass |- _ =>
@@ -1906,7 +1911,7 @@ Proof.
   + (* return *) apply RET; auto. apply undef_ok.
   + (* return a value *)
     destruct TI as (O & _ & U). simpl in O. apply open_app in O. destruct O as [O1 O2].
-    apply RET; auto. eapply cast_value; eauto. eapply eval_value; eauto.
+    apply RET; auto. eapply cast_value; eauto. eapply fetched_value; [exact FT | ]. eapply eval_value; eauto.
   + (* end of the function *)
     match goal with X: is_call_cont _ |- _ => rewrite <- (call_cont_id _ X) end.
     apply RET; auto. apply undef_ok.

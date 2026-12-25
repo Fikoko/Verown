@@ -392,11 +392,14 @@ depends on memory.
   direct calls to functions that have a signature.
 - **Rejected:** `goto` back to an earlier label or into a loop, and calls to functions without a signature.
 - **Rejected because the monitor cannot follow it:** storing a tracked pointer
-  anywhere but in a local variable, storing it in a local variable whose address leaks, loading a pointer
-  from the memory of a tracked resource, and keeping two resources in one structure.
+  anywhere but in a local variable, storing it in a local variable whose address leaks, and keeping two resources in one structure.
+- **Pointers inside an object:** in `t = s->next`, the monitor makes `t` a borrow of the resource that `s` stands for (`fetch`, in `ClightMonitor.v`). So Theorem A
+  says that `t` is not used after that resource is released, and `Accepted` covers a function that walks a list or returns `s->name` as a borrow of `s`. The same happens
+  for arguments of calls and for returned values. What the pointer points to is another matter: `Escape.v` proves that it is not the block of any resource, as the memory of a resource
+  never holds a tracked pointer. So nothing is known about who else may release it. Storing such a pointer in memory is rejected, also in a local variable whose address is taken, because the monitor would forget it.
 - **Copies of structures:** in `r = *s` and `r = v.items[0]`, the monitor sees a use of the memory that is read. The copy does not
   stand for that resource, so it may be used for longer. That is right because the memory of a resource never holds a tracked
-  pointer, as `Escape.v` proves. The checker also requires that the structure has no pointers, as others might not outlive the resource.
+  pointer, as `Escape.v` proves. The checker also requires that the structure has no pointers, as the monitor would not know that they are borrowed.
 
 ### Switch
 
@@ -687,6 +690,8 @@ states that are equal to it up to a renaming of handles and resources.
 At a loop, it proposes the state on entry as the invariant. If some path returns to the
 loop head in a state that does not fit, it forgets what the invariant said about the
 variables concerned, and tries again. A forgotten variable may be assigned, but not used.
+But if the variable was another name for something, it first tries whether it is still a borrow of it: in `for (e = list; e; e = e->next)`, `e` starts as another
+name for `list`, and is a borrow of it later.
 The search gives up, and the program is rejected, after 50 rounds.
 
 The search itself is not verified, and does not need to be. What is proved is that the

@@ -172,7 +172,7 @@ Fixpoint var_base (a: expr) : option place :=
 (** [roots lv a]: the variables whose pointer the value of [a] may be derived
   from. With [lv = true], [a] is taken as an l-value, that is, its address.
   A variable and its address are not distinguished: [&o] stands for the
-  resource that [o] holds. A pointer loaded through another one has no root. *)
+  resource that [o] holds. A pointer loaded through another one has no root, but an [read_from]. *)
 
 Fixpoint roots (lv: bool) (a: expr) : list place :=
   match a with
@@ -295,6 +295,61 @@ Fixpoint first_handle (E: penv) (l: list place) : option handle :=
 Definition handle_of (E: penv) (a: expr) : option handle :=
   first_handle E (roots false a).
 
+(** ** Pointers found in memory
+
+  [t = s->next] reads a pointer from the memory of the resource that [s] stands for. It may lead to memory that
+  goes away with that resource. So [t] stands for a borrow of it.
+
+  [read_from lv a]: if the value of [a] is a pointer that was read through another one, the
+  expression for that other one. For [s->next->next], this is [s]. *)
+
+Fixpoint read_from (lv: bool) (a: expr) : option expr :=
+  match a with
+  | Ederef p ty =>
+      if lv || negb (loads ty) then read_from false p
+      else if is_pointer ty then Some (match read_from false p with Some q => q | None => p end) else None
+  | Efield b _ ty =>
+      match var_base b with
+      | Some _ => None
+      | None =>
+          if lv || negb (loads ty) then read_from true b
+          else if is_pointer ty then Some (match read_from true b with Some q => q | None => Eaddrof b (Tpointer Tvoid noattr) end)
+          else None
+      end
+  | Eaddrof b _ => read_from true b
+  | Ecast b _ => read_from false b
+  | Ebinop op b c _ => match sources op (typeof b) (typeof c) (read_from false b) (read_from false c) with o :: nil => o | _ => None end
+  | _ => None
+  end.
+
+(** Such a value has no other handle. *)
+
+Lemma read_from_roots: forall a lv b, read_from lv a = Some b -> roots lv a = nil.
+Proof.
+  induction a; intros lv x O; cbn [read_from roots] in *; try discriminate.
+- destruct (lv || negb (loads t)); eauto.
+- eauto.
+- unfold sources in *.
+  destruct b; try discriminate; try (destruct (classify_add _ _)); try (destruct (classify_sub _ _)); try discriminate;
+  simpl; rewrite app_nil_r; eauto.
+- eauto.
+- destruct (var_base a); [discriminate | ]. destruct (lv || negb (loads t)); eauto.
+Qed.
+
+(** The handle that a variable gets when the value of [a] is stored in it. *)
+
+Definition fetch (E: penv) (a: expr) : M (option handle) :=
+  match read_from false a with
+  | Some b => borrow (handle_of E b)
+  | None => ret (handle_of E a)
+  end.
+
+Fixpoint fetch_all (E: penv) (al: list expr) : M (list (option handle)) :=
+  match al with
+  | nil => ret nil
+  | a :: al => let* h := fetch E a in let* hl := fetch_all E al in ret (h :: hl)
+  end.
+
 Definition use_places (E: penv) (l: list place) : M unit :=
   use_all (map (lookup E) l).
 
@@ -409,13 +464,14 @@ Definition followed_step (sp: spec) (g: ghost) (E: penv) (s: state) : M ghost :=
   match s with
   | State f (Sset id a) k e le m =>
       let* _ := use_places E (uses false a) in
-      ret (stay g (set_temp id (handle_of E a) E))
+      let* h := fetch E a in
+      ret (stay g (set_temp id h E))
   | State f (Sassign a1 a2) k e le m =>
       let* _ := use_places E (accessed a1 ++ uses true a1 ++ uses false a2 ++ copied_from a1 a2) in
       ret (stay g (assign_place E e a1 a2))
   | State f (Scall optid a al) k e le m =>
       let* _ := use_places E (uses false a ++ flat_map (uses false) al) in
-      let hl := map (handle_of E) al in
+      let* hl := fetch_all E al in
       match callee sp e a with
       | Some sg =>
           let* hl' := pass (sig_params sg) hl in
@@ -434,7 +490,8 @@ Definition followed_step (sp: spec) (g: ghost) (E: penv) (s: state) : M ghost :=
       let* _ := use_places E (uses false a) in ret g
   | State f (Sreturn (Some a)) k e le m =>
       let* _ := use_places E (uses false a) in
-      ret (mk_ghost (current g) (callers g) nil (handle_of E a))
+      let* h := fetch E a in
+      ret (mk_ghost (current g) (callers g) nil h)
   | State f _ k e le m => ret g
   | Callstate (Internal f) vargs k m =>
       ret (stay g (bind_params (fn_params f) (args g) E))
@@ -702,12 +759,21 @@ Proof.
   destruct r; simpl; auto using safe_ret, safe_acquire, safe_borrow.
 Qed.
 
+Lemma safe_fetch: forall E a, safe (fetch E a).
+Proof. intros. unfold fetch. destruct (read_from _ _); auto using safe_borrow, safe_ret. Qed.
+
+Lemma safe_fetch_all: forall E al, safe (fetch_all E al).
+Proof.
+  induction al; simpl; [apply safe_ret | ].
+  apply safe_bind; [apply safe_fetch | intros]. apply safe_bind; auto using safe_ret.
+Qed.
+
 Lemma safe_ghost_step: forall sp g s, safe (ghost_step sp g s).
 Proof.
   intros. unfold ghost_step. destruct (current g); [ | apply safe_ret ].
   unfold followed_step, use_places.
   repeat first
-    [ apply safe_ret | apply safe_use_all | apply safe_pass | apply safe_produce
+    [ apply safe_ret | apply safe_use_all | apply safe_fetch | apply safe_fetch_all | apply safe_pass | apply safe_produce
     | apply safe_bind | progress intros
     | match goal with |- safe (match ?x with _ => _ end) => destruct x end ].
 Qed.

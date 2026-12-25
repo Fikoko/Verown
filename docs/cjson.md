@@ -9,8 +9,8 @@ in a style that Verown was not developed with. So this run shows more about its 
 
 | | |
 |---|---|
-| Programs accepted | 4 of 19: `minify_tests`, `parse_examples`, `parse_hex4` and `parse_with_opts` |
-| Test functions accepted, in the 7 test programs that mostly use the public functions | 84 of 102 |
+| Programs accepted | 5 of 19: `cjson_add`, `minify_tests`, `parse_examples`, `parse_hex4` and `parse_with_opts` |
+| Test functions accepted, in the 7 test programs that mostly use the public functions | 89 of 102 |
 | Reports of leaks in them | 13, one of them a real leak |
 
 AddressSanitizer finds no mistake when these tests run. So all rejections are Verown's limits, not mistakes that happen in the tests.
@@ -49,16 +49,16 @@ The other 12 reports are wrong. In 11 of them, the test checks that a function r
 
 In small programs that use cJSON, it reports a second `cJSON_Delete`, a node that is used after the object it is in was deleted, an object that is never deleted, and a node that was detached and then forgotten. It accepts the correct versions.
 
-## What stops it
-
-**Pointers inside a tracked object.** Verown rejects a program that reads one, even if it only prints it or compares it with `NULL`:
+It also follows pointers that are read from inside an object, which it could not do in the first version of this page:
 
 ```c
-puts(s->valuestring);            // rejected
-puts(cJSON_GetStringValue(s));   // accepted: the signature says that the result is borrowed from `s`
+puts(s->valuestring);                                  // accepted
+cJSON_ArrayForEach(e, array) sum += e->valueint;       // accepted
+cJSON_Delete(s);
+puts(text);                                            // rejected, if `text` was `s->valuestring`
 ```
 
-`cJSON_ArrayForEach` follows `child` and `next`, so it is rejected as well.
+## What stops it
 
 **Use after giving something away.** This is common, and correct as long as `root` is there:
 

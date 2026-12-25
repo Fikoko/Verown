@@ -8,7 +8,7 @@ proved correct, in the [Rocq](https://rocq-prover.org/) proof assistant.
 > **Status: early research.** There is a first checker, proved sound in Rocq, and a
 > [command-line tool](docs/command-line.md) made from it. But it handles only a small part of C: functions,
 > loops included, that keep tracked pointers in local variables. It accepts the 58 test programs of
-> Canon-C that it was [tried on](docs/canon-c.md). Of the 19 programs of [cJSON](docs/cjson.md), a library that it was not developed with, it accepts 4.
+> Canon-C that it was [tried on](docs/canon-c.md). Of the 19 programs of [cJSON](docs/cjson.md), a library that it was not developed with, it accepts 5.
 
 ## The problem
 
@@ -95,6 +95,7 @@ not carry over to compiled code.
 - [x] Claims found by the tool, instead of written by hand
 - [x] [A first run on real code](docs/canon-c.md): the tests of Canon-C
 - [x] [A run on code that it was not developed with](docs/cjson.md): cJSON
+- [x] Pointers inside a tracked object, as in `node->next`: they are borrowed from it
 - [x] Calls through function pointers
 - [x] Programs that use containers, which own memory through a field
 - [x] Proof that most of `vec`, a container that never moves its memory, handles the field correctly
@@ -121,7 +122,6 @@ not carry over to compiled code.
 - [x] Appending a container to itself, with a proof if the function copies before it releases the old memory
 - [x] Functions that fail the check, but where a run on CompCert's memory proves that they never allocate or release anything
 - [x] The same for functions that call `malloc` and `free`, with a proof that they use nothing after its release
-- [ ] Reading pointers inside a tracked object, as in `node->next`
 - [ ] Using something after it was given to an object that is still there
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)

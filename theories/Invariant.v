@@ -200,15 +200,40 @@ Definition trim (E: penv) (L: ledger) : ledger :=
       (live (own L)))
     nil (next L).
 
-(** Give the variables [ps] a handle that must not be used. *)
+Definition place_eq (p q: place) : {p = q} + {p <> q}.
+Proof. decide equality; apply peq. Defined.
+
+(** Weaken what is known about the variables [ps]. One that is another name for an owner that stays, as [e] in
+  [for (e = list; e != NULL; e = e->next)], becomes a borrower of it. Another name for a borrower becomes one of its own.
+  If that is not enough, or it is something else, it gets a handle that must not be used. *)
+
+Definition weaker (ps: list place) (E: penv) (L: ledger) (p: place) : status :=
+  match lookup E p with
+  | Some h =>
+      match (handles (own L))!h with
+      | Some (Owner r) =>
+          if is_live (own L) r
+             && existsb (fun x => peq h (snd x) && negb (in_dec place_eq (fst x) ps)) (places E)
+          then Borrower r else Moved 1%positive
+      | Some (Borrower r) =>
+          if is_live (own L) r
+             && existsb (fun x => peq h (snd x) && negb (place_eq (fst x) p)) (places E)
+          then Borrower r else Moved 1%positive
+      | _ => Moved 1%positive
+      end
+  | None => Moved 1%positive
+  end.
 
 Definition forget (ps: list place) (E: penv) (L: ledger) : penv * ledger :=
-  let h := next L in
-  let E' := fold_left (fun E p => match p with
-                                  | PTemp id => set_temp id (Some h) E
-                                  | PVar id => set_var id (Some h) E
-                                  end) ps E in
-  (E', trim E' (mk_ledger (set_handle h (Moved 1%positive) (own L)) nil (Pos.succ h))).
+  let '(E', L') := fold_left (fun x p =>
+      let '(E', L') := x in
+      (match p with
+       | PTemp id => set_temp id (Some (next L')) E'
+       | PVar id => set_var id (Some (next L')) E'
+       end,
+       mk_ledger (set_handle (next L') (weaker ps E L p) (own L')) nil (Pos.succ (next L'))))
+    ps (E, L) in
+  (E', trim E' L').
 
 (** Match the variables of [S] with those of the proposed invariant [I]: the
   renamings, and the variables for which that fails. *)

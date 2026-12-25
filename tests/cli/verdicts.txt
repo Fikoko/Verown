@@ -388,8 +388,8 @@ ok        widget_replace
 ok        widget_same
 ok        widget_sum
 rejected  bad_drop_in_loop (entry point)
-          `b` or `o` may be in different states from one loop iteration to the next
-          at: sum = sum + b->value;
+          `o` may be in different states from one loop iteration to the next
+          at: owned_Widget_drop(&o, widget_free);
 
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
@@ -738,7 +738,7 @@ $ verown --entry loads tests/cli/reasons.v signatures/libc.sig tests/cli/ignores
 ok        ignores
 rejected  loads (entry point)
           a pointer is read from the memory of a tracked resource, and may not outlive it
-          at: q = p->next;
+          at: global = p->next;
 
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
@@ -6173,7 +6173,7 @@ exit 0
 
 $ verown --guess --verbose --entry ok_walk tests/cli/reads.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
 guessed   2 claims
-          claim sum(untracked l)
+          claim sum(borrow l)
           claim sum_copy(untracked l)
 ok        ok_walk (entry point)
 
@@ -6204,8 +6204,8 @@ exit 0
 $ verown --guess --verbose --entry bad_out_of_resource tests/cli/reads.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
 guessed   0 claims
 rejected  bad_out_of_resource (entry point)
-          a pointer is read from the memory of a tracked resource, and may not outlive it
-          at: q = p->next;
+          `q` is used, but what it was borrowed from has been released or given away
+          at: if (q == 0) ...
 
 Trusted signatures: free, malloc, memcpy, printf.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
@@ -6328,6 +6328,607 @@ Proved to release, return or store the resource as their signatures say: free.
 Not examined: 22 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
+
+$ verown --entry ok_print tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+ok        ok_print (entry point)
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_print returns, everything that a trusted function returned as new has been released, except what is given to item_new for good.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --entry ok_null tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+ok        ok_null (entry point)
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_null returns, everything that a trusted function returned as new has been released, except what is given to item_new for good.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --entry ok_deep tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+ok        ok_deep (entry point)
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_deep returns, everything that a trusted function returned as new has been released, except what is given to item_new for good.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --entry ok_walk tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+ok        ok_walk (entry point)
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_walk returns, everything that a trusted function returned as new has been released, except what is given to item_new for good.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --entry ok_pass tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+ok        ok_pass (entry point)
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_pass returns, everything that a trusted function returned as new has been released, except what is given to item_new for good.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --entry ok_named tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+ok        ok_named (entry point)
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_named returns, everything that a trusted function returned as new has been released, except what is given to item_new for good.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --entry ok_last tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+ok        ok_last (entry point)
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_last returns, everything that a trusted function returned as new has been released, except what is given to item_new for good.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --entry ok_write tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+ok        ok_write (entry point)
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_write returns, everything that a trusted function returned as new has been released, except what is given to item_new for good.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --entry ok_array tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+ok        ok_array (entry point)
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_array returns, everything that a trusted function returned as new has been released, except what is given to item_new for good.
+Proved without trusting any signature: when ok_array returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --entry ok_order tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+ok        ok_order (entry point)
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_order returns, everything that a trusted function returned as new has been released, except what is given to item_new for good.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --entry bad_after tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+rejected  bad_after (entry point)
+          `e` is used, but what it was borrowed from has been released or given away
+          at: return e->value;
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_name tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+rejected  bad_name (entry point)
+          `s` is used, but what it was borrowed from has been released or given away
+          at: return s[0];
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_last tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+rejected  bad_last (entry point)
+          `e` is used, but what it was borrowed from has been released or given away
+          at: return e->value;
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_deep tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+rejected  bad_deep (entry point)
+          `e` is used, but what it was borrowed from has been released or given away
+          at: return e->value;
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_moved tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+rejected  bad_moved (entry point)
+          `q` is used, but what it was borrowed from has been released or given away
+          at: return *q;
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_print tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+rejected  bad_print (entry point)
+          `s` is used, but what it was borrowed from has been released or given away
+          at: puts(s);
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_walk tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+rejected  bad_walk (entry point)
+          `e` or `n` is used after it was released or given away
+          at: e = e->next;
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_release tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+rejected  bad_release (entry point)
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: item_free(n->next);
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_release_name tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+rejected  bad_release_name (entry point)
+          `s` is only borrowed, and cannot be released or given away
+          at: free(s);
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry bad_read_released tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+rejected  bad_read_released (entry point)
+          `n` is used after it was released or given away
+          at: return n->next == 0;
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry strict_global tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+rejected  strict_global (entry point)
+          a pointer is read from the memory of a tracked resource, and may not outlive it
+          at: global = n->next;
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry strict_field tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+rejected  strict_field (entry point)
+          a pointer is read from the memory of a tracked resource, and may not outlive it
+          at: p.first = n->name;
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry strict_pair tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+rejected  strict_pair (entry point)
+          a pointer is read from the memory of a tracked resource, and may not outlive it
+          at: p = h->pair;
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --entry strict_taken tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+ok        item_last
+ok        item_name
+ok        item_value
+rejected  strict_taken (entry point)
+          `e` is only borrowed, and cannot be released or given away
+          at: item_free(e);
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry ok_walk tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
+guessed   0 claims
+ok        item_last
+ok        item_name
+ok        item_value
+ok        ok_walk (entry point)
+
+Trusted signatures: abort, calloc, free, item_free, item_new, malloc, memset, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, calloc, memset, printf, puts.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_free, because of: free(n->name);
+          item_new, because of: n->next = next;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, not checked because of the failure above
+          item_new, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          item_free, to release argument 1
+Not examined: 24 functions without a signature: bad_after, bad_deep, bad_last, bad_moved, bad_name, bad_print, bad_read_released, bad_release, bad_release_name, bad_walk, main, ok_array, ok_deep, ok_last, ok_named, ok_null, ok_order, ok_pass, ok_print, ok_write, strict_field, strict_global, strict_pair, strict_taken.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_walk returns, everything that a trusted function returned as new has been released, except what is given to item_new for good.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
 
 $ verown --entry ok_many_tests tests/cli/paths.v signatures/libc.sig signatures/stdio.sig
 ok        ok_many_tests (entry point)
@@ -7824,7 +8425,7 @@ exit 0
 
 $ verown --functions-only tests/cli/helpers.v signatures/libc.sig tests/cli/helpers.sig tests/cli/helpers-bad.sig
 rejected  bad_sum
-          a pointer is read from the memory of a tracked resource, and may not outlive it
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
           at: free(v->data);
 ok        leaky_sum
 leak      leaky_sum
@@ -10589,7 +11190,7 @@ $ verown --guess --verbose tests/cli/named.v signatures/libc.sig
 guessed   4 claims
           claim count(borrow data)
           claim reset(borrow data)
-          claim run(untracked t)
+          claim run(borrow t)
           claim visit(borrow p, borrow f)
 ok        main (entry point)
 
@@ -10807,6 +11408,6 @@ verown: build/bad-input/bad.v:182: unknown identifier _nothing
 exit 2
 
 $ verown build/bad-input/bad.v
-verown: build/bad-input/bad.v:940: expected a term, found the end of the file
+verown: build/bad-input/bad.v:941: expected a term, found the end of the file
 exit 2
 

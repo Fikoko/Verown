@@ -26,7 +26,7 @@ int free_in_one_branch(int c) { struct list *p = malloc(16); if (c) free(p); ret
 int free_in_loop(void) { struct list *p = malloc(16); for (int i = 0; i < 2; i++) free(p); return 0; }
 int stores_in_global(void) { struct list *p = malloc(16); global = p; return 0; }
 int stores_in_memory(void) { struct list *p = malloc(16), *q = malloc(16); p->next = q; return 0; }
-int loads(void) { struct list *p = malloc(16); struct list *q = p->next; return q->value; }
+int loads(void) { struct list *p = malloc(16); global = p->next; free(p); return 0; }
 int loads_as_integer(void)
 {
     struct list *p; long x, *q = (long *) &p;

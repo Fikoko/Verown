@@ -27,7 +27,7 @@
 From compcert Require Import Coqlib Maps AST Integers Values Memory Events Globalenvs Smallstep.
 From compcert Require Import Ctypes Cop Clight.
 From Verown Require Import Loose.
-From Verown Require Import Ownership ClightMonitor Simulation Contract Checker Numbers Provenance Frames Escape.
+From Verown Require Import Ownership ClightMonitor Simulation Contract Invariant Checker Numbers Provenance Frames Escape.
 
 (** ** Debts *)
 
@@ -631,6 +631,12 @@ Qed.
 Lemma lasting_use_all: forall l, lasting (use_all l).
 Proof. induction l; simpl; auto using lasting_ret, lasting_bind, lasting_use. Qed.
 
+Lemma lasting_fetch_all: forall E al, lasting (fetch_all E al).
+Proof.
+  induction al; simpl; auto using lasting_ret. apply lasting_bind; auto using lasting_bind, lasting_ret.
+  unfold fetch. destruct (read_from false a); auto using lasting_ret, lasting_borrow.
+Qed.
+
 Lemma lasting_produce: forall r hl, lasting (produce r hl).
 Proof.
   destruct r; simpl; intros; auto using lasting_ret, lasting_acquire, lasting_borrow.
@@ -723,10 +729,10 @@ Qed.
   comes back: it moves in, and is not the result. *)
 
 Inductive handed (sp: spec) : mstate -> resource -> Prop :=
-  | handed_intro: forall f optid a al k e le m E fl al0 rs L sg hl L0 L1 i h r,
+  | handed_intro: forall f optid a al k e le m E fl al0 rs L sg hl0 hl L0 L1 i h r,
       callee sp e a = Some sg ->
-      use_places E (uses false a ++ flat_map (uses false) al) L = Ok (tt, L0) ->
-      pass (sig_params sg) (map (handle_of E) al) L0 = Ok (hl, L1) ->
+      bind (use_places E (uses false a ++ flat_map (uses false) al)) (fun _ => fetch_all E al) L = Ok (hl0, L0) ->
+      pass (sig_params sg) hl0 L0 = Ok (hl, L1) ->
       nth_error (sig_params sg) i = Some PMove -> sig_result sg <> RMoveOf i ->
       nth_error hl i = Some (Some h) -> owner L1 h r ->
       handed sp (State f (Scall optid a al) k e le m, mk_ghost (Followed E) fl al0 rs, L) r.
@@ -768,24 +774,26 @@ Lemma call_owner: forall E sg a al L y L' h r,
   \/ (owner L' h r /\ forall i m, nth_error (sig_params sg) i = Some m ->
         nth_error (map (handle_of E) al) i = Some (Some h) -> hands_over m = false)
   \/ (gains sg = true /\ sig_result sg <> ROwned /\ exists h', y = Some h' /\ owner L' h' r)
-  \/ (exists hl L0 L1 i h', use_places E (uses false a ++ flat_map (uses false) al) L = Ok (tt, L0)
-        /\ pass (sig_params sg) (map (handle_of E) al) L0 = Ok (hl, L1)
+  \/ (exists hl0 hl L0 L1 i h', bind (use_places E (uses false a ++ flat_map (uses false) al)) (fun _ => fetch_all E al) L = Ok (hl0, L0)
+        /\ pass (sig_params sg) hl0 L0 = Ok (hl, L1)
         /\ nth_error (sig_params sg) i = Some PMove /\ sig_result sg <> RMoveOf i
         /\ nth_error hl i = Some (Some h') /\ owner L1 h' r).
 Proof.
   unfold call_effect, bind; intros * C O.
-  destruct (use_places _ _ L) as [[[] L0] | ] eqn:U; try discriminate.
+  destruct (use_places _ _ L) as [[[] L2] | ] eqn:U; try discriminate.
+  destruct (fetch_all E al L2) as [[hl0 L0] | ] eqn:FT; try discriminate.
   destruct (pass _ _ L0) as [[hl L1] | ] eqn:P; try discriminate.
-  assert (O0: owner L0 h r) by (eapply lasting_use_all; eauto).
+  assert (O0: owner L0 h r) by (eapply lasting_fetch_all; eauto; eapply lasting_use_all; eauto).
+  pose proof (fetched_args _ _ _ _ _ FT) as AGR.
   destruct (pass_owner _ _ _ _ _ _ _ P O0) as [D | [[O1 X] | (i & h' & X1 & X2 & X3)]].
 - left. eapply released_fades; [eapply fading_produce; eauto | auto].
-- right; left; split; auto. eapply lasting_produce; eauto.
+- right; left; split; eauto. eapply lasting_produce; eauto.
 - destruct (sig_result sg) eqn:R;
-  try (right; right; right; exists hl, L0, L1, i, h'; repeat split; auto; congruence).
+  try (right; right; right; exists hl0, hl, L0, L1, i, h'; repeat split; auto; congruence).
   destruct (Nat.eq_dec n i).
   + subst n. right; right; left. unfold gains. rewrite R. split; auto. split; [discriminate | ].
     simpl in C. inv C. exists h'; split; auto. eapply nth_error_nth in X2. eauto.
-  + right; right; right; exists hl, L0, L1, i, h'; repeat split; auto; congruence.
+  + right; right; right; exists hl0, hl, L0, L1, i, h'; repeat split; auto; congruence.
 Qed.
 
 (** A result that owns something is announced as such. *)
@@ -794,7 +802,8 @@ Lemma result_owner: forall E sg a al L h L' r,
   call_effect E sg a al L = Ok (Some h, L') -> owner L' h r -> gains sg = true.
 Proof.
   unfold call_effect, bind, gains; intros * C O.
-  destruct (use_places _ _ L) as [[[] L0] | ]; try discriminate.
+  destruct (use_places _ _ L) as [[[] L2] | ]; try discriminate.
+  destruct (fetch_all E al L2) as [[hl0 L0] | ]; try discriminate.
   destruct (pass _ _ L0) as [[hl L1] | ]; try discriminate.
   destruct (sig_result sg); auto; simpl in C. inv C.
   exfalso. unfold borrow, derive in C. destruct (nth n hl None) as [h0 | ]; [ | discriminate].
@@ -1150,17 +1159,17 @@ Lemma held_new: forall E le id v h b o, v = Vptr b o ->
   held_by (set_temp id (Some h) E) (PTree.set id v le) h b (PTemp id).
 Proof. intros * ->. split; simpl; rewrite PTree.gss; eauto. Qed.
 
-Lemma meets_set: forall ge e m S E le D h b id a v,
-  eval_expr ge e le m a v -> meets S E le D h b ->
-  meets S (set_temp id (handle_of E a) E) (PTree.set id v le) (set_debts id a D) h b.
+Lemma meets_set: forall ge e m S E le D h b id a v oh,
+  eval_expr ge e le m a v -> (forall h', handle_of E a = Some h' -> oh = Some h') -> meets S E le D h b ->
+  meets S (set_temp id oh E) (PTree.set id v le) (set_debts id a D) h b.
 Proof.
-  intros * EV M. unfold set_debts. eapply meets_map; eauto. intros l X q I.
+  intros * EV KP M. unfold set_debts. eapply meets_map; eauto. intros l X q I.
   assert (OLD: In q (remove place_eq (PTemp id) l) ->
-    held_by (set_temp id (handle_of E a) E) (PTree.set id v le) h b q).
+    held_by (set_temp id oh E) (PTree.set id v le) h b q).
   { intros J. apply in_remove in J. destruct J as [J N]. apply held_set; auto. }
   destruct (exact a) as [q0 | ] eqn:XA; auto. destruct (among (PTemp q0) l) eqn:A; auto.
   destruct I as [<- | I]; auto. apply among_in, X in A. destruct A as [A1 (o & A2)].
-  rewrite (exact_handle _ _ _ _ XA A1). eapply held_new. eapply exact_value; eauto.
+  rewrite (KP _ (exact_handle _ _ _ _ XA A1)). eapply held_new. eapply exact_value; eauto.
 Qed.
 
 Lemma held_var: forall E le id oh h b q, q <> PVar id -> held_by E le h b q ->
@@ -1249,6 +1258,10 @@ Definition passed (ml: list pmode) (hl: list (option handle)) (vl: list val)
                   (h: handle) (b: block) : Prop :=
   exists i m o, nth_error ml i = Some m /\ hands_over m = true
     /\ nth_error hl i = Some (Some h) /\ nth_error vl i = Some (Vptr b o).
+
+Lemma passed_more: forall ml hl hl' vl h b,
+  (forall i h, nth_error hl i = Some (Some h) -> nth_error hl' i = Some (Some h)) -> passed ml hl vl h b -> passed ml hl' vl h b.
+Proof. intros * X (i & m & o & A & B & C & D). exists i, m, o. auto. Qed.
 
 Lemma meets_pay_exact: forall ge e m S E le h b al tys vl,
   eval_exprlist ge e le m al tys vl -> forall ml D,
@@ -1683,6 +1696,17 @@ Lemma accounted_uses: forall E l x L L' B G X,
   accounted L B G X -> use_places E l L = Ok (x, L') -> accounted L' B G X.
 Proof. intros. eapply accounted_lasts; eauto. apply lasting_use_all. apply fading_use_all. Qed.
 
+Lemma accounted_fetch: forall E a x L L' B G X,
+  accounted L B G X -> fetch E a L = Ok (x, L') -> accounted L' B G X.
+Proof.
+  intros. eapply accounted_lasts; eauto; [ | apply fading_fetch].
+  unfold fetch. destruct (read_from false a); auto using lasting_ret, lasting_borrow.
+Qed.
+
+Lemma accounted_fetches: forall E al x L L' B G X,
+  accounted L B G X -> fetch_all E al L = Ok (x, L') -> accounted L' B G X.
+Proof. intros. eapply accounted_lasts; eauto. apply lasting_fetch_all. apply fading_fetch_all. Qed.
+
 (** The deeper of two continuations is not the other. *)
 
 Fixpoint depth (k: cont) : nat :=
@@ -1879,10 +1903,11 @@ Proof.
     eapply in_assign; eauto. intros z Z. simpl in Z. apply local_some in Z. intros N. apply AG in N. contradiction.
   + (* set *)
     apply MORE. simpl in GS. unfold bind, ret in GS.
-    destruct (use_places _ _ L) as [[u L1] | ] eqn:U; inv GS.
+    destruct (use_places _ _ L) as [[u L1] | ] eqn:U; [ | discriminate GS].
+    destruct (fetch E a L1) as [[oh L2] | ] eqn:FT; inv GS.
     apply held_after_fine in WK. eapply settled_body with (d := d); eauto.
-    eapply accounted_imp; [eapply accounted_uses; eauto | auto | ].
-    intros h b X. eapply here_same; [ | exact X]. intros M. eapply meets_set; eauto.
+    eapply accounted_imp; [eapply accounted_fetch; [eapply accounted_uses; eauto | exact FT] | auto | ].
+    intros h b X. eapply here_same; [ | exact X]. intros M. eapply meets_set; eauto using fetched_keeps.
   + (* call *)
     destruct (callee sp e0 a) as [sg | ] eqn:CE.
     * (* to a primitive *)
@@ -1895,12 +1920,14 @@ Proof.
       destruct (call_effect E sg a al0 L) as [[y L1] | v0] eqn:CF.
       2: { exfalso. simpl in GS. rewrite CE in GS. unfold call_effect, bind in *.
            destruct (use_places _ _ L) as [[? ?] | ]; try discriminate.
+           destruct (fetch_all _ _ _) as [[? ?] | ]; try discriminate.
            destruct (pass _ _ _) as [[? ?] | ]; try discriminate. rewrite CF in GS. discriminate. }
       erewrite ghost_call in GS by eauto. inv GS.
       unfold enter; simpl. apply settled_primitive. simpl.
       assert (FA: fades L L').
       { assert (F: fading (call_effect E sg a al0)).
         { unfold call_effect. apply fading_bind; [apply fading_use_all | intros].
+          apply fading_bind; [apply fading_fetch_all | intros].
           apply fading_bind; [apply fading_pass | intros; apply fading_produce]. }
         eapply F; eauto. }
       match type of STEP' with loose_step _ _ _ ?x => pose (s1 := x) end.
@@ -1912,7 +1939,7 @@ Proof.
       { intros b r X. apply FL in X. destruct (AC _ _ X) as [Y | [Y | (h & Y1 & Y2)]]; auto.
         - left. eapply released_fades; eauto.
         - destruct (call_owner _ _ _ _ _ _ _ _ _ CF Y1)
-            as [Z | [[Z1 Z2] | [(Z1 & Z0 & h' & Z2 & Z3) | (hl & L0 & L1 & i & h' & Z1 & Z2 & Z3 & Z4 & Z5 & Z6)]]];
+            as [Z | [[Z1 Z2] | [(Z1 & Z0 & h' & Z2 & Z3) | (hl0 & hl & L0 & L1 & i & h' & Z1 & Z2 & Z3 & Z4 & Z5 & Z6)]]];
             auto.
           + right; right. exists h; split; auto. left. eapply here_same; [ | exact Y2].
             intros M. apply meets_pay; auto. eapply meets_starts; [ | exact M].
@@ -1942,6 +1969,7 @@ Proof.
              destruct (hidden_of sp f id) eqn:HI; [ | discriminate X].
              inv X. unfold call_effect, bind in CF.
              destruct (use_places _ _ L) as [[? ?] | ]; try discriminate CF.
+             destruct (fetch_all _ _ _) as [[? ?] | ]; try discriminate CF.
              destruct (pass _ _ _) as [[? L3] | ]; try discriminate CF. rewrite SR in CF. simpl in CF.
              destruct (acquire_owner _ _ _ CF) as (h1 & -> & OW). simpl in Y. rewrite PTree.gss in Y. inv Y.
              split; auto. split; auto. exists ty1. split; auto.
@@ -2003,16 +2031,19 @@ Proof.
       destruct CALL as (fc & sg & -> & CF & LN & K' & PR' & RC). apply MORE.
       destruct (use_places E (uses false a ++ flat_map (uses false) al0) L) as [[[] L1] | ] eqn:U.
       2: { exfalso. simpl in GS. unfold bind in GS. rewrite U in GS. discriminate. }
-      erewrite ghost_follow in GS by eauto. inv GS.
+      destruct (fetch_all E al0 L1) as [[hl0 L2] | ] eqn:FT.
+      2: { exfalso. simpl in GS. unfold bind in GS. rewrite U, FT in GS. discriminate. }
+      erewrite ghost_follow in GS by (eauto; unfold bind; rewrite U; exact FT). inv GS.
       unfold enter; simpl. eapply settled_call with (own := gains sg); eauto. exact I.
       { econstructor; eauto. }
-      eapply accounted_imp; [eapply accounted_uses; eauto | auto | ].
+      eapply accounted_imp; [eapply accounted_fetches; [eapply accounted_uses; eauto | exact FT] | auto | ].
       intros h b [X | X].
       { apply (meets_forgotten _ unsure) in X. match goal with C: converted_to (Internal _) _ _ |- _ => apply converted_inside in C; subst end.
         match goal with Y: classify_fun _ = _ |- _ => rewrite (arg_types_of _ _ _ _ Y) in RC |- * end.
         match goal with Y: eval_exprlist _ _ _ _ _ _ _ |- _ =>
           destruct (meets_pay_exact _ _ _ _ _ _ _ _ _ _ _ Y (sig_params sg) _ X) end; auto.
-        left. apply somewhere_head; auto. }
+        { left. apply somewhere_head; auto. }
+        right. eapply passed_more; [eapply fetched_args; exact FT | eassumption]. }
       { left. apply somewhere_tail; auto. }
   + (* sequence *)
     apply MORE. inv GS. eapply settled_body; eauto. constructor; eauto.
@@ -2070,10 +2101,11 @@ Proof.
     intros h b X. left. eapply no_debts; eauto.
   + (* return with a value *)
     apply MORE. simpl in GS. unfold bind, ret in GS.
-    destruct (use_places _ _ L) as [[u L1] | ] eqn:U; inv GS.
+    destruct (use_places _ _ L) as [[u L1] | ] eqn:U; [ | discriminate GS].
+    destruct (fetch E a L1) as [[oh L2] | ] eqn:FT; inv GS.
     apply nothing_owed_nil in WK.
     eapply settled_return; eauto.
-    eapply accounted_imp; [eapply accounted_uses; eauto | auto | ].
+    eapply accounted_imp; [eapply accounted_fetch; [eapply accounted_uses; eauto | exact FT] | auto | ].
     intros h b [X | X]; [ | left; auto].
     right. unfold returned_debts in WK. simpl in WK.
     destruct own; simpl in WK; [ | subst; destruct X as (? & [] & _)].
@@ -2081,7 +2113,7 @@ Proof.
     destruct (exact a) as [q | ] eqn:XA; [ | subst; destruct X as (? & [] & _)].
     destruct X as (d0 & I & X & _). destruct (among (PTemp q) (names d0)) eqn:A.
     * apply among_in, X in A. destruct A as [A1 (o & A2)]. split; auto.
-      rewrite (exact_handle _ _ _ _ XA A1). split; auto. exists o.
+      rewrite (fetched_keeps _ _ _ _ _ _ FT (exact_handle _ _ _ _ XA A1)). split; auto. exists o.
       match goal with Y1: eval_expr _ _ _ _ a _, Y2: sem_cast _ _ _ _ = Some v' |- _ =>
         rewrite (exact_value _ _ _ _ _ _ _ _ _ Y1 XA A2) in Y2 end.
       destruct (fn_return f); try discriminate. eapply cast_pointer; eauto.
