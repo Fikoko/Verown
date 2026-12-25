@@ -308,6 +308,7 @@ Qed.
 
 Inductive container_verdict : Type :=
   | Proved
+  | ProvedByRun                         (**r what it does with its own resources follows from its run: see [Exact.stays_inside] *)
   | NoBody
   | OtherCount                          (**r of parameters *)
   | KeepsCopy (r: Trust.reason)         (**r it may keep a copy of a pointer, or release too much *)
@@ -348,7 +349,7 @@ Definition judge_containers (sp cl: spec) (p: program) (l: list ident) : list (i
         else if negb (keeps_word sp cl p id sg) then MayNotRelease
         else match check_own max_iterations sp cl (pointed cl p) f sg with
              | Pass => Proved
-             | Fail e => OwnFault e
+             | Fail e => if Exact.stays_inside p id then ProvedByRun else OwnFault e
              | _ => OwnFault (mk_error NoInvariant None penv_empty ledger_init)
              end
     | _, _ => NoBody
@@ -356,10 +357,14 @@ Definition judge_containers (sp cl: spec) (p: program) (l: list ident) : list (i
   end.
 
 Definition all_proved (l: list (ident * container_verdict)) : bool :=
-  forallb (fun x => match snd x with Proved => true | _ => false end) l.
+  forallb (fun x => match snd x with Proved | ProvedByRun => true | _ => false end) l.
 
 (** None of these functions is in a list of functions that the theorems above assume something about. So
-  they hold without assuming anything of these functions. And they mind their own resources, in every call. *)
+  they hold without assuming anything of these functions. And they mind their own resources, in every call.
+
+  The check of these is about signatures, and fails for a function that copies a container and then uses both copies. This is right if the elements
+  are inside the structure, but the signatures do not say whether they are. If the function has no parameters, its run may show it. If no call of it gets to a
+  function without a body, there is no [malloc] and no [free], so there are no resources of its own that it could use wrongly: see [run_stays_inside]. *)
 
 Theorem containers_proved: forall sp cl p l,
   accepted (report sp cl p) = true -> all_proved (judge_containers sp cl p l) = true ->
@@ -368,7 +373,7 @@ Theorem containers_proved: forall sp cl p l,
   /\ ~ In id (careless_in (spaced_spec sp cl p) cl p) /\ ~ In id (unsettled_in (spaced_spec sp cl p) cl p) /\ ~ In id (fill_assumptions sp cl p)
   /\ exists sg f, sp!id = Some sg /\ (prog_defmap p)!id = Some (Gfun (Internal f))
      /\ (sig_result sg = ROwned -> sig_out sg <> None -> followed_in sp cl p id = true)
-     /\ minds_its_own sp p f
+     /\ (minds_its_own sp p f \/ Exact.stays_inside p id = true)
      /\ (renews sg = true -> In id (Renewals.renewed_in sp cl p))
      /\ (forall ds d o, In (id, ds) (Promises.delivery sp p) -> In (d, o) ds ->
            exists pr, o = Some pr /\ Promises.needs pr = nil).
@@ -393,14 +398,34 @@ Proof.
   split; [tauto | ]. split; [tauto | ]. split; [auto | ]. split; [auto | ]. exists sg, f. split; auto. split; auto. split.
 - intros RO SO. rewrite RO in L5. destruct (sig_out sg); [ | congruence]. apply negb_false_iff in L5. exact L5.
 - destruct (keeps_word sp cl p id sg) eqn:KW; [ | discriminate]. simpl negb in G. cbv iota in G.
-  destruct (check_own max_iterations sp cl (pointed cl p) f sg) eqn:CO; try discriminate G.
-  split. { eapply check_own_sound; eauto. rewrite CO. reflexivity. }
+  split.
+  { destruct (check_own max_iterations sp cl (pointed cl p) f sg) eqn:CO; try discriminate G.
+    - left. eapply check_own_sound; eauto. rewrite CO. reflexivity.
+    - right. destruct (Exact.stays_inside p id); [reflexivity | discriminate G]. }
+  clear G.
   unfold keeps_word in KW. apply andb_true_iff in KW. destruct KW as [KW K3].
   apply andb_true_iff in KW. destruct KW as [_ K2]. split.
   + intros RN. rewrite RN in K2. simpl in K2. unfold listed in K2. eapply proj_sumbool_true; eauto.
   + intros ds d o ID IO. rewrite forallb_forall in K3. specialize (K3 _ ID). simpl in K3.
     rewrite Pos.eqb_refl in K3. simpl in K3. rewrite forallb_forall in K3. specialize (K3 _ IO). simpl in K3.
     destruct o as [pr | ]; [ | discriminate]. exists pr. split; auto. destruct (Promises.needs pr); auto. discriminate.
+Qed.
+
+(** For the second case: in no run of the program does a call of such a function get to a function without a body, or to one that the compiler has built in. *)
+
+Theorem run_stays_inside: forall p id, Exact.stays_inside p id = true ->
+  exists f, (prog_defmap p)!id = Some (Gfun (Internal f)) /\ fn_params f = nil /\
+  forall s0 t0 args k m n r, initial_state p s0 -> star loose_step (globalenv p) s0 t0 (Callstate (Internal f) args k m) ->
+  is_call_cont k -> Runs.runs (globalenv p) k n (Callstate (Internal f) args k m) r -> ~ Exact.goes_outside r.
+Proof.
+  intros p id H. destruct (Exact.stays_inside_right p id H) as (f & D & NP & R). exists f. split; auto. split; auto.
+  intros * IS S0 KK RU.
+  assert (UP: Exact.symbols_valid p m).
+  { intros x b F. destruct (Texts.star_runs_older p _ _ _ S0) as [V _]. apply V. inv IS. eapply Genv.find_symbol_not_fresh; eauto. }
+  destruct args as [ | v args]; [exact (R _ _ _ _ KK UP RU) | ]. inv RU; [exact (fun X => X) | ].
+  match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end.
+  match goal with X: function_entry2 _ _ _ _ _ _ _ |- _ => inv X end.
+  match goal with X: bind_parameter_temps _ _ _ = Some _ |- _ => rewrite NP in X; discriminate X end.
 Qed.
 
 (** ** Leaks
@@ -531,7 +556,7 @@ Qed.
 Theorem container_no_leaks: forall sp cl p l,
   accepted (report sp cl p) = true -> all_proved (judge_containers sp cl p l) = true ->
   forallb (fun x => is_fine (snd x)) (leaks_of_claims None sp cl p) = true ->
-  forall id, In id l -> leaks_of_container sp cl p id = Fine ->
+  forall id, In (id, Proved) (judge_containers sp cl p l) -> leaks_of_container sp cl p id = Fine ->
   exists sg f, sp!id = Some sg /\ (prog_defmap p)!id = Some (Gfun (Internal f))
   /\ ((forall k, is_call_cont k -> gives_back_in (own_sees (followed_in sp cl p) sp p f k)) ->
      forall k vargs m v m', is_call_cont k ->
@@ -548,11 +573,11 @@ Proof.
   unfold leaks_of_container in LK. destruct (sp!id) as [sg | ] eqn:SP; [ | discriminate].
   destruct ((prog_defmap p)!id) as [[[f | ] | ] | ] eqn:D; try discriminate.
   exists sg, f. split; auto. split; auto. intros GB. eapply call_without_leaks; eauto.
-  unfold all_proved in G. rewrite forallb_forall in G. unfold judge_containers in G.
-  destruct l as [ | i0 l0]; [contradiction | ]. cbv zeta in G.
-  specialize (G _ (in_map _ _ _ I)). cbn [snd] in G. rewrite SP, D in G.
-  repeat match type of G with match (if ?x then _ else _) with _ => _ end = true => destruct x; try discriminate G end.
-  destruct (check_own max_iterations sp cl (pointed cl p) f sg); try discriminate G. reflexivity.
+  unfold judge_containers in I. destruct l as [ | i0 l0]; [contradiction | ]. cbv zeta in I.
+  apply in_map_iff in I. clear G. destruct I as (id1 & G & _). injection G as -> G. rewrite SP, D in G.
+  repeat match type of G with (if ?x then _ else _) = _ => destruct x; try discriminate G end.
+  destruct (check_own max_iterations sp cl (pointed cl p) f sg); try discriminate G; [reflexivity | ].
+  destruct (Exact.stays_inside p id); discriminate G.
 Qed.
 
 (** *** Reports that are wrong

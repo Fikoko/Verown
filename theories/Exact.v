@@ -10,7 +10,9 @@
   Rocq itself cannot compute this, because CompCert's memory does not compute there. The extracted tool can.
 
   [exact_right] says that then no run of the function, in any memory, calls [malloc]. The memory of the run here and the one of a real run
-  are related by CompCert's memory injections, which are made for this. *)
+  are related by CompCert's memory injections, which are made for this.
+
+  [stays_inside] asks for more: the run gets to the end of the function without a call to any function without a body. *)
 
 From compcert Require Import Coqlib Maps Errors AST Integers Values Memory Memdata Globalenvs Events.
 From compcert Require Import Smallstep Ctypes Cop Clight.
@@ -247,6 +249,14 @@ Definition start (m: mem) (fd: fundef) : state :=
   Callstate fd (match fd with Internal f => map (fun _ => Vundef) (fn_params f) | _ => nil end) Kstop m.
 
 Definition exact (m: mem) (n: nat) (fd: fundef) : bool := follow_up n (start m fd).
+
+(** The run gets to its end. So it calls no function without a body. *)
+
+Fixpoint gets_to_end (n: nat) (s: state) : bool :=
+  match next s with
+  | None => match s with Returnstate _ Kstop _ => true | _ => false end
+  | Some s1 => match n with O => false | S n => gets_to_end n s1 end
+  end.
 
 End RUN.
 
@@ -864,7 +874,73 @@ Proof.
   induction R; auto. intros. apply IHR. eapply fine_step; eauto.
 Qed.
 
+(** *** Runs that get to their end *)
+
+(** A function without a body runs next, such as [malloc] or [free], or one that the compiler has built in. *)
+
+Definition goes_outside (s: state) : Prop :=
+  match s with Callstate (External _ _ _ _) _ _ _ | State _ (Sbuiltin _ _ _ _) _ _ _ _ => True | _ => False end.
+
+Definition followed (r: state) : Prop :=
+  exists n j s, seen j /\ clear j /\ symbols_valid (memory r) /\ same j s r /\ gets_to_end p texts n s = true.
+
+Lemma followed_step: forall r t r1, followed r -> ~ returned K r -> loose_step ge r t r1 -> followed r1.
+Proof using KK.
+  intros * (n & j & s & TX & CL & UP & SA & F) NR ST. destruct (next p texts s) as [s1 | ] eqn:NX.
+- destruct (next_same _ _ _ _ _ _ TX CL UP SA NX NR ST) as (j1 & IN & CL1 & SA1).
+  destruct n; simpl in F; rewrite NX in F; [discriminate | ].
+  exists n, j1, s1. split; [eapply seen_more; eauto | ]. split; [exact CL1 | ].
+  split; [intros x b FS; exact (proj1 (older_step _ _ _ _ ST) _ (UP _ _ FS)) | ]. auto.
+- exfalso. destruct n; simpl in F; rewrite NX in F; (destruct s as [ | | v k m]; try discriminate; destruct k; try discriminate;
+  inv SA; match goal with X: same_cont _ Kstop _ |- _ => inv X end; apply NR; eexists _, _; reflexivity).
+Qed.
+
+Lemma followed_inside: forall r, followed r -> ~ goes_outside r.
+Proof using.
+  intros * (n & j & s & TX & CL & UP & SA & F) O. inv SA; try contradiction.
+- destruct s0; try contradiction. destruct n; discriminate F.
+- destruct fd; try contradiction. destruct n; discriminate F.
+Qed.
+
+Theorem end_right: forall m0 j n f m, gets_to_end p texts n (start m0 (Internal f)) = true -> fn_params f = nil ->
+  seen j -> clear j -> symbols_valid m -> Mem.inject j m0 m ->
+  forall i r, runs ge K i (Callstate (Internal f) nil K m) r -> ~ goes_outside r.
+Proof using KK.
+  intros * E NP TX CL UP MI * R. apply followed_inside.
+  assert (F: followed (Callstate (Internal f) nil K m)).
+  { exists n, j, (start m0 (Internal f)). split; [exact TX | ]. split; [exact CL | ]. split; [exact UP | ]. split; [ | exact E].
+    unfold start. rewrite NP. constructor; [constructor | constructor | exact MI]. }
+  revert F. clear - R KK. remember (Callstate (Internal f) nil K m) as s0. clear Heqs0.
+  induction R; auto. intros. apply IHR. eapply followed_step; eauto.
+Qed.
+
 End PROOF.
+
+(** ** Functions that stay inside the program
+
+  No call of these ever gets to a function without a body. So no memory is allocated or released while they run, except for variables:
+  they cannot use a resource after its release, or release it twice, unless it was released before the call. *)
+
+(** The number of steps is limited, so that this always ends soon. *)
+
+Definition most_steps : nat := 4096.
+
+Definition stays_inside (p: program) (g: ident) : bool :=
+  match (prog_defmap p)!g with
+  | Some (Gfun (Internal f)) =>
+      match fn_params f with nil => gets_to_end p (PTree.empty _) most_steps (start Mem.empty (Internal f)) | _ => false end
+  | _ => false end.
+
+Theorem stays_inside_right: forall p g, stays_inside p g = true ->
+  exists f, (prog_defmap p)!g = Some (Gfun (Internal f)) /\ fn_params f = nil /\
+  forall K m i r, is_call_cont K -> symbols_valid p m -> runs (globalenv p) K i (Callstate (Internal f) nil K m) r -> ~ goes_outside r.
+Proof.
+  unfold stays_inside. intros p g H. destruct ((prog_defmap p)!g) as [[[f | ] | ] | ]; try discriminate.
+  destruct (fn_params f) eqn:NP; [ | discriminate]. exists f. split; auto. split; auto. intros * KK UP R.
+  eapply end_right; eauto using empty_inject.
+- intros x b T. rewrite PTree.gempty in T. discriminate.
+- intros b b' d x J. discriminate.
+Qed.
 
 (** ** The functions of a program that never call [malloc] *)
 
@@ -872,9 +948,7 @@ Definition never_calls (p: program) (g: ident) : Prop :=
   forall fd, In (g, Gfun fd) (prog_defs p) -> forall K, is_call_cont K ->
   forall args m i r, symbols_valid p m -> runs (globalenv p) K i (Callstate fd args K m) r -> ~ calls_malloc r.
 
-(** Among the functions in [l]. The number of steps is limited, so that this always ends soon. *)
-
-Definition most_steps : nat := 4096.
+(** Among the functions in [l]. The number of steps is limited here too. *)
 
 Definition among (p: program) (tm: PTree.t block * mem) (l: list ident) : PTree.t unit :=
   let idle := idle_in (idlers p) in

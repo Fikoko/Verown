@@ -7,8 +7,8 @@ proved correct, in the [Rocq](https://rocq-prover.org/) proof assistant.
 
 > **Status: early research.** There is a first checker, proved sound in Rocq, and a
 > [command-line tool](docs/command-line.md) made from it. But it handles only a small part of C: functions,
-> loops included, that keep tracked pointers in local variables. It accepts 57 of the 58 test programs of
-> Canon-C that it was [tried on](docs/canon-c.md), and says why it rejects the other one.
+> loops included, that keep tracked pointers in local variables. It accepts the 58 test programs of
+> Canon-C that it was [tried on](docs/canon-c.md).
 
 ## The problem
 
@@ -118,6 +118,7 @@ not carry over to compiled code.
 - [x] `setjmp` outside of loops, and `longjmp` to it
 - [x] Functions with a variable number of arguments, and proofs that cover what a program does after a call such as `printf("%d", x)`
 - [x] Appending a container to itself, with a proof if the function copies before it releases the old memory
+- [x] Functions that fail the check, but where a run on CompCert's memory proves that they never allocate or release anything
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs

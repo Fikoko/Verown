@@ -67,6 +67,14 @@ for f in $(sed -n 's/^int \(\(ok\|wrong\|leak\)_[a-z_]*\)(void).*/\1/p' tests/cl
 done
 run --guess $u
 
+# Functions that are only accepted because of what happens when they run.
+u="tests/cli/running.v signatures/libc.sig signatures/string.sig tests/cli/running.sig"
+for f in $(sed -n 's/^int \(\(ok\|wrong\|bad\|leak\)_[a-z_]*\)(void).*/\1/p' tests/cli/running.c); do
+  run --guess --entry $f $u
+done
+run --guess $u
+run --functions-only $u tests/cli/running-claims.sig
+
 # Structures that own nothing, because the pointer that they start with is null.
 u="tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig"
 for f in $(sed -n 's/^int \(\(ok\|leak\)_[a-z_]*\)(void).*/\1/p' tests/cli/starting.c); do

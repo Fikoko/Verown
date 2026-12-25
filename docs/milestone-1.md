@@ -355,6 +355,10 @@ trusted ones are. But nothing is assumed of it. `judge_containers` in [`Tool.v`]
 `check_own_sound` says that then no run of a call reaches a violation, whatever the arguments and the memory are. Its proof is that of `check_sound`, for runs that
 start at any call instead of at `main`. `containers_proved` puts both together.
 
+If `check_own` fails for a function without parameters, there is one more way. `stays_inside`, in [`Exact.v`](../theories/Exact.v), runs it from an empty memory. If this run gets to its end, then
+`run_stays_inside` says that no call of the function, in any run of the program, gets to a function without a body or to a compiler builtin. So nothing is allocated or released during the call, except variables. It does not say that the call never gets stuck,
+for example at a null pointer: as elsewhere, that is not what Verown checks.
+
 What the memory checks needed for this: an update of the same variable after another one, also in loops; that freeing memory that the function allocated itself
 leaves the container valid; that a function that passes its variable to `vec_free` leaves no old pointer in it; and in `Updates.v`, to merge only states that agree on
 where the old memory is.

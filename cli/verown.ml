@@ -160,11 +160,30 @@ let () =
   let defined = List.filter_map (fun (i, d) -> match d with
       | Gfun (Internal _) -> Some i | _ -> None) file.defs in
   (* Guessed claims are checked below like the others: nothing is taken for granted. *)
-  let (sp, cl, given, guessed, unguessed) =
-    if not o.guess then (sp, cl, [], [], [])
-    else if o.functions_only then Guess.guess sp cl p p.prog_defs0 ~only_called:false defined
-    else Guess.guess sp cl p p.prog_defs0 ~only_called:true [entry] in
-  let containers = List.map fst containers @ given in
+  let nothing = mk_fsig [] RNone in
+  (* A function that fails may still be proved by its run. For the monitor it is a primitive then, like those that get a container.
+     This may help its callers, so they are tried again. The first that fails calls no other that does. *)
+  let by_run sp cl id = match judge_containers (PTree.set id nothing sp) cl p [id] with
+    | [(_, ProvedByRun)] -> true | _ -> false in
+  let rec guess sp ran =
+    let (sp1, cl1, given, guessed, unguessed) =
+      if o.functions_only then Guess.guess sp cl p p.prog_defs0 ~only_called:false defined
+      else Guess.guess sp cl p p.prog_defs0 ~only_called:true [entry] in
+    match List.find_opt (fun (id, _) -> by_run sp1 cl1 id) unguessed with
+    | Some (id, _) -> guess (PTree.set id nothing sp) (id :: ran)
+    | None ->
+        let more = List.filter_map (fun id -> match definition id with
+            | Some (Gfun (Internal f)) -> Some (id, f, nothing) | _ -> None) ran in
+        (sp1, cl1, given @ ran, guessed @ more, unguessed) in
+  let (sp, cl, given, guessed, unguessed) = if o.guess then guess sp [] else (sp, cl, [], [], []) in
+  (* The same for claims that are written down. *)
+  let (sp, cl, ran) = List.fold_left (fun ((sp, cl, ran) as r) (id, sg) ->
+      let without = PTree.remove id cl in
+      if sg = nothing && not (is_good (judge_claim sp cl p (id, sg))) && by_run sp without id
+      then (PTree.set id nothing sp, without, id :: ran) else r)
+    (sp, cl, []) (List.filter_map (fun (_, id, (e : Signature_file.entry)) ->
+        if List.mem_assoc id containers then None else Some (id, e.signature)) claimed) in
+  let containers = List.map fst containers @ given @ ran in
   let not_given = List.filter (fun id -> not (List.mem id containers)) in
   let is_guessed id = List.exists (fun (i, _, _) -> i = id) guessed in
   if o.guess then begin
@@ -231,6 +250,7 @@ let () =
       | Proved ->
           if not (is_guessed i) then Printf.printf "ok        %s\n" x;
           print_leak x i Good (leaks_of_container sp cl p i)
+      | ProvedByRun -> if not (is_guessed i) then Printf.printf "ok        %s\n" x
       | NoBody -> print_verdict x NotDefined
       | OtherCount -> print_verdict x WrongCount
       | OwnFault e -> print_verdict x (Rejected e)
@@ -432,6 +452,11 @@ let () =
   if relied_on <> [] then
     Printf.printf "Trusted signatures: %s.\n" (list relied_on);
   if relied_on <> [] then (print_bodies (); print_not_followed (); print_promises ());
+  let ran = List.filter_map (fun (i, v) -> if v = ProvedByRun then Some (name i) else None) on_containers in
+  if ran <> [] then
+    Printf.printf "Accepted because of what happens when they run, not because of the signatures of what they call: %s.\n          \
+                   No call of them gets to a function without a body, so malloc and free are not called.\n" (list ran);
+  let on_containers = List.filter (fun (_, v) -> v <> ProvedByRun) on_containers in
   let left_out = left_out file.defs file.public entry in
   if left_out <> [] then
     Printf.printf "Assumed not to be called through a pointer, because the program never takes their address: %s.\n"

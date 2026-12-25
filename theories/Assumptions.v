@@ -14,6 +14,7 @@ Print Assumptions check_sound.
 Print Assumptions report_sound.
 Print Assumptions check_own_sound.
 Print Assumptions containers_proved.
+Print Assumptions run_stays_inside.
 Print Assumptions nothing_escapes.
 Print Assumptions no_access_after_release.
 Print Assumptions report_no_access.

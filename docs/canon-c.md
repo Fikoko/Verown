@@ -12,13 +12,13 @@ compilation and the ports to other systems were left out.
 
 | | |
 |---|---|
-| Programs accepted | 57 of 58 |
-| Functions for which a claim was found and checked | 3167 |
-| Functions for which none was found | 3, one of them because it calls another one |
+| Programs accepted | 58 of 58 |
+| Functions for which a claim was found and checked | 3168, one of them by [its run](command-line.md#functions-proved-by-their-run) |
+| Functions for which none was found | 0, not counting 2 that only this one calls |
 
 **Accepted:** `any_all`, `arena`, `array`, `bits`, `bitset`, `borrow`, `checked`, `compare`, `const_correctness`, `contract`, `crc`, `deque`, `diag`, `dynstring`, `dynvec`,
 `error`, `file`, `filter`, `find`, `fold`, `hashmap`, `hashmap_multi`, `header_combination`, `impl_defined`, `intern`, `lifetime`, `log`, `map`, `memory`, `option`, `ownership`, `pool`,
-`priority_queue`, `ptr`, `queue`, `random`, `range`, `region`, `result`, `reverse`, `saturating`, `scope`, `search`, `sizes`, `slice`, `sort`, `stack`, `stopwatch`, `str`, `str_join`,
+`priority_queue`, `ptr`, `queue`, `random`, `range`, `region`, `result`, `reverse`, `saturating`, `scope`, `search`, `sizes`, `slice`, `smallvec`, `sort`, `stack`, `stopwatch`, `str`, `str_join`,
 `str_split`, `str_view`, `stringbuf`, `types`, `unique`, `vec` and `vec_fmt`.
 
 The first run accepted 13. [Calls through function pointers](command-line.md#function-pointers) made it 23, and
@@ -29,7 +29,7 @@ functions like `free` [only count as targets](command-line.md#function-pointers)
 [`goto`](milestone-1.md#goto) it was 46. With functions that have
 [variable arguments](milestone-1.md#variable-arguments) it was 50, and with
 signatures for `strtoll` and the functions of `<time.h>` it was 52. Since `printf` and its relatives
-can get tracked pointers, it was 53, and since [a container can be appended to itself](command-line.md#appending-a-container-to-itself), it was 55. With [`setjmp`](command-line.md#setjmp), it is 57. The number of functions is smaller than in the first run, because those of four containers are now trusted, not checked.
+can get tracked pointers, it was 53, and since [a container can be appended to itself](command-line.md#appending-a-container-to-itself), it was 55. With [`setjmp`](command-line.md#setjmp), it was 57, and with a function that is [proved by its run](command-line.md#functions-proved-by-their-run), it is 58. The number of functions is smaller than in the first run, because those of four containers are now trusted, not checked.
 
 All 58 programs call functions like `printf` with more arguments than the type of the function lists. At first, the theorems covered a run only up to
 [the first such call](milestone-1.md#variable-arguments). Now they cover what comes after it, too.
@@ -120,9 +120,10 @@ tool reports it. It also reports the leak when `fclose` is removed.
 `smallvec_int_data(&v)` may return a pointer into `v`. [How that works](command-line.md#elements-inside-the-structure).
 
 - Its 21 functions are trusted, for each of two element types, with the signatures in [`smallvec.sig`](../tests/canon-c/smallvec.sig).
-- 16 of the 17 functions of its test are accepted. The other one, `test_by_value_and_copy`, copies a vector, adds to the copy and then uses the
-  original. That works as long as the elements are in the structure. If they were on the heap, both copies would own the same memory. The tool does not know
-  which it is, and rejects the function, so also the program. Without this function, the program is accepted.
+- 16 of the 17 functions of its test are accepted by their signatures. The other one, `test_by_value_and_copy`, copies a vector, adds to the copy and then uses the
+  original. That works as long as the elements are in the structure. If they were on the heap, both copies would own the same memory. The signatures do not say
+  which it is. So the tool [runs the function](command-line.md#functions-proved-by-their-run), and proves that it never calls `malloc` or `free`. It rejects the function if the
+  vector gets more elements than fit into the structure, or if the function uses memory from `malloc` after freeing it.
 - When a pointer to the elements is used after a `push` or a `free`, a copy is freed as well, or the elements are given to `free`, the tool reports it.
 - In 7 of the functions the vector is not freed at the end. No memory is lost there, because the elements are still in the structure. The tool
   proves that, by running these functions with [the numbers in them](command-line.md#wrong-reports), and reports nothing.
@@ -136,20 +137,14 @@ tool reports it. It also reports the leak when `fclose` is removed.
 **`contract` and `bitset`** test that a contract stops a program that breaks it. For that, they give Canon-C a handler that calls `longjmp`, and
 call `setjmp` before each test. The tool follows these [jumps](milestone-1.md#setjmp). The two programs own nothing.
 
-No mistake was found in Canon-C.
+No mistake was found in Canon-C itself, only the leak in a test of `dynstring` described above.
 
 ## What stops it
 
-The reasons for the functions that fail by themselves, not because of a function that they call:
+Nothing in these programs any more. The last to be accepted was `test_by_value_and_copy`, described above. The two functions that only it calls,
+`make_three_` and `smallvec_int_set_check_`, are not accepted by themselves, for any call: the tool only knows that they do nothing wrong in this test.
 
-| Functions | Reason |
-|---|---|
-| 1 | Storing a tracked pointer in a structure of the caller: `make_three_`, which returns a `smallvec` by value |
-| 1 | Storing one where the tool cannot see it: `smallvec_int_set_check_`, which changes a copy of a `smallvec` |
-
-Only `test_by_value_and_copy`, described above, calls these two.
-
-This table looks small, but only because `vec`, `dynvec`, `dynstring` and `smallvec` are trusted here. Without their
+This looks good, but only because `vec`, `dynvec`, `dynstring` and `smallvec` are trusted here. Without their
 signatures, reasons like these stop them, and releasing a pointer that was read from memory, as in `free(v->items)`. That is the first checker, which programs go through. The code of the
 containers goes through the one for trusted functions, with the results above.
 

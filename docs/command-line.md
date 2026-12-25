@@ -264,6 +264,33 @@ fixed parameters, which `--guess` can find. What `va_arg` returns is not tracked
 that `va_start`, `va_copy` and `va_arg` keep no copies of tracked pointers. A call *through a pointer* must have exactly the
 arguments that the type lists. See [the design](milestone-1.md#variable-arguments).
 
+#### Functions proved by their run
+
+A copy of a structure is reported if the original is used after the copy was changed, because both may own the same memory. The signatures do not say that the elements are still in the
+structure itself, where the copy has its own:
+
+```c
+static void copied(void) { small v = filled(3), c = v; small_push(&c, 9); small_get(&v, 0); }
+```
+
+If the check of a function fails and it has no parameters, the tool runs it, on CompCert's own values and memory, and goes into every function that it calls. If the run gets
+to the end of the function without calling any function without a body, there was no `malloc` and no `free`. So there is nothing that the function could use after its release or
+release twice, and it is accepted:
+
+```
+Accepted because of what happens when they run, not because of the signatures of what they call: copied.
+          No call of them gets to a function without a body, so malloc and free are not called.
+```
+
+- This works for guessed claims, and for a written one like `claim copied()`. It does not work for the entry point itself.
+- `run_stays_inside`, in [`Tool.v`](../theories/Tool.v), says that this holds for every call in every run of the program, not only for the run that was tried.
+- The run only says that the function does nothing wrong with resources of its own. That it does nothing wrong with those of its callers has to be proved
+  as for [functions that get a container](#functions-that-get-a-container), or it is rejected.
+- The run stops at a condition or an address that is not known, for example because it depends on a global variable, and after 4096 steps. Then the function stays rejected. So does one that calls `malloc`,
+  even if it does everything right.
+
+Examples are in [`running.c`](../tests/cli/running.c).
+
 ### Volatile variables
 
 Accesses to `volatile` variables need no signature. The tool takes it that a read can give any number, and that a write can
