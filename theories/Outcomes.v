@@ -248,6 +248,30 @@ Definition both_paths (a b: paths) : paths :=
   | None, None => None
   end.
 
+(** The variables that a statement sets if the facts [G] hold all the time. *)
+
+Fixpoint live_sets (G: facts) (s: statement) : list ident :=
+  match s with
+  | Ssequence s1 s2 | Sloop s1 s2 => live_sets G s1 ++ live_sets G s2
+  | Sifthenelse a s1 s2 =>
+      match (if scalar (typeof a) then truth I G a else None) with
+      | Some b => live_sets G (if b then s1 else s2)
+      | None => live_sets G s1 ++ live_sets G s2 end
+  | Sswitch _ sl => live_cases G sl
+  | Slabel _ s => live_sets G s
+  | _ => set_in s
+  end
+with live_cases (G: facts) (sl: labeled_statements) : list ident :=
+  match sl with LSnil => nil | LScons _ s sl => live_sets G s ++ live_cases G sl end.
+
+(** What stays known while the statements [l] run again and again. If this is not found soon, all variables are left out that [l] sets. *)
+
+Fixpoint lasting (n: nat) (l: list statement) (F: facts) : facts :=
+  match n with
+  | O => staying (flat_map set_in l) F
+  | S n => let F1 := staying (flat_map (live_sets F) l) F in if Nat.eqb (length F1) (length F) then F else lasting n l F1
+  end.
+
 Definition known_now (F: facts) (a: expr) : bool :=
   match scalar (typeof a), truth I F a with true, Some _ => true | _, _ => false end.
 
@@ -261,12 +285,17 @@ Fixpoint scan (p: facts * facts) (s: statement) : bool * paths :=
       | (b, Some q) => let (b', r) := scan q s2 in (b || b', r)
       | x => x end
   | Sifthenelse a s1 s2 =>
+      match (if scalar (typeof a) then truth I B a else None) with
+      | Some true => scan p s1
+      | Some false => scan p s2
+      | None =>
       let (b1, r1) := scan p s1 in let (b2, r2) := scan p s2 in
-      (known_now F a && negb (known_now B a) || b1 || b2, both_paths r1 r2)
+      (known_now F a || b1 || b2, both_paths r1 r2)
+      end
   | Sloop s1 s2 =>
-      let q := (staying (set_in s) F, staying (set_in s) B) in
+      let q := (lasting 4 (s :: nil) F, lasting 4 (s :: nil) B) in
       (fst (scan q s1) || fst (scan q s2), Some q)
-  | Sswitch _ sl => let q := (staying (set_in s) F, staying (set_in s) B) in (scan_cases q sl, Some q)
+  | Sswitch _ sl => let q := (lasting 4 (s :: nil) F, lasting 4 (s :: nil) B) in (scan_cases q sl, Some q)
   | Slabel _ s => scan p s
   | Sbreak | Scontinue | Sreturn _ | Sgoto _ => (false, None)
   | _ => (false, Some p)
@@ -329,8 +358,8 @@ Fixpoint repeats (n: nat) (F: facts) (l: list statement) : bool :=
           || match reach (knowing I F a true, F) (flat s1 nil) with (_ :: _, _) => true | _ => false end
           || match reach (knowing I F a false, F) (flat s2 nil) with (_ :: _, _) => true | _ => false end
           || repeats n (knowing I F a true) (flat s1 nil) || repeats n (knowing I F a false) (flat s2 nil)
-      | Sloop s1 s2 => let G := staying (set_in s) F in repeats n G (flat s1 nil) || repeats n G (flat s2 nil)
-      | Sswitch _ sl => repeats_in n (staying (set_in s) F) sl
+      | Sloop s1 s2 => let G := lasting 4 (s :: nil) F in repeats n G (flat s1 nil) || repeats n G (flat s2 nil)
+      | Sswitch _ sl => repeats_in n (lasting 4 (s :: nil) F) sl
       | _ => false
       end
       || repeats n (match scan (F, F) s with (_, Some (F1, _)) => F1 | _ => nil end) l
@@ -345,7 +374,7 @@ with repeats_in (n: nat) (F: facts) (sl: labeled_statements) : bool :=
 (** What stays known while the statements [l] run. *)
 
 Definition frame (G F: facts) (l: list statement) : facts :=
-  let G1 := staying (flat_map set_in l) F in if part_of G G1 then G1 else G.
+  let G1 := lasting 4 l F in if part_of G G1 then G1 else G.
 
 Definition both_ways (f: statement -> statement -> statement) (a b: option statement) : option statement :=
   match a, b with Some a, Some b => Some (f a b) | _, _ => None end.
@@ -422,6 +451,18 @@ Fixpoint size (s: statement) : nat :=
 with size_cases (sl: labeled_statements) : nat :=
   match sl with LSnil => 1%nat | LScons _ s sl => S (size s + size_cases sl) end.
 
+(** The same as a number of type [Z], which is faster for large ones. *)
+
+Fixpoint weight (s: statement) : Z :=
+  match s with
+  | Ssequence s1 s2 | Sloop s1 s2 | Sifthenelse _ s1 s2 => 1 + weight s1 + weight s2
+  | Sswitch _ sl => weight_cases sl
+  | Slabel _ s => weight s
+  | _ => 1
+  end
+with weight_cases (sl: labeled_statements) : Z :=
+  match sl with LSnil => 1 | LScons _ s sl => weight s + weight_cases sl end.
+
 End TRY.
 
 Section FUNCTIONS.
@@ -429,8 +470,19 @@ Section FUNCTIONS.
 Variable rules: ident -> option rule.
 Variable ok: bool.      (**r whether all functions without a body return what their type says *)
 
-Definition written (f: function) : option statement :=
-  let n := size (fn_body f) in write rules (ints_of ok f) (4 * n + 8) most_deep nil nil (flat (fn_body f) nil).
+(** If the new body is very large, less is written twice. *)
+
+Definition most_statements : Z := 20000.
+
+Fixpoint write_within (d: nat) (f: function) : option statement :=
+  let n := size (fn_body f) in
+  let s := write rules (ints_of ok f) (4 * n + 8) d nil nil (flat (fn_body f) nil) in
+  match d, s with
+  | S d, Some x => if weight x <=? most_statements then s else write_within d f
+  | _, _ => s
+  end.
+
+Definition written (f: function) : option statement := write_within most_deep f.
 
 Definition changes (f: function) : bool :=
   tries rules (fn_body f) || repeats (ints_of ok f) (4 * size (fn_body f)) nil (flat (fn_body f) nil).
@@ -561,10 +613,16 @@ Proof.
   intros * H. unfold part_of. apply forallb_forall. intros f IN. apply existsb_exists. exists f. split; auto. destruct (fact_eq f f); congruence.
 Qed.
 
-Lemma frame_right: forall G F l, part_of G (frame G F l) = true /\ part_of (frame G F l) (F ++ G) = true.
+Lemma staying_in: forall l F f, In f (staying l F) -> In f F.
+Proof. unfold staying. intros * IN. apply filter_In in IN. tauto. Qed.
+
+Lemma lasting_in: forall n l F f, In f (lasting I n l F) -> In f F.
+Proof. induction n; cbn [lasting]; intros l F f IN; [eapply staying_in; eauto | ]. cbv zeta in IN. destruct (Nat.eqb _ _); eauto using staying_in. Qed.
+
+Lemma frame_right: forall G F l, part_of G (frame I G F l) = true /\ part_of (frame I G F l) (F ++ G) = true.
 Proof.
-  intros. unfold frame. cbv zeta. destruct (part_of G (staying _ _)) eqn:P.
-- split; auto. apply part_of_in. intros f IN. apply filter_In in IN. apply in_or_app. tauto.
+  intros. unfold frame. cbv zeta. destruct (part_of G (lasting _ _ _ _)) eqn:P.
+- split; auto. apply part_of_in. intros f IN. apply lasting_in in IN. apply in_or_app. tauto.
 - split; apply part_of_in; intros; auto using in_or_app.
 Qed.
 
@@ -682,7 +740,8 @@ Proof. destruct fd; reflexivity. Qed.
 Lemma body_covers: forall f, new f = f \/ covers (ints f) nil nil (flat (fn_body f) nil) (fn_body (new f)).
 Proof.
   intros f. unfold try_function. destruct (changes _ _ _); auto. destruct (written _ _ f) as [s | ] eqn:W; auto.
-  right. unfold written in W. cbv zeta in W. apply write_covers in W. exact W.
+  right. unfold written in W. revert W. generalize most_deep as d. induction d as [ | d IH]; cbn [write_within]; cbv zeta; intros W; [apply write_covers in W; exact W | ].
+  destruct (write _ _ _ _ _ _ _) as [x | ] eqn:X; [ | discriminate W]. destruct (weight x <=? most_statements); [inv W; apply write_covers in X; exact X | auto].
 Qed.
 
 Lemma reads_to: forall e le m a a', reads ge e le m a a' -> reads tge e le m a a'.

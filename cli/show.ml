@@ -16,8 +16,12 @@ let z = function Z0 -> "0" | Zpos p -> positive p | Zneg p -> "-" ^ positive p
 
 (* ---- Clight, as C. Casts are left out. ---- *)
 
+(* The variables that Fields.v adds, with what they are read from. *)
+let saved : (positive * string) list ref = ref []
+
 let ident names id = match PTree.get id names with
   | Some s -> s
+  | None when List.mem_assoc id !saved -> List.assoc id !saved
   | None -> (* The two variables that Once.v adds. *)
       if id = stale then "<no value>" else if id = kept then "result'" else "x" ^ positive id
 
@@ -61,6 +65,7 @@ let stmt names s =
   match s with
   | Sskip -> ";"
   | Sassign (a, b) -> e a ^ " = " ^ e b ^ ";"
+  | Sset (i, a) when List.mem_assoc i !saved -> e a ^ " (read for a condition)"
   | Sset (i, a) -> x i ^ " = " ^ e a ^ ";"
   | Scall (None, Evar (f, _), al) when List.mem_assoc f !takers ->
       List.assoc f !takers ^ "(...) if it takes " ^ String.concat ", " (List.map e (List.tl al))
@@ -83,7 +88,7 @@ let stmt names s =
 
 (* The variables that hold a handle; those that clightgen made only if there are no others. *)
 let holders names err h =
-  let ids t = List.filter_map (fun (i, h') -> if h = h' then Some (ident names i) else None)
+  let ids t = List.filter_map (fun (i, h') -> if h = h' && not (List.mem_assoc i !saved) then Some (ident names i) else None)
       (PTree.elements t) in
   let l = List.sort_uniq compare (ids err.at_env.pvars @ ids err.at_env.ptemps) in
   let own = List.filter (fun s -> s <> "_res" && not (String.contains s '\'')) l in

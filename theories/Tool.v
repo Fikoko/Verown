@@ -7,7 +7,7 @@
 From compcert Require Import Coqlib Maps Errors AST Values Globalenvs Smallstep Ctypes Cop Clight.
 From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Contract Checker Frames Escape Bodies Filling Inside Trust Leaks Pools.
-From Verown Require Frames Promises Untouched Exact Texts Heap Alive Freed Renewals Plain Jumps Copies Once Ends Outcomes.
+From Verown Require Frames Promises Untouched Exact Texts Heap Alive Freed Renewals Plain Jumps Copies Once Ends Fields Outcomes.
 
 Inductive verdict : Type :=
   | Good
@@ -764,26 +764,34 @@ Qed.
 
   The tool does not check the program [p] of the file, but another one: with a loop after each call of [exit], as in [Ends.ended],
   without the jumps of [longjmp], as in [Once.once], without [goto]s where [Jumps.jumpless] can replace them, with calls for
-  [va_copy], as in [Copies.copied], written as [Plain.plain] says, with both outcomes of the functions that [rules] lists, and with both ways of repeated conditions, as in [Outcomes.tried]. The
+  [va_copy], as in [Copies.copied], written as [Plain.plain] says, with fields in variables, as in [Fields.saved], with both outcomes of the functions that [rules] lists, and with both ways of repeated conditions, as in [Outcomes.tried]. The
   functions [Outcomes.with_taken] are added, which do nothing, and which [p] never calls. Its runs cover those of [p], with their jumps, in which
   [exit] and [abort] do not return, and nothing outside the program gives it a pointer to a function of [left_out]: see
   [Ends.ending_step] and [Plain.usual_step]. This needs that [Once.not_once] finds nothing: the command-line tool stops otherwise.
   The states have the same memory and variables, except for what [Once] does with a variable that has changed since [setjmp]: see
-  [Ends.reaches], [Once.follows], [Jumps.matches], [Copies.copy_state], [Plain.plain_state] and [Outcomes.like]. *)
+  [Ends.reaches], [Once.follows], [Jumps.matches], [Copies.copy_state], [Plain.plain_state], [Fields.like] and [Outcomes.like]. *)
 
 Definition program_of (rules: list (ident * Outcomes.rule)) (types: list composite_definition)
     (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident)
     : option program :=
   match make_program types (Outcomes.with_taken rules defs) public main with
-  | OK p => Some (Outcomes.tried rules (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p))))))
+  | OK p => Some (Outcomes.tried rules (Fields.saved (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p)))))))
   | Error _ => None end.
+
+(** What is in the variables that [Fields.saved] adds. *)
+
+Definition new_names (rules: list (ident * Outcomes.rule)) (types: list composite_definition)
+    (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident) : list (ident * expr) :=
+  match make_program types (Outcomes.with_taken rules defs) public main with
+  | OK p => Fields.saved_names (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p)))))
+  | Error _ => nil end.
 
 (** What is not supported about [rules]. The command-line tool stops if there is anything. *)
 
 Definition not_tried (rules: list (ident * Outcomes.rule)) (types: list composite_definition)
     (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident) : list ident :=
   match make_program types (Outcomes.with_taken rules defs) public main with
-  | OK p => Outcomes.untried rules (prog_defs (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p)))))) main
+  | OK p => Outcomes.untried rules (prog_defs (Fields.saved (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p))))))) main
   | Error _ => nil end.
 
 Definition left_out (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident) : list ident :=
@@ -800,10 +808,11 @@ Theorem program_of_covers: forall rules types defs public main q,
     Once.not_once (prog_defs pe) = nil ->
     forall s0 t s J, initial_state p s0 -> star (Ends.ending_step names) (globalenv p) (s0, nil) t (s, J) ->
       exists q0, initial_state q q0
-      /\ exists c I s1 s2 t' s3, Ends.reaches (Ends.enders_of (prog_defs p)) s c /\ Ends.same_marks (Ends.enders_of (prog_defs p)) J I
+      /\ exists c I s1 s2 t' s3 s4, Ends.reaches (Ends.enders_of (prog_defs p)) s c /\ Ends.same_marks (Ends.enders_of (prog_defs p)) J I
         /\ Once.follows pe (c, I) s1 /\ Jumps.matches s1 s2
-        /\ Outcomes.like rules (Plain.plain p2) (Plain.plain_state p2 (Copies.copy_state (Copies.copier (prog_defs p1)) s2)) s3
-        /\ star loose_step (globalenv q) q0 t' s3.
+        /\ Fields.like (Plain.plain p2) (Plain.plain_state p2 (Copies.copy_state (Copies.copier (prog_defs p1)) s2)) s3
+        /\ Outcomes.like rules (Fields.saved (Plain.plain p2)) s3 s4
+        /\ star loose_step (globalenv q) q0 t' s4.
 Proof.
   unfold program_of; intros rules types defs public main q Q.
   destruct (make_program types _ public main) as [p | ]; inv Q. exists p. split; auto.
@@ -812,6 +821,8 @@ Proof.
   destruct (Jumps.jumpless_covers (Once.once (Ends.ended p)) _ _ _ _ I R) as (c0 & I1 & s1 & R1 & M).
   destruct (Copies.copied_covers _ _ _ _ _ I1 R1) as (I2 & R2).
   destruct (Plain.plain_covers _ _ _ _ I2 R2) as (I3 & t' & R3).
-  destruct (Outcomes.tried_covers rules _ _ _ _ I3 R3) as (q0 & I4 & q1 & R4 & LK).
-  exists q0. split; [exact I4 | ]. do 5 eexists. exists q1. split; [exact RE | split; [exact MK | split; [exact F | split; [exact M | split; [exact LK | exact R4]]]]].
+  destruct (Fields.saved_covers _ _ _ _ I3 R3) as (f0 & I4 & f1 & R4 & LF).
+  destruct (Outcomes.tried_covers rules _ _ _ _ I4 R4) as (q0 & I5 & q1 & R5 & LK).
+  exists q0. split; [exact I5 | ]. do 6 eexists. exists q1.
+  split; [exact RE | split; [exact MK | split; [exact F | split; [exact M | split; [exact LF | split; [exact LK | exact R5]]]]]].
 Qed.

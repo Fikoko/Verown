@@ -114,6 +114,7 @@ done
 run --verbose tests/cli/repeated.v signatures/libc.sig tests/cli/repeated.sig
 mkdir -p build/bad-input; echo 'trust use(borrow p)' > build/bad-input/use.sig
 run --guess --functions-only --verbose tests/cli/repeated.v signatures/libc.sig build/bad-input/use.sig
+run --guess --functions-only --verbose tests/cli/saved.v signatures/libc.sig tests/cli/saved.sig
 for f in $(sed -n 's/^int \(\(ok\|bad\|leak\)_[a-z_]*\)(void).*/\1/p' tests/cli/late.c); do
   run --guess --entry $f tests/cli/late.v $std
 done

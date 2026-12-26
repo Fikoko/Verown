@@ -550,6 +550,23 @@ in CompCert's semantics, comparing two pointers may have a meaning while both bl
 How much of the code is written twice is a guess, which needs no proof: up to the last `if` that is decided by the first one. If there is none, the `if` stays as it is.
 So most functions are not changed at all.
 
+Conditions that read a field need one more step, because an assignment or a call can change memory. Before the rewriting above, [`Fields.v`](../theories/Fields.v) puts the field into a new variable `t`:
+
+| In C | What is checked |
+|---|---|
+| `if (s->ready) p = malloc(10);`<br>`*q = 1;`<br>`if (s->ready) free(p);` | `if (h) u = s->ready; else { t = s->ready; h = 1; }`<br>`if (t) p = malloc(10);`<br>`h = 0; *q = 1;`<br>`if (h) u = s->ready; else { t = s->ready; h = 1; }`<br>`if (t) free(p);` |
+
+While `h` is 1, `t` is what the field contains. So `h` is set to 0 before everything that could change it. `h` and `t` are local variables, and what follows from them is found as before: without `*q = 1`, both `if`s ask `t`, and here they do not agree.
+Nothing uses `u`. The field is read again only because the program does so too, and that is a mistake if it has been released.
+
+`saved_covers` proves that every run of the program is a run of the new one, with the same memory and the same variables, except for the new ones. Most of the proof is about what does *not* set `h` to 0:
+
+- An assignment to another place: another field of the same structure (`misses_right`), or another global variable.
+- An assignment to memory that is newer than `t`. Two more variables remember whether the function had got any memory when `t` was set (`mine_right`).
+- A call of a function that only writes to its own memory. `calm_in` tests this for a set of functions that may call each other, and the proof follows all callers that are waiting.
+
+Fields are only followed where this is of use: if a function asks the same thing at least twice. All other functions stay as they are.
+
 ### `setjmp`
 
 `setjmp` returns once when it is called, and again after each `longjmp` to its buffer. No signature can say that, and CompCert's semantics

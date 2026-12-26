@@ -185,10 +185,21 @@ The tool follows that both `if`s go the same way. No signature is needed for thi
   `if (need > cap)`. Such a variable could hold an address, and the theorems also cover runs in which a calculation with an address has another result the second time.
 - For numbers without a sign, `n > 0` is the same as `n != 0`.
 - For pointers, only whether they are `NULL` is followed: `if (s)` or `if (s != NULL)`, but not `if (p == q)`.
-- Only local variables whose address is not taken are followed, not fields or global variables: `if (s->ready)` twice is not. Neither is a conclusion from one condition to a different one, such as from `n > 5` to `n > 4`.
-- The code between the two `if`s is checked twice. This goes up to eight levels deep, and after that the tool forgets. Then a function may be rejected although it is right, or a leak reported that is not there.
+- A conclusion from one condition to a different one is not followed, such as from `n > 5` to `n > 4`.
+- The code between the two `if`s is checked twice. This goes up to eight levels deep, or less if the function would get very large (20,000 statements), and after that the tool forgets. Then a function may be rejected although it is right, or a leak reported that is not there.
 
-[`repeated.c`](../tests/cli/repeated.c) has examples. How this works is [described here](milestone-1.md#conditions-that-are-tested-again).
+Conditions can also read numbers from memory: `if (s->ready)`, `if (list->len > 0)`, `if (*flag)`, or `if (on)` for a global variable. Then the question is what may change them in between:
+
+- These change nothing: assignments to other fields of `s` and to other global variables, `malloc`, `free`, and functions of the program that only write to their own variables and to memory that they
+  have got from `malloc` themselves.
+- Writing to memory that the function has got from `malloc` after the first condition is no problem either.
+- Anything else may change the field: an assignment through another pointer, such as `*q = 1`, and a call of any other function. That includes functions without a body, even `printf`.
+- Fields that are pointers are not followed, as in `if (s->next)`, and neither are elements of arrays, as in `if (a[i])`. Bit fields count as changed if others in the same bytes are, and members of a union always do.
+- If a condition is asked once in a loop and once after it, the tool does not follow that they agree.
+
+If the field may have changed, copy it before the first `if`: `int ready = s->ready;`. A variable is always followed.
+
+[`repeated.c`](../tests/cli/repeated.c) and [`saved.c`](../tests/cli/saved.c) have examples. How this works is [described here](milestone-1.md#conditions-that-are-tested-again).
 
 ### Releasing a part of an object
 

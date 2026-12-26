@@ -143,6 +143,7 @@ let () =
   (match not_once (ended_defs file.defs) with
    | [] -> ()
    | l -> stop "%s: `setjmp` is not supported as it is used here: %s" program (String.concat ", " (List.map name l)));
+  Show.saved := List.map (fun (id, a) -> (id, Show.expr file.names a)) (new_names rules file.types file.defs file.public entry);
   let p = match program_of rules file.types file.defs file.public entry with
     | Some p -> p
     | None -> stop "%s: the structure definitions are not well formed" program in
