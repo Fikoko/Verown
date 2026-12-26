@@ -101,6 +101,17 @@ for f in $(sed -n 's/^int \(\(ok\|bad\|strict\)_[a-z_]*\)(void).*/\1/p' tests/cl
   run --entry $f tests/cli/inner.v $std tests/cli/inner.sig
 done
 run --guess --verbose --entry ok_walk tests/cli/inner.v $std tests/cli/inner.sig
+for f in $(sed -n 's/^int \(\(ok\|bad\|leak\|strict\)_[a-z_]*\)(void).*/\1/p' tests/cli/into.c); do
+  run --guess --entry $f tests/cli/into.v $std tests/cli/into.sig
+done
+for f in $(sed -n 's/^int \(\(ok\|bad\|leak\)_[a-z_]*\)(void).*/\1/p' tests/cli/late.c); do
+  run --guess --entry $f tests/cli/late.v $std
+done
+for line in 'claim f(borrow l, into l)' 'trust f(borrow, into)' 'trust f(borrow, into l)' 'trust f(drop l, into l)' \
+            'trust f(borrow a, borrow b, into a, into b)' 'trust f(borrow l, into l, drop)' 'trust f(borrow l, into l, ...)'; do
+  mkdir -p build/bad-input; echo "$line" > build/bad-input/into.sig
+  echo "# $line"; run tests/cli/into.v build/bad-input/into.sig
+done
 
 # Many paths.
 for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/paths.c); do

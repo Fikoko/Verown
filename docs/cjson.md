@@ -9,8 +9,8 @@ in a style that Verown was not developed with. So this run shows more about its 
 
 | | |
 |---|---|
-| Programs accepted | 5 of 19: `cjson_add`, `minify_tests`, `parse_examples`, `parse_hex4` and `parse_with_opts` |
-| Test functions accepted, in the 7 test programs that mostly use the public functions | 89 of 102 |
+| Programs accepted | 6 of 19: `cjson_add`, `minify_tests`, `parse_examples`, `parse_hex4`, `parse_with_opts` and `readme_examples` |
+| Test functions accepted, in the 7 test programs that mostly use the public functions | 93 of 102 |
 | Reports of leaks in them | 13, one of them a real leak |
 
 AddressSanitizer finds no mistake when these tests run. So all rejections are Verown's limits, not mistakes that happen in the tests.
@@ -49,27 +49,37 @@ The other 12 reports are wrong. In 11 of them, the test checks that a function r
 
 In small programs that use cJSON, it reports a second `cJSON_Delete`, a node that is used after the object it is in was deleted, an object that is never deleted, and a node that was detached and then forgotten. It accepts the correct versions.
 
-It also follows pointers that are read from inside an object, which it could not do in the first version of this page:
+It also follows pointers that are read from inside an object, and things that were put into one, which it could not do in the first version of this page:
 
 ```c
 puts(s->valuestring);                                  // accepted
 cJSON_ArrayForEach(e, array) sum += e->valueint;       // accepted
 cJSON_Delete(s);
 puts(text);                                            // rejected, if `text` was `s->valuestring`
+
+cJSON_AddItemToObject(root, "format", fmt = cJSON_CreateObject());
+cJSON_AddStringToObject(fmt, "type", "rect");          // accepted: `root` is still there
+cJSON_Delete(root);
+cJSON_AddStringToObject(fmt, "type", "rect");          // rejected
 ```
 
 ## What stops it
 
-**Use after giving something away.** This is common, and correct as long as `root` is there:
+**`exit`.** Verown does not know that it never returns. It is why cJSON's own demo, `test.c`, is rejected:
 
 ```c
-cJSON_AddItemToObject(root, "format", fmt = cJSON_CreateObject());
-cJSON_AddStringToObject(fmt, "type", "rect");   // rejected: `fmt` was given away
+if (print_preallocated(root) != 0) {
+    cJSON_Delete(root);
+    exit(EXIT_FAILURE);
+}
+cJSON_Delete(root);                                    // rejected: `root` is released a second time
 ```
 
-It is why cJSON's own demo, `test.c`, is rejected. It works with `fmt = cJSON_AddObjectToObject(root, "format")`.
+With an endless loop in place of `exit`, the demo is accepted.
 
 **Functions that may fail to take something.** See the leak above.
+
+**Functions that release a part of an object.** After `cJSON_DeleteItemFromObject(root, "a")`, pointers to that item are dead. **Verown misses this**: it still takes them for borrowed from `root`.
 
 **Addresses of several fields.** This is not from cJSON, but from [`vec`](https://github.com/rxi/vec), another small library that was tried. Its macros pass `&v.data, &v.length, &v.capacity` to a function.
 Verown rejects this, because `v.data` could be reached from the address of `v.length`. So no program that pushes to such a vector is accepted.

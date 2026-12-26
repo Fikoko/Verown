@@ -727,13 +727,13 @@ Record error : Type := mk_error {
 
 (** The outcome of checking the rest of the function from some point. [Weaken d ps]
   says that the invariant proposed for the loop at depth [d] does not hold, and
-  would have to forget the variables [ps]. [Arrived E L] says that the end of a
+  would have to change for the variables [ps]. [Arrived E L] says that the end of a
   statement is reached in a state that has not been checked. *)
 
 Inductive answer : Type :=
   | Pass
   | Fail (e: error)
-  | Weaken (d: nat) (ps: list place)
+  | Weaken (d: nat) (ps: list (place * proposal))
   | Arrived (E: penv) (L: ledger).   (**r see [join] *)
 
 Definition both (a b: answer) : answer := match a with Pass => b | _ => a end.
@@ -763,8 +763,8 @@ Definition check_after {A} (r: outcome (A * ledger)) (s: statement) (E: penv) (L
   | Bad v => Fail (mk_error (Violation v) (Some s) E L)
   end.
 
-(** What a call to a primitive does to the ledger, and the handle it returns: in the
-  monitor, and then in the checker. *)
+(** What a call to a primitive does to the ledger, the handle it returns, and what the variables stand for after it: in the
+  monitor, and then in the checker. [ps] are the variables of the function. *)
 
 Definition call_effect (E: penv) (sg: fsig) (a: expr) (al: list expr) : M (option handle) :=
   bind (use_places E (uses false a ++ flat_map (uses false) al)) (fun _ =>
@@ -772,11 +772,20 @@ Definition call_effect (E: penv) (sg: fsig) (a: expr) (al: list expr) : M (optio
   bind (pass (sig_params sg) hl) (fun hl =>
   produce (sig_result sg) hl))).
 
-Definition strict_effect (E: penv) (sg: fsig) (a: expr) (al: list expr) : M (option handle) :=
+Definition whole_effect (ps: list place) (E: penv) (sg: fsig) (a: expr) (al: list expr) : M (option handle * penv) :=
   bind (use_places E (uses false a ++ flat_map (uses false) al)) (fun _ =>
   bind (fetch_all E al) (fun hl =>
-  bind (strict_pass (sig_params sg) hl) (fun hl =>
-  produce (sig_result sg) hl))).
+  bind (pass (sig_params sg) hl) (fun hl' =>
+  bind (produce (sig_result sg) hl') (fun res =>
+  bind (keep_given ps sg E al hl) (fun E1 => ret (res, E1)))))).
+
+Definition strict_effect (ps: list place) (E: penv) (sg: fsig) (a: expr) (al: list expr) : M (option handle * penv) :=
+  bind (use_places E (uses false a ++ flat_map (uses false) al)) (fun _ =>
+  bind (fetch_all E al) (fun hl =>
+  bind (fun A => Ok (A, A)) (fun A0 =>
+  bind (strict_pass (sig_params sg) hl) (fun hl' =>
+  bind (produce (sig_result sg) hl') (fun res =>
+  bind (strict_keep A0 ps sg E al hl) (fun E1 => ret (res, E1))))))).
 
 (** The same for a function with a claim. *)
 
@@ -800,9 +809,9 @@ Definition is_function (a: expr) : bool :=
 Definition back (pin: option resource) (d: nat) (I: penv * ledger) : check_cont := fun E L =>
   let m := match_states E L (fst I) (snd I) in
   match bad m with
-  | nil => guard (instance pin (to_h m) (to_r m) E L (fst I) (snd I))
+  | nil => guard (instance pin (to_nothing m) (to_h m) (to_r m) E L (fst I) (snd I))
                  (mk_error NoInvariant None E L) Pass
-  | ps => Weaken d ps
+  | _ => Weaken d (propose m E L (fst I) (snd I))
   end.
 
 (** Look for an invariant. [body I] checks the loop body from [I]. *)
@@ -837,7 +846,7 @@ Definition max_iterations : nat := 50.
 Definition into (pin: option resource) (I: penv * ledger) : check_cont := fun E L =>
   let m := match_states E L (fst I) (snd I) in
   match bad m with
-  | nil => if instance pin (to_h m) (to_r m) E L (fst I) (snd I) then Pass else Arrived E L
+  | nil => if instance pin (to_nothing m) (to_h m) (to_r m) E L (fst I) (snd I) then Pass else Arrived E L
   | _ => Arrived E L
   end.
 
@@ -876,6 +885,7 @@ Record job : Type := mk_job {
   claims : spec;
   by_pointer : outlook;        (**r what a call through a pointer may reach *)
   local_env : env;
+  variables : list place;
   hidden : ident -> bool;      (**r the variables that may hold tracked pointers *)
   inner : bool;                (**r see [passes_place] *)
   strangers : marks;           (**r and those that may hold pointers of unknown origin *)
@@ -987,9 +997,9 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) {
                     end) (bad (why_not_call ce E sg al))
           (guard (typed_addresses E a al) (bad Leaks)
           (guard (inner J || gives_known e (strangers J) E (sig_params sg) al) (bad UnknownPointer)
-          (check_after (strict_effect E sg a al L) s E L
-                       (fun res => K (set_opt optid (snd (deliver sg E e al res))
-                                              (fst (deliver sg E e al res)))))))
+          (check_after (strict_effect (variables J) E sg a al L) s E L
+                       (fun x => K (set_opt optid (snd (deliver sg (snd x) e al (fst x)))
+                                            (fst (deliver sg (snd x) e al (fst x))))))))
       | None =>
       match callee (claims J) e a with
       | Some sg =>
@@ -1079,7 +1089,7 @@ with exec_entries (J: job) (d: nat) (q: bool) (sl: labeled_statements) (dflt: bo
 Definition check_body_in (inside: bool) (n: nat) (sp cl: spec) (pt: outlook) (f: function) (pin: option resource)
     (R: option handle -> ledger -> answer) (lp: list (option handle)) (A: ledger) : answer :=
   let e := locals (fn_vars f) empty_env in
-  exec (mk_job n sp cl pt e (hidden_in sp e (fn_body f)) inside
+  exec (mk_job n sp cl pt e (all_places f) (hidden_in sp e (fn_body f)) inside
                (marks_of sp cl e (fn_body f) (param_marks (fn_params f) lp)) pin R) O true (fn_body f)
        (fun _ => R None) fail_cont fail_cont
        (bind_params (fn_params f) lp penv_empty) A.
@@ -1244,7 +1254,7 @@ Definition hidden_of (f: function) : ident -> bool :=
 
 Definition job_of (i: bool) (f: function) (e0: env) (C: context) (R: option handle -> ledger -> answer)
                   (F: marks) : job :=
-  mk_job n sp cl (pointed cl p) e0 (hidden_of f) (i && Inner) F (pin_of C) R.
+  mk_job n sp cl (pointed cl p) e0 (all_places f) (hidden_of f) (i && Inner) F (pin_of C) R.
 
 (** What the checker verified about a loop: from the invariant [I], the body is
   accepted, where [K] is what follows the loop. *)
@@ -1394,7 +1404,7 @@ Lemma back_pass: forall C d I Ea A E L,
 Proof.
   unfold back; intros * B (rh & rr & R & X).
   destruct (bad _); try discriminate. apply guard_pass in B. destruct B as [B _].
-  destruct (instance_sound _ _ _ _ _ _ _ _ _ _ _ B R X) as (rh' & rr' & R' & X').
+  destruct (instance_sound _ _ _ _ _ _ _ _ _ _ _ _ B R X) as (rh' & rr' & R' & X').
   exists rh', rr'; auto.
 Qed.
 
@@ -1425,8 +1435,8 @@ Proof.
     destruct (f true (into (pinned_res J) I)) eqn:F; try discriminate; eauto using leads_refl;
     (exists true, (into (pinned_res J) I); split; auto; intros C Ea A E L PN (rh & rr & R & X) P;
      exists (fst I), (snd I); split; auto; unfold into in P; destruct (bad _); [ | discriminate];
-     destruct (instance _ _ _ _ _ _ _) eqn:IN; [ | discriminate]; rewrite <- PN in IN;
-     destruct (instance_sound _ _ _ _ _ _ _ _ _ _ _ IN R X) as (rh' & rr' & R' & X');
+     destruct (instance _ _ _ _ _ _ _ _) eqn:IN; [ | discriminate]; rewrite <- PN in IN;
+     destruct (instance_sound _ _ _ _ _ _ _ _ _ _ _ _ IN R X) as (rh' & rr' & R' & X');
      exists rh', rr'; auto). }
   intros J q f K H. unfold join in H. destruct q; [eauto using leads_refl | ].
   destruct (f true Arrived) eqn:F; try discriminate; eauto.
@@ -1597,20 +1607,32 @@ Proof.
   inv H. simpl. f_equal. eauto.
 Qed.
 
-Lemma call_ok: forall C Ea A E L sg a al x A',
+Lemma call_ok: forall ps C Ea A E L sg a al x A',
   stands_for C Ea A E L -> forallb (single_fetch Ea) al = true ->
-  strict_effect Ea sg a al A = Ok (x, A') ->
-  exists y L' rh rr, call_effect E sg a al L = Ok (y, L')
-    /\ rel C rh rr A' L' /\ erel rh A' Ea E /\ vrel rh A' x y /\ respects C L L'.
+  strict_effect ps Ea sg a al A = Ok (x, A') ->
+  exists y L' rh rr, whole_effect ps E sg a al L = Ok (y, L')
+    /\ rel C rh rr A' L' /\ erel rh A' (snd x) (snd y) /\ vrel rh A' (fst x) (fst y) /\ respects C L L'.
 Proof.
   intros * (rh & rr & R & X) S CE.
-  assert (SIM: simulates C rh rr A L vrel (strict_effect Ea sg a al) (call_effect E sg a al)).
-  { unfold call_effect. eapply sim_bind. eapply sim_use_places; eauto.
-    intros. eapply sim_bind. eapply sim_fetch_all; eauto using erel_later.
-    intros. eapply sim_bind. eapply sim_pass; eauto.
-    intros. eapply sim_produce; eauto. }
-  destruct (SIM _ _ CE) as (rh' & rr' & y & L' & P & Q & LT & RS & V).
-  exists y, L', rh', rr'; eauto 8 using erel_later.
+  assert (SIM: simulates C rh rr A L (fun rh A x y => vrel rh A (fst x) (fst y) /\ erel rh A (snd x) (snd y))
+                 (strict_effect ps Ea sg a al) (whole_effect ps E sg a al)).
+  { unfold whole_effect. eapply sim_bind. eapply sim_use_places; eauto.
+    intros rh1 rr1 A1 L1 _ _ R1 LT1 _. eapply sim_bind. eapply sim_fetch_all; eauto using erel_later.
+    intros rh2 rr2 A2 L2 hla hl R2 LT2 V2. intros z A9 H. unfold bind at 1 in H. revert z A9 H.
+    assert (X2: erel rh2 A2 Ea E) by eauto using erel_later.
+    match goal with |- forall z A9, ?m A2 = _ -> _ => fold (simulates C rh2 rr2 A2 L2
+      (fun rh A x y => vrel rh A (fst x) (fst y) /\ erel rh A (snd x) (snd y)) m
+      (bind (pass (sig_params sg) hl) (fun hl' => bind (produce (sig_result sg) hl') (fun res =>
+         bind (keep_given ps sg E al hl) (fun E1 => ret (res, E1)))))) end.
+    eapply sim_bind. eapply sim_pass; eauto.
+    intros rh3 rr3 A3 L3 x3 y3 R3 LT3 V3. eapply sim_bind. eapply sim_produce; eauto.
+    intros rh4 rr4 A4 L4 x4 y4 R4 LT4 V4. eapply sim_bind.
+    { eapply sim_keep with (rh0 := rh2) (rr0 := rr2) (L0 := L2); eauto using later_trans.
+      - apply vrel_handles; auto. rewrite forallb_forall in *. auto using single_fetched.
+      - eapply vrel_list_later; [exact V2 | eauto using later_trans]. }
+    intros rh5 rr5 A5 L5 x5 y5 R5 LT5 V5. apply sim_ret; auto. simpl. split; auto. eapply vrel_later; eauto. }
+  destruct (SIM _ _ CE) as (rh' & rr' & y & L' & P & Q & LT & RS & V1 & V2).
+  exists y, L', rh', rr'; eauto 8.
 Qed.
 
 Lemma store_ok_fields: forall E e a1 a2 h id,
@@ -1636,15 +1658,17 @@ Proof. reflexivity. Qed.
 
 Lemma ghost_call: forall g E f optid a al k e le m sg L y L',
   callee sp e a = Some sg ->
-  call_effect E sg a al L = Ok (y, L') ->
+  whole_effect (all_places f) E sg a al L = Ok (y, L') ->
   followed_step sp g E (State f (Scall optid a al) k e le m) L =
-  Ok (enter (stay g (fst (deliver sg E e al y))) (Primitive (snd (deliver sg E e al y))) nil, L').
+  Ok (enter (stay g (fst (deliver sg (snd y) e al (fst y)))) (Primitive (snd (deliver sg (snd y) e al (fst y)))) nil, L').
 Proof.
-  intros * CE P. simpl. rewrite CE. unfold call_effect, bind in *.
+  intros * CE P. simpl. rewrite CE. unfold whole_effect, bind, ret in *.
   destruct (use_places _ _ L) as [[? ?] | ]; try discriminate.
   destruct (fetch_all _ _ _) as [[? ?] | ]; try discriminate.
   destruct (pass _ _ _) as [[? ?] | ]; try discriminate.
-  rewrite P. destruct (deliver sg E e al y); auto.
+  destruct (produce _ _ _) as [[? ?] | ]; try discriminate.
+  destruct (keep_given _ _ _ _ _ _) as [[E1 ?] | ]; inv P. simpl.
+  destruct (deliver sg E1 e al o); auto.
 Qed.
 
 Lemma ghost_follow: forall g E f optid a al k e le m L hl L',
@@ -1779,7 +1803,7 @@ Proof.
 - destruct (callee sp e0 e1) as [sg | ] eqn:CE.
   + rewrite (agree_callee _ _ _ _ AG) in CE. split_checks.
     match goal with S: forallb (single_fetch _) _ = true |- _ =>
-      destruct (call_ok _ _ _ _ _ _ _ _ _ _ SF S ABS) as (y & L' & rh & rr & U & _) end.
+      destruct (call_ok _ _ _ _ _ _ _ _ _ _ _ SF S ABS) as (y & L' & rh & rr & U & _) end.
     rewrite (ghost_call _ _ _ _ _ _ _ _ _ _ _ _ _ _ CE U). discriminate.
   + rewrite (agree_callee _ _ _ _ AG) in CE.
     assert (EFF: forallb (single_fetch Ea) l = true /\ exists sg z, claim_effect Ea sg e1 l A = Ok z).
@@ -1923,7 +1947,7 @@ Proof.
     * (* to a primitive *)
       rewrite (agree_callee _ _ _ _ AG) in CE. split_checks.
       match goal with S: forallb (single_fetch _) _ = true |- _ =>
-        destruct (call_ok _ _ _ _ _ _ _ _ _ _ SF S ABS)
+        destruct (call_ok _ _ _ _ _ _ _ _ _ _ _ SF S ABS)
           as (y & L1 & rh & rr & U & R1 & X & V & RS) end.
       rewrite (ghost_call _ _ _ _ _ _ _ _ _ _ _ _ _ _ CE U) in GS. inv GS.
       unfold enter; simpl. apply good_primitive. simpl.

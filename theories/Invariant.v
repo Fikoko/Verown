@@ -31,18 +31,23 @@ Definition opt_is (o: option positive) (x: positive) : bool :=
   match o with Some y => peq y x | None => false end.
 
 (** Each variable that the invariant [I] leaves untracked is untracked in [S], and
-  each one that has a usable handle in [I] has the corresponding one in [S]. *)
+  each one that has a usable handle in [I] has the corresponding one in [S]. A handle in [no] stands for nothing in [S]: the
+  variable is untracked there, as [last] is before the loop in [last = NULL; for (...) { ...; last = item; }]. *)
 
-Definition check_vars (mh: PTree.t handle) (LI: ledger) (tI tS: PTree.t handle) : bool :=
+Definition absent (no: PTree.t unit) (h: handle) : bool :=
+  match no!h with Some _ => true | None => false end.
+
+Definition check_vars (no: PTree.t unit) (mh: PTree.t handle) (LI: ledger) (tI tS: PTree.t handle) : bool :=
   forallb (fun x => let '(id, h) := x in
-     knownb LI h && (negb (usableb LI h) || opt_is (tS!id) (apply_map mh h)))
+     knownb LI h && (negb (usableb LI h) || if absent no h then match tS!id with None => true | Some _ => false end
+                                         else opt_is (tS!id) (apply_map mh h)))
     (PTree.elements tI)
   && forallb (fun x => match tI!(fst x) with Some _ => true | None => false end)
        (PTree.elements tS).
 
-Definition check_status (mh: PTree.t handle) (mr: PTree.t resource) (LI LS: ledger) : bool :=
+Definition check_status (no: PTree.t unit) (mh: PTree.t handle) (mr: PTree.t resource) (LI LS: ledger) : bool :=
   forallb (fun x => let '(h, s) := x in
-     negb (usable_status LI s) ||
+     negb (usable_status LI s) || absent no h ||
      match (handles (own LS))!(apply_map mh h) with
      | Some s' => covers mr s s' && usable_status LS s'
      | None => false
@@ -52,8 +57,8 @@ Definition check_status (mh: PTree.t handle) (mr: PTree.t resource) (LI LS: ledg
 (** Distinct resources of the invariant may be the same one in [S], unless one of
   them is owned. *)
 
-Definition check_unique (mr: PTree.t resource) (LI: ledger) : bool :=
-  let l := filter (fun x => usable_status LI (snd x)) (PTree.elements (handles (own LI))) in
+Definition check_unique (no: PTree.t unit) (mr: PTree.t resource) (LI: ledger) : bool :=
+  let l := filter (fun x => usable_status LI (snd x) && negb (absent no (fst x))) (PTree.elements (handles (own LI))) in
   forallb (fun x => forallb (fun y =>
      negb (is_owner (snd x))
      || negb (peq (apply_map mr (status_resource (snd x)))
@@ -73,10 +78,10 @@ Definition check_pin (mr: PTree.t resource) (LI: ledger) (pin: option resource) 
   | Some p => peq (apply_map mr p) p && plt p (next LI)
   end.
 
-Definition instance (pin: option resource) (mh: PTree.t handle) (mr: PTree.t resource)
+Definition instance (pin: option resource) (no: PTree.t unit) (mh: PTree.t handle) (mr: PTree.t resource)
                     (ES: penv) (LS: ledger) (EI: penv) (LI: ledger) : bool :=
-  check_vars mh LI (ptemps EI) (ptemps ES) && check_vars mh LI (pvars EI) (pvars ES)
-  && check_status mh mr LI LS && check_unique mr LI && check_bounded LI
+  check_vars no mh LI (ptemps EI) (ptemps ES) && check_vars no mh LI (pvars EI) (pvars ES)
+  && check_status no mh mr LI LS && check_unique no mr LI && check_bounded LI
   && check_pin mr LI pin.
 
 (** ** Soundness *)
@@ -104,17 +109,18 @@ Proof.
 - intros h s X. apply PTree.elements_correct in X. apply H in X. bools. auto.
 Qed.
 
-Lemma check_vars_sound: forall mh rh LI LS tI tS t,
-  check_vars mh LI tI tS = true ->
-  (forall h, usable LI h -> usable LS (apply_map mh h)) ->
+Lemma check_vars_sound: forall no mh rh LI LS tI tS t,
+  check_vars no mh LI tI tS = true ->
+  (forall h, usable LI h -> absent no h = false -> usable LS (apply_map mh h)) ->
   (forall i, vrel rh LS tS!i t!i) ->
-  forall i, vrel (fun h => rh (apply_map mh h)) LI tI!i t!i.
+  forall i, vrel (fun h => if absent no h then None else rh (apply_map mh h)) LI tI!i t!i.
 Proof.
   unfold check_vars; intros * C US V i. bools. rewrite forallb_forall in H, H0.
   specialize (V i). destruct (tI!i) as [h | ] eqn:X; simpl.
 - apply PTree.elements_correct in X. apply H in X. bools. split.
   + unfold known, knownb in *. destruct ((handles (own LI))!h); congruence.
-  + intros U. rewrite (usableb_true _ _ U) in H2. simpl in H2.
+  + intros U. rewrite (usableb_true _ _ U) in H2. simpl in H2. destruct (absent no h) eqn:AB.
+    { destruct (tS!i); [discriminate | exact V]. }
     apply opt_is_true in H2. rewrite H2 in V. destruct V as [_ V]. auto.
 - destruct (tS!i) as [h | ] eqn:Y; auto.
   apply PTree.elements_correct in Y. apply H0 in Y. simpl in Y. rewrite X in Y. discriminate.
@@ -122,36 +128,38 @@ Qed.
 
 (** If [S] is an instance of [I], whatever [S] stands for, [I] stands for too. *)
 
-Theorem instance_sound: forall C mh mr ES LS EI LI rh rr E L,
-  instance (option_map fst (pin C)) mh mr ES LS EI LI = true ->
+Theorem instance_sound: forall C no mh mr ES LS EI LI rh rr E L,
+  instance (option_map fst (pin C)) no mh mr ES LS EI LI = true ->
   rel C rh rr LS L -> erel rh LS ES E ->
   exists rh' rr', rel C rh' rr' LI L /\ erel rh' LI EI E.
 Proof.
   unfold instance; intros * CK R X. bools.
-  match goal with H: check_status _ _ _ _ = true |- _ => rename H into CS end.
-  match goal with H: check_unique _ _ = true |- _ => rename H into CI end.
+  match goal with H: check_status _ _ _ _ _ = true |- _ => rename H into CS end.
+  match goal with H: check_unique _ _ _ = true |- _ => rename H into CI end.
   match goal with H: check_bounded _ = true |- _ => rename H into CB end.
   match goal with H: check_pin _ _ _ = true |- _ => rename H into CP end.
   unfold check_status in CS. rewrite forallb_forall in CS.
-  assert (ST: forall h s, (handles (own LI))!h = Some s -> usable_status LI s = true ->
+  assert (ST: forall h s, (handles (own LI))!h = Some s -> usable_status LI s = true -> absent no h = false ->
      exists s', (handles (own LS))!(apply_map mh h) = Some s'
      /\ usable_status LS s' = true
      /\ status_resource s' = apply_map mr (status_resource s)
      /\ (is_owner s = true -> is_owner s' = true)).
-  { intros h s A B. apply PTree.elements_correct in A. apply CS in A.
-    rewrite B in A. simpl in A.
+  { intros h s A B AB. apply PTree.elements_correct in A. apply CS in A.
+    rewrite B, AB in A. simpl in A.
     destruct ((handles (own LS))!(apply_map mh h)) as [s' | ]; try discriminate.
     unfold covers in A. bools. exists s'. repeat split; auto.
     intros O. rewrite O in *. auto. }
-  set (rh' := fun h => rh (apply_map mh h)). set (rr' := fun r => rr (apply_map mr r)).
+  set (rh' := fun h => if absent no h then None else rh (apply_map mh h)). set (rr' := fun r => rr (apply_map mr r)).
+  assert (AT: forall h s h', tracks rh' LI h s h' -> absent no h = false).
+  { intros h s h' (_ & _ & X1). unfold rh' in X1. destruct (absent no h); [discriminate | auto]. }
   assert (T: forall h s h', tracks rh' LI h s h' ->
      exists s1, tracks rh LS (apply_map mh h) s1 h'
      /\ status_resource s1 = apply_map mr (status_resource s)
      /\ (is_owner s = true -> is_owner s1 = true)).
-  { intros h s h' (A & B & D). destruct (ST _ _ A B) as (s1 & P1 & P2 & P3 & P4).
-    exists s1; split; auto. split; auto. }
-  assert (US: forall h, usable LI h -> usable LS (apply_map mh h)).
-  { intros h (s & A & B). destruct (ST _ _ A B) as (s1 & P1 & P2 & _). exists s1; auto. }
+  { intros h s h' X1. pose proof (AT _ _ _ X1) as AB. destruct X1 as (A & B & Q). destruct (ST _ _ A B AB) as (s1 & P1 & P2 & P3 & P4).
+    unfold rh' in Q. rewrite AB in Q. exists s1; split; auto. split; auto. }
+  assert (US: forall h, usable LI h -> absent no h = false -> usable LS (apply_map mh h)).
+  { intros h (s & A & B) AB. destruct (ST _ _ A B AB) as (s1 & P1 & P2 & _). exists s1; auto. }
   exists rh', rr'. split.
 - destruct R. constructor; auto using check_bounded_sound.
   + intros h s h' A. destruct (T _ _ _ A) as (s1 & P1 & P2 & P3).
@@ -161,13 +169,16 @@ Proof.
     destruct (T _ _ _ A1) as (t1 & P1 & P2 & P3). destruct (T _ _ _ A2) as (t2 & Q1 & Q2 & _).
     unfold rr' in Q. rewrite <- P2, <- Q2 in Q.
     specialize (rel_unique _ _ _ _ _ _ P1 (P3 O) Q1 Q). rewrite P2, Q2 in rel_unique.
-    destruct A1 as (A1 & B1 & _), A2 as (A2 & B2 & _). unfold check_unique in CI.
+    pose proof (AT _ _ _ A1) as N1. pose proof (AT _ _ _ A2) as N2.
+    destruct A1 as (A1 & B1 & _), A2 as (A2 & B2 & _).
+    assert (F1: usable_status LI s1 && negb (absent no h1) = true) by (rewrite B1, N1; auto).
+    assert (F2: usable_status LI s2 && negb (absent no h2) = true) by (rewrite B2, N2; auto). unfold check_unique in CI.
     rewrite forallb_forall in CI. specialize (CI (h1, s1)).
     rewrite forallb_forall in CI.
     specialize (CI (proj2 (filter_In _ _ _)
-                     (conj (PTree.elements_correct _ _ A1) B1)) (h2, s2)
+                     (conj (PTree.elements_correct _ _ A1) F1)) (h2, s2)
                    (proj2 (filter_In _ _ _)
-                     (conj (PTree.elements_correct _ _ A2) B2))).
+                     (conj (PTree.elements_correct _ _ A2) F2))).
     cbn [fst snd] in CI. rewrite O, rel_unique, peq_same in CI. simpl in CI. bools. auto.
   + intros h s h' A O. destruct (T _ _ _ A) as (s1 & P1 & P2 & P3).
     unfold rr'. rewrite <- P2. eauto.
@@ -200,9 +211,6 @@ Definition trim (E: penv) (L: ledger) : ledger :=
       (live (own L)))
     nil (next L).
 
-Definition place_eq (p q: place) : {p = q} + {p <> q}.
-Proof. decide equality; apply peq. Defined.
-
 (** Weaken what is known about the variables [ps]. One that is another name for an owner that stays, as [e] in
   [for (e = list; e != NULL; e = e->next)], becomes a borrower of it. Another name for a borrower becomes one of its own.
   If that is not enough, or it is something else, it gets a handle that must not be used. *)
@@ -224,15 +232,27 @@ Definition weaker (ps: list place) (E: penv) (L: ledger) (p: place) : status :=
   | None => Moved 1%positive
   end.
 
-Definition forget (ps: list place) (E: penv) (L: ledger) : penv * ledger :=
-  let '(E', L') := fold_left (fun x p =>
-      let '(E', L') := x in
-      (match p with
-       | PTemp id => set_temp id (Some (next L')) E'
-       | PVar id => set_var id (Some (next L')) E'
-       end,
-       mk_ledger (set_handle (next L') (weaker ps E L p) (own L')) nil (Pos.succ (next L'))))
-    ps (E, L) in
+(** What to assume about a variable from now on. [New r s] is for one that was untracked when the loop began, and stands for
+  something later: a resource of its own, which is [r] in the other state. Its status is made with [s]. *)
+
+Inductive proposal : Type :=
+  | Known (s: status)
+  | New (r: resource) (s: resource -> status).
+
+Definition forget (ps: list (place * proposal)) (E: penv) (L: ledger) : penv * ledger :=
+  let '(E', L', _) := fold_left (fun x y =>
+      let '(E', L', t) := x in
+      let '(p, g) := y in
+      let add s st nx t := (set_place p (Some nx) E', mk_ledger (set_handle nx s st) nil (Pos.succ nx), t) in
+      match g with
+      | Known s => add s (own L') (next L') t
+      | New r s =>
+          match t!r with
+          | Some r' => add (s r') (own L') (next L') t
+          | None => add (s (next L')) (set_live (next L') true (own L')) (Pos.succ (next L')) (PTree.set r (next L') t)
+          end
+      end)
+    ps (E, L, PTree.empty _) in
   (E', trim E' L').
 
 (** Match the variables of [S] with those of the proposed invariant [I]: the
@@ -241,6 +261,7 @@ Definition forget (ps: list place) (E: penv) (L: ledger) : penv * ledger :=
 Record matching : Type := mk_matching {
   to_h : PTree.t handle;
   to_r : PTree.t resource; from_r : PTree.t resource;
+  to_nothing : PTree.t unit;
   bad : list place
 }.
 
@@ -250,13 +271,17 @@ Definition fits (m: PTree.t positive) (x y: positive) : bool :=
 Definition match_place (LI: ledger) (ES: penv) (LS: ledger)
                        (m: matching) (x: place * handle) : matching :=
   let '(p, h) := x in
-  let fail := mk_matching (to_h m) (to_r m) (from_r m) (p :: bad m) in
+  let fail := mk_matching (to_h m) (to_r m) (from_r m) (to_nothing m) (p :: bad m) in
   match (handles (own LI))!h with
   | None => fail
   | Some s =>
       if negb (usable_status LI s) then m else
       match lookup ES p with
-      | None => fail
+      | None =>
+          match (to_h m)!h with
+          | None => mk_matching (to_h m) (to_r m) (from_r m) (PTree.set h tt (to_nothing m)) (bad m)
+          | Some _ => fail
+          end
       | Some h' =>
           match (handles (own LS))!h' with
           | None => fail
@@ -265,10 +290,11 @@ Definition match_place (LI: ledger) (ES: penv) (LS: ledger)
               if usable_status LS s'
                  && match s, s' with
                     | Borrower _, _ | Owner _, Owner _ => true | _, _ => false end
-                 && fits (to_h m) h h'
+                 && fits (to_h m) h h' && negb (absent (to_nothing m) h)
                  && fits (to_r m) r r' && fits (from_r m) r' r
               then mk_matching (PTree.set h h' (to_h m))
-                               (PTree.set r r' (to_r m)) (PTree.set r' r (from_r m)) (bad m)
+                               (PTree.set r r' (to_r m)) (PTree.set r' r (from_r m))
+                               (to_nothing m) (bad m)
               else fail
           end
       end
@@ -278,5 +304,24 @@ Definition match_states (ES: penv) (LS: ledger) (EI: penv) (LI: ledger) : matchi
   let new := filter (fun x => match lookup EI (fst x) with None => true | _ => false end)
                     (places ES) in
   fold_left (match_place LI ES LS) (places EI)
-    (mk_matching (PTree.empty _) (PTree.empty _) (PTree.empty _)
+    (mk_matching (PTree.empty _) (PTree.empty _) (PTree.empty _) (PTree.empty _)
                  (map fst new)).
+
+(** What to propose for the variables that do not match. *)
+
+Definition propose (m: matching) (ES: penv) (LS: ledger) (EI: penv) (LI: ledger) : list (place * proposal) :=
+  map (fun p => (p,
+    match lookup EI p, lookup ES p with
+    | None, Some h =>
+        match (handles (own LS))!h with
+        | Some s =>
+            if usable_status LS s then
+              match (from_r m)!(status_resource s) with
+              | Some r => Known (if is_live (own LI) r then Borrower r else Moved 1%positive)
+              | None => New (status_resource s) (if is_owner s then Owner else Borrower)
+              end
+            else Known (Moved 1%positive)
+        | None => Known (Moved 1%positive)
+        end
+    | _, _ => Known (weaker (bad m) EI LI p)
+    end)) (bad m).

@@ -2,7 +2,7 @@
 # Three things cannot be said here:
 # - Functions like cJSON_AddItemToObject only take the item if they succeed. Here, they always do.
 #   So a leak after a failed call is not reported.
-# - What was given to an object may still be used, as long as the object is there. Verown rejects that.
+# - Functions like cJSON_DeleteItemFromObject release a part of an object. A later use of a pointer to that part is not noticed.
 # - cJSON_CreateObjectReference and cJSON_CreateArrayReference, whose result must not outlive the argument, are left out.
 #   So is the text given to cJSON_CreateStringReference and cJSON_AddItemToObjectCS: it is not tracked, and must stay.
 trust cJSON_Parse(borrow) -> owned
@@ -36,18 +36,18 @@ trust cJSON_CreateIntArray(borrow, untracked) -> owned
 trust cJSON_CreateFloatArray(borrow, untracked) -> owned
 trust cJSON_CreateDoubleArray(borrow, untracked) -> owned
 trust cJSON_CreateStringArray(borrow, untracked) -> owned
-trust cJSON_AddItemToArray(borrow, move)
-trust cJSON_AddItemToObject(borrow, borrow, move)
-trust cJSON_AddItemToObjectCS(borrow, untracked, move)
+trust cJSON_AddItemToArray(borrow o, into o)
+trust cJSON_AddItemToObject(borrow o, borrow, into o)
+trust cJSON_AddItemToObjectCS(borrow o, untracked, into o)
 trust cJSON_DetachItemFromArray(borrow, untracked) -> owned
 trust cJSON_DetachItemFromObject(borrow, borrow) -> owned
 trust cJSON_DetachItemFromObjectCaseSensitive(borrow, borrow) -> owned
 trust cJSON_DetachItemViaPointer(borrow, borrow) -> owned
-trust cJSON_InsertItemInArray(borrow, untracked, move)
-trust cJSON_ReplaceItemInArray(borrow, untracked, move)
-trust cJSON_ReplaceItemInObject(borrow, borrow, move)
-trust cJSON_ReplaceItemInObjectCaseSensitive(borrow, borrow, move)
-trust cJSON_ReplaceItemViaPointer(borrow, borrow, move)
+trust cJSON_InsertItemInArray(borrow o, untracked, into o)
+trust cJSON_ReplaceItemInArray(borrow o, untracked, into o)
+trust cJSON_ReplaceItemInObject(borrow o, borrow, into o)
+trust cJSON_ReplaceItemInObjectCaseSensitive(borrow o, borrow, into o)
+trust cJSON_ReplaceItemViaPointer(borrow o, borrow, into o)
 trust cJSON_Duplicate(borrow, untracked) -> owned
 trust cJSON_Compare(borrow, borrow, untracked)
 trust cJSON_Minify(borrow)

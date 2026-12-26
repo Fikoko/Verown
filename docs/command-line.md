@@ -87,6 +87,7 @@ to a rejection, never to a wrong acceptance.
 | `overlap` | the same as `borrow`, also if the resource is one that the call releases: see [below](#appending-a-container-to-itself) |
 | `move` | takes the resource |
 | `drop` | takes the resource, to release it |
+| `into p` | puts the resource into the one of parameter `p`: see [below](#putting-something-into-another-object) |
 | `untracked` | gets something that is not a tracked resource, such as a number |
 | `out` | writes its result through this pointer |
 | `update` | gets the address of a variable, and may replace what the variable owns |
@@ -104,6 +105,32 @@ C code.
 
 A function that returns a structure has one more parameter than in C, because CompCert makes
 it write the result through a pointer. It comes first: `trust wrap(out, move p) -> move p`.
+
+### Putting something into another object
+
+After `list_add(list, item)`, the item belongs to the list. With `move` or `drop`, `item` may not be used any more. But
+in C, this is common, and correct as long as the list is there. Then the signature can say `into`:
+
+```
+trust list_add(borrow list, into list)
+```
+
+```c
+list_add(l, n);
+n->value = 2;       /* accepted: `n` is now borrowed from `l` */
+list_free(l);
+n->value = 3;       /* rejected */
+```
+
+- All variables that stood for the item are borrowed from the list then, not only the one in the call.
+- Freeing the item, or putting it into something a second time, is rejected.
+- If the list is not a tracked resource, the variables are not tracked any more either.
+- The function always takes the item, as with `move`. If it may fail and leave it with the caller, that is not seen.
+- A pointer that was read from the item before the call, as in `next = n->next`, is not covered. Using it afterwards is rejected.
+- **If a function releases only a part of the list, such as one item, the tool does not notice** that pointers to this part are dead. This also holds for
+  pointers that were found in the list, with a function that has `-> borrow list`.
+- Only trusted functions can have `into`, and only for one other parameter, without `drop`, `out`, `update` or `clear`. A function that you wrote around `list_add` has `drop` or `move` in its claim, so
+  for its callers, the item is given away.
 
 ### Structures that own memory
 

@@ -681,6 +681,15 @@ The tool runs `report`, in [`Tool.v`](../theories/Tool.v): the same checks, with
 reason for each function. It also requires the entry point to be `int f(void)`. For any other,
 CompCert's semantics has no execution at all, and Theorem A would hold for no reason.
 
+#### Things that are put into others
+
+`sig_into` names the argument that keeps what the function takes, as in `list_add(borrow list, into list)`. For the ledger, the item is dropped: its resource ends, with all handles that were
+borrowed from it. Then `keep_given` gives each variable that stood for the item a new handle, borrowed from the container. So the item is dead for a leak or a second release, and the
+variables live exactly as long as the container does. If the item was itself what the container was borrowed from, there is nothing left to borrow from, and the call is a violation.
+
+`Escape.v` does not follow the item's block any more after such a call, because it now belongs to a trusted function. So the theorem about memory says nothing about it from there on, like about any other
+memory that was given away. It also means that nothing is claimed about a container that releases only a part of what it has: the ledger has no resource for the part.
+
 ### Loops
 
 A loop can acquire new resources on every iteration, so its ghost states never repeat
@@ -688,10 +697,12 @@ exactly. The checker therefore works on abstract states, each standing for all t
 states that are equal to it up to a renaming of handles and resources.
 
 At a loop, it proposes the state on entry as the invariant. If some path returns to the
-loop head in a state that does not fit, it forgets what the invariant said about the
+loop head in a state that does not fit, it changes what the invariant said about the
 variables concerned, and tries again. A forgotten variable may be assigned, but not used.
 But if the variable was another name for something, it first tries whether it is still a borrow of it: in `for (e = list; e; e = e->next)`, `e` starts as another
 name for `list`, and is a borrow of it later.
+A variable that is untracked at first, such as `NULL`, may get something later, as `buf` does in `while (...) { free(buf); buf = malloc(n); }`. Then the invariant gives it a
+resource, which stands for nothing in the state on entry. It is the variable that stands for nothing there, so using or releasing it is no violation.
 The search gives up, and the program is rejected, after 50 rounds.
 
 The search itself is not verified, and does not need to be. What is proved is that the

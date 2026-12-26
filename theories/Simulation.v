@@ -950,6 +950,148 @@ Lemma erel_lookups: forall rh A Ea E l, erel rh A Ea E ->
   Forall2 (vrel rh A) (map (lookup Ea) l) (map (lookup E) l).
 Proof. induction l; simpl; constructor; auto. Qed.
 
+Lemma erel_set_place: forall rh A p oa o Ea E,
+  vrel rh A oa o -> erel rh A Ea E -> erel rh A (set_place p oa Ea) (set_place p o E).
+Proof. intros. destruct p; simpl; auto using erel_set_temp, erel_set_var. Qed.
+
+Definition place_eq (p q: place) : {p = q} + {p <> q}.
+Proof. decide equality; apply peq. Defined.
+
+Lemma lookup_set_place: forall p p' oh E,
+  lookup (set_place p oh E) p' = if place_eq p' p then oh else lookup E p'.
+Proof.
+  assert (U: forall id oh (u: PTree.t handle) i, (update id oh u)!i = if peq i id then oh else u!i).
+  { intros. destruct oh; simpl; [apply PTree.gsspec | ]. rewrite PTree.grspec. auto. }
+  intros p p' oh E. destruct (place_eq p' p) as [-> | N].
+- destruct p; simpl; rewrite U; apply peq_true.
+- destruct p, p'; simpl; auto; rewrite U; apply peq_false; congruence.
+Qed.
+
+(** ** Putting something into another object
+
+  The checker does the same as the monitor, with two more checks. Before the call, it must own what it gives. After the call,
+  no variable may still stand for it, except those that get a new handle. *)
+
+Definition can_use (A: ledger) (h: handle) : bool :=
+  match (handles (own A))!h with Some s => usable_status A s | None => false end.
+
+Lemma can_use_ok: forall A h, can_use A h = true <-> usable A h.
+Proof.
+  unfold can_use, usable; intros. destruct ((handles (own A))!h) as [s | ]; split; intros H; eauto; try discriminate.
+- destruct H as (s' & X & Y). inv X; auto.
+- destruct H as (s' & X & _). discriminate.
+Qed.
+
+Definition may_keep (A: ledger) (oh: option handle) : bool :=
+  match oh with Some h => can_use A h | None => true end.
+
+Fixpoint strict_rehome (pl: place -> bool) (oh: option handle) (ps: list place) (E: penv) : M penv :=
+  match ps with
+  | nil => ret E
+  | p :: ps' =>
+      if pl p then bind (borrow oh) (fun h => strict_rehome pl oh ps' (set_place p h E))
+      else fun A => if may_keep A oh then strict_rehome pl oh ps' E A
+                    else Bad (UseAfterDrop (match oh with Some h => h | None => 1%positive end))
+  end.
+
+Definition owned_resource (A: ledger) (h: handle) : option resource :=
+  match (handles (own A))!h with Some (Owner r) => if is_live (own A) r then Some r else None | _ => None end.
+
+Definition is_resource (A: ledger) (h: handle) (r: resource) : bool :=
+  match (handles (own A))!h with Some s => peq (status_resource s) r | None => false end.
+
+(** [A0] is the ledger before the call, and [A] the one after it. *)
+
+Definition all_gone (A0 A: ledger) (l: list handle) (E: penv) (ps: list place) : bool :=
+  forallb (fun h => match owned_resource A0 h with
+    | Some r => forallb (fun p => stands_in l E p
+                                  || match lookup E p with
+                                     | Some h2 => negb (can_use A h2 && is_resource A0 h2 r) | None => true end) ps
+    | None => false end) l.
+
+Definition strict_keep (A0: ledger) (ps: list place) (sg: fsig) (E: penv) (al: list expr) (hl: list (option handle)) : M penv :=
+  match keeper sg with
+  | None => ret E
+  | Some n => fun A =>
+      if all_gone A0 A (given_args sg E al) E ps
+      then strict_rehome (stands_in (given_args sg E al) E) (nth n hl None) ps E A
+      else Bad Malformed
+  end.
+
+Lemma sim_borrow_none: forall C rh rr A L oa,
+  rel C rh rr A L -> match oa with Some h => known A h | None => True end ->
+  simulates C rh rr A L (fun rh A x (_: option handle) => vrel rh A x None) (borrow oa) (ret None).
+Proof.
+  intros * R V x A' E. destruct oa as [h | ].
+- unfold known in V. destruct ((handles (own A))!h) as [s | ] eqn:H; [ | congruence].
+  destruct (borrow_inv _ _ _ _ _ (rel_bounded _ _ _ _ _ R) H E) as (US & -> & O & N).
+  destruct (new_borrower _ _ _ _ _ _ _ _ None R H US O N) as (R2 & LT & V2). discriminate.
+  do 4 eexists. split; [reflexivity | ]. eauto using respects_refl.
+- inv E. exists rh, rr, None, L. simpl. auto using later_refl, respects_refl.
+Qed.
+
+(** The monitor may give a new handle to a variable that the checker cannot use any more. *)
+
+Lemma rel_borrow: forall C rh rr A L oa o,
+  rel C rh rr A L -> vrel rh A oa o -> may_keep A oa = true ->
+  exists h L', borrow o L = Ok (h, L') /\ rel C rh rr A L' /\ respects C L L'.
+Proof.
+  intros * R V MK. destruct oa as [h | ]; [ | simpl in V; subst o; exists None, L; auto using respects_refl].
+  simpl in MK. unfold can_use in MK. destruct ((handles (own A))!h) as [s | ] eqn:H; [ | discriminate].
+  destruct (vrel_usable _ _ _ _ _ V H MK) as [-> | (h' & -> & T)]; [exists None, L; auto using respects_refl | ].
+  destruct (rel_status _ _ _ _ _ R _ _ _ T) as (s' & H' & BK & LV).
+  pose proof (rel_inv _ _ _ _ _ R) as IL. pose proof (inv_bounded _ IL) as BL.
+  pose proof (borrow_ok _ _ _ BL H' (backs_usable _ _ _ _ BK LV)) as E'.
+  destruct (rel_kept _ _ _ _ _ R) as [K1 K2].
+  match type of E' with _ = Ok (_, ?l) => set (L' := l) in * end.
+  exists (Some (next L)), L'. split; [exact E' | ]. split.
+- eapply rel_real; eauto. eapply safe_inv; [apply safe_borrow | exact IL | exact E'].
+  unfold L'; simpl; positives.
+  intros h2 s2 h2' T2. destruct (rel_status _ _ _ _ _ R _ _ _ T2) as (s'' & X & _ & _).
+  apply known_bound in X; auto. unfold L'; simpl. split; auto.
+  apply PTree.gso. intro; subst; positives.
+- unfold L'. split; [ | split]; simpl; auto.
+  + intros h0 K. apply PTree.gso. apply K1 in K. intro; subst; positives.
+  + positives.
+Qed.
+
+Lemma sim_rehome: forall C pa pl oa o ps rh rr A L Ea E,
+  rel C rh rr A L -> vrel rh A oa o -> erel rh A Ea E ->
+  (forall p, In p ps -> pa p = true -> pl p = true \/ lookup E p = None) ->
+  (forall p, In p ps -> pa p = false -> pl p = true -> exists h, lookup Ea p = Some h /\ ~ usable A h) ->
+  simulates C rh rr A L erel (strict_rehome pa oa ps Ea) (rehome pl o ps E).
+Proof.
+  intros C pa pl oa o. induction ps as [ | p ps]; intros * R V X F1 F2; simpl; [apply sim_ret; auto | ].
+  assert (LATER: forall rh1 A1, later rh rh1 A A1 ->
+    forall q, In q ps -> pa q = false -> pl q = true -> exists h, lookup Ea q = Some h /\ ~ usable A1 h).
+  { intros rh1 A1 LT q I Q1 Q2. destruct (F2 _ (or_intror I) Q1 Q2) as (h & H1 & H2). exists h; split; auto. intros U. apply H2.
+    pose proof (X q) as W. rewrite H1 in W. destruct W as [K _]. apply (LT _ K); auto. }
+  destruct (pa p) eqn:PA.
+- assert (NEW: forall rh1 A1 x, later rh rh1 A A1 -> forall q, In q ps -> pa q = false -> pl q = true ->
+            exists h, lookup (set_place p x Ea) q = Some h /\ ~ usable A1 h).
+  { intros rh1 A1 x LT q I Q1 Q2. rewrite lookup_set_place. destruct (place_eq q p); [congruence | eauto]. }
+  destruct (pl p) eqn:PL.
+  + eapply sim_bind. apply sim_borrow; eauto.
+    intros rh1 rr1 A1 L1 x y R1 LT V1. apply IHps; eauto using vrel_later, erel_later, erel_set_place.
+    intros q I Q. rewrite lookup_set_place. destruct (place_eq q p); [subst; auto | apply F1; simpl; auto].
+  + destruct (F1 _ (or_introl eq_refl) PA) as [Q | NO]; [congruence | ].
+    change (rehome pl o ps E) with (bind (ret None) (fun _: option handle => rehome pl o ps E)).
+    eapply sim_bind. apply sim_borrow_none; auto. destruct oa; auto; apply V.
+    intros rh1 rr1 A1 L1 x y R1 LT V1. simpl in V1. apply IHps; eauto using vrel_later; [ | intros; apply F1; simpl; auto].
+    intros q. rewrite lookup_set_place. destruct (place_eq q p); [ | eapply erel_later; eauto].
+    subst q. rewrite NO. exact V1.
+- intros x A' H. destruct (may_keep A oa) eqn:MK; [ | discriminate]. destruct (pl p) eqn:PL; [ | eapply IHps; eauto; intros; [apply F1 | apply F2]; simpl; auto].
+  destruct (rel_borrow _ _ _ _ _ _ _ R V MK) as (h & L1 & B & R1 & RS). unfold bind. rewrite B.
+  destruct (F2 _ (or_introl eq_refl) PA PL) as (h2 & LK & NU).
+  assert (X1: erel rh A Ea (set_place p h E)).
+  { intros q. rewrite lookup_set_place. destruct (place_eq q p); [subst q | apply X].
+    pose proof (X p) as W. rewrite LK in *. destruct W as [K _]. split; auto. contradiction. }
+  destruct (IHps rh rr A L1 Ea (set_place p h E) R1 V X1) with (3 := H) as (rh' & rr' & y & L' & Y1 & Y2 & Y3 & Y4 & Y5).
+  { intros q I Q. rewrite lookup_set_place. destruct (place_eq q p); [subst; congruence | apply F1; simpl; auto]. }
+  { intros q I. apply F2; simpl; auto. }
+  exists rh', rr', y, L'. eauto 8 using respects_trans.
+Qed.
+
 (** The value of an expression comes from at most one tracked variable's handle. *)
 
 Definition same_handle (oh1 oh2: option handle) : bool :=
@@ -1098,4 +1240,88 @@ Lemma erel_deliver: forall rh A sg Ea E e al oa o,
 Proof.
   intros * X V. unfold deliver. destruct (sig_out sg); simpl; auto.
   split; [ | reflexivity]. destruct (out_var e al n); auto using erel_set_var.
+Qed.
+
+(** *** What a call gives away for another object to keep *)
+
+Lemma dropped_abstract: forall (V: option handle -> option handle -> Prop) ml la l h, Forall2 V la l ->
+  In h (dropped_args ml la) -> exists o, V (Some h) o /\ forall h', o = Some h' -> In h' (dropped_args ml l).
+Proof.
+  induction ml as [ | m ml]; intros la l h F I; [contradiction | ].
+  destruct F as [ | oa o la l V1 F]; [destruct m; contradiction | ].
+  assert (REST: In h (dropped_args ml la) -> exists o0, V (Some h) o0 /\ forall h', o0 = Some h' -> In h' (dropped_args (m :: ml) (o :: l))).
+  { intros J. destruct (IHml _ _ _ F J) as (o0 & X & Y). exists o0; split; auto. intros h' Q. apply Y in Q.
+    destruct m; simpl; auto. destruct o; simpl; auto. }
+  destruct m; auto. simpl in I. destruct oa as [ha | ]; auto. destruct I as [-> | I]; auto.
+  exists o; split; auto. intros h' ->. simpl; auto.
+Qed.
+
+Lemma dropped_real: forall (V: option handle -> option handle -> Prop) ml la l h, Forall2 V la l ->
+  (forall o, V None o -> o = None) ->
+  In h (dropped_args ml l) -> exists ha, V (Some ha) (Some h) /\ In ha (dropped_args ml la).
+Proof.
+  induction ml as [ | m ml]; intros la l h F NN I; [contradiction | ].
+  destruct F as [ | oa o la l V1 F]; [destruct m; contradiction | ].
+  assert (REST: In h (dropped_args ml l) -> exists ha, V (Some ha) (Some h) /\ In ha (dropped_args (m :: ml) (oa :: la))).
+  { intros J. destruct (IHml _ _ _ F NN J) as (ha & X & Y). exists ha; split; auto.
+    destruct m; simpl; auto. destruct oa; simpl; auto. }
+  destruct m; auto. simpl in I. destruct o as [h0 | ]; auto. destruct I as [-> | I]; auto.
+  destruct oa as [ha | ]; [ | apply NN in V1; discriminate]. exists ha; simpl; auto.
+Qed.
+
+Lemma stands_in_true: forall l E p, stands_in l E p = true <-> exists h, lookup E p = Some h /\ In h l.
+Proof.
+  unfold stands_in; intros. destruct (lookup E p) as [h | ]; split; intros H; try discriminate.
+- apply existsb_exists in H. destruct H as (h' & I & Q). apply proj_sumbool_true in Q. subst. eauto.
+- destruct H as (h' & X & I). inv X. apply existsb_exists. exists h'. split; auto. apply peq_same.
+- destruct H as (h' & X & _). discriminate.
+Qed.
+
+Lemma owned_resource_some: forall A h r, owned_resource A h = Some r ->
+  (handles (own A))!h = Some (Owner r) /\ usable_status A (Owner r) = true.
+Proof.
+  unfold owned_resource, usable_status; intros A h r H. destruct ((handles (own A))!h) as [[ | | ] | ]; try discriminate.
+  simpl. destruct (is_live _ _) eqn:LV; inv H. auto.
+Qed.
+
+Lemma sim_keep: forall C ps sg al rh0 rr0 A0 L0 rh rr A L Ea E hla hl,
+  rel C rh0 rr0 A0 L0 -> erel rh0 A0 Ea E ->
+  Forall2 (vrel rh0 A0) (map (handle_of Ea) al) (map (handle_of E) al) ->
+  later rh0 rh A0 A -> rel C rh rr A L -> Forall2 (vrel rh A) hla hl ->
+  simulates C rh rr A L erel (strict_keep A0 ps sg Ea al hla) (keep_given ps sg E al hl).
+Proof.
+  intros * R0 X0 V0 LT R V. unfold strict_keep, keep_given.
+  destruct (keeper sg) as [n | ]; [ | apply sim_ret; eauto using erel_later].
+  set (ga := given_args sg Ea al). set (g := given_args sg E al).
+  intros x A' H. destruct (all_gone _ _ _ _ _) eqn:AG; [ | discriminate].
+  unfold all_gone in AG. rewrite forallb_forall in AG.
+  revert x A' H. fold (simulates C rh rr A L erel (strict_rehome (stands_in ga Ea) (nth n hla None) ps Ea)
+                                              (rehome (stands_in g E) (nth n hl None) ps E)).
+  apply sim_rehome; eauto using vrel_nth, erel_later.
+- intros p _ P. apply stands_in_true in P. destruct P as (ha & LK & I).
+  destruct (dropped_abstract _ _ _ _ _ V0 I) as (o & VA & GO).
+  specialize (AG _ I). destruct (owned_resource A0 ha) as [r | ] eqn:OR; [ | discriminate].
+  destruct (owned_resource_some _ _ _ OR) as (HA & US).
+  assert (U: usable A0 ha) by (eexists; eauto).
+  pose proof (X0 p) as W. rewrite LK in W. destruct W as [_ W]. destruct VA as [_ VA].
+  rewrite (W U), <- (VA U). destruct o as [h0 | ]; auto. left. apply stands_in_true.
+  exists h0. split; auto. rewrite (W U), <- (VA U); auto.
+- intros p IP P Q. apply stands_in_true in Q. destruct Q as (h0 & LK & I).
+  destruct (dropped_real _ _ _ _ _ V0 ltac:(simpl; auto) I) as (ha & VA & IA).
+  pose proof (X0 p) as W. rewrite LK in W. destruct (lookup Ea p) as [h2 | ] eqn:LA; [ | discriminate W].
+  exists h2; split; auto. intros U2.
+  specialize (AG _ IA). destruct (owned_resource A0 ha) as [r | ] eqn:OR; [ | discriminate].
+  destruct (owned_resource_some _ _ _ OR) as (HA & US).
+  assert (U: usable A0 ha) by (eexists; eauto).
+  rewrite forallb_forall in AG. specialize (AG _ IP). fold ga in AG. rewrite P, LA in AG. simpl in AG.
+  apply negb_true_iff in AG. rewrite (proj2 (can_use_ok A h2) U2) in AG. simpl in AG.
+  destruct W as [K2 W]. destruct (LT _ K2) as [_ Z]. destruct (Z U2) as [U0 _].
+  destruct U0 as (s2 & H2 & S2). destruct VA as [_ VA].
+  assert (T1: tracks rh0 A0 ha (Owner r) h0) by (split; [auto | split; [auto | symmetry; auto]]).
+  assert (T2: tracks rh0 A0 h2 s2 h0) by (split; [auto | split; [auto | symmetry; apply W; eexists; eauto]]).
+  destruct (rel_status _ _ _ _ _ R0 _ _ _ T1) as (s' & Y1 & (Y2 & _) & _).
+  destruct (rel_status _ _ _ _ _ R0 _ _ _ T2) as (s'' & Z1 & (Z2 & _) & _).
+  assert (Q: status_resource (Owner r) = status_resource s2)
+    by (eapply (rel_unique _ _ _ _ _ R0); [exact T1 | reflexivity | exact T2 | congruence]).
+  unfold is_resource in AG. rewrite H2, <- Q in AG. simpl in AG. rewrite peq_same in AG. discriminate.
 Qed.

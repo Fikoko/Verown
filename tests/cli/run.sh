@@ -7,8 +7,8 @@ set -u
 cd "$(dirname "$0")/../.."
 rocq=${ROCQ:-rocq}
 tmp=build/reader
-rm -rf $tmp; mkdir -p $tmp
 
+# Compares one file: `run.sh --reader name:file`.
 compare() { # name, file
   d=$tmp/$1; mkdir -p $d
   cp "$2" $d/original.v
@@ -33,17 +33,22 @@ V
   fi
 }
 
-pids=
+if [ "${1:-}" = --reader ]; then
+  n=${2%%:*}
+  if compare $n "${2#*:}"; then echo "ok      reader: $n"; exit 0; else echo "FAILED  reader: $n"; exit 1; fi
+fi
+
+rm -rf $tmp; mkdir -p $tmp
+# Four at a time: each one can take more than 500 MB.
 for x in canon-c:tests/canon-c/wrappers.v syntax:tests/cli/syntax.v reasons:tests/cli/reasons.v \
          leaks:tests/canon-c/leaks.v unfreed:tests/cli/unfreed.v starting:tests/cli/starting.v emptied:tests/cli/emptied.v running:tests/cli/running.v memory:tests/cli/memory.v texts:tests/cli/texts.v cleared:tests/cli/cleared.v numbered:tests/cli/numbered.v \
-         reads:tests/cli/reads.v str:tests/canon-c/str.v inner:tests/cli/inner.v pointers:tests/cli/pointers.v paths:tests/cli/paths.v fields:tests/cli/fields.v containers:tests/cli/containers.v growing:tests/cli/growing.v lengths:tests/cli/lengths.v copies:tests/cli/copies.v detached:tests/cli/detached.v renewing:tests/cli/renewing.v extending:tests/cli/extending.v comparing:tests/cli/comparing.v volatiles:tests/cli/volatiles.v \
+         reads:tests/cli/reads.v str:tests/canon-c/str.v inner:tests/cli/inner.v into:tests/cli/into.v late:tests/cli/late.v pointers:tests/cli/pointers.v paths:tests/cli/paths.v fields:tests/cli/fields.v containers:tests/cli/containers.v growing:tests/cli/growing.v lengths:tests/cli/lengths.v copies:tests/cli/copies.v detached:tests/cli/detached.v renewing:tests/cli/renewing.v extending:tests/cli/extending.v comparing:tests/cli/comparing.v volatiles:tests/cli/volatiles.v \
          canary:tests/cli/syntax.v; do
-  n=${x%%:*}
-  (if compare $n ${x#*:}; then echo "ok      reader: $n"; else echo "FAILED  reader: $n"; exit 1; fi) &
-  pids="$pids $!"
-done
+  echo $x
+done | xargs -n 1 -P 4 sh tests/cli/run.sh --reader &
+readers=$!
 status=0
 if sh tests/cli/verdicts.sh > build/verdicts.txt; diff -u tests/cli/verdicts.txt build/verdicts.txt
 then echo "ok      verdicts"; else echo "FAILED  verdicts"; status=1; fi
-for p in $pids; do wait $p || status=1; done
+wait $readers || status=1
 exit $status

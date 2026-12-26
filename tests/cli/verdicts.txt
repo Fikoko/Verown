@@ -788,16 +788,16 @@ exit 1
 
 $ verown --entry keeps_last tests/cli/reasons.v signatures/libc.sig tests/cli/ignores.sig
 ok        ignores
-rejected  keeps_last (entry point)
-          `p` may be in different states from one loop iteration to the next
-          at: free(p);
+ok        keeps_last (entry point)
 
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
 Proved to release, return or store the resource as their signatures say: free.
 Not examined: 21 functions without a signature (--verbose lists them).
-Rejected.
-exit 1
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when keeps_last returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when keeps_last returns, free has taken back everything that malloc returned.
+exit 0
 
 $ verown --entry two_in_one tests/cli/reasons.v signatures/libc.sig tests/cli/ignores.sig
 ok        ignores
@@ -6930,6 +6930,664 @@ No leaks: when ok_walk returns, everything that a trusted function returned as n
 This relies on the signatures. It could not be proved from what happens in memory.
 exit 0
 
+$ verown --guess --entry ok_use_after tests/cli/into.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/into.sig
+guessed   0 claims
+ok        ok_use_after (entry point)
+
+Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_add_two, list_free, list_new, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_add, because of: n->next = l->first;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_free, item_new, list_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_add, not checked because of the failure above
+          list_add_two, because of: list_add(l, b);
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, list_add, list_add_two, list_free.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_add_two, to release argument 2, and to release argument 3
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_use_after returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --entry ok_other_name tests/cli/into.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/into.sig
+guessed   0 claims
+ok        ok_other_name (entry point)
+
+Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_add_two, list_free, list_new, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_add, because of: n->next = l->first;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_free, item_new, list_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_add, not checked because of the failure above
+          list_add_two, because of: list_add(l, b);
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, list_add, list_add_two, list_free.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_add_two, to release argument 2, and to release argument 3
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_other_name returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --entry ok_assigned_in_call tests/cli/into.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/into.sig
+guessed   0 claims
+ok        ok_assigned_in_call (entry point)
+
+Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_add_two, list_free, list_new, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_add, because of: n->next = l->first;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_free, item_new, list_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_add, not checked because of the failure above
+          list_add_two, because of: list_add(l, b);
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, list_add, list_add_two, list_free.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_add_two, to release argument 2, and to release argument 3
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_assigned_in_call returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --entry ok_two tests/cli/into.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/into.sig
+guessed   0 claims
+ok        ok_two (entry point)
+
+Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_add_two, list_free, list_new, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_add, because of: n->next = l->first;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_free, item_new, list_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_add, not checked because of the failure above
+          list_add_two, because of: list_add(l, b);
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, list_add, list_add_two, list_free.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_add_two, to release argument 2, and to release argument 3
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_two returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --entry ok_loop tests/cli/into.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/into.sig
+guessed   0 claims
+ok        ok_loop (entry point)
+
+Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_add_two, list_free, list_new, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_add, because of: n->next = l->first;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_free, item_new, list_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_add, not checked because of the failure above
+          list_add_two, because of: list_add(l, b);
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, list_add, list_add_two, list_free.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_add_two, to release argument 2, and to release argument 3
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_loop returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --entry ok_maybe tests/cli/into.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/into.sig
+guessed   0 claims
+ok        ok_maybe (entry point)
+
+Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_add_two, list_free, list_new, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_add, because of: n->next = l->first;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_free, item_new, list_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_add, not checked because of the failure above
+          list_add_two, because of: list_add(l, b);
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, list_add, list_add_two, list_free.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_add_two, to release argument 2, and to release argument 3
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_maybe returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --entry ok_borrowed_list tests/cli/into.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/into.sig
+guessed   1 claim (--verbose lists them)
+ok        ok_borrowed_list (entry point)
+
+Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_add_two, list_free, list_new, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_add, because of: n->next = l->first;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_free, item_new, list_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_add, not checked because of the failure above
+          list_add_two, because of: list_add(l, b);
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, list_add, list_add_two, list_free.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_add_two, to release argument 2, and to release argument 3
+Not examined: 19 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_borrowed_list returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --entry bad_after_list tests/cli/into.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/into.sig
+guessed   0 claims
+rejected  bad_after_list (entry point)
+          `n` is used, but what it was borrowed from has been released or given away
+          at: return n->value;
+
+Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_add_two, list_free, list_new, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_add, because of: n->next = l->first;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_free, item_new, list_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_add, not checked because of the failure above
+          list_add_two, because of: list_add(l, b);
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, list_add, list_add_two, list_free.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_add_two, to release argument 2, and to release argument 3
+Not examined: 20 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_other_name tests/cli/into.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/into.sig
+guessed   0 claims
+rejected  bad_other_name (entry point)
+          `m` is used, but what it was borrowed from has been released or given away
+          at: return m->value;
+
+Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_add_two, list_free, list_new, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_add, because of: n->next = l->first;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_free, item_new, list_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_add, not checked because of the failure above
+          list_add_two, because of: list_add(l, b);
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, list_add, list_add_two, list_free.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_add_two, to release argument 2, and to release argument 3
+Not examined: 20 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_free_after tests/cli/into.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/into.sig
+guessed   0 claims
+rejected  bad_free_after (entry point)
+          `n` is only borrowed, and cannot be released or given away
+          at: item_free(n);
+
+Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_add_two, list_free, list_new, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_add, because of: n->next = l->first;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_free, item_new, list_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_add, not checked because of the failure above
+          list_add_two, because of: list_add(l, b);
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, list_add, list_add_two, list_free.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_add_two, to release argument 2, and to release argument 3
+Not examined: 20 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_add_twice tests/cli/into.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/into.sig
+guessed   0 claims
+rejected  bad_add_twice (entry point)
+          `n` is only borrowed, and cannot be released or given away
+          at: list_add(l, n);
+
+Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_add_two, list_free, list_new, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_add, because of: n->next = l->first;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_free, item_new, list_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_add, not checked because of the failure above
+          list_add_two, because of: list_add(l, b);
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, list_add, list_add_two, list_free.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_add_two, to release argument 2, and to release argument 3
+Not examined: 20 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_other_list tests/cli/into.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/into.sig
+guessed   0 claims
+rejected  bad_other_list (entry point)
+          `n` is used, but what it was borrowed from has been released or given away
+          at: n->value = 2;
+
+Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_add_two, list_free, list_new, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_add, because of: n->next = l->first;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_free, item_new, list_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_add, not checked because of the failure above
+          list_add_two, because of: list_add(l, b);
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, list_add, list_add_two, list_free.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_add_two, to release argument 2, and to release argument 3
+Not examined: 20 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_add_two_same tests/cli/into.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/into.sig
+guessed   0 claims
+rejected  bad_add_two_same (entry point)
+          `n` is given to this call, which also releases or takes it
+          at: t'3 = list_add_two(l, n, n);
+
+Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_add_two, list_free, list_new, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_add, because of: n->next = l->first;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_free, item_new, list_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_add, not checked because of the failure above
+          list_add_two, because of: list_add(l, b);
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, list_add, list_add_two, list_free.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_add_two, to release argument 2, and to release argument 3
+Not examined: 20 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_add_freed tests/cli/into.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/into.sig
+guessed   0 claims
+rejected  bad_add_freed (entry point)
+          `n` is released or given away a second time
+          at: list_add(l, n);
+
+Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_add_two, list_free, list_new, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_add, because of: n->next = l->first;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_free, item_new, list_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_add, not checked because of the failure above
+          list_add_two, because of: list_add(l, b);
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, list_add, list_add_two, list_free.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_add_two, to release argument 2, and to release argument 3
+Not examined: 20 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_to_freed_list tests/cli/into.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/into.sig
+guessed   0 claims
+rejected  bad_to_freed_list (entry point)
+          `l` is used after it was released or given away
+          at: list_add(l, n);
+
+Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_add_two, list_free, list_new, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_add, because of: n->next = l->first;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_free, item_new, list_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_add, not checked because of the failure above
+          list_add_two, because of: list_add(l, b);
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, list_add, list_add_two, list_free.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_add_two, to release argument 2, and to release argument 3
+Not examined: 20 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_loop tests/cli/into.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/into.sig
+guessed   0 claims
+rejected  bad_loop (entry point)
+          `n` may be in different states from one loop iteration to the next
+          at: if (n) ...
+
+Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_add_two, list_free, list_new, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_add, because of: n->next = l->first;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_free, item_new, list_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_add, not checked because of the failure above
+          list_add_two, because of: list_add(l, b);
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, list_add, list_add_two, list_free.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_add_two, to release argument 2, and to release argument 3
+Not examined: 20 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry leak_list tests/cli/into.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/into.sig
+guessed   0 claims
+ok        leak_list (entry point)
+leak      leak_list (entry point)
+          the resource from `list_new()` may never be released
+          at: return 0;
+
+Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_add_two, list_free, list_new, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_add, because of: n->next = l->first;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_free, item_new, list_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_add, not checked because of the failure above
+          list_add_two, because of: list_add(l, b);
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, list_add, list_add_two, list_free.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_add_two, to release argument 2, and to release argument 3
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --entry leak_item tests/cli/into.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/into.sig
+guessed   0 claims
+ok        leak_item (entry point)
+leak      leak_item (entry point)
+          the resource from `item_new(1)` may never be released
+          at: return 0;
+
+Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_add_two, list_free, list_new, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_add, because of: n->next = l->first;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_free, item_new, list_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_add, not checked because of the failure above
+          list_add_two, because of: list_add(l, b);
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, list_add, list_add_two, list_free.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_add_two, to release argument 2, and to release argument 3
+Not examined: 20 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --entry strict_inner tests/cli/into.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/into.sig
+guessed   0 claims
+rejected  strict_inner (entry point)
+          `next` is used, but what it was borrowed from has been released or given away
+          at: if (next) ...
+
+Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_add_two, list_free, list_new, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_add, because of: n->next = l->first;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_free, item_new, list_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_add, not checked because of the failure above
+          list_add_two, because of: list_add(l, b);
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, list_add, list_add_two, list_free.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_add_two, to release argument 2, and to release argument 3
+Not examined: 20 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry ok_replace tests/cli/late.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+ok        ok_replace (entry point)
+
+Trusted signatures: calloc, free, malloc, strcpy.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, strcpy.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 10 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_replace returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_replace returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry ok_last tests/cli/late.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+ok        ok_last (entry point)
+
+Trusted signatures: calloc, free, malloc, strcpy.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, strcpy.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 10 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_last returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_last returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry ok_two_at_once tests/cli/late.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+ok        ok_two_at_once (entry point)
+
+Trusted signatures: calloc, free, malloc, strcpy.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, strcpy.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 10 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_two_at_once returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_two_at_once returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry ok_nested tests/cli/late.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+ok        ok_nested (entry point)
+
+Trusted signatures: calloc, free, malloc, strcpy.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, strcpy.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 10 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_nested returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_nested returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --guess --entry bad_freed_in_loop tests/cli/late.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+rejected  bad_freed_in_loop (entry point)
+          `buf` may be in different states from one loop iteration to the next
+          at: if (buf) ...
+
+Trusted signatures: calloc, free, malloc, strcpy.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, strcpy.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 10 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_twice tests/cli/late.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+rejected  bad_twice (entry point)
+          `buf` is released or given away a second time
+          at: free(buf);
+
+Trusted signatures: calloc, free, malloc, strcpy.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, strcpy.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 10 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_last tests/cli/late.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+rejected  bad_last (entry point)
+          `last` may be in different states from one loop iteration to the next
+          at: if (last) ...
+
+Trusted signatures: calloc, free, malloc, strcpy.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, strcpy.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 10 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry bad_same tests/cli/late.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+rejected  bad_same (entry point)
+          `b` is released or given away a second time
+          at: free(b);
+
+Trusted signatures: calloc, free, malloc, strcpy.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, strcpy.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 10 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --entry leak_replace tests/cli/late.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+ok        leak_replace (entry point)
+leak      leak_replace (entry point)
+          the resource from `malloc(i)` may be lost: the last variable that holds it gets another value
+          at: buf = t'1;
+
+Trusted signatures: calloc, free, malloc, strcpy.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, strcpy.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 10 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess --entry leak_end tests/cli/late.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   0 claims
+ok        leak_end (entry point)
+leak      leak_end (entry point)
+          the resource from `malloc(i)` may never be released
+          at: return 0;
+
+Trusted signatures: calloc, free, malloc, strcpy.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, strcpy.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 10 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+# claim f(borrow l, into l)
+$ verown tests/cli/into.v build/bad-input/into.sig
+verown: build/bad-input/into.sig:1: `into` is only for trusted functions
+exit 2
+
+# trust f(borrow, into)
+$ verown tests/cli/into.v build/bad-input/into.sig
+verown: build/bad-input/into.sig:1: `into` needs the name of the parameter that it goes into, as in `into list`
+exit 2
+
+# trust f(borrow, into l)
+$ verown tests/cli/into.v build/bad-input/into.sig
+verown: build/bad-input/into.sig:1: f has no parameter named l
+exit 2
+
+# trust f(drop l, into l)
+$ verown tests/cli/into.v build/bad-input/into.sig
+verown: build/bad-input/into.sig:1: something goes into l, so this parameter must be `borrow l`
+exit 2
+
+# trust f(borrow a, borrow b, into a, into b)
+$ verown tests/cli/into.v build/bad-input/into.sig
+verown: build/bad-input/into.sig:1: everything must go into the same parameter
+exit 2
+
+# trust f(borrow l, into l, drop)
+$ verown tests/cli/into.v build/bad-input/into.sig
+verown: build/bad-input/into.sig:1: a function with `into` cannot have `drop`, `out`, `update` or `clear` as well
+exit 2
+
+# trust f(borrow l, into l, ...)
+$ verown tests/cli/into.v build/bad-input/into.sig
+verown: build/bad-input/into.sig:1: expected `)` or another parameter
+exit 2
+
 $ verown --entry ok_many_tests tests/cli/paths.v signatures/libc.sig signatures/stdio.sig
 ok        ok_many_tests (entry point)
 
@@ -11279,7 +11937,7 @@ verown: signatures/libc.sig:4: malloc already has a signature, at signatures/lib
 exit 2
 
 $ verown tests/cli/reasons.v build/bad-input/bad.sig
-verown: build/bad-input/bad.sig:1: unknown mode release: use untracked, borrow, overlap, move, drop, out, update or clear
+verown: build/bad-input/bad.sig:1: unknown mode release: use untracked, borrow, overlap, move, drop, into, out, update or clear
 exit 2
 
 $ verown tests/cli/reasons.v build/bad-input/bad.sig

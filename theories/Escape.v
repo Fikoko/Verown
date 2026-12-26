@@ -1545,7 +1545,10 @@ End KEEP.
 
 (** A function that updates a variable may move the memory that the variable owns, or keep it for
   the new resource, and so for the other arguments that it drops. From then on, that memory is not
-  followed. *)
+  followed. The same is true for what is put into another object. *)
+
+Definition forgets (sg: fsig) : bool :=
+  renews sg || match keeper sg with Some _ => true | None => false end.
 
 Definition names (L: ledger) (r: resource) (x: pmode * option handle) : bool :=
   match x with
@@ -1555,7 +1558,7 @@ Definition names (L: ledger) (r: resource) (x: pmode * option handle) : bool :=
 
 Definition forget (sg: fsig) (E: penv) (al: list expr) (L: ledger)
     (B: block -> option resource) : block -> option resource :=
-  if renews sg then
+  if forgets sg then
     fun b => match B b with
              | Some r => if existsb (names L r) (combine (sig_params sg) (map (handle_of E) al))
                          then None else Some r
@@ -1564,7 +1567,7 @@ Definition forget (sg: fsig) (E: penv) (al: list expr) (L: ledger)
 
 Lemma forget_less: forall sg E al L B b r, forget sg E al L B b = Some r -> B b = Some r.
 Proof.
-  unfold forget; intros * X. destruct (renews sg); auto.
+  unfold forget; intros * X. destruct (forgets sg); auto.
   destruct (B b); auto. destruct (existsb _ _); congruence.
 Qed.
 
@@ -1589,7 +1592,7 @@ Lemma forget_cases: forall sg E al L B b r, B b = Some r ->
   \/ exists j h, nth_error (sig_params sg) j = Some PDrop
        /\ nth_error (map (handle_of E) al) j = Some (Some h) /\ res L h r.
 Proof.
-  unfold forget; intros * X. destruct (renews sg); auto. rewrite X.
+  unfold forget; intros * X. destruct (forgets sg); auto. rewrite X.
   destruct (existsb _ _) eqn:EX; auto. right. apply existsb_exists in EX.
   destruct EX as ([md oh] & I & N). apply combine_in in I. destruct I as (j & N1 & N2).
   unfold names in N. destruct md; try discriminate. destruct oh as [h | ]; try discriminate.
@@ -1597,7 +1600,7 @@ Proof.
   exists j, h. split; auto. split; auto. exists s; auto.
 Qed.
 
-Lemma forget_drops: forall sg E al L B j h b r, renews sg = true ->
+Lemma forget_drops: forall sg E al L B j h b r, forgets sg = true ->
   nth_error (sig_params sg) j = Some PDrop -> nth_error (map (handle_of E) al) j = Some (Some h) ->
   res L h r -> B b = Some r -> forget sg E al L B b = None.
 Proof.
@@ -1670,7 +1673,7 @@ Proof.
   intros. unfold ghost_step. destruct (current g); [ | apply steady_ret ].
   unfold followed_step, use_places.
   repeat first
-    [ apply steady_ret | apply steady_use_all | apply steady_fetch | apply steady_fetch_all | apply steady_pass | apply steady_produce
+    [ apply steady_ret | apply steady_use_all | apply steady_fetch | apply steady_fetch_all | apply steady_pass | apply steady_produce | apply steady_keep_given
     | apply steady_bind | progress intros
     | match goal with |- steady (match ?x with _ => _ end) => destruct x end ].
 Qed.
@@ -1680,9 +1683,32 @@ Proof.
   intros. unfold ghost_step. destruct (current g); [ | apply fading_ret ].
   unfold followed_step, use_places.
   repeat first
-    [ apply fading_ret | apply fading_use_all | apply fading_fetch | apply fading_fetch_all | apply fading_pass | apply fading_produce
+    [ apply fading_ret | apply fading_use_all | apply fading_fetch | apply fading_fetch_all | apply fading_pass | apply fading_produce | apply fading_keep_given
     | apply fading_bind | progress intros
     | match goal with |- fading (match ?x with _ => _ end) => destruct x end ].
+Qed.
+
+(** Variables that get a new handle, because what they stood for is not followed any more. *)
+
+Lemma frame_rehomed: forall L0 L B0 B H m d f e le E E', less B B0 ->
+  frame_ok L0 B0 H m d f e le E -> frame_ok L B H m d f e le E ->
+  (forall p h b r, lookup E' p <> lookup E p -> lookup E p = Some h -> B b = Some r -> has L0 h r -> False) ->
+  frame_ok L B H m d f e le E'.
+Proof.
+  intros * LE F0 F GO.
+  assert (DEC: forall (x y: option handle), {x = y} + {x <> y}) by (repeat decide equality).
+  constructor.
+- intros id v X. change ((ptemps E')!id) with (lookup E' (PTemp id)). destruct (DEC (lookup E' (PTemp id)) (lookup E (PTemp id))) as [Q | Q].
+  + rewrite Q. eapply (f_temps _ _ _ _ _ _ _ _ _ _ _ F); eauto.
+  + intros b o ->. destruct (f_temps _ _ _ _ _ _ _ _ _ _ _ F _ _ X _ _ eq_refl) as (Y1 & Y2 & _). split; auto. split; auto.
+    intros r Z. exfalso. destruct (f_temps _ _ _ _ _ _ _ _ _ _ _ F0 _ _ X _ _ eq_refl) as (_ & _ & Y3).
+    destruct (Y3 _ (LE _ _ Z)) as (h & P1 & P2). eapply GO; eauto.
+- intros id b ty X. destruct (f_vars _ _ _ _ _ _ _ _ _ _ _ F _ _ _ X) as (Y1 & Y2 & Y3). split; auto. split; auto.
+  intros b' r P Z. change ((pvars E')!id) with (lookup E' (PVar id)). destruct (DEC (lookup E' (PVar id)) (lookup E (PVar id))) as [Q | Q].
+  + rewrite Q. eapply Y3; eauto.
+  + exfalso. destruct (f_vars _ _ _ _ _ _ _ _ _ _ _ F0 _ _ _ X) as (_ & _ & Y4).
+    destruct (Y4 _ _ P (LE _ _ Z)) as (h & P1 & P2). eapply GO; eauto.
+- intros. eapply f_places; eauto.
 Qed.
 
 (** Setting a temporary. *)
@@ -1814,6 +1840,8 @@ Proof.
     * destruct TC as (NF & FR & NMA & OUT). unfold bind at 1 in GS.
       destruct (pass _ _ L1) as [[hl' L2] | ] eqn:PS; [ | discriminate GS].
       unfold bind in GS. destruct (produce _ hl' L2) as [[res0 L3] | ] eqn:PR; [ | discriminate GS].
+      destruct (keep_given _ sg E al0 hl0 L3) as [[E0 L4] | ] eqn:KG; [ | discriminate GS].
+      pose proof (steady_keep_given _ _ _ _ _ _ _ _ KG) as KG1. pose proof (fading_keep_given _ _ _ _ _ _ _ _ KG) as KG2.
       set (B0 := B) in *.
       match goal with X1: eval_exprlist _ _ _ _ _ _ _, X2: classify_fun _ = _,
         X3: type_of_fundef _ = _, X4: converted_to _ _ _ |- _ =>
@@ -1834,7 +1862,7 @@ Proof.
         assert (LV: is_live (own L1) r1 = true)
           by (eapply (pass_was_live _ _ _ _ _ j); eauto; discriminate).
         destruct MV1 as [_ FD1]. destruct (FD1 _ KN) as (_ & Z). rewrite Z in DD; auto. discriminate. }
-      assert (SP: forall b r0, B0 b = Some r0 -> is_live (own L3) r0 = true ->
+      assert (SP: forall b r0, B0 b = Some r0 -> is_live (own L4) r0 = true ->
                 ~ droppable (private H) sg vargs m b).
       { intros b r0 X LV DR.
         edestruct dropped_handle as (j & h & MD & N & RS);
@@ -1843,8 +1871,9 @@ Proof.
         assert (KN: (live (own L1))!r0 <> None) by (eapply res_known; eauto).
         pose proof (pass_drops _ _ _ _ _ _ _ _ PS MD (AGR _ _ N) RS KN) as NL.
         destruct (fading_pass _ _ _ _ _ PS _ KN) as (KN2 & _).
-        destruct (fading_produce _ _ _ _ _ PR _ KN2) as (_ & Z). rewrite Z in NL; auto. discriminate. }
-      assert (L3 = L') by (destruct (deliver sg E e al0 res0); inv GS; auto). subst L3.
+        destruct (fading_produce _ _ _ _ _ PR _ KN2) as (KN3 & Z). destruct (KG2 _ KN3) as (_ & Z3).
+        rewrite Z in NL; auto. discriminate. }
+      assert (L4 = L') by (destruct (deliver sg E0 e al0 res0); inv GS; auto). subst L4.
       assert (FN: honest_function ge fd sg /\ forall pk0, packs pk0 sp p ->
                 match a with Evar id _ => pk0 id = true | _ => False end -> fills_only ge fd sg)
         by (eapply primitive_found; eauto).
@@ -1859,6 +1888,7 @@ Proof.
         cbn [resource_of filling]. clear RET MOVE.
         unfold filled_var in FV. destruct a; try discriminate FV. destruct (sig_out sg) as [n0 | ] eqn:SO; [ | discriminate FV].
         destruct (sig_result sg) eqn:SR; try discriminate FV. destruct (pk i) eqn:PI; [ | discriminate FV].
+        unfold keep_given, keeper in KG. rewrite SO in KG. inv KG.
         destruct (out_var e al0 n0) as [id' | ] eqn:OV; [ | discriminate FV].
         destruct (e!id') as [[b' ty] | ] eqn:EB; [ | discriminate FV].
         destruct (hidden_of sp f id') eqn:HID; inv FV.
@@ -1866,7 +1896,7 @@ Proof.
         { destruct (OT n0 eq_refl) as [(_ & Q & _) | (id2 & b2 & ty2 & att & OV2 & EB2 & _ & N & _)]; congruence. }
         destruct (acquire_res _ _ _ PR) as (h & -> & RS).
         unfold deliver in GS. rewrite SO, OV in GS. inv GS. unfold enter; simpl.
-        eapply safe_primitive with (H := H) (optid := optid) (fd := fd) (vargs := vargs) (m := m) (sg := sg) (E := E); eauto.
+        eapply safe_primitive with (H := H) (optid := optid) (fd := fd) (vargs := vargs) (m := m) (sg := sg) (E := E0); eauto.
         - eapply world_cont; eauto.
         - exists h. constructor; eauto. destruct (f_vars _ _ _ _ _ _ _ _ _ _ _ F _ _ _ EB) as (HPB & _). rewrite HID in HPB. eexists; eexists; exact HPB.
         - apply run_to_refl.
@@ -1879,22 +1909,39 @@ Proof.
         assert (KN: (live (own L1))!r <> None) by (eapply res_known; eauto).
         pose proof (pass_drops _ _ _ _ _ _ _ _ PS MD (AGR _ _ N) RS KN) as NL.
         destruct (fading_pass _ _ _ _ _ PS _ KN) as (KN2 & _).
-        destruct (fading_produce _ _ _ _ _ PR _ KN2) as (_ & Z). destruct (is_live (own L') r); auto.
-        rewrite Z in NL; auto. }
+        destruct (fading_produce _ _ _ _ _ PR _ KN2) as (KN3 & Z). destruct (KG2 _ KN3) as (_ & Z3).
+        destruct (is_live (own L') r); auto. rewrite Z in NL; auto. }
       assert (HB: held B1 L' m) by (eapply held_less; eauto).
       assert (FG: renews sg = true -> forall b, droppable (private H) sg vargs m b -> B1 b = None).
       { intros RN b DR. destruct (B1 b) as [r | ] eqn:X; auto. pose proof (LE _ _ X) as X0.
         edestruct dropped_handle as (j & h & MD & N & RS);
           [exact W | exact F | exact EL | exact OD | exact UN | exact DR | exact X0 | ].
         apply (HR _ _ _ MD N) in RS.
-        unfold B1 in X. rewrite (forget_drops _ _ _ _ _ _ _ _ _ RN MD N RS X0) in X. discriminate. }
+        assert (RN': forgets sg = true) by (unfold forgets; rewrite RN; auto).
+        unfold B1 in X. rewrite (forget_drops _ _ _ _ _ _ _ _ _ RN' MD N RS X0) in X. discriminate. }
+      assert (GO: forall p h b r, lookup E0 p <> lookup E p -> lookup E p = Some h -> B1 b = Some r -> has L h r -> False).
+      { intros q h b r NQ LK X HS. destruct (keep_given_lookup _ _ _ _ _ _ _ _ q KG) as [Q | (KP1 & ST1)]; [contradiction | ].
+        apply stands_in_true in ST1. destruct ST1 as (h' & LK' & I). replace h' with h in * by congruence.
+        apply dropped_args_in in I. destruct I as (j & MD & N). apply (HR _ _ _ MD N) in HS.
+        assert (RN': forgets sg = true) by (unfold forgets; destruct (keeper sg); [apply orb_true_r | congruence]).
+        unfold B1 in X. rewrite (forget_drops _ _ _ _ _ _ _ _ _ RN' MD N HS (LE _ _ X)) in X. discriminate. }
       pose proof (world_less _ _ _ _ _ _ LE W) as W1. pose proof (frame_less _ _ _ _ _ _ _ _ _ _ _ _ LE F1) as F2.
-      pose proof (frame_less _ _ _ _ _ _ _ _ _ _ _ _ LE F') as F3. pose proof (frames_less _ _ _ _ _ _ _ _ _ LE FS') as FS1.
-      clear HD HD' FS FS' MOVE RET. clearbody B1.
-      assert (PD: pending L' B1 H m e E sg vargs res0 (snd (deliver sg E e al0 res0))
-                          (fst (deliver sg E e al0 res0))) by (eapply primitive_pending with (L := L1) (L1 := L2); eauto).
-      destruct (deliver sg E e al0 res0) as [E1 r]. inv GS. unfold enter; simpl. simpl in PD.
-      eapply safe_primitive with (H := H) (optid := optid) (fd := fd) (vargs := vargs) (m := m) (sg := sg); eauto.
+      assert (F3: Frames.frame_ok sp ge L' B1 H m (length fl) f e le E0) by (eapply frame_rehomed; [exact LE | exact F | exact (frame_less _ _ _ _ _ _ _ _ _ _ _ _ LE F') | exact GO]). pose proof (frames_less _ _ _ _ _ _ _ _ _ LE FS') as FS1.
+      clear HD HD' FS FS' MOVE RET GO. clearbody B1.
+      assert (PD: pending L' B1 H m e E0 sg vargs res0 (snd (deliver sg E0 e al0 res0))
+                          (fst (deliver sg E0 e al0 res0))).
+      { assert (PD: pending L3 B1 H m e E sg vargs res0 (snd (deliver sg E e al0 res0))
+                            (fst (deliver sg E e al0 res0))) by (eapply primitive_pending with (L := L1) (L1 := L2); eauto).
+        destruct (sig_out sg) eqn:SO; [unfold keep_given, keeper in KG; rewrite SO in KG; inv KG; exact PD | ].
+        destruct PD as [P1 P2 P3]. constructor.
+        - intros b r IS X. destruct (P1 _ _ IS X) as (h & Y1 & Y2). exists h; split; auto.
+          eapply has_moves; [split; eauto | exact Y2].
+        - intros h Y AC. apply (P2 _ Y). unfold acquired in *.
+          destruct ((handles (own L'))!h) as [[r | | ] | ] eqn:HH; try discriminate.
+          rewrite (keep_given_owners _ _ _ _ _ _ _ _ _ _ KG HH). exact AC.
+        - left. unfold deliver. rewrite SO. auto. }
+      destruct (deliver sg E0 e al0 res0) as [E1 r]. inv GS. unfold enter; simpl. simpl in PD.
+      eapply safe_primitive with (H := H) (optid := optid) (fd := fd) (vargs := vargs) (m := m) (sg := sg) (E := E0); eauto.
       { eapply world_cont; eauto. }
       { eexists; eauto. }
       { eapply primitive_called with (L := L1); eauto. }

@@ -208,7 +208,7 @@ Definition with_echo (l: list ident) (sp: spec) : spec :=
   match l with
   | nil => sp
   | _ => PTree.map (fun id sg => if listed id l
-                                 then mk_fsig_full (sig_params sg) (sig_result sg) (sig_out sg) true else sg) sp
+                                 then mk_fsig_full (sig_params sg) (sig_result sg) (sig_out sg) true (sig_into sg) else sg) sp
   end.
 
 Fixpoint find_echoes (n: nat) (sp cl: spec) (p: program) : spec :=

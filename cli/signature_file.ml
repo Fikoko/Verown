@@ -3,6 +3,7 @@
      trust malloc(untracked) -> owned
      claim widget_name(borrow w) -> borrow w
      trust vec_push(update v, untracked)
+     trust list_add(borrow list, into list)
      # a comment
 
    The grammar is described in docs/command-line.md. *)
@@ -47,8 +48,18 @@ let modes = ["untracked", PIgnore; "borrow", PBorrow; "overlap", POverlap; "move
              "out", PIgnore; "update", PDrop; "clear", PDrop]
 let writes m = List.mem m ["out"; "update"; "clear"]
 
-(* Parameters: the word for the mode, the mode, and the parameter's name if it has one. *)
-let rec params line acc = function
+(* Parameters: the word for the mode, the mode, and the parameter's name if it has one. [into list] says that the
+   argument goes into the one for the parameter [list], and has no name itself. It is added to [targets]. *)
+let rec params line targets acc = function
+  | Word "into" :: Word x :: rest ->
+      targets := x :: !targets;
+      let acc = ("into", PDrop, None) :: acc in
+      (match rest with
+       | Sym "," :: Sym "..." :: _ -> fail line "expected `)` or another parameter"
+       | Sym "," :: rest -> params line targets acc rest
+       | Sym ")" :: rest -> (List.rev acc, None, rest)
+       | _ -> fail line "expected `,` or `)` after `into %s`" x)
+  | Word "into" :: _ -> fail line "`into` needs the name of the parameter that it goes into, as in `into list`"
   | Word m :: rest when List.mem_assoc m modes ->
       let mode = List.assoc m modes in
       let (name, rest) = match rest with
@@ -59,11 +70,11 @@ let rec params line acc = function
        | Sym "," :: Sym "..." :: Sym ")" :: rest -> (List.rev acc, Some PBorrow, rest)
        | Sym "," :: Word "overlap" :: Sym "..." :: Sym ")" :: rest -> (List.rev acc, Some POverlap, rest)
        | Sym "," :: Sym "..." :: _ | Sym "," :: Word "overlap" :: Sym "..." :: _ -> fail line "expected `)` after `...`"
-       | Sym "," :: rest -> params line acc rest
+       | Sym "," :: rest -> params line targets acc rest
        | Sym ")" :: rest -> (List.rev acc, None, rest)
        | _ -> fail line "expected `,` or `)` after a parameter")
   | Word m :: _ ->
-      fail line "unknown mode %s: use untracked, borrow, overlap, move, drop, out, update or clear" m
+      fail line "unknown mode %s: use untracked, borrow, overlap, move, drop, into, out, update or clear" m
   | _ -> fail line "expected a parameter"
 
 (* `...` stands for more arguments that are borrowed, and `overlap ...` for more that may overlap with
@@ -82,9 +93,10 @@ let parse_line line toks =
       let kind = match k with
         | "trust" -> Trust | "claim" -> Claim
         | _ -> fail line "expected trust or claim, found %s" k in
+      let targets = ref [] in
       let (pl, more, rest) = match rest with
         | Sym ")" :: rest -> ([], None, rest)
-        | _ -> params line [] rest in
+        | _ -> params line targets [] rest in
       let labels = List.filter_map (fun (_, _, x) -> x) pl in
       if List.length (List.sort_uniq compare labels) <> List.length labels then
         fail line "two parameters of %s have the same name" name;
@@ -96,6 +108,19 @@ let parse_line line toks =
             if not (List.mem m modes) then
               fail line "the result is `%s %s`, so the parameter must be `%s %s` too" word x word x;
             nat i in
+      let into = match List.sort_uniq compare !targets with
+        | [] -> None
+        | [x] ->
+            if kind = Claim then fail line "`into` is only for trusted functions";
+            (match index (fun (_, _, y) -> y = Some x) pl with
+             | None -> fail line "%s has no parameter named %s" name x
+             | Some i ->
+                 let (_, m, _) = List.nth pl i in
+                 if m <> PBorrow then fail line "something goes into %s, so this parameter must be `borrow %s`" x x;
+                 Some (nat i))
+        | _ -> fail line "everything must go into the same parameter" in
+      if into <> None && List.exists (fun (m, _, _) -> m = "drop" || writes m) pl then
+        fail line "a function with `into` cannot have `drop`, `out`, `update` or `clear` as well";
       let result = match rest with
         | [] -> RNone
         | [Sym "->"; Word "owned"] -> ROwned
@@ -119,7 +144,7 @@ let parse_line line toks =
       let modes = List.map (fun (_, m, _) -> m) pl in
       Some { line; kind; name; more;
              signature = { sig_params = (match more with Some m -> with_more m modes | None -> modes);
-                           sig_result = result; sig_out = out; sig_echo = false } }
+                           sig_result = result; sig_out = out; sig_echo = false; sig_into = into } }
   | [] -> None
   | _ -> fail line "expected `trust name(...)` or `claim name(...)`"
 

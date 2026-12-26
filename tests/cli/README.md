@@ -9,6 +9,8 @@ Run them with `make test`.
 | `reasons.c` | One function for each reason to reject |
 | `reads.c` | What may be done with pointers that are read from memory. `verown --guess` finds the claims |
 | `inner.c` | Pointers inside a tracked object, as in `node->next`: programs that walk a list, print a name or release too much, right and wrong |
+| `into.c` | Things that are put into another object, and used after that: accepted while the object is there |
+| `late.c` | Variables that are `NULL` at first and get something in a loop |
 | `pointers.c` | Calls through function pointers |
 | `paths.c` | Functions with far too many paths to check each one |
 | `fields.c` | A vector that owns its memory through a field, used well and badly |

@@ -232,6 +232,74 @@ Proof.
   destruct r; simpl; intros; auto using fading_ret, fading_acquire; apply fading_derive.
 Qed.
 
+(** *** Putting something into another object *)
+
+Lemma steady_rehome: forall pl oh ps E, steady (rehome pl oh ps E).
+Proof.
+  induction ps; simpl; intros; [apply steady_ret | ]. destruct (pl a); auto.
+  apply steady_bind; auto. apply steady_derive.
+Qed.
+
+Lemma fading_rehome: forall pl oh ps E, fading (rehome pl oh ps E).
+Proof.
+  induction ps; simpl; intros; [apply fading_ret | ]. destruct (pl a); auto.
+  apply fading_bind; auto. apply fading_derive.
+Qed.
+
+Lemma steady_keep_given: forall ps sg E al hl, steady (keep_given ps sg E al hl).
+Proof. intros. unfold keep_given. destruct (keeper sg); auto using steady_ret, steady_rehome. Qed.
+
+Lemma fading_keep_given: forall ps sg E al hl, fading (keep_given ps sg E al hl).
+Proof. intros. unfold keep_given. destruct (keeper sg); auto using fading_ret, fading_rehome. Qed.
+
+(** It only changes the variables that it is about, and makes no owners. *)
+
+Lemma rehome_lookup: forall pl oh ps E L E' L' p, rehome pl oh ps E L = Ok (E', L') ->
+  lookup E' p = lookup E p \/ pl p = true.
+Proof.
+  induction ps as [ | q ps]; simpl; intros * H; [inv H; auto | ].
+  destruct (pl q) eqn:PQ; eauto. unfold bind in H. destruct (borrow oh L) as [[h L1] | ]; [ | discriminate].
+  destruct (IHps _ _ _ _ p H) as [X | X]; auto. rewrite lookup_set_place in X. destruct (place_eq p q); [subst; auto | auto].
+Qed.
+
+Lemma borrow_owners: forall oh L oh' L' h r, borrow oh L = Ok (oh', L') ->
+  (handles (own L'))!h = Some (Owner r) -> (handles (own L))!h = Some (Owner r).
+Proof.
+  unfold borrow, derive; intros oh L oh' L' h r H X. destruct oh as [h0 | ]; [ | inv H; auto].
+  destruct ((handles (own L))!h0); [ | inv H; auto]. destruct (emit _ _ _) eqn:EM; inv H.
+  unfold emit in EM. destruct (ostep _ _) eqn:S; inv EM. simpl in X.
+  step_inv S; simpl in X; rewrite PTree.gsspec in X; destruct (peq h (next L)); auto; discriminate X.
+Qed.
+
+Lemma rehome_owners: forall pl oh ps E L E' L' h r, rehome pl oh ps E L = Ok (E', L') ->
+  (handles (own L'))!h = Some (Owner r) -> (handles (own L))!h = Some (Owner r).
+Proof.
+  induction ps as [ | q ps]; simpl; intros * H X; [inv H; auto | ].
+  destruct (pl q); eauto. unfold bind in H. destruct (borrow oh L) as [[h1 L1] | ] eqn:B; [ | discriminate].
+  eauto using borrow_owners.
+Qed.
+
+Lemma keep_given_lookup: forall ps sg E al hl L E' L' p, keep_given ps sg E al hl L = Ok (E', L') ->
+  lookup E' p = lookup E p \/ (keeper sg <> None /\ stands_in (given_args sg E al) E p = true).
+Proof.
+  unfold keep_given; intros * H. destruct (keeper sg); [ | inv H; auto].
+  destruct (rehome_lookup _ _ _ _ _ _ _ p H); auto. right; split; auto. discriminate.
+Qed.
+
+Lemma keep_given_owners: forall ps sg E al hl L E' L' h r, keep_given ps sg E al hl L = Ok (E', L') ->
+  (handles (own L'))!h = Some (Owner r) -> (handles (own L))!h = Some (Owner r).
+Proof. unfold keep_given; intros * H X. destruct (keeper sg); [eapply rehome_owners; eauto | inv H; auto]. Qed.
+
+Lemma dropped_args_in: forall ml hl h, In h (dropped_args ml hl) ->
+  exists j, nth_error ml j = Some PDrop /\ nth_error hl j = Some (Some h).
+Proof.
+  induction ml as [ | m ml]; intros hl h I; [contradiction | ].
+  destruct hl as [ | oh hl]; [destruct m; contradiction | ].
+  assert (REST: In h (dropped_args ml hl) -> exists j, nth_error (m :: ml) j = Some PDrop /\ nth_error (oh :: hl) j = Some (Some h)).
+  { intros J. destruct (IHml _ _ J) as (j & X & Y). exists (S j); auto. }
+  destruct m; auto. simpl in I. destruct oh as [h0 | ]; auto. destruct I as [-> | I]; auto. exists O; auto.
+Qed.
+
 (** *** Uses *)
 
 Lemma use_live: forall h L u L', use (Some h) L = Ok (u, L') ->

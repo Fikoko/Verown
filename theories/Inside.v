@@ -2057,7 +2057,7 @@ Qed.
 Definition spaced_mode (m: pmode) : pmode := match m with POverlap => PBorrow | _ => m end.
 
 Definition spaced (sg: fsig) : fsig :=
-  {| sig_params := map spaced_mode (sig_params sg); sig_result := sig_result sg; sig_out := sig_out sg; sig_echo := sig_echo sg |}.
+  {| sig_params := map spaced_mode (sig_params sg); sig_result := sig_result sg; sig_out := sig_out sg; sig_echo := sig_echo sg; sig_into := sig_into sg |}.
 
 Lemma spaced_nth: forall sg j, nth_error (sig_params (spaced sg)) j = option_map spaced_mode (nth_error (sig_params sg) j).
 Proof. intros. simpl. rewrite nth_error_map. destruct (nth_error _ _); auto. Qed.

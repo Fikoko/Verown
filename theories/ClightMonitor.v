@@ -38,17 +38,22 @@ Inductive rmode : Type :=
 
   With [sig_echo], the returned pointer may point into an argument itself, even if that is the
   address of a variable, as those of [memcpy] and [strchr] do. The monitor does not look at this, but
-  [Escape] needs to know. *)
+  [Escape] needs to know.
+
+  With [sig_into = Some n], what the function drops goes into the resource of argument [n], as in
+  [cJSON_AddItemToArray(array, item)]. It is not a resource of its own any more, but may still be used while the other one is
+  there: see [rehome]. *)
 
 Record fsig : Type := mk_fsig_full {
   sig_params : list pmode;
   sig_result : rmode;
   sig_out : option nat;
-  sig_echo : bool
+  sig_echo : bool;
+  sig_into : option nat
 }.
 
 Definition mk_fsig_out (params: list pmode) (res: rmode) (out: option nat) : fsig :=
-  mk_fsig_full params res out false.
+  mk_fsig_full params res out false None.
 
 Definition mk_fsig (params: list pmode) (res: rmode) : fsig :=
   mk_fsig_out params res None.
@@ -436,6 +441,52 @@ Definition deliver (sg: fsig) (E: penv) (e: env) (al: list expr)
       (match out_var e al n with Some id => set_var id res E | None => E end, None)
   end.
 
+(** *** Putting something into another object
+
+  After [cJSON_AddItemToArray(array, item)], [array] releases what was the resource of [item]. So this resource ends here, as if
+  it was dropped, and each variable that stood for it gets a borrow of [array]. This includes other names, such as the
+  temporary variable [t] in [t = cJSON_CreateObject(); item = t; cJSON_AddItemToArray(array, t)]. *)
+
+Definition all_places (f: function) : list place :=
+  map (fun x => PTemp (fst x)) (fn_params f ++ fn_temps f) ++ map (fun x => PVar (fst x)) (fn_vars f).
+
+Definition set_place (p: place) (oh: option handle) (E: penv) : penv :=
+  match p with PTemp id => set_temp id oh E | PVar id => set_var id oh E end.
+
+(** The argument that keeps what the others give, if there is one. This is not for functions that also fill a variable. *)
+
+Definition keeper (sg: fsig) : option nat :=
+  match sig_out sg with None => sig_into sg | Some _ => None end.
+
+Fixpoint dropped_args (ml: list pmode) (hl: list (option handle)) : list handle :=
+  match ml, hl with
+  | PDrop :: ml', Some h :: hl' => h :: dropped_args ml' hl'
+  | _ :: ml', _ :: hl' => dropped_args ml' hl'
+  | _, _ => nil
+  end.
+
+Definition stands_in (l: list handle) (E: penv) (p: place) : bool :=
+  match lookup E p with Some h => existsb (fun h' => peq h h') l | None => false end.
+
+Fixpoint rehome (pl: place -> bool) (oh: option handle) (ps: list place) (E: penv) : M penv :=
+  match ps with
+  | nil => ret E
+  | p :: ps' =>
+      if pl p then let* h := borrow oh in rehome pl oh ps' (set_place p h E)
+      else rehome pl oh ps' E
+  end.
+
+(** [hl] are the handles of the arguments, before the call. *)
+
+Definition given_args (sg: fsig) (E: penv) (al: list expr) : list handle :=
+  dropped_args (sig_params sg) (map (handle_of E) al).
+
+Definition keep_given (ps: list place) (sg: fsig) (E: penv) (al: list expr) (hl: list (option handle)) : M penv :=
+  match keeper sg with
+  | None => ret E
+  | Some n => rehome (stands_in (given_args sg E al) E) (nth n hl None) ps E
+  end.
+
 (** ** One ghost step
 
   [ghost_step sp g s] is the effect on the ghost state of the Clight step taken
@@ -476,7 +527,8 @@ Definition followed_step (sp: spec) (g: ghost) (E: penv) (s: state) : M ghost :=
       | Some sg =>
           let* hl' := pass (sig_params sg) hl in
           let* res := produce (sig_result sg) hl' in
-          let (E', r) := deliver sg E e al res in
+          let* E1 := keep_given (all_places f) sg E al hl in
+          let (E', r) := deliver sg E1 e al res in
           ret (enter (stay g E') (Primitive r) nil)
       | None => ret (enter g (Followed penv_empty) hl)
       end
@@ -768,12 +820,21 @@ Proof.
   apply safe_bind; [apply safe_fetch | intros]. apply safe_bind; auto using safe_ret.
 Qed.
 
+Lemma safe_rehome: forall pl oh ps E, safe (rehome pl oh ps E).
+Proof.
+  induction ps; simpl; intros; [apply safe_ret | ].
+  destruct (pl a); auto. apply safe_bind; auto using safe_borrow.
+Qed.
+
+Lemma safe_keep_given: forall ps sg E al hl, safe (keep_given ps sg E al hl).
+Proof. intros. unfold keep_given. destruct (keeper sg); auto using safe_ret, safe_rehome. Qed.
+
 Lemma safe_ghost_step: forall sp g s, safe (ghost_step sp g s).
 Proof.
   intros. unfold ghost_step. destruct (current g); [ | apply safe_ret ].
   unfold followed_step, use_places.
   repeat first
-    [ apply safe_ret | apply safe_use_all | apply safe_fetch | apply safe_fetch_all | apply safe_pass | apply safe_produce
+    [ apply safe_ret | apply safe_use_all | apply safe_fetch | apply safe_fetch_all | apply safe_pass | apply safe_produce | apply safe_keep_given
     | apply safe_bind | progress intros
     | match goal with |- safe (match ?x with _ => _ end) => destruct x end ].
 Qed.
