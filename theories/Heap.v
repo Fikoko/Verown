@@ -306,10 +306,11 @@ Definition more_outcomes (ef: external_function) (args: list val) (m: mem) (l u:
   | _ => None
   end.
 
-(** A call of a function that does not return. *)
+(** This begins with a call of a function that does not return. *)
 
-Definition ends_here (e: env) (s: statement) : bool :=
+Fixpoint ends_here (e: env) (s: statement) : bool :=
   match s with
+  | Ssequence s _ => ends_here e s
   | Scall _ (Evar g (Tfunction _ _ _)) _ =>
       match e!g, (prog_defmap p)!g with
       | None, Some (Gfun (External (EF_external name _) _ _ _)) => is_name name enders
@@ -855,7 +856,10 @@ Proof using C.
     * left. exists o, f, e, le, s, k. split; [exact E | ]. split; [exact H | ]. eapply step_over; eauto.
   + destruct r as [f s k e le m | fd args k m | ]; [ | | contradiction].
     * destruct L as [[E H] | (-> & s1 & k1 & -> & E & H)].
-      -- destruct s; try discriminate. simpl in E. destruct e0; try discriminate. destruct t0; try discriminate.
+      -- destruct s; try discriminate.
+         2: { inv_loose ST; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end).
+              right. left. split; [exact E | simpl; lia]. }
+         simpl in E. destruct e0; try discriminate. destruct t0; try discriminate.
          destruct (e!i) eqn:EI; [discriminate | ]. destruct ((prog_defmap p)!i) as [[[ | ef t2 t3 c2] | ] | ] eqn:D; try discriminate.
          destruct ef; try discriminate.
          inv_loose ST; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end).
@@ -1153,7 +1157,7 @@ Proof using. intros * SA. inversion SA; subst; eauto. Qed.
 
 Lemma ends_same: forall j e e' s, same_env j e e' -> ends_here p e s = true -> ends_here p e' s = true.
 Proof using.
-  intros * E H. destruct s; try discriminate. simpl in *. destruct e0; try discriminate. destruct t; try discriminate.
+  intros * E H. induction s; try discriminate; [ | exact (IHs1 H)]. simpl in *. destruct e0; try discriminate. destruct t; try discriminate.
   specialize (E i). destruct (e!i) as [ | ]; [discriminate | ]. destruct (e'!i); [contradiction | exact H].
 Qed.
 

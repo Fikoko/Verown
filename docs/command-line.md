@@ -342,6 +342,22 @@ be lost: see [the design](milestone-1.md#volatile-variables). A `volatile` acces
 These are not supported, and a reason to reject the function that uses them: `__builtin_memcpy_aligned`, inline assembly,
 `__builtin_sel` and CompCert's annotations. A trusted function that uses them cannot be proved.
 
+### exit
+
+The tool takes it that these functions never return: `exit`, `abort`, `_Exit`, `_exit`, `quick_exit`, and `__assert_fail`, which `assert` calls with the GNU C library.
+They need signatures like other functions, which are in [`stdio.sig`](../signatures/stdio.sig).
+
+```c
+if (failed) { free(p); exit(1); }
+free(p);                             /* accepted: not reached after `exit` */
+```
+
+A resource that is still there when the program ends this way is not reported as a leak. The tool lists the functions that it assumes this of,
+if the program calls them. [How it works](milestone-1.md#exit).
+
+It does not know this of other functions, not even of one in the program that always calls `exit`, such as `static void die(void) { ...; exit(1); }`.
+There, a `return` after the call of `die` helps.
+
 ### setjmp
 
 Give the tool [`setjmp.sig`](../signatures/setjmp.sig) for programs that use `<setjmp.h>`. `longjmp` needs no signature. The tool follows jumps
@@ -753,6 +769,7 @@ about whole programs, and says nothing about functions on their own.
 | `clightgen`, and the C preprocessor | Trusted |
 | Signatures marked `trust` | Trusted |
 | That functions without a body do not jump out over their caller, except for `longjmp` | Trusted. This matters only for programs with `setjmp` |
+| That `exit`, `abort` and [a few others](#exit) do not return | Trusted. The tool lists those that the program calls |
 | That no library gives the program a pointer to a function without a body whose address the program never takes | Trusted. The tool lists these functions if it matters |
 | That these functions keep no copies of tracked pointers, and release only what their signatures say | Proved for those that the tool says are proved, trusted for the others |
 | That these functions do not access a resource after releasing it, or one not given to them to use | The same |

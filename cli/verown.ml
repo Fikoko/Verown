@@ -121,7 +121,7 @@ let () =
   (* For the monitor, a function that gets a container is a primitive, but its claim has to be proved. *)
   let sp = List.fold_left (fun t (id, sg) -> PTree.set id sg t) sp containers in
   let cl = spec (List.filter (fun (_, id, _) -> not (List.mem_assoc id containers)) claimed) in
-  (match not_once file.defs with
+  (match not_once (ended_defs file.defs) with
    | [] -> ()
    | l -> stop "%s: `setjmp` is not supported as it is used here: %s" program (String.concat ", " (List.map name l)));
   let p = match program_of file.types file.defs file.public entry with
@@ -473,6 +473,9 @@ let () =
   if left_out <> [] then
     Printf.printf "Assumed not to be called through a pointer, because the program never takes their address: %s.\n"
       (list (List.map name left_out));
+  let stopping = List.sort_uniq compare (List.map name (stopping file.defs)) in
+  if stopping <> [] then
+    Printf.printf "Assumed never to return: %s.\n" (list stopping);
   if skipped <> [] then
     Printf.printf "Not examined: %d functions without a signature%s\n" (List.length skipped)
       (if o.verbose then ": " ^ String.concat ", " (List.sort compare (List.map name skipped)) ^ "."

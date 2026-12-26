@@ -31,6 +31,9 @@ trust putchar(untracked)
 trust perror(borrow)
 trust abort()
 trust exit(untracked)
+trust _Exit(untracked)
+trust _exit(untracked)
+trust quick_exit(untracked)
 
 # What <assert.h> and <errno.h> are made of, with the GNU C library.
 trust __assert_fail(borrow, borrow, untracked, borrow)

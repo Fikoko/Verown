@@ -9,7 +9,7 @@ in a style that Verown was not developed with. So this run shows more about its 
 
 | | |
 |---|---|
-| Programs accepted | 6 of 19: `cjson_add`, `minify_tests`, `parse_examples`, `parse_hex4`, `parse_with_opts` and `readme_examples` |
+| Programs accepted | 7 of 19: `test`, which is cJSON's own demo, `cjson_add`, `minify_tests`, `parse_examples`, `parse_hex4`, `parse_with_opts` and `readme_examples` |
 | Test functions accepted, in the 7 test programs that mostly use the public functions | 93 of 102 |
 | Reports of leaks in them | 13, one of them a real leak |
 
@@ -64,18 +64,6 @@ cJSON_AddStringToObject(fmt, "type", "rect");          // rejected
 ```
 
 ## What stops it
-
-**`exit`.** Verown does not know that it never returns. It is why cJSON's own demo, `test.c`, is rejected:
-
-```c
-if (print_preallocated(root) != 0) {
-    cJSON_Delete(root);
-    exit(EXIT_FAILURE);
-}
-cJSON_Delete(root);                                    // rejected: `root` is released a second time
-```
-
-With an endless loop in place of `exit`, the demo is accepted.
 
 **Functions that may fail to take something.** See the leak above.
 

@@ -491,6 +491,19 @@ the same loop. The copies are also limited in size, so that a function with many
 `jumpless_covers` proves that every run of the original program is a run of the one with copies, with the same variables and the same memory.
 It needs no assumption, except for those that the rewriting above and below makes.
 
+### `exit`
+
+For CompCert's semantics, `exit` is a function without a body that returns like any other, and no signature can say that it does not. So [`Ends.v`](../theories/Ends.v)
+puts an endless loop after each call of `exit(...)`, `abort()` and a few others by their name, before anything else is done with the program:
+
+| In C | What is checked |
+|---|---|
+| `if (bad) { free(p); exit(1); }`<br>`free(p);` | `if (bad) { free(p); exit(1); for (;;); }`<br>`free(p);` |
+
+`ended_covers` proves that every run of the original program is a run of the one with loops, with the same variables and the same memory, **if these functions do not return**. The
+assumption is part of what a run is: `ending_step` has no step from inside of one of them. A call through a pointer gets no loop, so for the checker it can return. If the program defines
+a function with such a name itself, that one is checked like any other.
+
 ### `setjmp`
 
 `setjmp` returns once when it is called, and again after each `longjmp` to its buffer. No signature can say that, and CompCert's semantics
