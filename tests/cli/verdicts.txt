@@ -416,7 +416,7 @@ ok        widget_replace
 ok        widget_same
 ok        widget_sum
 rejected  bad_drop_in_loop (entry point)
-          `o` may be in different states from one loop iteration to the next
+          `o` may be in different states here, depending on how the program got here
           at: owned_Widget_drop(&o, widget_free);
 
 Trusted signatures: borrowed_Widget_from, borrowed_Widget_get, free, malloc, owned_Widget_borrow, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
@@ -742,7 +742,7 @@ exit 1
 $ verown --entry free_in_loop tests/cli/reasons.v signatures/libc.sig tests/cli/ignores.sig
 ok        ignores
 rejected  free_in_loop (entry point)
-          `p` may be in different states from one loop iteration to the next
+          `p` may be in different states here, depending on how the program got here
           at: free(p);
 
 Trusted signatures: free, malloc.
@@ -5129,7 +5129,7 @@ exit 0
 
 $ verown --guess --entry wrong_tried_again tests/cli/memory.v signatures/libc.sig signatures/string.sig tests/cli/memory.sig
 no claim  tried_again
-          `v` may be in different states from one loop iteration to the next
+          `v` may be in different states here, depending on how the program got here
           at: small_get(&v, 1);
 guessed   0 claims
 rejected  wrong_tried_again (entry point)
@@ -7493,7 +7493,7 @@ exit 1
 $ verown --guess --entry bad_loop tests/cli/into.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/into.sig
 guessed   0 claims
 rejected  bad_loop (entry point)
-          `n` may be in different states from one loop iteration to the next
+          `n` may be in different states here, depending on how the program got here
           at: if (n) ...
 
 Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, malloc.
@@ -7598,6 +7598,826 @@ Not examined: 20 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
+$ verown --guess --verbose --entry ok_before tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+guessed   0 claims
+ok        ok_before (entry point)
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 26 functions without a signature: bad_added_before, bad_after, bad_after_a_function, bad_in_a_function, bad_old_name, bad_only_sometimes, bad_part_of_it, bad_released, bad_second_time, bad_two_arguments, helper, helper_inside, helper_result, helper_two, main, ok_detach, ok_found_again, ok_in_a_function, ok_in_a_loop, ok_other_list, ok_rename, ok_replace, ok_result_of_a_function, ok_sometimes, ok_twice, strict_other_item.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_before returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --verbose --entry ok_found_again tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+guessed   0 claims
+ok        ok_found_again (entry point)
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 26 functions without a signature: bad_added_before, bad_after, bad_after_a_function, bad_in_a_function, bad_old_name, bad_only_sometimes, bad_part_of_it, bad_released, bad_second_time, bad_two_arguments, helper, helper_inside, helper_result, helper_two, main, ok_before, ok_detach, ok_in_a_function, ok_in_a_loop, ok_other_list, ok_rename, ok_replace, ok_result_of_a_function, ok_sometimes, ok_twice, strict_other_item.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_found_again returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --verbose --entry ok_twice tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+guessed   0 claims
+ok        ok_twice (entry point)
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 26 functions without a signature: bad_added_before, bad_after, bad_after_a_function, bad_in_a_function, bad_old_name, bad_only_sometimes, bad_part_of_it, bad_released, bad_second_time, bad_two_arguments, helper, helper_inside, helper_result, helper_two, main, ok_before, ok_detach, ok_found_again, ok_in_a_function, ok_in_a_loop, ok_other_list, ok_rename, ok_replace, ok_result_of_a_function, ok_sometimes, strict_other_item.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_twice returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --verbose --entry ok_in_a_loop tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+guessed   0 claims
+ok        ok_in_a_loop (entry point)
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 26 functions without a signature: bad_added_before, bad_after, bad_after_a_function, bad_in_a_function, bad_old_name, bad_only_sometimes, bad_part_of_it, bad_released, bad_second_time, bad_two_arguments, helper, helper_inside, helper_result, helper_two, main, ok_before, ok_detach, ok_found_again, ok_in_a_function, ok_other_list, ok_rename, ok_replace, ok_result_of_a_function, ok_sometimes, ok_twice, strict_other_item.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_in_a_loop returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --verbose --entry ok_detach tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+guessed   0 claims
+ok        ok_detach (entry point)
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 26 functions without a signature: bad_added_before, bad_after, bad_after_a_function, bad_in_a_function, bad_old_name, bad_only_sometimes, bad_part_of_it, bad_released, bad_second_time, bad_two_arguments, helper, helper_inside, helper_result, helper_two, main, ok_before, ok_found_again, ok_in_a_function, ok_in_a_loop, ok_other_list, ok_rename, ok_replace, ok_result_of_a_function, ok_sometimes, ok_twice, strict_other_item.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_detach returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --verbose --entry ok_replace tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+guessed   0 claims
+ok        ok_replace (entry point)
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 26 functions without a signature: bad_added_before, bad_after, bad_after_a_function, bad_in_a_function, bad_old_name, bad_only_sometimes, bad_part_of_it, bad_released, bad_second_time, bad_two_arguments, helper, helper_inside, helper_result, helper_two, main, ok_before, ok_detach, ok_found_again, ok_in_a_function, ok_in_a_loop, ok_other_list, ok_rename, ok_result_of_a_function, ok_sometimes, ok_twice, strict_other_item.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_replace returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --verbose --entry ok_rename tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+guessed   0 claims
+ok        ok_rename (entry point)
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 26 functions without a signature: bad_added_before, bad_after, bad_after_a_function, bad_in_a_function, bad_old_name, bad_only_sometimes, bad_part_of_it, bad_released, bad_second_time, bad_two_arguments, helper, helper_inside, helper_result, helper_two, main, ok_before, ok_detach, ok_found_again, ok_in_a_function, ok_in_a_loop, ok_other_list, ok_replace, ok_result_of_a_function, ok_sometimes, ok_twice, strict_other_item.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_rename returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --verbose --entry ok_other_list tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+guessed   0 claims
+ok        ok_other_list (entry point)
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 26 functions without a signature: bad_added_before, bad_after, bad_after_a_function, bad_in_a_function, bad_old_name, bad_only_sometimes, bad_part_of_it, bad_released, bad_second_time, bad_two_arguments, helper, helper_inside, helper_result, helper_two, main, ok_before, ok_detach, ok_found_again, ok_in_a_function, ok_in_a_loop, ok_rename, ok_replace, ok_result_of_a_function, ok_sometimes, ok_twice, strict_other_item.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_other_list returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --verbose --entry ok_in_a_function tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+guessed   1 claim
+          claim helper(prune l)
+ok        ok_in_a_function (entry point)
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 25 functions without a signature: bad_added_before, bad_after, bad_after_a_function, bad_in_a_function, bad_old_name, bad_only_sometimes, bad_part_of_it, bad_released, bad_second_time, bad_two_arguments, helper_inside, helper_result, helper_two, main, ok_before, ok_detach, ok_found_again, ok_in_a_loop, ok_other_list, ok_rename, ok_replace, ok_result_of_a_function, ok_sometimes, ok_twice, strict_other_item.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_in_a_function returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --verbose --entry ok_result_of_a_function tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+guessed   1 claim
+          claim helper_result(prune l) -> borrow l
+ok        ok_result_of_a_function (entry point)
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 25 functions without a signature: bad_added_before, bad_after, bad_after_a_function, bad_in_a_function, bad_old_name, bad_only_sometimes, bad_part_of_it, bad_released, bad_second_time, bad_two_arguments, helper, helper_inside, helper_two, main, ok_before, ok_detach, ok_found_again, ok_in_a_function, ok_in_a_loop, ok_other_list, ok_rename, ok_replace, ok_sometimes, ok_twice, strict_other_item.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_result_of_a_function returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --verbose --entry ok_sometimes tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+guessed   0 claims
+ok        ok_sometimes (entry point)
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 26 functions without a signature: bad_added_before, bad_after, bad_after_a_function, bad_in_a_function, bad_old_name, bad_only_sometimes, bad_part_of_it, bad_released, bad_second_time, bad_two_arguments, helper, helper_inside, helper_result, helper_two, main, ok_before, ok_detach, ok_found_again, ok_in_a_function, ok_in_a_loop, ok_other_list, ok_rename, ok_replace, ok_result_of_a_function, ok_twice, strict_other_item.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_sometimes returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --guess --verbose --entry bad_after tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+guessed   0 claims
+rejected  bad_after (entry point)
+          `n` may point to a part that an earlier call has released
+          at: n->value = 2;
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 26 functions without a signature: bad_added_before, bad_after_a_function, bad_in_a_function, bad_old_name, bad_only_sometimes, bad_part_of_it, bad_released, bad_second_time, bad_two_arguments, helper, helper_inside, helper_result, helper_two, main, ok_before, ok_detach, ok_found_again, ok_in_a_function, ok_in_a_loop, ok_other_list, ok_rename, ok_replace, ok_result_of_a_function, ok_sometimes, ok_twice, strict_other_item.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_part_of_it tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+guessed   0 claims
+rejected  bad_part_of_it (entry point)
+          `s` may point to a part that an earlier call has released
+          at: s[0] = 73;
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 26 functions without a signature: bad_added_before, bad_after, bad_after_a_function, bad_in_a_function, bad_old_name, bad_only_sometimes, bad_released, bad_second_time, bad_two_arguments, helper, helper_inside, helper_result, helper_two, main, ok_before, ok_detach, ok_found_again, ok_in_a_function, ok_in_a_loop, ok_other_list, ok_rename, ok_replace, ok_result_of_a_function, ok_sometimes, ok_twice, strict_other_item.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_old_name tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+guessed   0 claims
+rejected  bad_old_name (entry point)
+          `s` may point to a part that an earlier call has released
+          at: s[0] = 73;
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 26 functions without a signature: bad_added_before, bad_after, bad_after_a_function, bad_in_a_function, bad_only_sometimes, bad_part_of_it, bad_released, bad_second_time, bad_two_arguments, helper, helper_inside, helper_result, helper_two, main, ok_before, ok_detach, ok_found_again, ok_in_a_function, ok_in_a_loop, ok_other_list, ok_rename, ok_replace, ok_result_of_a_function, ok_sometimes, ok_twice, strict_other_item.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_added_before tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+guessed   0 claims
+rejected  bad_added_before (entry point)
+          `n` may point to a part that an earlier call has released
+          at: n->value = 2;
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 26 functions without a signature: bad_after, bad_after_a_function, bad_in_a_function, bad_old_name, bad_only_sometimes, bad_part_of_it, bad_released, bad_second_time, bad_two_arguments, helper, helper_inside, helper_result, helper_two, main, ok_before, ok_detach, ok_found_again, ok_in_a_function, ok_in_a_loop, ok_other_list, ok_rename, ok_replace, ok_result_of_a_function, ok_sometimes, ok_twice, strict_other_item.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_second_time tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+guessed   0 claims
+rejected  bad_second_time (entry point)
+          `n` may be in different states here, depending on how the program got here
+          at: n->value = i;
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 26 functions without a signature: bad_added_before, bad_after, bad_after_a_function, bad_in_a_function, bad_old_name, bad_only_sometimes, bad_part_of_it, bad_released, bad_two_arguments, helper, helper_inside, helper_result, helper_two, main, ok_before, ok_detach, ok_found_again, ok_in_a_function, ok_in_a_loop, ok_other_list, ok_rename, ok_replace, ok_result_of_a_function, ok_sometimes, ok_twice, strict_other_item.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_after_a_function tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+guessed   1 claim
+          claim helper(prune l)
+rejected  bad_after_a_function (entry point)
+          `n` may point to a part that an earlier call has released
+          at: n->value = 2;
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 25 functions without a signature: bad_added_before, bad_after, bad_in_a_function, bad_old_name, bad_only_sometimes, bad_part_of_it, bad_released, bad_second_time, bad_two_arguments, helper_inside, helper_result, helper_two, main, ok_before, ok_detach, ok_found_again, ok_in_a_function, ok_in_a_loop, ok_other_list, ok_rename, ok_replace, ok_result_of_a_function, ok_sometimes, ok_twice, strict_other_item.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_only_sometimes tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+guessed   0 claims
+rejected  bad_only_sometimes (entry point)
+          `n` may be in different states here, depending on how the program got here
+          at: n->value = 5;
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 26 functions without a signature: bad_added_before, bad_after, bad_after_a_function, bad_in_a_function, bad_old_name, bad_part_of_it, bad_released, bad_second_time, bad_two_arguments, helper, helper_inside, helper_result, helper_two, main, ok_before, ok_detach, ok_found_again, ok_in_a_function, ok_in_a_loop, ok_other_list, ok_rename, ok_replace, ok_result_of_a_function, ok_sometimes, ok_twice, strict_other_item.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_two_arguments tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+guessed   1 claim
+          claim helper_two(prune l, borrow n)
+rejected  bad_two_arguments (entry point)
+          this call may release a part of `l`, and another argument may be such a part
+          at: t'3 = helper_two(l, t'2);
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 25 functions without a signature: bad_added_before, bad_after, bad_after_a_function, bad_in_a_function, bad_old_name, bad_only_sometimes, bad_part_of_it, bad_released, bad_second_time, helper, helper_inside, helper_result, main, ok_before, ok_detach, ok_found_again, ok_in_a_function, ok_in_a_loop, ok_other_list, ok_rename, ok_replace, ok_result_of_a_function, ok_sometimes, ok_twice, strict_other_item.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_in_a_function tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+no claim  helper_inside
+          `n` may point to a part that an earlier call has released
+          at: v = n->value;
+guessed   0 claims
+rejected  bad_in_a_function (entry point)
+          `helper_inside` has no signature
+          at: t'1 = helper_inside();
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 26 functions without a signature: bad_added_before, bad_after, bad_after_a_function, bad_old_name, bad_only_sometimes, bad_part_of_it, bad_released, bad_second_time, bad_two_arguments, helper, helper_inside, helper_result, helper_two, main, ok_before, ok_detach, ok_found_again, ok_in_a_function, ok_in_a_loop, ok_other_list, ok_rename, ok_replace, ok_result_of_a_function, ok_sometimes, ok_twice, strict_other_item.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry bad_released tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+guessed   0 claims
+rejected  bad_released (entry point)
+          `l` is used after it was released or given away
+          at: list_remove(l, 1);
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 26 functions without a signature: bad_added_before, bad_after, bad_after_a_function, bad_in_a_function, bad_old_name, bad_only_sometimes, bad_part_of_it, bad_second_time, bad_two_arguments, helper, helper_inside, helper_result, helper_two, main, ok_before, ok_detach, ok_found_again, ok_in_a_function, ok_in_a_loop, ok_other_list, ok_rename, ok_replace, ok_result_of_a_function, ok_sometimes, ok_twice, strict_other_item.
+Rejected.
+exit 1
+
+$ verown --guess --verbose --entry strict_other_item tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig
+guessed   0 claims
+rejected  strict_other_item (entry point)
+          `n` may point to a part that an earlier call has released
+          at: n->value = 5;
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 26 functions without a signature: bad_added_before, bad_after, bad_after_a_function, bad_in_a_function, bad_old_name, bad_only_sometimes, bad_part_of_it, bad_released, bad_second_time, bad_two_arguments, helper, helper_inside, helper_result, helper_two, main, ok_before, ok_detach, ok_found_again, ok_in_a_function, ok_in_a_loop, ok_other_list, ok_rename, ok_replace, ok_result_of_a_function, ok_sometimes, ok_twice.
+Rejected.
+exit 1
+
+# claim helper(borrow)
+$ verown --entry ok_in_a_function tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig build/bad-input/parts.sig
+rejected  helper
+          `l` is only borrowed, and this call may release a part of it that the owner still uses
+          at: list_remove(l, 1);
+ok        ok_in_a_function (entry point)
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 25 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+# claim helper(prune)
+$ verown --entry ok_in_a_function tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig build/bad-input/parts.sig
+ok        helper
+ok        ok_in_a_function (entry point)
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 25 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_in_a_function returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+# claim helper(untracked)
+$ verown --entry ok_in_a_function tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig build/bad-input/parts.sig
+ok        helper
+rejected  ok_in_a_function (entry point)
+          a tracked pointer is passed as an `untracked` argument, or a signature asks for something impossible
+          at: helper(l);
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 25 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+# claim helper(drop)
+$ verown --entry ok_in_a_function tests/cli/parts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/parts.sig build/bad-input/parts.sig
+ok        helper
+leak      helper
+          `l`, which the function owns, may never be released
+          at: the end of the function
+rejected  ok_in_a_function (entry point)
+          `l` is used after it was released or given away
+          at: t'2 = list_find(l, 3);
+
+Trusted signatures: abort, free, item_free, item_new, item_rename, list_add, list_detach, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_find, list_free, list_new, list_remove, list_replace, list_three, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, strcpy, strlen.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          item_rename, because of: free(n->name);
+          list_add, because of: n->next = l->first;
+          list_detach, because of: *p = n->next;
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_new, list_new, list_remove, list_replace, list_three.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          item_free, because of: free(n);
+          item_rename, not checked because of the failure above
+          list_add, not checked because of the failure above
+          list_detach, not checked because of the failure above
+          list_find, because of: t'1 = n->value != value;
+          list_free, because of: next = n->next;
+Assumed to leave only valid pointers behind: abort, item_free, item_rename, list_add, list_detach, list_find, list_free, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add, to release argument 2
+          list_replace, to release argument 3
+Assumed never to return: abort.
+Not examined: 25 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
 $ verown --guess --entry ok_replace tests/cli/late.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
 guessed   0 claims
 ok        ok_replace (entry point)
@@ -7657,7 +8477,7 @@ exit 0
 $ verown --guess --entry bad_freed_in_loop tests/cli/late.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
 guessed   0 claims
 rejected  bad_freed_in_loop (entry point)
-          `buf` may be in different states from one loop iteration to the next
+          `buf` may be in different states here, depending on how the program got here
           at: if (buf) ...
 
 Trusted signatures: calloc, free, malloc, strcpy.
@@ -7685,7 +8505,7 @@ exit 1
 $ verown --guess --entry bad_last tests/cli/late.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
 guessed   0 claims
 rejected  bad_last (entry point)
-          `last` may be in different states from one loop iteration to the next
+          `last` may be in different states here, depending on how the program got here
           at: if (last) ...
 
 Trusted signatures: calloc, free, malloc, strcpy.
@@ -8097,7 +8917,7 @@ exit 2
 
 # trust f(drop l, into l)
 $ verown tests/cli/into.v build/bad-input/into.sig
-verown: build/bad-input/into.sig:1: something goes into l, so this parameter must be `borrow l`
+verown: build/bad-input/into.sig:1: something goes into l, so this parameter must be `borrow l` or `prune l`
 exit 2
 
 # trust f(borrow a, borrow b, into a, into b)
@@ -8628,7 +9448,7 @@ exit 1
 $ verown --guess --entry bad_loop tests/cli/attempts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/attempts.sig
 guessed   0 claims
 rejected  bad_loop (entry point)
-          `n` may be in different states from one loop iteration to the next
+          `n` may be in different states here, depending on how the program got here
           at: t'3 = list_add(l, n);
 
 Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, list_put, malloc.
@@ -9310,7 +10130,7 @@ exit 1
 
 $ verown --entry bad_stale_in_loop tests/cli/fields.v signatures/libc.sig tests/cli/fields.sig
 rejected  bad_stale_in_loop (entry point)
-          `p` may be in different states from one loop iteration to the next
+          `p` may be in different states here, depending on how the program got here
           at: vec_push(&v, *p);
 
 Trusted signatures: first, free, malloc, vec_alloc, vec_at, vec_free, vec_init, vec_push.
@@ -11765,7 +12585,7 @@ exit 1
 $ verown --guess --entry bad_loop tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig
 guessed   0 claims
 rejected  bad_loop (entry point)
-          `p` may be in different states from one loop iteration to the next
+          `p` may be in different states here, depending on how the program got here
           at: free(p);
 
 Trusted signatures: free, malloc, puts, read_kind, realloc.
@@ -11793,7 +12613,7 @@ exit 1
 $ verown --guess --entry bad_inner tests/cli/switches.v signatures/libc.sig tests/cli/switches.sig
 guessed   0 claims
 rejected  bad_inner (entry point)
-          `p` may be in different states from one loop iteration to the next
+          `p` may be in different states here, depending on how the program got here
           at: free(p);
 
 Trusted signatures: free, malloc, puts, read_kind, realloc.
@@ -11860,13 +12680,13 @@ no claim  bad_fall
           `p` is released or given away a second time
           at: free(p);
 no claim  bad_inner
-          `p` may be in different states from one loop iteration to the next
+          `p` may be in different states here, depending on how the program got here
           at: free(p);
 no claim  bad_last
           `p` is used after it was released or given away
           at: puts(p);
 no claim  bad_loop
-          `p` may be in different states from one loop iteration to the next
+          `p` may be in different states here, depending on how the program got here
           at: free(p);
 no claim  bad_trusted
           a tracked pointer is passed as an `untracked` argument, or a signature asks for something impossible
@@ -12361,7 +13181,7 @@ guessed   4 claims
           claim fail_current()
           claim longjmp(borrow x1, untracked x2)
 rejected  bad_releases_twice (entry point)
-          `s` may be in different states from one loop iteration to the next
+          `s` may be in different states here, depending on how the program got here
           at: free(s);
 
 Trusted signatures: _setjmp, free, malloc.
@@ -12380,7 +13200,7 @@ guessed   4 claims
           claim fail_current()
           claim longjmp(borrow x1, untracked x2)
 rejected  bad_much_later (entry point)
-          `s` may be in different states from one loop iteration to the next
+          `s` may be in different states here, depending on how the program got here
           at: free(s);
 
 Trusted signatures: _setjmp, free, malloc.
@@ -12400,7 +13220,7 @@ guessed   5 claims
           claim longjmp(borrow x1, untracked x2)
           claim parse(borrow s)
 rejected  bad_changed (entry point)
-          `s` may be in different states from one loop iteration to the next
+          `s` may be in different states here, depending on how the program got here
           at: free(s);
 
 Trusted signatures: _setjmp, free, malloc.

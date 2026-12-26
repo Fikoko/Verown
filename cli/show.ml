@@ -98,10 +98,15 @@ let violation names err v =
     | Some s -> not (is_live err.at_ledger.own (status_resource s))
     | None -> false in
   let borrowed h = match status h with Some (Borrower _) -> true | _ -> false in
-  (* The checker gives this status only to variables that a loop invariant has to forget. *)
+  (* The checker gives this status to variables that a loop invariant, or one for the code after an `if`, has to forget. *)
   let forgotten h = match status h with Some (Moved _) -> true | _ -> false in
+  (* A borrower also gets it when a part of what it was borrowed from may have been released. *)
+  let pruned h = match status h with
+    | Some (Moved r) -> List.exists (function EPrune (_, r') -> r = r' | _ -> false) err.at_ledger.history
+    | _ -> false in
   let describe h ~borrow ~gone:text ~call =
-    if forgotten h then who h ^ " may be in different states from one loop iteration to the next"
+    if pruned h then who h ^ " may point to a part that an earlier call has released"
+    else if forgotten h then who h ^ " may be in different states here, depending on how the program got here"
     else if not (gone h) && status h <> None then
       Printf.sprintf "%s is given to this call, which also %s it" (who h) call
     else if borrowed h then borrow (who h)
@@ -116,6 +121,10 @@ let violation names err v =
         ~borrow:(fun w -> w ^ " is only borrowed, and cannot be released or given away")
   | MoveOfBorrow h | DropOfBorrow h ->
       who h ^ " is only borrowed, and cannot be released or given away"
+  | PruneOfBorrow h when (match status h with Some (Owner _ | Lent _) -> true | _ -> false) ->
+      "this call may release a part of " ^ who h ^ ", and another argument may be such a part"
+  | PruneOfBorrow h ->
+      who h ^ " is only borrowed, and this call may release a part of it that the owner still uses"
   | Malformed ->
       "a tracked pointer is passed as an `untracked` argument, or a signature asks for \
        something impossible"
@@ -175,7 +184,7 @@ let claim names id (f : function0) sg =
   let mode i m = if out = Some i then
       (if not update then "out" else if sg.sig_result = ROwned then "update" else "clear")
     else match m with
-    | PIgnore -> "untracked" | PBorrow -> "borrow" | POverlap -> "overlap" | PMove -> "move" | PDrop -> "drop" in
+    | PIgnore -> "untracked" | PBorrow -> "borrow" | POverlap -> "overlap" | PPrune -> "prune" | PMove -> "move" | PDrop -> "drop" in
   let rec nth l n = match l, n with
     | x :: _, O -> param x | _ :: r, S n -> nth r n | [], _ -> "?" in
   Printf.sprintf "claim %s(%s)%s" (ident names id)

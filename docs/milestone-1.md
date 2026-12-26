@@ -725,7 +725,19 @@ borrowed from it. Then `keep_given` gives each variable that stood for the item 
 variables live exactly as long as the container does. If the item was itself what the container was borrowed from, there is nothing left to borrow from, and the call is a violation.
 
 `Escape.v` does not follow the item's block any more after such a call, because it now belongs to a trusted function. So the theorem about memory says nothing about it from there on, like about any other
-memory that was given away. It also means that nothing is claimed about a container that releases only a part of what it has: the ledger has no resource for the part.
+memory that was given away. It also means that nothing is claimed about the memory of a part that a container releases: the ledger has no resource for the part.
+
+#### Functions that release a part
+
+The ledger has no resource for a part of an object, so it cannot say that one of them is dead. With the mode `PPrune`, it says what is safe instead. The call uses its argument, like `PBorrow`. After that comes
+the event `EPrune h r`: all handles that are borrowed from `r` are not usable any more, except for `h`. `no_use_after_prune`, in [`Ownership.v`](../theories/Ownership.v), says that no accepted run does anything through them later.
+
+A function that is checked against a claim does not see the borrows of its caller. So it may only prune what it owns, or what it got as `prune`: such a parameter has a status of its own for the checker, `Lent`.
+Its caller prunes the argument, too, before the checker relies on the claim, and must be able to do so. The checker also makes sure that no other argument comes from the same resource, since the function takes them for different ones.
+`Lent` is only in the checker's ledger: there it stands for a real owner, and the simulation relates the two. The invariants `rel_owned` and `rel_shut` of `rel`, in [`Simulation.v`](../theories/Simulation.v), say that no borrow
+of this resource is overlooked.
+
+What `PPrune` means for memory is only trusted, like the rest of such a signature. The check of a function's body never proves that it releases just a part.
 
 ### Loops
 

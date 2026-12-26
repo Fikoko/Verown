@@ -26,17 +26,19 @@ Inductive event : Type :=
   | EMove (h h': handle) (r: resource)      (**r ownership goes from [h] to [h'] *)
   | EBorrow (h h': handle) (r: resource)    (**r [h'] borrows [r] through [h] *)
   | EUse (h: handle) (r: resource)          (**r [r] is used through [h] *)
-  | EDrop (h: handle) (r: resource).        (**r [r] is released through [h] *)
+  | EDrop (h: handle) (r: resource)         (**r [r] is released through [h] *)
+  | EPrune (h: handle) (r: resource).       (**r parts of [r] may be released through [h] *)
 
 (** ** Monitor state *)
 
 Inductive status : Type :=
   | Owner (r: resource)
   | Borrower (r: resource)
+  | Lent (r: resource)      (**r a borrower that may prune: for the checker only, the monitor makes none *)
   | Moved (r: resource).
 
 Definition status_resource (s: status) : resource :=
-  match s with Owner r => r | Borrower r => r | Moved r => r end.
+  match s with Owner r => r | Borrower r => r | Lent r => r | Moved r => r end.
 
 Record ostate : Type := mk_ostate {
   handles : PTree.t status;
@@ -56,6 +58,7 @@ Inductive violation : Type :=
   | DropAfterMove (h: handle)
   | DoubleDrop (h: handle)
   | DropOfBorrow (h: handle)
+  | PruneOfBorrow (h: handle)     (**r only found by the checker *)
   | Malformed.                    (**r not a program error: a bad event *)
 
 Inductive outcome (A: Type) : Type :=
@@ -78,6 +81,14 @@ Definition set_handle (h: handle) (s: status) (st: ostate) : ostate :=
 Definition set_live (r: resource) (b: bool) (st: ostate) : ostate :=
   mk_ostate (handles st) (PTree.set r b (live st)).
 
+(** After parts of [r] may have been released, only [h] and the owner are good for anything. Other borrows may lead to such a part. *)
+
+Definition cut (h: handle) (r: resource) (h': handle) (s: status) : status :=
+  match s with Borrower r' => if peq r' r && negb (peq h' h) then Moved r else s | _ => s end.
+
+Definition prune_handles (h: handle) (r: resource) (st: ostate) : ostate :=
+  mk_ostate (PTree.map (cut h r) (handles st)) (live st).
+
 Definition ostep (st: ostate) (ev: event) : outcome ostate :=
   match ev with
   | EAcquire h r =>
@@ -95,7 +106,7 @@ Definition ostep (st: ostate) (ev: event) : outcome ostate :=
           else if is_live st r
           then Ok (set_handle h' (Owner r) (set_handle h (Moved r) st))
           else Bad (MoveAfterDrop h)
-      | Some (Borrower _) => Bad (MoveOfBorrow h)
+      | Some (Borrower _ | Lent _) => Bad (MoveOfBorrow h)
       | Some (Moved _) => Bad (MoveAfterMove h)
       | None => Bad Malformed
       end
@@ -123,8 +134,16 @@ Definition ostep (st: ostate) (ev: event) : outcome ostate :=
           if negb (peq r r') then Bad Malformed
           else if is_live st r then Ok (set_live r false st)
           else Bad (DoubleDrop h)
-      | Some (Borrower _) => Bad (DropOfBorrow h)
+      | Some (Borrower _ | Lent _) => Bad (DropOfBorrow h)
       | Some (Moved _) => Bad (DropAfterMove h)
+      | None => Bad Malformed
+      end
+  | EPrune h r =>
+      match (handles st)!h with
+      | Some (Moved _) => Bad (UseAfterMove h)
+      | Some s =>
+          if negb (peq r (status_resource s)) then Bad Malformed
+          else if is_live st r then Ok (prune_handles h r st) else Bad (UseAfterDrop h)
       | None => Bad Malformed
       end
   end.
@@ -154,12 +173,12 @@ Proof. reflexivity. Qed.
 Definition source (ev: event) : option handle :=
   match ev with
   | EAcquire _ _ => None
-  | EMove h _ _ | EBorrow h _ _ | EUse h _ | EDrop h _ => Some h
+  | EMove h _ _ | EBorrow h _ _ | EUse h _ | EDrop h _ | EPrune h _ => Some h
   end.
 
 Definition event_resource (ev: event) : resource :=
   match ev with
-  | EAcquire _ r | EMove _ _ r | EBorrow _ _ r | EUse _ r | EDrop _ r => r
+  | EAcquire _ r | EMove _ _ r | EBorrow _ _ r | EUse _ r | EDrop _ r | EPrune _ r => r
   end.
 
 (** Case analysis on a successful step. *)
@@ -172,6 +191,19 @@ Ltac step_inv H :=
   end;
   try (inversion H; subst; clear H).
 
+Lemma classic_prune: forall ev, (exists h r, ev = EPrune h r) \/ (forall h r, ev <> EPrune h r).
+Proof. destruct ev; try (right; discriminate). left; eauto. Qed.
+
+Lemma cut_moved: forall h r h' s x, cut h r h' s = Moved x -> status_resource s = x.
+Proof. intros * E. destruct s; simpl in *; try congruence. destruct (_ && _) eqn:Q; [ | discriminate].
+  apply andb_true_iff in Q. destruct Q as [Q _]. apply proj_sumbool_true in Q. congruence. Qed.
+
+Lemma cut_resource: forall h r h' s, status_resource (cut h r h' s) = status_resource s.
+Proof. intros. destruct s; simpl; auto. destruct (_ && _) eqn:Q; auto. apply andb_true_iff in Q. destruct Q as [Q _]. apply proj_sumbool_true in Q. auto. Qed.
+
+Lemma cut_owner: forall h r h' s x, cut h r h' s = Owner x <-> s = Owner x.
+Proof. intros. destruct s; simpl; try tauto. destruct (_ && _); split; discriminate. Qed.
+
 (** A moved-from handle stays moved, and nothing can be done through it. *)
 
 Lemma ostep_moved: forall st ev st' h r,
@@ -179,7 +211,9 @@ Lemma ostep_moved: forall st ev st' h r,
   (handles st')!h = Some (Moved r) /\ source ev <> Some h.
 Proof.
   intros st ev st' h r S M.
-  destruct ev; step_inv S; unfold set_handle, set_live, is_fresh in *; simpl in *;
+  destruct (classic_prune ev) as [(h0 & r0 & ->) | NP].
+  { step_inv S; (split; [simpl; rewrite PTree.gmap, M; reflexivity | simpl; congruence]). }
+  destruct ev; try (exfalso; eapply NP; reflexivity); step_inv S; unfold set_handle, set_live, is_fresh in *; simpl in *;
   repeat match goal with
   | H: negb _ = false |- _ => apply negb_false_iff in H
   | H: _ && _ = true |- _ => apply andb_true_iff in H; destruct H
@@ -269,6 +303,48 @@ Proof.
   intros; intro I. eapply nothing_after_drop in I; eauto.
 Qed.
 
+(** After [r] was pruned through [h], nothing is done through another handle that was borrowed from [r] before. *)
+
+Lemma ostep_borrower: forall st ev st' h r,
+  ostep st ev = Ok st' -> (handles st)!h = Some (Borrower r) ->
+  (handles st')!h = Some (Borrower r) \/ (handles st')!h = Some (Moved r).
+Proof.
+  intros * S B. destruct ev; step_inv S; unfold set_handle, set_live, is_fresh in *; simpl in *;
+  repeat match goal with
+  | H: negb _ = false |- _ => apply negb_false_iff in H
+  | H: _ && _ = true |- _ => apply andb_true_iff in H; destruct H
+  end; auto;
+  try (rewrite PTree.gmap, B; simpl; destruct (_ && _) eqn:Q; auto;
+       apply andb_true_iff in Q; destruct Q as [Q _]; apply proj_sumbool_true in Q; subst; auto; fail);
+  rewrite ?PTree.gsspec; repeat destruct peq; subst; auto; rewrite B in *; discriminate.
+Qed.
+
+Lemma run_borrower: forall tr st st' h r, run st tr = Ok st' ->
+  (handles st)!h = Some (Borrower r) \/ (handles st)!h = Some (Moved r) ->
+  (handles st')!h = Some (Borrower r) \/ (handles st')!h = Some (Moved r).
+Proof.
+  induction tr as [ | ev tr IH]; simpl; intros * R B. { inv R; auto. }
+  destruct (ostep st ev) as [st1 | ] eqn:S; [ | discriminate]. eapply IH; eauto.
+  destruct B as [B | B]; [eapply ostep_borrower; eauto | right; eapply ostep_moved; eauto].
+Qed.
+
+Theorem no_use_after_prune: forall tr1 h0 h1 r tr2 h tr3 st ev,
+  run ostate_init (tr1 ++ EBorrow h0 h1 r :: tr2 ++ EPrune h r :: tr3) = Ok st -> h <> h1 ->
+  In ev tr3 -> source ev <> Some h1.
+Proof.
+  intros * R N I. rewrite run_app in R. destruct (run ostate_init tr1) as [st1 | ]; [ | discriminate].
+  rewrite run_cons in R. destruct (ostep st1 (EBorrow h0 h1 r)) as [st2 | ] eqn:S1; [ | discriminate].
+  rewrite run_app in R. destruct (run st2 tr2) as [st3 | ] eqn:R2; [ | discriminate].
+  rewrite run_cons in R. destruct (ostep st3 (EPrune h r)) as [st4 | ] eqn:S2; [ | discriminate].
+  assert (B: (handles st2)!h1 = Some (Borrower r)) by (step_inv S1; simpl; apply PTree.gss).
+  assert (M: (handles st4)!h1 = Some (Moved r)).
+  { destruct (run_borrower _ _ _ _ _ R2 (or_introl B)) as [X | X];
+    (assert (Q: st4 = prune_handles h r st3) by (step_inv S2; auto));
+    subst st4; simpl; rewrite PTree.gmap, X; simpl; auto;
+    (destruct (peq r r); [ | congruence]); (destruct (peq h1 h); [congruence | reflexivity]). }
+  eapply run_moved; eauto.
+Qed.
+
 (** A resource never has two owners. *)
 
 Definition wf (st: ostate) : Prop :=
@@ -279,7 +355,14 @@ Definition wf (st: ostate) : Prop :=
 Lemma ostep_wf: forall st ev st', wf st -> ostep st ev = Ok st' -> wf st'.
 Proof.
   intros st ev st' [K U] S.
-  destruct ev; step_inv S; unfold set_handle, set_live, is_fresh in *;
+  destruct (classic_prune ev) as [(h & r & ->) | NP].
+  { assert (E: st' = prune_handles h r st) by (step_inv S; auto). subst st'. split; simpl.
+    - intros h0 s. rewrite PTree.gmap. destruct ((handles st)!h0) as [s0 | ] eqn:H0; [ | discriminate].
+      intros X; inv X. rewrite cut_resource. eauto.
+    - intros h1 h2 r0. rewrite !PTree.gmap.
+      destruct ((handles st)!h1) as [s1 | ] eqn:H1, ((handles st)!h2) as [s2 | ] eqn:H2; try discriminate.
+      simpl. intros X Y. injection X as X. injection Y as Y. apply cut_owner in X. apply cut_owner in Y. subst. eauto. }
+  destruct ev; try (exfalso; eapply NP; reflexivity); step_inv S; unfold set_handle, set_live, is_fresh in *;
   repeat match goal with
   | H: negb _ = false |- _ => apply negb_false_iff in H
   | H: _ && _ = true |- _ => apply andb_true_iff in H; destruct H
@@ -300,6 +383,9 @@ Proof.
   repeat destruct peq; intros X Y; subst; try congruence; eauto.
   + inv X. exfalso. apply n0. eauto.
   + inv Y. exfalso. apply n0. eauto.
+- intros h0 s0. rewrite PTree.gsspec. destruct peq; intros X; [inv X; simpl | eauto].
+  apply K in E. exact E.
+- intros h1 h2 r1. rewrite !PTree.gsspec. repeat destruct peq; intros X Y; try congruence; eauto.
 - intros h0 s0. rewrite PTree.gsspec. destruct peq; intros X; [inv X; simpl | eauto].
   apply K in E. exact E.
 - intros h1 h2 r1. rewrite !PTree.gsspec. repeat destruct peq; intros X Y; try congruence; eauto.

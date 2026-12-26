@@ -390,7 +390,7 @@ Definition fits_result (sg: fsig) : bool :=
   match sig_result sg with
   | RMoveOf n => match nth_error (sig_params sg) n with Some PMove => true | _ => false end
   | RBorrowOf n =>
-      match nth_error (sig_params sg) n with Some (PBorrow | PMove) => true | _ => false end
+      match nth_error (sig_params sg) n with Some (PBorrow | PPrune | PMove) => true | _ => false end
   | ROwned => match sig_out sg with   (* not used for functions that a program calls *)
               | Some n => match nth_error (sig_params sg) n with Some PMove => false | _ => true end
               | None => true end
@@ -1890,10 +1890,10 @@ Proof.
   pose proof (Forall2_firstn _ _ _ _ _ (length (sig_params sg)) V0) as V.
   assert (LEN': length (sig_params sg) = length (listed sg hl))
     by (unfold listed; rewrite firstn_length; lia).
-  destruct (claim_call_inv _ _ _ _ _ _ _ _ _ _ R1 V LEN' CA) as (R2 & LT & HS & ND & AP).
+  destruct (claim_call_inv _ _ _ _ _ _ _ _ _ _ R1 V LEN' CA) as (Ap & Rp & LTp & SO & R2 & LT & HS & ND & AP).
   unfold check_claim in CC. split_checks.
   set (lp := fst (enter_params (sig_params sg) ledger_init)) in *.
-  destruct (enter_callee _ _ _ _ _ _ _ _ _ (sig_result sg) R1 R2 LT HS ND AP)
+  destruct (enter_callee _ _ _ _ _ _ _ _ _ (sig_result sg) Rp R2 LT HS ND SO AP)
     as (rhk & rrk & RK & VK). fold lp in RK, VK.
   set (pn := pin_for (sig_result sg) lp (listed sg x) L') in *.
   assert (PN: option_map fst pn = pinned (sig_result sg) lp) by apply pin_for_pinned.
@@ -1903,10 +1903,10 @@ Proof.
     (R := returns (sig_result sg) (option_map fst pn)); eauto.
 - exact I.
 - eapply stack_call with (Ea := Ea) (la := listed sg hl);
-    try exact EFF; try exact NEXT; eauto using erel_later.
+    try exact EFF; try exact NEXT; eauto using erel_later, later_trans.
   + eapply stack_respects; eauto. apply R1.
-  + eapply known_handles. eapply vrel_list_later; eauto.
-  + eapply pin_for_means with (1 := R1); eauto.
+  + eapply known_handles. eapply vrel_list_later; [exact V | eapply later_trans; eauto].
+  + eapply pin_for_means with (1 := Rp); eauto.
 - rewrite NP. exact VK.
 - left. match goal with X: Nat.eqb _ _ = true |- _ => apply Nat.eqb_eq in X; lia end.
 - unfold pin_of. simpl pin. rewrite PN. apply passes_pass; auto.

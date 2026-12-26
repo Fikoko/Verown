@@ -142,7 +142,7 @@ Definition is_drop (j: nat) : bool :=
 
 Definition is_lent (j: nat) : bool :=
   match nth_error (sig_params sg) j with
-  | Some (PBorrow | POverlap | PMove | PDrop) => apart || renews sg || moving sg | _ => false end.
+  | Some (PBorrow | POverlap | PPrune | PMove | PDrop) => apart || renews sg || moving sg | _ => false end.
 
 (** The class of the tracked pointers that argument [j] gives access to. *)
 

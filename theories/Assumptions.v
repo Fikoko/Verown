@@ -5,6 +5,7 @@ From Verown Require Import Loose Ownership ClightMonitor Checker Tool Escape Pri
 Print Assumptions star_loose.
 Print Assumptions no_use_after_move.
 Print Assumptions nothing_after_drop.
+Print Assumptions no_use_after_prune.
 Print Assumptions unique_owner.
 Print Assumptions monitor_erasure.
 Print Assumptions monitor_lifting.

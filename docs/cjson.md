@@ -10,7 +10,7 @@ in a style that Verown was not developed with. So this run shows more about its 
 | | |
 |---|---|
 | Programs accepted | 7 of 19: `test`, which is cJSON's own demo, `cjson_add`, `minify_tests`, `parse_examples`, `parse_hex4`, `parse_with_opts` and `readme_examples` |
-| Test functions accepted, in the 7 test programs that mostly use the public functions | 93 of 102 |
+| Test functions accepted, in the 7 test programs that mostly use the public functions | 90 of 102 |
 | Reports of leaks in them | 13, one of them a real leak |
 
 AddressSanitizer finds no mistake when these tests run. So all rejections are Verown's limits, not mistakes that happen in the tests.
@@ -62,11 +62,18 @@ cJSON_AddItemToObject(root, "format", fmt = cJSON_CreateObject());
 cJSON_AddStringToObject(fmt, "type", "rect");          // accepted: `root` is still there
 cJSON_Delete(root);
 cJSON_AddStringToObject(fmt, "type", "rect");          // rejected
+
+a = cJSON_GetObjectItem(root, "a");
+cJSON_DeleteItemFromObject(root, "a");
+puts(a->valuestring);                                  // rejected
 ```
 
 ## What stops it
 
-**Functions that release a part of an object.** After `cJSON_DeleteItemFromObject(root, "a")`, pointers to that item are dead. **Verown misses this**: it still takes them for borrowed from `root`.
+**Functions that release a part of an object.** After `cJSON_DeleteItemFromObject(root, "a")`, pointers to that item are dead. Verown finds this, since the signature [says `prune`](command-line.md#releasing-a-part-of-an-object).
+But it does not know which part was released. So it also rejects a correct program that uses a pointer to `"b"` from before the call.
+Three of cJSON's tests are rejected for this: they compare or read an old pointer on purpose, to see whether `cJSON_ReplaceItemViaPointer` or `cJSON_SetValuestring` moved something. Before Verown had `prune`,
+it accepted them.
 
 **Addresses of several fields.** This is not from cJSON, but from [`vec`](https://github.com/rxi/vec), another small library that was tried. Its macros pass `&v.data, &v.length, &v.capacity` to a function.
 Verown rejects this, because `v.data` could be reached from the address of `v.length`. So no program that pushes to such a vector is accepted.

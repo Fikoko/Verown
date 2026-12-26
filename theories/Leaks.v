@@ -596,7 +596,7 @@ Proof.
   repeat match goal with
   | H: negb _ = false |- _ => apply negb_false_iff in H
   | H: _ && _ = true |- _ => apply andb_true_iff in H; destruct H
-  end; rewrite !PTree.gsspec; repeat destruct (peq h _); subst; auto; try congruence;
+  end; try (rewrite PTree.gmap, O; reflexivity); rewrite !PTree.gsspec; repeat destruct (peq h _); subst; auto; try congruence;
   try (rewrite O in *; discriminate).
   exfalso; eapply N; reflexivity.
 Qed.
@@ -614,6 +614,16 @@ Proof.
   destruct ((handles (own L))!h0); [ | inv H; auto].
   destruct (emit _ _ _) eqn:E; inv H. eapply emit_owner; eauto. discriminate.
 Qed.
+
+Lemma lasting_prune: forall oh, lasting (prune oh).
+Proof.
+  intros [h0 | ] L a L' h r H O; unfold prune in H; [ | inv H; auto].
+  destruct ((handles (own L))!h0); [ | inv H; auto].
+  destruct (emit _ _ _) eqn:E; inv H. eapply emit_owner; eauto. discriminate.
+Qed.
+
+Lemma lasting_prune_all: forall l, lasting (prune_all l).
+Proof. induction l; simpl; auto using lasting_ret, lasting_bind, lasting_prune. Qed.
 
 Lemma lasting_borrow: forall oh, lasting (borrow oh).
 Proof.
@@ -689,6 +699,8 @@ Proof.
 - unfold bind in HD. destruct (use oh L) as [[u L3] | ] eqn:U; inv HD.
   apply SAME; [eapply lasting_use; eauto | discriminate].
 - inv HD. apply SAME; auto. discriminate.
+- unfold bind in HD. destruct (use oh L) as [[u L3] | ] eqn:U; inv HD.
+  apply SAME; [eapply lasting_use; eauto | discriminate].
 - destruct oh as [h0 | ].
   + destruct (move_owner _ _ _ _ _ _ HD O) as [[N O1] | (-> & h' & -> & O1)].
     * apply SAME; auto. congruence.
@@ -713,8 +725,12 @@ Lemma pass_owner: forall ml hl L hl' L' h r,
                                   hands_over m = false)
   \/ (exists i h', nth_error ml i = Some PMove /\ nth_error hl' i = Some (Some h') /\ owner L' h' r).
 Proof.
-  intros * P OW. destruct (pass_split _ _ _ _ _ P) as (L0 & U & P0 & O).
-  eapply pass_owner_each; eauto. eapply lasting_use_all; eauto.
+  intros * P OW. destruct (pass_split _ _ _ _ _ P) as (L0 & L1 & U & P0 & O & PR).
+  assert (OW0: owner L0 h r) by (eapply lasting_use_all; eauto).
+  destruct (pass_owner_each _ _ _ _ _ _ _ P0 OW0) as [D | [[O1 X] | (i & h' & X1 & X2 & X3)]].
+- left. eapply released_fades; [eapply fading_prune_all; eauto | auto].
+- right; left; split; auto. eapply lasting_prune_all; eauto.
+- right; right. exists i, h'. repeat split; auto. eapply lasting_prune_all; eauto.
 Qed.
 
 Lemma acquire_owner: forall L oh L', acquire L = Ok (oh, L') -> exists h, oh = Some h /\ owner L' h h.
@@ -2263,7 +2279,7 @@ Proof.
       destruct v; try (apply OLD; exact X). destruct r as [h | ]; try (apply OLD; exact X).
       destruct (acquired L h) eqn:AQ; try (apply OLD; exact X).
       destruct (eq_block b b0); [ | apply OLD; exact X]. inv X.
-      unfold acquired in AQ. destruct ((handles (ClightMonitor.own L))!r0) as [[r1 | | ] | ] eqn:H0; try discriminate.
+      unfold acquired in AQ. destruct ((handles (ClightMonitor.own L))!r0) as [[r1 | | | ] | ] eqn:H0; try discriminate.
       apply proj_sumbool_true in AQ. subst r1.
       right; right. exists r0; split; auto. right. split; [ | eauto].
       eapply OW; [reflexivity | exact H0].

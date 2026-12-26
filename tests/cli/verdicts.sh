@@ -104,6 +104,13 @@ run --guess --verbose --entry ok_walk tests/cli/inner.v $std tests/cli/inner.sig
 for f in $(sed -n 's/^int \(\(ok\|bad\|leak\|strict\)_[a-z_]*\)(void).*/\1/p' tests/cli/into.c); do
   run --guess --entry $f tests/cli/into.v $std tests/cli/into.sig
 done
+for f in $(sed -n 's/^int \(\(ok\|bad\|strict\)_[a-z_]*\)(void).*/\1/p' tests/cli/parts.c); do
+  run --guess --verbose --entry $f tests/cli/parts.v $std tests/cli/parts.sig
+done
+for line in 'claim helper(borrow)' 'claim helper(prune)' 'claim helper(untracked)' 'claim helper(drop)'; do
+  mkdir -p build/bad-input; echo "$line" > build/bad-input/parts.sig
+  echo "# $line"; run --entry ok_in_a_function tests/cli/parts.v $std tests/cli/parts.sig build/bad-input/parts.sig
+done
 for f in $(sed -n 's/^int \(\(ok\|bad\|leak\)_[a-z_]*\)(void).*/\1/p' tests/cli/late.c); do
   run --guess --entry $f tests/cli/late.v $std
 done

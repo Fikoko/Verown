@@ -33,7 +33,9 @@ Lemma ostep_res: forall st ev st' h s,
   exists s', (handles st')!h = Some s' /\ status_resource s' = status_resource s.
 Proof.
   intros st ev st' h s S H.
-  destruct ev; step_inv S; unfold set_handle, set_live, is_fresh in *; simpl in *;
+  destruct (classic_prune ev) as [(h1 & r1 & ->) | NP].
+  { step_inv S; (eexists; split; [simpl; rewrite PTree.gmap, H; reflexivity | apply cut_resource]). }
+  destruct ev; try (exfalso; eapply NP; reflexivity); step_inv S; unfold set_handle, set_live, is_fresh in *; simpl in *;
   repeat match goal with
   | H: negb _ = false |- _ => apply negb_false_iff in H
   | H: _ && _ = true |- _ => apply andb_true_iff in H; destruct H
@@ -79,6 +81,16 @@ Proof.
   destruct (emit _ _ _) eqn:E; inv H. eapply emit_keeps; eauto.
 Qed.
 
+Lemma steady_prune: forall oh, steady (prune oh).
+Proof.
+  intros [h | ] L a L' H; unfold prune in H; [ | inv H; apply keeps_refl].
+  destruct ((handles (own L))!h); [ | inv H; apply keeps_refl].
+  destruct (emit _ _ _) eqn:E; inv H. eapply emit_keeps; eauto.
+Qed.
+
+Lemma steady_prune_all: forall l, steady (prune_all l).
+Proof. induction l; simpl; auto using steady_ret, steady_bind, steady_prune. Qed.
+
 Lemma steady_derive: forall mk oh, steady (derive mk oh).
 Proof.
   intros mk [h | ] L a L' H; simpl in H; [ | inv H; apply keeps_refl].
@@ -104,7 +116,10 @@ Proof.
 Qed.
 
 Lemma steady_pass: forall ml hl, steady (pass ml hl).
-Proof. intros. apply steady_bind; auto using steady_use_all, steady_pass_each. Qed.
+Proof.
+  intros. apply steady_bind; [apply steady_use_all | intros]. apply steady_bind; [apply steady_pass_each | intros].
+  apply steady_bind; auto using steady_prune_all, steady_ret.
+Qed.
 
 Lemma steady_produce: forall r hl, steady (produce r hl).
 Proof.
@@ -194,6 +209,16 @@ Proof.
   destruct (emit _ _ _) eqn:E; inv H. eapply emit_fades; eauto.
 Qed.
 
+Lemma fading_prune: forall oh, fading (prune oh).
+Proof.
+  intros [h | ] L a L' H; unfold prune in H; [ | inv H; apply fades_refl].
+  destruct ((handles (own L))!h); [ | inv H; apply fades_refl].
+  destruct (emit _ _ _) eqn:E; inv H. eapply emit_fades; eauto.
+Qed.
+
+Lemma fading_prune_all: forall l, fading (prune_all l).
+Proof. induction l; simpl; auto using fading_ret, fading_bind, fading_prune. Qed.
+
 Lemma fading_derive: forall mk oh, fading (derive mk oh).
 Proof.
   intros mk [h | ] L a L' H; simpl in H; [ | inv H; apply fades_refl].
@@ -211,7 +236,7 @@ Lemma fading_use_all: forall l, fading (use_all l).
 Proof. induction l; simpl; auto using fading_ret, fading_bind, fading_use. Qed.
 
 Lemma fading_mode: forall m oh, fading (match m with
-  | PIgnore | POverlap => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
+  | PIgnore | POverlap => ret None | PBorrow | PPrune => bind (use oh) (fun _ => ret oh) | PMove => move oh
   | PDrop => bind (drop oh) (fun _ => ret None) end).
 Proof.
   intros m oh. destruct m; try apply fading_ret; try apply fading_derive;
@@ -225,7 +250,10 @@ Proof.
 Qed.
 
 Lemma fading_pass: forall ml hl, fading (pass ml hl).
-Proof. intros. apply fading_bind; auto using fading_use_all, fading_pass_each. Qed.
+Proof.
+  intros. apply fading_bind; [apply fading_use_all | intros]. apply fading_bind; [apply fading_pass_each | intros].
+  apply fading_bind; auto using fading_prune_all, fading_ret.
+Qed.
 
 Lemma fading_produce: forall r hl, fading (produce r hl).
 Proof.
@@ -336,10 +364,13 @@ Proof.
 Qed.
 
 Lemma pass_split: forall ml hl L hl' L', pass ml hl L = Ok (hl', L') ->
-  exists L0, use_all (overlapping ml hl) L = Ok (tt, L0) /\ pass_each ml hl L0 = Ok (hl', L') /\ own L0 = own L.
+  exists L0 L1, use_all (overlapping ml hl) L = Ok (tt, L0) /\ pass_each ml hl L0 = Ok (hl', L1) /\ own L0 = own L
+  /\ prune_all (pruned ml hl) L1 = Ok (tt, L').
 Proof.
   unfold pass, bind; intros * P. destruct (use_all _ L) as [[[] L0] | ] eqn:U; try discriminate.
-  exists L0. split; auto. split; auto. eapply use_all_own; eauto.
+  destruct (pass_each ml hl L0) as [[hl1 L1] | ] eqn:P1; try discriminate.
+  destruct (prune_all _ L1) as [[[] L2] | ] eqn:P2; try discriminate. unfold ret in P. inv P.
+  exists L0, L1. repeat split; auto. eapply use_all_own; eauto.
 Qed.
 
 (** An argument passed as [PDrop] is released. *)
@@ -381,8 +412,13 @@ Lemma pass_drops: forall ml hl L hl' L' j h r,
   nth_error hl j = Some (Some h) -> res L h r -> (live (own L))!r <> None ->
   is_live (own L') r = false.
 Proof.
-  intros * P MD N R K. destruct (pass_split _ _ _ _ _ P) as (L0 & U & P0 & O).
-  eapply pass_drops_each; eauto; unfold res in *; rewrite O; auto.
+  intros * P MD N R K. destruct (pass_split _ _ _ _ _ P) as (L0 & L1 & U & P0 & O & PR).
+  assert (K0: (live (own L0))!r <> None) by (rewrite O; auto).
+  assert (D: is_live (own L1) r = false).
+  { eapply pass_drops_each; eauto; unfold res in *; rewrite O; auto. }
+  destruct (fading_pass_each _ _ _ _ _ P0 _ K0) as [K1 _].
+  destruct (fading_prune_all _ _ _ _ PR _ K1) as [_ X].
+  destruct (is_live (own L') r); auto. rewrite X in D; auto.
 Qed.
 
 (** *** Calls to primitives *)
@@ -411,15 +447,17 @@ Proof.
   intros. exists (Borrower r'). intros st st' S. step_inv S; simpl; rewrite PTree.gss; auto.
 Qed.
 
-(** An argument passed as [PMove] or [PBorrow] keeps its resource. *)
+(** An argument passed as [PMove], [PBorrow] or [PPrune] keeps its resource. *)
+
+Definition stays (m: pmode) : bool := match m with PMove | PBorrow | PPrune => true | _ => false end.
 
 Lemma pass_res_each: forall ml hl L hl' L' j h r,
   pass_each ml hl L = Ok (hl', L') ->
-  nth_error ml j = Some PMove \/ nth_error ml j = Some PBorrow ->
+  (exists m, nth_error ml j = Some m /\ stays m = true) ->
   nth_error hl j = Some (Some h) -> res L h r ->
   exists h', nth j hl' None = Some h' /\ res L' h' r.
 Proof.
-  induction ml as [ | m ml]; intros * P MD N R; [destruct j, MD; discriminate | ].
+  induction ml as [ | m ml]; intros * P MD N R; [destruct j, MD as (? & ? & _); discriminate | ].
   destruct hl as [ | oh hl]; [destruct j; discriminate | ].
   simpl in P. unfold bind at 1 in P.
   match type of P with match ?x with _ => _ end = _ =>
@@ -427,10 +465,10 @@ Proof.
   unfold bind at 1 in P. destruct (pass_each ml hl L1) as [[rest L2] | ] eqn:Y; try discriminate.
   inv P. pose proof (steady_pass_each _ _ _ _ _ Y) as K2.
   destruct j; simpl in *.
-- inv N. destruct MD as [MD | MD]; inv MD.
-  + destruct (derive_res _ _ _ _ _ _ move_makes X R) as (h' & -> & R'). eauto.
-  + unfold bind in X. destruct (use (Some h) L) as [[u L3] | ] eqn:U; try discriminate.
-    inv X. apply steady_use in U. eauto.
+- inv N. destruct MD as (m0 & MD & ST). inv MD. destruct m0; try discriminate ST.
+  3: { destruct (derive_res _ _ _ _ _ _ move_makes X R) as (h' & -> & R'). eauto. }
+  all: unfold bind in X; destruct (use (Some h) L) as [[u L3] | ] eqn:U; try discriminate;
+    inv X; apply steady_use in U; eauto.
 - eapply IHml; eauto.
   match type of X with ?f L = _ =>
     assert (ST: steady f) by (destruct m; try apply steady_ret; try apply steady_derive;
@@ -440,12 +478,14 @@ Qed.
 
 Lemma pass_res: forall ml hl L hl' L' j h r,
   pass ml hl L = Ok (hl', L') ->
-  nth_error ml j = Some PMove \/ nth_error ml j = Some PBorrow ->
+  (exists m, nth_error ml j = Some m /\ stays m = true) ->
   nth_error hl j = Some (Some h) -> res L h r ->
   exists h', nth j hl' None = Some h' /\ res L' h' r.
 Proof.
-  intros * P MD N R. destruct (pass_split _ _ _ _ _ P) as (L0 & U & P0 & O).
-  eapply pass_res_each; eauto; unfold res in *; rewrite O; auto.
+  intros * P MD N R. destruct (pass_split _ _ _ _ _ P) as (L0 & L1 & U & P0 & O & PR).
+  assert (R0: res L0 h r) by (unfold res in *; rewrite O; auto).
+  destruct (pass_res_each _ _ _ _ _ _ _ _ P0 MD N R0) as (h' & N' & R').
+  exists h'; split; auto. eapply steady_prune_all; eauto.
 Qed.
 
 (** After a move, the new handle is not the one that acquired the resource. *)
@@ -482,9 +522,10 @@ Lemma pass_moved: forall ml hl L hl' L' j h,
   inv L -> pass ml hl L = Ok (hl', L') -> nth_error ml j = Some PMove ->
   nth j hl' None = Some h -> exists r, res L' h r /\ r <> h.
 Proof.
-  intros * I P MD N. destruct (pass_split _ _ _ _ _ P) as (L0 & U & P0 & O).
-  eapply pass_moved_each; [ | exact P0 | exact MD | exact N].
-  pose proof (safe_use_all (overlapping ml hl) L I) as X. rewrite U in X. exact X.
+  intros * I P MD N. destruct (pass_split _ _ _ _ _ P) as (L0 & L1 & U & P0 & O & PR).
+  edestruct pass_moved_each as (r & R & NE); [ | exact P0 | exact MD | exact N | ].
+  { pose proof (safe_use_all (overlapping ml hl) L I) as X. rewrite U in X. exact X. }
+  exists r; split; auto. eapply steady_prune_all; eauto.
 Qed.
 
 Lemma produce_res: forall sg hl L oh L' j h r,

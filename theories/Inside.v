@@ -2022,13 +2022,13 @@ Proof.
   unfold bind at 1 in PS. destruct (pass_each ml hl L1) as [[rest L2] | ] eqn:Y; try discriminate.
   assert (I1: inv L1).
   { assert (Q: ClightMonitor.safe (match m with
-      | PIgnore | POverlap => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
+      | PIgnore | POverlap => ret None | PBorrow | PPrune => bind (use oh) (fun _ => ret oh) | PMove => move oh
       | PDrop => bind (drop oh) (fun _ => ret None) end)).
     { destruct m; auto using safe_ret, safe_bind, safe_use, safe_drop, safe_move. }
     specialize (Q L I). rewrite X in Q. exact Q. }
   assert (ST: forall h, res L h r -> res L1 h r).
   { intros h RS. assert (Q: steady (match m with
-      | PIgnore | POverlap => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
+      | PIgnore | POverlap => ret None | PBorrow | PPrune => bind (use oh) (fun _ => ret oh) | PMove => move oh
       | PDrop => bind (drop oh) (fun _ => ret None) end)).
     { destruct m; try apply steady_ret; try apply steady_derive;
       apply steady_bind; auto using steady_use, steady_drop, steady_ret. }
@@ -2045,7 +2045,7 @@ Lemma pass_apart: forall ml hl L hl' L' i j h1 h2 r, inv L -> pass ml hl L = Ok 
   nth_error ml i = Some PDrop -> nth_error ml j = Some PBorrow ->
   nth_error hl i = Some (Some h1) -> nth_error hl j = Some (Some h2) -> res L h1 r -> res L h2 r -> False.
 Proof.
-  intros * I PS LT M1 M2 N1 N2 R1 R2. destruct (pass_split _ _ _ _ _ PS) as (L0 & U & P0 & O).
+  intros * I PS LT M1 M2 N1 N2 R1 R2. destruct (pass_split _ _ _ _ _ PS) as (L0 & L1' & U & P0 & O & PR).
   assert (I0: inv L0) by (pose proof (safe_use_all (overlapping ml hl) L I) as X; rewrite U in X; exact X).
   assert (RS: forall h, res L h r -> res L0 h r) by (intros h X; unfold res in *; rewrite O; exact X).
   exact (pass_apart_each _ _ _ _ _ _ _ _ _ _ I0 P0 LT M1 M2 N1 N2 (RS _ R1) (RS _ R2)).

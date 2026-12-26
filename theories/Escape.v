@@ -1031,7 +1031,7 @@ Qed.
 
 Lemma used_was_live: forall m0 oh L oh' L' h r,
   match m0 with
-  | PIgnore | POverlap => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
+  | PIgnore | POverlap => ret None | PBorrow | PPrune => bind (use oh) (fun _ => ret oh) | PMove => move oh
   | PDrop => bind (drop oh) (fun _ => ret None) end L = Ok (oh', L') ->
   m0 <> PIgnore -> m0 <> POverlap -> oh = Some h -> res L h r -> is_live (own L) r = true.
 Proof.
@@ -1062,12 +1062,12 @@ Proof.
   destruct (fading_mode _ _ _ _ _ X _ KN) as (_ & Z). apply Z.
   eapply IHml; [ | exact Y | exact MD | exact NI | exact NO | exact N | ].
   + assert (Q: ClightMonitor.safe (match m with
-      | PIgnore | POverlap => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
+      | PIgnore | POverlap => ret None | PBorrow | PPrune => bind (use oh) (fun _ => ret oh) | PMove => move oh
       | PDrop => bind (drop oh) (fun _ => ret None) end)).
     { destruct m; auto using safe_ret, safe_bind, safe_use, safe_drop, safe_move. }
     specialize (Q L I). rewrite X in Q. exact Q.
   + assert (Q: steady (match m with
-      | PIgnore | POverlap => ret None | PBorrow => bind (use oh) (fun _ => ret oh) | PMove => move oh
+      | PIgnore | POverlap => ret None | PBorrow | PPrune => bind (use oh) (fun _ => ret oh) | PMove => move oh
       | PDrop => bind (drop oh) (fun _ => ret None) end)).
     { destruct m; try apply steady_ret; try apply steady_derive;
       apply steady_bind; auto using steady_use, steady_drop, steady_ret. }
@@ -1086,7 +1086,7 @@ Lemma pass_was_live: forall ml hl L hl' L' j md h r, inv L ->
   pass ml hl L = Ok (hl', L') -> nth_error ml j = Some md -> md <> PIgnore ->
   nth_error hl j = Some (Some h) -> res L h r -> is_live (own L) r = true.
 Proof.
-  intros * I PS MD NI N R. destruct (pass_split _ _ _ _ _ PS) as (L0 & U & P0 & O).
+  intros * I PS MD NI N R. destruct (pass_split _ _ _ _ _ PS) as (L0 & L1' & U & P0 & O & PR).
   assert (I0: inv L0) by (pose proof (safe_use_all (overlapping ml hl) L I) as X; rewrite U in X; exact X).
   assert (Q: md = POverlap \/ md <> POverlap) by (destruct md; auto; right; discriminate).
   destruct Q as [-> | NO].
@@ -1374,11 +1374,11 @@ Proof.
     - unfold fits_result, moving in FR, RN. destruct (sig_result sg); try discriminate; destruct (sig_out sg); try discriminate.
       destruct (nth_error (sig_params sg) n) as [[] | ]; discriminate.
     - apply renewed in IS; auto. rewrite (FG RN _ IS) in X. discriminate. }
-  assert (MD: nth_error (sig_params sg) j = Some PMove \/ nth_error (sig_params sg) j = Some PBorrow).
+  assert (MD: exists m, nth_error (sig_params sg) j = Some m /\ stays m = true).
   { unfold fits_result in FR. destruct (sig_result sg); inv SR;
-    destruct (nth_error (sig_params sg) j) as [[] | ]; try discriminate; auto. }
+    destruct (nth_error (sig_params sg) j) as [[] | ]; try discriminate; eauto. }
   assert (RS0: res L h r).
-  { destruct MD as [MD | MD]; eapply pass_has; eauto; discriminate. }
+  { destruct MD as (md & MD & ST). eapply pass_has; eauto. intros ->; discriminate. }
   destruct (pass_res _ _ _ _ _ _ _ _ PS MD N RS0) as (h' & N' & RS').
   edestruct produce_res as (h2 & Y1 & Y2); eauto. exists h2; split; [auto | left; auto].
 - intros h -> AC. eapply produce_acquired; eauto.
@@ -1937,7 +1937,7 @@ Proof.
         - intros b r IS X. destruct (P1 _ _ IS X) as (h & Y1 & Y2). exists h; split; auto.
           eapply has_moves; [split; eauto | exact Y2].
         - intros h Y AC. apply (P2 _ Y). unfold acquired in *.
-          destruct ((handles (own L'))!h) as [[r | | ] | ] eqn:HH; try discriminate.
+          destruct ((handles (own L'))!h) as [[r | | | ] | ] eqn:HH; try discriminate.
           rewrite (keep_given_owners _ _ _ _ _ _ _ _ _ _ KG HH). exact AC.
         - left. unfold deliver. rewrite SO. auto. }
       destruct (deliver sg E0 e al0 res0) as [E1 r]. inv GS. unfold enter; simpl. simpl in PD.

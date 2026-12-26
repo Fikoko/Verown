@@ -23,9 +23,12 @@ Definition knownb (L: ledger) (h: handle) : bool :=
 
 (** An invariant may treat an owner as a mere borrower. *)
 
+Definition as_good (s s': status) : bool :=
+  match s with Owner _ => is_owner s' | Lent _ => exclusive s' | _ => true end.
+
 Definition covers (mr: PTree.t resource) (s s': status) : bool :=
   peq (status_resource s') (apply_map mr (status_resource s))
-  && (negb (is_owner s) || is_owner s').
+  && as_good s s'.
 
 Definition opt_is (o: option positive) (x: positive) : bool :=
   match o with Some y => peq y x | None => false end.
@@ -60,10 +63,17 @@ Definition check_status (no: PTree.t unit) (mh: PTree.t handle) (mr: PTree.t res
 Definition check_unique (no: PTree.t unit) (mr: PTree.t resource) (LI: ledger) : bool :=
   let l := filter (fun x => usable_status LI (snd x) && negb (absent no (fst x))) (PTree.elements (handles (own LI))) in
   forallb (fun x => forallb (fun y =>
-     negb (is_owner (snd x))
+     negb (exclusive (snd x))
      || negb (peq (apply_map mr (status_resource (snd x)))
                   (apply_map mr (status_resource (snd y))))
      || peq (status_resource (snd x)) (status_resource (snd y))) l) l.
+
+(** If a borrower stands for something, then so does the owner. *)
+
+Definition check_owned (no: PTree.t unit) (LI: ledger) : bool :=
+  let l := filter (fun x => usable_status LI (snd x)) (PTree.elements (handles (own LI))) in
+  forallb (fun x => negb (exclusive (snd x)) || negb (absent no (fst x)) ||
+    forallb (fun y => absent no (fst y) || negb (peq (status_resource (snd y)) (status_resource (snd x)))) l) l.
 
 Definition check_bounded (L: ledger) : bool :=
   forallb (fun x => plt (fst x) (next L) && plt (status_resource (snd x)) (next L))
@@ -81,7 +91,7 @@ Definition check_pin (mr: PTree.t resource) (LI: ledger) (pin: option resource) 
 Definition instance (pin: option resource) (no: PTree.t unit) (mh: PTree.t handle) (mr: PTree.t resource)
                     (ES: penv) (LS: ledger) (EI: penv) (LI: ledger) : bool :=
   check_vars no mh LI (ptemps EI) (ptemps ES) && check_vars no mh LI (pvars EI) (pvars ES)
-  && check_status no mh mr LI LS && check_unique no mr LI && check_bounded LI
+  && check_status no mh mr LI LS && check_unique no mr LI && check_owned no LI && check_bounded LI
   && check_pin mr LI pin.
 
 (** ** Soundness *)
@@ -136,6 +146,7 @@ Proof.
   unfold instance; intros * CK R X. bools.
   match goal with H: check_status _ _ _ _ _ = true |- _ => rename H into CS end.
   match goal with H: check_unique _ _ _ = true |- _ => rename H into CI end.
+  match goal with H: check_owned _ _ = true |- _ => rename H into CO end.
   match goal with H: check_bounded _ = true |- _ => rename H into CB end.
   match goal with H: check_pin _ _ _ = true |- _ => rename H into CP end.
   unfold check_status in CS. rewrite forallb_forall in CS.
@@ -143,30 +154,30 @@ Proof.
      exists s', (handles (own LS))!(apply_map mh h) = Some s'
      /\ usable_status LS s' = true
      /\ status_resource s' = apply_map mr (status_resource s)
-     /\ (is_owner s = true -> is_owner s' = true)).
+     /\ (is_owner s = true -> is_owner s' = true) /\ (exclusive s = true -> exclusive s' = true)).
   { intros h s A B AB. apply PTree.elements_correct in A. apply CS in A.
     rewrite B, AB in A. simpl in A.
     destruct ((handles (own LS))!(apply_map mh h)) as [s' | ]; try discriminate.
-    unfold covers in A. bools. exists s'. repeat split; auto.
-    intros O. rewrite O in *. auto. }
+    unfold covers in A. bools. exists s'. repeat split; auto;
+    destruct s, s'; simpl in *; auto; discriminate. }
   set (rh' := fun h => if absent no h then None else rh (apply_map mh h)). set (rr' := fun r => rr (apply_map mr r)).
   assert (AT: forall h s h', tracks rh' LI h s h' -> absent no h = false).
   { intros h s h' (_ & _ & X1). unfold rh' in X1. destruct (absent no h); [discriminate | auto]. }
   assert (T: forall h s h', tracks rh' LI h s h' ->
      exists s1, tracks rh LS (apply_map mh h) s1 h'
      /\ status_resource s1 = apply_map mr (status_resource s)
-     /\ (is_owner s = true -> is_owner s1 = true)).
+     /\ (is_owner s = true -> is_owner s1 = true) /\ (exclusive s = true -> exclusive s1 = true)).
   { intros h s h' X1. pose proof (AT _ _ _ X1) as AB. destruct X1 as (A & B & Q). destruct (ST _ _ A B AB) as (s1 & P1 & P2 & P3 & P4).
     unfold rh' in Q. rewrite AB in Q. exists s1; split; auto. split; auto. }
   assert (US: forall h, usable LI h -> absent no h = false -> usable LS (apply_map mh h)).
   { intros h (s & A & B) AB. destruct (ST _ _ A B AB) as (s1 & P1 & P2 & _). exists s1; auto. }
   exists rh', rr'. split.
 - destruct R. constructor; auto using check_bounded_sound.
-  + intros h s h' A. destruct (T _ _ _ A) as (s1 & P1 & P2 & P3).
+  + intros h s h' A. destruct (T _ _ _ A) as (s1 & P1 & P2 & _ & P3).
     destruct (rel_status _ _ _ P1) as (s' & Q1 & (Q2 & Q3 & Q4) & Q5).
     rewrite P2 in *. exists s'. unfold backs. auto 8.
   + intros h1 s1 h1' h2 s2 h2' A1 O A2 Q.
-    destruct (T _ _ _ A1) as (t1 & P1 & P2 & P3). destruct (T _ _ _ A2) as (t2 & Q1 & Q2 & _).
+    destruct (T _ _ _ A1) as (t1 & P1 & P2 & _ & P3). destruct (T _ _ _ A2) as (t2 & Q1 & Q2 & _).
     unfold rr' in Q. rewrite <- P2, <- Q2 in Q.
     specialize (rel_unique _ _ _ _ _ _ P1 (P3 O) Q1 Q). rewrite P2, Q2 in rel_unique.
     pose proof (AT _ _ _ A1) as N1. pose proof (AT _ _ _ A2) as N2.
@@ -180,7 +191,18 @@ Proof.
                    (proj2 (filter_In _ _ _)
                      (conj (PTree.elements_correct _ _ A2) F2))).
     cbn [fst snd] in CI. rewrite O, rel_unique, peq_same in CI. simpl in CI. bools. auto.
-  + intros h s h' A O. destruct (T _ _ _ A) as (s1 & P1 & P2 & P3).
+  + intros h0 s0 h s h' A0 B0 O A Q. destruct (T _ _ _ A) as (s1 & P1 & P2 & _).
+    pose proof (AT _ _ _ A) as N1. destruct (absent no h0) eqn:N0.
+    { exfalso. unfold check_owned in CO. rewrite forallb_forall in CO. destruct A as (A & B & _).
+      specialize (CO (h0, s0) (proj2 (filter_In _ _ _) (conj (PTree.elements_correct _ _ A0) B0))).
+      cbn [fst snd] in CO. rewrite O, N0 in CO. simpl in CO. rewrite forallb_forall in CO.
+      specialize (CO (h, s) (proj2 (filter_In _ _ _) (conj (PTree.elements_correct _ _ A) B))).
+      cbn [fst snd] in CO. rewrite N1, Q, peq_same in CO. discriminate. }
+    destruct (ST _ _ A0 B0 N0) as (t0 & Q1 & Q2 & Q3 & _ & Q4). unfold rh'. rewrite N0.
+    eapply rel_owned; [exact Q1 | exact Q2 | auto | exact P1 | congruence].
+  + intros h s h' A O. destruct (T _ _ _ A) as (s1 & P1 & P2 & _ & P3).
+    unfold rr'. rewrite <- P2. eauto.
+  + intros h s h' A O. destruct (T _ _ _ A) as (s1 & P1 & P2 & P3 & _).
     unfold rr'. rewrite <- P2. eauto.
   + intros r o P. rewrite P in CP. simpl in CP. bools. split; auto.
     intros h s h' A Q. destruct (T _ _ _ A) as (s1 & P1 & P2 & P3).
@@ -219,7 +241,7 @@ Definition weaker (ps: list place) (E: penv) (L: ledger) (p: place) : status :=
   match lookup E p with
   | Some h =>
       match (handles (own L))!h with
-      | Some (Owner r) =>
+      | Some (Owner r | Lent r) =>
           if is_live (own L) r
              && existsb (fun x => peq h (snd x) && negb (in_dec place_eq (fst x) ps)) (places E)
           then Borrower r else Moved 1%positive
@@ -289,7 +311,7 @@ Definition match_place (LI: ledger) (ES: penv) (LS: ledger)
               let r := status_resource s in let r' := status_resource s' in
               if usable_status LS s'
                  && match s, s' with
-                    | Borrower _, _ | Owner _, Owner _ => true | _, _ => false end
+                    | Borrower _, _ | Owner _, Owner _ | Lent _, (Owner _ | Lent _) => true | _, _ => false end
                  && fits (to_h m) h h' && negb (absent (to_nothing m) h)
                  && fits (to_r m) r r' && fits (from_r m) r' r
               then mk_matching (PTree.set h h' (to_h m))
@@ -318,7 +340,7 @@ Definition propose (m: matching) (ES: penv) (LS: ledger) (EI: penv) (LI: ledger)
             if usable_status LS s then
               match (from_r m)!(status_resource s) with
               | Some r => Known (if is_live (own LI) r then Borrower r else Moved 1%positive)
-              | None => New (status_resource s) (if is_owner s then Owner else Borrower)
+              | None => New (status_resource s) (match s with Owner _ => Owner | Lent _ => Lent | _ => Borrower end)
               end
             else Known (Moved 1%positive)
         | None => Known (Moved 1%positive)

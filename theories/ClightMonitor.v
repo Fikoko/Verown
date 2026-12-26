@@ -22,6 +22,7 @@ Inductive pmode : Type :=
   | PIgnore                (**r not a tracked resource *)
   | PBorrow                (**r used by the callee, still the caller's *)
   | POverlap               (**r the same, and it may be part of what another argument makes the callee release *)
+  | PPrune                 (**r the same as [PBorrow], and the callee may release parts of it *)
   | PMove                  (**r ownership goes to the callee *)
   | PDrop.                 (**r released by the callee *)
 
@@ -120,6 +121,16 @@ Definition drop (oh: option handle) : M unit := fun L =>
       match (handles (own L))!h with
       | None => Ok (tt, L)
       | Some s => with_unit (emit (EDrop h (status_resource s)) (next L) L)
+      end
+  end.
+
+Definition prune (oh: option handle) : M unit := fun L =>
+  match oh with
+  | None => Ok (tt, L)
+  | Some h =>
+      match (handles (own L))!h with
+      | None => Ok (tt, L)
+      | Some s => with_unit (emit (EPrune h (status_resource s)) (next L) L)
       end
   end.
 
@@ -396,7 +407,7 @@ Fixpoint pass_each (ml: list pmode) (hl: list (option handle)) : M (list (option
       let* h' :=
         match m with
         | PIgnore | POverlap => ret None
-        | PBorrow => let* _ := use h in ret h
+        | PBorrow | PPrune => let* _ := use h in ret h
         | PMove => move h
         | PDrop => let* _ := drop h in ret None
         end in
@@ -405,8 +416,26 @@ Fixpoint pass_each (ml: list pmode) (hl: list (option handle)) : M (list (option
   | _, _ => ret nil
   end.
 
+(** The arguments that may lose a part. This happens last: another argument may be such a part, as in
+  [cJSON_DetachItemViaPointer(object, item)]. What was borrowed from them before is not good any more. *)
+
+Fixpoint pruned (ml: list pmode) (hl: list (option handle)) : list (option handle) :=
+  match ml, hl with
+  | PPrune :: ml', h :: hl' => h :: pruned ml' hl'
+  | _ :: ml', _ :: hl' => pruned ml' hl'
+  | _, _ => nil
+  end.
+
+Fixpoint prune_all (l: list (option handle)) : M unit :=
+  match l with
+  | nil => ret tt
+  | oh :: l' => let* _ := prune oh in prune_all l'
+  end.
+
 Definition pass (ml: list pmode) (hl: list (option handle)) : M (list (option handle)) :=
-  let* _ := use_all (overlapping ml hl) in pass_each ml hl.
+  let* _ := use_all (overlapping ml hl) in
+  let* hl' := pass_each ml hl in
+  let* _ := prune_all (pruned ml hl) in ret hl'.
 
 Definition produce (r: rmode) (hl: list (option handle)) : M (option handle) :=
   match r with
@@ -727,6 +756,27 @@ Proof.
     rewrite ?peq_same in S; simpl in S; case_live S; inv S; discriminate.
 Qed.
 
+Lemma prune_step: forall st h s, (handles st)!h = Some s ->
+  match ostep st (EPrune h (status_resource s)) with
+  | Ok st' => st' = prune_handles h (status_resource s) st
+  | Bad v => v <> Malformed end.
+Proof.
+  intros st h s H. simpl. rewrite H. destruct s; simpl; try discriminate;
+  rewrite peq_same; simpl; destruct (is_live _ _); auto; discriminate.
+Qed.
+
+Lemma safe_prune: forall oh, safe (prune oh).
+Proof.
+  intros [h | ] L I; simpl; auto.
+  destruct ((handles (own L))!h) as [s | ] eqn:H; auto.
+  pose proof I as (R & F1 & F2). pose proof (prune_step _ _ _ H) as P. unfold emit.
+  destruct (ostep (own L) (EPrune h (status_resource s))) eqn:S; simpl; auto. subst a.
+  split; [ eapply run_snoc; eauto | ]. simpl. split; auto. intros h0 Q. rewrite PTree.gmap, F1; auto.
+Qed.
+
+Lemma safe_prune_all: forall l, safe (prune_all l).
+Proof. induction l; simpl; [apply safe_ret | ]. apply safe_bind; auto using safe_prune. Qed.
+
 Lemma inv_add_handle: forall L st h' s tr,
   inv L -> run ostate_init tr = Ok st -> h' = next L ->
   (forall h, Ple (Pos.succ (next L)) h -> (handles st)!h = (PTree.set h' s (handles (own L)))!h) ->
@@ -804,7 +854,10 @@ Proof.
 Qed.
 
 Lemma safe_pass: forall ml hl, safe (pass ml hl).
-Proof. intros. apply safe_bind; auto using safe_use_all, safe_pass_each. Qed.
+Proof.
+  intros. apply safe_bind; [apply safe_use_all | intros]. apply safe_bind; [apply safe_pass_each | intros].
+  apply safe_bind; auto using safe_prune_all, safe_ret.
+Qed.
 
 Lemma safe_produce: forall r hl, safe (produce r hl).
 Proof.

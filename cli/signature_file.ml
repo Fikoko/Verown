@@ -49,7 +49,7 @@ let rec nat k = if k = 0 then O else S (nat (k - 1))
 
 (* The last three are for the address of a variable that the function writes to. [update] drops
    what the variable owned and leaves something new there, [clear] leaves nothing. *)
-let modes = ["untracked", PIgnore; "borrow", PBorrow; "overlap", POverlap; "move", PMove; "drop", PDrop;
+let modes = ["untracked", PIgnore; "borrow", PBorrow; "overlap", POverlap; "prune", PPrune; "move", PMove; "drop", PDrop;
              "out", PIgnore; "update", PDrop; "clear", PDrop]
 let writes m = List.mem m ["out"; "update"; "clear"]
 
@@ -116,6 +116,7 @@ let parse_line line toks =
         | None -> fail line "%s has no parameter named %s" name x
         | Some i ->
             let (_, m, _) = List.nth pl i in
+            let modes = if List.mem PBorrow modes then PPrune :: modes else modes in
             if not (List.mem m modes) then
               fail line "the result is `%s %s`, so the parameter must be `%s %s` too" word x word x;
             nat i in
@@ -131,7 +132,8 @@ let parse_line line toks =
              | None -> fail line "%s has no parameter named %s" name x
              | Some i ->
                  let (_, m, _) = List.nth pl i in
-                 if m <> PBorrow then fail line "something goes into %s, so this parameter must be `borrow %s`" x x;
+                 if m <> PBorrow && m <> PPrune then
+                   fail line "something goes into %s, so this parameter must be `borrow %s` or `prune %s`" x x x;
                  Some (nat i))
         | _ -> fail line "everything must go into the same parameter" in
       if into <> None && List.exists (fun (m, _, _) -> m = "drop" || writes m) pl then

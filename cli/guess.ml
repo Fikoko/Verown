@@ -40,8 +40,8 @@ and cases l acc = match l with
 
 (* What the function may do, the likeliest first: lists of claims, each worse than the ones
    before it. A parameter is only called untracked if there is no other way, as callers cannot
-   pass a tracked pointer there. *)
-let candidates (f : function0) =
+   pass a tracked pointer there. If it [prunes], each claim is followed by those that say so for one parameter. *)
+let candidates ~prunes (f : function0) =
   let params = List.map (fun (_, ty) -> tracks ty) f.fn_params in
   let pointers = List.length (List.filter Fun.id params) in
   (* [modes n k]: with [n] pointers untracked, and [k] released or given away *)
@@ -59,9 +59,14 @@ let candidates (f : function0) =
     (* A number computed from an address can be an address. *)
     | Tlong0 _ -> RNone :: at PBorrow (fun i -> RBorrowOf i)
     | _ -> [RNone] in
+  let pruning sg =
+    List.mapi (fun i m -> if m = PBorrow then
+        [{ sg with sig_params = List.mapi (fun j m -> if i = j then PPrune else m) sg.sig_params }] else [])
+      sg.sig_params |> List.concat in
   List.init (pointers + 1) (fun n ->
       List.init (min (pointers - n) 3 + 1) (modes params n) |> List.concat
-      |> List.concat_map (fun l -> List.map (fun r -> mk_fsig l r) (results l)))
+      |> List.concat_map (fun l -> List.map (fun r -> mk_fsig l r) (results l))
+      |> List.concat_map (fun sg -> if prunes then sg :: pruning sg else [sg]))
 
 (* Claims like [sg] that also let callers pass an address in a parameter that is a 64-bit number, as in
    [align_up((uintptr_t) p, 16)]. The result may then be an address, too. *)
@@ -133,8 +138,12 @@ let guess_with ~addresses ~containers sp cl p defs ~only_called roots =
       match List.find_opt (fun sg' -> is_good (judge sg') && not (leaks sg')) (wider f sg) with
       | Some sg' -> widen sg'
       | None -> sg in
+    let prunes = List.exists (function
+        | Either.Left g ->
+            List.exists (function Some sg -> List.mem PPrune sg.sig_params | None -> false) [PTree.get g sp; PTree.get g !known]
+        | Either.Right _ -> false) (calls f.fn_body []) in
     match within 1.0 (fun () ->
-        match best (candidates f), judge (weakest f) with
+        match best (candidates ~prunes f), judge (weakest f) with
         | Some sg, _ -> Either.Left (if addresses && not (leaks sg) then widen sg else sg)
         | None, Rejected e -> Either.Right (Because e)
         | None, _ -> Either.Right Slow) with

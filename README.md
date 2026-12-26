@@ -98,6 +98,7 @@ not carry over to compiled code.
 - [x] Pointers inside a tracked object, as in `node->next`: they are borrowed from it
 - [x] Using something after it was put into another object, as long as that object is there
 - [x] The same if the function may fail, and then leaves it with its caller
+- [x] Functions that release a part of an object: pointers found in it before that are not used any more
 - [x] `exit` and `abort`, which do not return, and functions of the program that always end in one of them
 - [x] Calls through function pointers
 - [x] Programs that use containers, which own memory through a field
@@ -125,7 +126,6 @@ not carry over to compiled code.
 - [x] Appending a container to itself, with a proof if the function copies before it releases the old memory
 - [x] Functions that fail the check, but where a run on CompCert's memory proves that they never allocate or release anything
 - [x] The same for functions that call `malloc` and `free`, with a proof that they use nothing after its release
-- [ ] Using something after it was given to an object that is still there
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs

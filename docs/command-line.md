@@ -85,6 +85,7 @@ to a rejection, never to a wrong acceptance.
 |---|---|
 | `borrow` | uses the resource, which stays with the caller |
 | `overlap` | the same as `borrow`, also if the resource is one that the call releases: see [below](#appending-a-container-to-itself) |
+| `prune` | the same as `borrow`, but it may release parts of the resource, or take them out: see [below](#releasing-a-part-of-an-object) |
 | `move` | takes the resource |
 | `drop` | takes the resource, to release it |
 | `into p` | puts the resource into the one of parameter `p`: see [below](#putting-something-into-another-object) |
@@ -128,8 +129,7 @@ n->value = 3;       /* rejected */
 - If the list is not a tracked resource, the variables are not tracked any more either.
 - The function always takes the item, as with `move`. If it may fail, see the next section.
 - A pointer that was read from the item before the call, as in `next = n->next`, is not covered. Using it afterwards is rejected.
-- **If a function releases only a part of the list, such as one item, the tool does not notice** that pointers to this part are dead. This also holds for
-  pointers that were found in the list, with a function that has `-> borrow list`.
+- If a function releases only a part of the list, such as one item, its signature has to say so: see [below](#releasing-a-part-of-an-object).
 - Only trusted functions can have `into`, and only for one other parameter, without `drop`, `out`, `update` or `clear`. A function that you wrote around `list_add` has `drop` or `move` in its claim, so
   for its callers, the item is given away.
 
@@ -163,6 +163,35 @@ Both ways are always checked. So if the program does not look at the result, the
 - A function that you write around `list_add`, and that gives the item back if it fails, cannot have such a claim. It can be trusted, or free the item itself if `list_add` fails.
 
 [`attempts.c`](../tests/cli/attempts.c) has examples. How this works is [described here](milestone-1.md#functions-that-may-fail-to-take-something).
+
+### Releasing a part of an object
+
+After `list_remove(list, 1)`, the list is still there, but one of its items is not. Pointers to this item are dead. `prune` says so:
+
+```
+trust list_find(borrow list, untracked) -> borrow list
+trust list_remove(prune list, untracked)
+trust list_detach(prune list, borrow) -> owned
+```
+
+```c
+struct item *n = list_find(l, 1);
+list_remove(l, 1);
+n->value = 2;                   /* rejected: `n` may point to a part that an earlier call has released */
+n = list_find(l, 2);
+n->value = 2;                   /* accepted */
+```
+
+- The tool does not know which part it was. So **all** pointers that were borrowed from the list before are dead then, also those to other items. This rejects some correct programs. Finding the
+  item again, as above, helps.
+- The owner of the list stays good, and so does the argument itself: after `item_rename(prune n, borrow)`, `n` may still be used, but nothing else that was found in the same list.
+- Another argument of the call may be the part, as in `list_detach(l, n)`. It is used first.
+- The result may be borrowed from the argument, and something may go into it: `trust list_replace(prune list, untracked, into list)`.
+- **Without `prune`, the tool does not notice the mistake.** With `borrow`, a signature says that nothing is released.
+- A function that you write around `list_remove` needs `prune` in its claim, too. With `borrow`, it is rejected. `--guess` finds this. Its callers must give it something that they own, or got as
+  `prune`, and not another pointer to the same thing in the same call.
+
+[`parts.c`](../tests/cli/parts.c) has examples. How this works is [described here](milestone-1.md#functions-that-release-a-part).
 
 ### Structures that own memory
 
@@ -414,7 +443,7 @@ if (setjmp(env) == 0) {
 ```
 
 The checker sees the code after a `setjmp` as a loop, that starts again at each jump. So if a pointer is released after `setjmp`, and a jump can come
-later, the message is that it "may be in different states from one loop iteration to the next".
+later, the message is that it "may be in different states here, depending on how the program got here".
 
 A variable that is set after `setjmp` has no value after the jump, unless it is `volatile`. This is a rule of C. So when a program does
 `s = malloc(10)` after `setjmp` and `free(s)` after the jump, the tool rejects it.
