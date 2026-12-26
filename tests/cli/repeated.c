@@ -87,6 +87,54 @@ void flag_bits(int flags) {
   if (flags & 4) free(p);
 }
 
+/* A `size_t` or `long` could hold an address, but comparing the same ones again gives the same answer. */
+void large_number(size_t n) {
+  char *p;
+  if (n > 5) p = malloc(10);
+  if (n > 5) free(p);
+}
+
+void large_opposite(size_t len, size_t cap) {
+  char *p = malloc(10);
+  if (len < cap) free(p);
+  use("between");
+  if (len >= cap) free(p);
+}
+
+void large_and_small(size_t len, int i) {
+  char *p;
+  int fits = i >= 0 && (size_t) i < len;
+  if (fits) p = malloc(10);
+  if (fits) free(p);
+}
+
+void large_equal(size_t len, size_t cap) {
+  char *p;
+  if (len == cap) p = malloc(10);
+  while (len != cap && use("smaller")) use("between");
+  if (len == cap) free(p);
+}
+
+void below_zero(long n) {
+  char *p;
+  if (n < 0) p = malloc(10);
+  if (n < 0) free(p);
+}
+
+/* Without a sign, `n > 0` says the same as `n != 0`. */
+void more_than_none(size_t n) {
+  char *p;
+  if (n > 0) p = malloc(n);
+  if (n) use(p);
+  if (n != 0) free(p);
+}
+
+void large_zero(size_t n) {
+  char *p;
+  if (n != 0) p = malloc(n);
+  if (n) free(p);
+}
+
 /* ---- These are not. ---- */
 
 void other_number(int n) {
@@ -130,23 +178,55 @@ void leaks_if_off(int on) {
   if (on) free(p);
 }
 
-/* ---- Not followed: a `size_t` could hold an address, and Verown does not say how those compare. ---- */
-
-void large_number(size_t n) {
-  char *p;
-  if (n > 5) p = malloc(10);
+void other_large(size_t n) {
+  char *p = malloc(10);
   if (n > 5) free(p);
+  if (n > 4) use(p);
+  else free(p);
 }
 
-/* But whether it is 0 is followed. */
-void large_zero(size_t n) {
+void large_changed(size_t n) {
+  char *p = malloc(10);
+  if (n > 5) free(p);
+  n = n - 1;
+  if (n <= 5) free(p);
+}
+
+/* With a sign, `n > 0` does not say the same as `n != 0`. */
+void with_sign(long n) {
+  char *p = malloc(10);
+  if (n > 0) free(p);
+  if (n != 0) use(p);
+  else free(p);
+}
+
+/* Here `limit` is converted to a large number if it is negative. */
+void mixed_signs(unsigned n, int limit) {
+  char *p = malloc(10);
+  if (n > limit) free(p);
+  if ((int) n <= limit) free(p);
+}
+
+/* ---- Not followed: the result of a calculation with an address could be another one each time. ---- */
+
+void large_sum(size_t len, size_t cap) {
   char *p;
-  if (n != 0) p = malloc(n);
-  if (n) free(p);
+  if (len + 1 > cap) p = malloc(10);
+  if (len + 1 > cap) free(p);
+}
+
+/* This is the way to write it. */
+void large_sum_kept(size_t len, size_t cap) {
+  char *p;
+  size_t need = len + 1;
+  if (need > cap) p = malloc(10);
+  if (need > cap) free(p);
 }
 
 int main(void) {
   same_flag(1); same_number(7); opposite(3); both(1, 3); loop_between(1, 3); switch_between(-1, 2);
-  remembers(5); copy_of_flag(1); other_pointer("x"); flag_bits(4); large_number(9); large_zero(9);
+  remembers(5); copy_of_flag(1); other_pointer("x"); flag_bits(4); large_number(9); large_opposite(1, 2);
+  large_and_small(3, 2); large_equal(2, 2); below_zero(-1); more_than_none(3); large_zero(9); leaks_if_off(0);
+  large_sum(1, 1); large_sum_kept(1, 1);
   return 0;
 }

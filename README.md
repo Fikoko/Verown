@@ -138,12 +138,12 @@ This is expected to take years, not months.
 | File | Contents |
 |---|---|
 | [`Ownership.v`](theories/Ownership.v) | The discipline as a monitor on ownership events, with proofs that an accepted sequence has no use after move, double drop or dead borrow |
-| [`Loose.v`](theories/Loose.v) | The runs that the theorems are about: those of CompCert's semantics, and those that go on after an operation on addresses that it gives no meaning, or after a call with more arguments than the function's type lists |
+| [`Loose.v`](theories/Loose.v) | The runs that the theorems are about: those of CompCert's semantics, and those that go on after an operation on addresses that it gives no meaning, whatever the addresses are, or after a call with more arguments than the function's type lists |
 | [`Jumps.v`](theories/Jumps.v) | Replaces `goto`s before a program is checked, with the proof that this covers the runs of the program |
 | [`Once.v`](theories/Once.v) | Says what `longjmp` does, and replaces it with returns and loops, with the same proof |
 | [`Ends.v`](theories/Ends.v) | `exit` and `abort` do not return, nor do functions that always call them: a loop after each call, which covers all such runs |
 | [`Outcomes.v`](theories/Outcomes.v) | Functions that take something only if they succeed, and conditions that are tested again: writes both ways into the program, with the proof that this covers its runs |
-| [`Conditions.v`](theories/Conditions.v), [`Typed.v`](theories/Typed.v) | What one condition says about others, and the proof that variables of type `int` never hold an address, so that their conditions can be relied on |
+| [`Conditions.v`](theories/Conditions.v), [`Typed.v`](theories/Typed.v) | What one condition says about others, and the proof that variables of type `int` never hold an address, so that calculations with them have the same result again |
 | [`Copies.v`](theories/Copies.v) | Replaces `va_copy` with a call, with the same proof |
 | [`Plain.v`](theories/Plain.v) | Rewrites a program before it is checked: accesses to `volatile` variables, and the types of functions that are only called by name. With the proof that this covers the runs of the program |
 | [`ClightMonitor.v`](theories/ClightMonitor.v) | The monitor attached to Clight executions, proofs that it only observes them, and the statement of the soundness theorem |

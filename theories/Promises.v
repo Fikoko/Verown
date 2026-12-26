@@ -837,7 +837,7 @@ Proof.
     eval_expr ge e le m a1 v1 -> eval_expr ge e le m a2 v2 -> any_answer op t1 t2 v1 v2 v ->
     (op = Oeq -> v = Vfalse) /\ (op = One -> v = Vtrue)
     /\ (none a1 && none a2 = true -> False)).
-  { intros * T E1 E2 [PV A].
+  { intros * T E1 E2 [PV [A _]].
     assert (NB: none a1 && none a2 = true -> False).
     { intros X. apply andb_true_iff in X. destruct X as [N1 N2].
       destruct (NONE _ _ E1 N1) as [_ ->]. destruct (NONE _ _ E2 N2) as [_ ->]. destruct PV as [[] | []]. }

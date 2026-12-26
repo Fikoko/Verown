@@ -994,7 +994,7 @@ Lemma null_test_answer: forall op t1 t2 a1 a2 v1 v2 v id b o,
   any_answer op t1 t2 v1 v2 v -> le!id = Some (Vptr b o) ->
   (op = Oeq -> v = Vfalse) /\ (op = One -> v = Vtrue).
 Proof.
-  intros * N E1 E2 [_ A] _.
+  intros * N E1 E2 [_ [A _]] _.
   assert (Z: a_null v1 \/ a_null v2).
   { unfold null_test, null_side in N. destruct (is_null a2) eqn:N2; [right; eapply null_value; eauto | ].
     destruct (is_null a1) eqn:N1; [left; eapply null_value; eauto | ].
@@ -1109,7 +1109,7 @@ Proof using VAR BE.
          first [destruct (compare_not_null _ _ _ _ _ _ P N1 N2 (or_introl Z)) as (z & -> & Y)
                | destruct (compare_not_null _ _ _ _ _ _ P N1 N2 (or_intror Z)) as (z & -> & Y)] end;
        apply bool_of_bool in BV; subst z; discriminate);
-  match goal with A: any_answer _ _ _ _ _ _ |- _ => destruct A as [_ [A | (_ & A1 & A2)]]; [ | tauto] end;
+  match goal with A: any_answer _ _ _ _ _ _ |- _ => destruct A as [_ [[A | (_ & A1 & A2)] _]]; [ | tauto] end;
   subst v; first [apply (bool_of_bool false) in BV | apply (bool_of_bool true) in BV]; discriminate.
 Qed.
 

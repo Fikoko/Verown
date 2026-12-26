@@ -79,30 +79,46 @@ Definition ___stringlit_1 : ident := $"__stringlit_1".
 Definition ___stringlit_2 : ident := $"__stringlit_2".
 Definition ___stringlit_3 : ident := $"__stringlit_3".
 Definition ___stringlit_4 : ident := $"__stringlit_4".
+Definition ___stringlit_5 : ident := $"__stringlit_5".
 Definition _a : ident := $"a".
 Definition _b : ident := $"b".
+Definition _below_zero : ident := $"below_zero".
 Definition _both : ident := $"both".
 Definition _c : ident := $"c".
+Definition _cap : ident := $"cap".
 Definition _changed : ident := $"changed".
 Definition _changed_in_loop : ident := $"changed_in_loop".
 Definition _copy_of_flag : ident := $"copy_of_flag".
 Definition _count : ident := $"count".
+Definition _fits : ident := $"fits".
 Definition _flag_bits : ident := $"flag_bits".
 Definition _flags : ident := $"flags".
 Definition _free : ident := $"free".
 Definition _have : ident := $"have".
 Definition _i : ident := $"i".
 Definition _kind : ident := $"kind".
+Definition _large_and_small : ident := $"large_and_small".
+Definition _large_changed : ident := $"large_changed".
+Definition _large_equal : ident := $"large_equal".
 Definition _large_number : ident := $"large_number".
+Definition _large_opposite : ident := $"large_opposite".
+Definition _large_sum : ident := $"large_sum".
+Definition _large_sum_kept : ident := $"large_sum_kept".
 Definition _large_zero : ident := $"large_zero".
 Definition _leaks_if_off : ident := $"leaks_if_off".
+Definition _len : ident := $"len".
+Definition _limit : ident := $"limit".
 Definition _loop_between : ident := $"loop_between".
 Definition _main : ident := $"main".
 Definition _malloc : ident := $"malloc".
+Definition _mixed_signs : ident := $"mixed_signs".
+Definition _more_than_none : ident := $"more_than_none".
 Definition _n : ident := $"n".
 Definition _name : ident := $"name".
+Definition _need : ident := $"need".
 Definition _on : ident := $"on".
 Definition _opposite : ident := $"opposite".
+Definition _other_large : ident := $"other_large".
 Definition _other_number : ident := $"other_number".
 Definition _other_pointer : ident := $"other_pointer".
 Definition _p : ident := $"p".
@@ -113,6 +129,7 @@ Definition _saved : ident := $"saved".
 Definition _switch_between : ident := $"switch_between".
 Definition _twice : ident := $"twice".
 Definition _use : ident := $"use".
+Definition _with_sign : ident := $"with_sign".
 Definition _wrong_way : ident := $"wrong_way".
 Definition _t'1 : ident := 128%positive.
 Definition _t'2 : ident := 129%positive.
@@ -127,7 +144,7 @@ Definition v___stringlit_3 := {|
   gvar_volatile := false
 |}.
 
-Definition v___stringlit_4 := {|
+Definition v___stringlit_5 := {|
   gvar_info := (tarray tschar 2);
   gvar_init := (Init_int8 (Int.repr 120) :: Init_int8 (Int.repr 0) :: nil);
   gvar_readonly := true;
@@ -138,6 +155,16 @@ Definition v___stringlit_2 := {|
   gvar_info := (tarray tschar 4);
   gvar_init := (Init_int8 (Int.repr 111) :: Init_int8 (Int.repr 110) ::
                 Init_int8 (Int.repr 101) :: Init_int8 (Int.repr 0) :: nil);
+  gvar_readonly := true;
+  gvar_volatile := false
+|}.
+
+Definition v___stringlit_4 := {|
+  gvar_info := (tarray tschar 8);
+  gvar_init := (Init_int8 (Int.repr 115) :: Init_int8 (Int.repr 109) ::
+                Init_int8 (Int.repr 97) :: Init_int8 (Int.repr 108) ::
+                Init_int8 (Int.repr 108) :: Init_int8 (Int.repr 101) ::
+                Init_int8 (Int.repr 114) :: Init_int8 (Int.repr 0) :: nil);
   gvar_readonly := true;
   gvar_volatile := false
 |}.
@@ -476,6 +503,214 @@ Definition f_flag_bits := {|
       Sskip)))
 |}.
 
+Definition f_large_number := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_n, tulong) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Sifthenelse (Ebinop Ogt (Etempvar _n tulong)
+                 (Econst_int (Int.repr 5) tint) tint)
+    (Ssequence
+      (Scall (Some _t'1)
+        (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+        ((Econst_int (Int.repr 10) tint) :: nil))
+      (Sset _p (Etempvar _t'1 (tptr tvoid))))
+    Sskip)
+  (Sifthenelse (Ebinop Ogt (Etempvar _n tulong)
+                 (Econst_int (Int.repr 5) tint) tint)
+    (Scall None
+      (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+      ((Etempvar _p (tptr tschar)) :: nil))
+    Sskip))
+|}.
+
+Definition f_large_opposite := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_len, tulong) :: (_cap, tulong) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Econst_int (Int.repr 10) tint) :: nil))
+    (Sset _p (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Sifthenelse (Ebinop Olt (Etempvar _len tulong) (Etempvar _cap tulong)
+                   tint)
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      Sskip)
+    (Ssequence
+      (Scall None
+        (Evar _use (Tfunction ((tptr tschar) :: nil) tint cc_default))
+        ((Evar ___stringlit_1 (tarray tschar 8)) :: nil))
+      (Sifthenelse (Ebinop Oge (Etempvar _len tulong) (Etempvar _cap tulong)
+                     tint)
+        (Scall None
+          (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+          ((Etempvar _p (tptr tschar)) :: nil))
+        Sskip))))
+|}.
+
+Definition f_large_and_small := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_len, tulong) :: (_i, tint) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_fits, tint) ::
+               (_t'2, (tptr tvoid)) :: (_t'1, tint) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Sifthenelse (Ebinop Oge (Etempvar _i tint)
+                   (Econst_int (Int.repr 0) tint) tint)
+      (Sset _t'1
+        (Ecast
+          (Ebinop Olt (Ecast (Etempvar _i tint) tulong)
+            (Etempvar _len tulong) tint) tbool))
+      (Sset _t'1 (Econst_int (Int.repr 0) tint)))
+    (Sset _fits (Etempvar _t'1 tint)))
+  (Ssequence
+    (Sifthenelse (Etempvar _fits tint)
+      (Ssequence
+        (Scall (Some _t'2)
+          (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+          ((Econst_int (Int.repr 10) tint) :: nil))
+        (Sset _p (Etempvar _t'2 (tptr tvoid))))
+      Sskip)
+    (Sifthenelse (Etempvar _fits tint)
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      Sskip)))
+|}.
+
+Definition f_large_equal := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_len, tulong) :: (_cap, tulong) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'3, tint) :: (_t'2, tint) ::
+               (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Sifthenelse (Ebinop Oeq (Etempvar _len tulong) (Etempvar _cap tulong)
+                 tint)
+    (Ssequence
+      (Scall (Some _t'1)
+        (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+        ((Econst_int (Int.repr 10) tint) :: nil))
+      (Sset _p (Etempvar _t'1 (tptr tvoid))))
+    Sskip)
+  (Ssequence
+    (Sloop
+      (Ssequence
+        (Ssequence
+          (Sifthenelse (Ebinop One (Etempvar _len tulong)
+                         (Etempvar _cap tulong) tint)
+            (Ssequence
+              (Scall (Some _t'3)
+                (Evar _use (Tfunction ((tptr tschar) :: nil) tint cc_default))
+                ((Evar ___stringlit_4 (tarray tschar 8)) :: nil))
+              (Sset _t'2 (Ecast (Etempvar _t'3 tint) tbool)))
+            (Sset _t'2 (Econst_int (Int.repr 0) tint)))
+          (Sifthenelse (Etempvar _t'2 tint) Sskip Sbreak))
+        (Scall None
+          (Evar _use (Tfunction ((tptr tschar) :: nil) tint cc_default))
+          ((Evar ___stringlit_1 (tarray tschar 8)) :: nil)))
+      Sskip)
+    (Sifthenelse (Ebinop Oeq (Etempvar _len tulong) (Etempvar _cap tulong)
+                   tint)
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      Sskip)))
+|}.
+
+Definition f_below_zero := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_n, tlong) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Sifthenelse (Ebinop Olt (Etempvar _n tlong) (Econst_int (Int.repr 0) tint)
+                 tint)
+    (Ssequence
+      (Scall (Some _t'1)
+        (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+        ((Econst_int (Int.repr 10) tint) :: nil))
+      (Sset _p (Etempvar _t'1 (tptr tvoid))))
+    Sskip)
+  (Sifthenelse (Ebinop Olt (Etempvar _n tlong) (Econst_int (Int.repr 0) tint)
+                 tint)
+    (Scall None
+      (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+      ((Etempvar _p (tptr tschar)) :: nil))
+    Sskip))
+|}.
+
+Definition f_more_than_none := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_n, tulong) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Sifthenelse (Ebinop Ogt (Etempvar _n tulong)
+                 (Econst_int (Int.repr 0) tint) tint)
+    (Ssequence
+      (Scall (Some _t'1)
+        (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+        ((Etempvar _n tulong) :: nil))
+      (Sset _p (Etempvar _t'1 (tptr tvoid))))
+    Sskip)
+  (Ssequence
+    (Sifthenelse (Etempvar _n tulong)
+      (Scall None
+        (Evar _use (Tfunction ((tptr tschar) :: nil) tint cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      Sskip)
+    (Sifthenelse (Ebinop One (Etempvar _n tulong)
+                   (Econst_int (Int.repr 0) tint) tint)
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      Sskip)))
+|}.
+
+Definition f_large_zero := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_n, tulong) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Sifthenelse (Ebinop One (Etempvar _n tulong)
+                 (Econst_int (Int.repr 0) tint) tint)
+    (Ssequence
+      (Scall (Some _t'1)
+        (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+        ((Etempvar _n tulong) :: nil))
+      (Sset _p (Etempvar _t'1 (tptr tvoid))))
+    Sskip)
+  (Sifthenelse (Etempvar _n tulong)
+    (Scall None
+      (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+      ((Etempvar _p (tptr tschar)) :: nil))
+    Sskip))
+|}.
+
 Definition f_other_number := {|
   fn_return := tvoid;
   fn_callconv := cc_default;
@@ -661,7 +896,7 @@ Definition f_leaks_if_off := {|
       Sskip)))
 |}.
 
-Definition f_large_number := {|
+Definition f_other_large := {|
   fn_return := tvoid;
   fn_callconv := cc_default;
   fn_params := ((_n, tulong) :: nil);
@@ -669,43 +904,172 @@ Definition f_large_number := {|
   fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
   fn_body :=
 (Ssequence
-  (Sifthenelse (Ebinop Ogt (Etempvar _n tulong)
-                 (Econst_int (Int.repr 5) tint) tint)
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Econst_int (Int.repr 10) tint) :: nil))
+    (Sset _p (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Sifthenelse (Ebinop Ogt (Etempvar _n tulong)
+                   (Econst_int (Int.repr 5) tint) tint)
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      Sskip)
+    (Sifthenelse (Ebinop Ogt (Etempvar _n tulong)
+                   (Econst_int (Int.repr 4) tint) tint)
+      (Scall None
+        (Evar _use (Tfunction ((tptr tschar) :: nil) tint cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil)))))
+|}.
+
+Definition f_large_changed := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_n, tulong) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Econst_int (Int.repr 10) tint) :: nil))
+    (Sset _p (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Sifthenelse (Ebinop Ogt (Etempvar _n tulong)
+                   (Econst_int (Int.repr 5) tint) tint)
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      Sskip)
+    (Ssequence
+      (Sset _n
+        (Ebinop Osub (Etempvar _n tulong) (Econst_int (Int.repr 1) tint)
+          tulong))
+      (Sifthenelse (Ebinop Ole (Etempvar _n tulong)
+                     (Econst_int (Int.repr 5) tint) tint)
+        (Scall None
+          (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+          ((Etempvar _p (tptr tschar)) :: nil))
+        Sskip))))
+|}.
+
+Definition f_with_sign := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_n, tlong) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Econst_int (Int.repr 10) tint) :: nil))
+    (Sset _p (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Sifthenelse (Ebinop Ogt (Etempvar _n tlong)
+                   (Econst_int (Int.repr 0) tint) tint)
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      Sskip)
+    (Sifthenelse (Ebinop One (Etempvar _n tlong)
+                   (Econst_int (Int.repr 0) tint) tint)
+      (Scall None
+        (Evar _use (Tfunction ((tptr tschar) :: nil) tint cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil)))))
+|}.
+
+Definition f_mixed_signs := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_n, tuint) :: (_limit, tint) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Econst_int (Int.repr 10) tint) :: nil))
+    (Sset _p (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Sifthenelse (Ebinop Ogt (Etempvar _n tuint) (Etempvar _limit tint) tint)
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      Sskip)
+    (Sifthenelse (Ebinop Ole (Ecast (Etempvar _n tuint) tint)
+                   (Etempvar _limit tint) tint)
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      Sskip)))
+|}.
+
+Definition f_large_sum := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_len, tulong) :: (_cap, tulong) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Sifthenelse (Ebinop Ogt
+                 (Ebinop Oadd (Etempvar _len tulong)
+                   (Econst_int (Int.repr 1) tint) tulong)
+                 (Etempvar _cap tulong) tint)
     (Ssequence
       (Scall (Some _t'1)
         (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
         ((Econst_int (Int.repr 10) tint) :: nil))
       (Sset _p (Etempvar _t'1 (tptr tvoid))))
     Sskip)
-  (Sifthenelse (Ebinop Ogt (Etempvar _n tulong)
-                 (Econst_int (Int.repr 5) tint) tint)
+  (Sifthenelse (Ebinop Ogt
+                 (Ebinop Oadd (Etempvar _len tulong)
+                   (Econst_int (Int.repr 1) tint) tulong)
+                 (Etempvar _cap tulong) tint)
     (Scall None
       (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
       ((Etempvar _p (tptr tschar)) :: nil))
     Sskip))
 |}.
 
-Definition f_large_zero := {|
+Definition f_large_sum_kept := {|
   fn_return := tvoid;
   fn_callconv := cc_default;
-  fn_params := ((_n, tulong) :: nil);
+  fn_params := ((_len, tulong) :: (_cap, tulong) :: nil);
   fn_vars := nil;
-  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_temps := ((_p, (tptr tschar)) :: (_need, tulong) ::
+               (_t'1, (tptr tvoid)) :: nil);
   fn_body :=
 (Ssequence
-  (Sifthenelse (Ebinop One (Etempvar _n tulong)
-                 (Econst_int (Int.repr 0) tint) tint)
-    (Ssequence
-      (Scall (Some _t'1)
-        (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
-        ((Etempvar _n tulong) :: nil))
-      (Sset _p (Etempvar _t'1 (tptr tvoid))))
-    Sskip)
-  (Sifthenelse (Etempvar _n tulong)
-    (Scall None
-      (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
-      ((Etempvar _p (tptr tschar)) :: nil))
-    Sskip))
+  (Sset _need
+    (Ebinop Oadd (Etempvar _len tulong) (Econst_int (Int.repr 1) tint)
+      tulong))
+  (Ssequence
+    (Sifthenelse (Ebinop Ogt (Etempvar _need tulong) (Etempvar _cap tulong)
+                   tint)
+      (Ssequence
+        (Scall (Some _t'1)
+          (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+          ((Econst_int (Int.repr 10) tint) :: nil))
+        (Sset _p (Etempvar _t'1 (tptr tvoid))))
+      Sskip)
+    (Sifthenelse (Ebinop Ogt (Etempvar _need tulong) (Etempvar _cap tulong)
+                   tint)
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      Sskip)))
 |}.
 
 Definition f_main := {|
@@ -757,7 +1121,7 @@ Definition f_main := {|
                     (Scall None
                       (Evar _other_pointer (Tfunction ((tptr tschar) :: nil)
                                              tvoid cc_default))
-                      ((Evar ___stringlit_4 (tarray tschar 2)) :: nil))
+                      ((Evar ___stringlit_5 (tarray tschar 2)) :: nil))
                     (Ssequence
                       (Scall None
                         (Evar _flag_bits (Tfunction (tint :: nil) tvoid
@@ -770,10 +1134,74 @@ Definition f_main := {|
                           ((Econst_int (Int.repr 9) tint) :: nil))
                         (Ssequence
                           (Scall None
-                            (Evar _large_zero (Tfunction (tulong :: nil)
-                                                tvoid cc_default))
-                            ((Econst_int (Int.repr 9) tint) :: nil))
-                          (Sreturn (Some (Econst_int (Int.repr 0) tint)))))))))))))))
+                            (Evar _large_opposite (Tfunction
+                                                    (tulong :: tulong :: nil)
+                                                    tvoid cc_default))
+                            ((Econst_int (Int.repr 1) tint) ::
+                             (Econst_int (Int.repr 2) tint) :: nil))
+                          (Ssequence
+                            (Scall None
+                              (Evar _large_and_small (Tfunction
+                                                       (tulong :: tint ::
+                                                        nil) tvoid
+                                                       cc_default))
+                              ((Econst_int (Int.repr 3) tint) ::
+                               (Econst_int (Int.repr 2) tint) :: nil))
+                            (Ssequence
+                              (Scall None
+                                (Evar _large_equal (Tfunction
+                                                     (tulong :: tulong ::
+                                                      nil) tvoid cc_default))
+                                ((Econst_int (Int.repr 2) tint) ::
+                                 (Econst_int (Int.repr 2) tint) :: nil))
+                              (Ssequence
+                                (Scall None
+                                  (Evar _below_zero (Tfunction (tlong :: nil)
+                                                      tvoid cc_default))
+                                  ((Eunop Oneg (Econst_int (Int.repr 1) tint)
+                                     tint) :: nil))
+                                (Ssequence
+                                  (Scall None
+                                    (Evar _more_than_none (Tfunction
+                                                            (tulong :: nil)
+                                                            tvoid cc_default))
+                                    ((Econst_int (Int.repr 3) tint) :: nil))
+                                  (Ssequence
+                                    (Scall None
+                                      (Evar _large_zero (Tfunction
+                                                          (tulong :: nil)
+                                                          tvoid cc_default))
+                                      ((Econst_int (Int.repr 9) tint) :: nil))
+                                    (Ssequence
+                                      (Scall None
+                                        (Evar _leaks_if_off (Tfunction
+                                                              (tint :: nil)
+                                                              tvoid
+                                                              cc_default))
+                                        ((Econst_int (Int.repr 0) tint) ::
+                                         nil))
+                                      (Ssequence
+                                        (Scall None
+                                          (Evar _large_sum (Tfunction
+                                                             (tulong ::
+                                                              tulong :: nil)
+                                                             tvoid
+                                                             cc_default))
+                                          ((Econst_int (Int.repr 1) tint) ::
+                                           (Econst_int (Int.repr 1) tint) ::
+                                           nil))
+                                        (Ssequence
+                                          (Scall None
+                                            (Evar _large_sum_kept (Tfunction
+                                                                    (tulong ::
+                                                                    tulong ::
+                                                                    nil)
+                                                                    tvoid
+                                                                    cc_default))
+                                            ((Econst_int (Int.repr 1) tint) ::
+                                             (Econst_int (Int.repr 1) tint) ::
+                                             nil))
+                                          (Sreturn (Some (Econst_int (Int.repr 0) tint)))))))))))))))))))))))
   (Sreturn (Some (Econst_int (Int.repr 0) tint))))
 |}.
 
@@ -861,8 +1289,9 @@ Definition global_definitions : list (ident * globdef fundef type) :=
                    (mksignature (AST.Xlong :: AST.Xlong :: nil) AST.Xlong
                      cc_default)) (tulong :: tulong :: nil) tulong
      cc_default)) :: (___stringlit_3, Gvar v___stringlit_3) ::
- (___stringlit_4, Gvar v___stringlit_4) ::
+ (___stringlit_5, Gvar v___stringlit_5) ::
  (___stringlit_2, Gvar v___stringlit_2) ::
+ (___stringlit_4, Gvar v___stringlit_4) ::
  (___stringlit_1, Gvar v___stringlit_1) ::
  (___builtin_ais_annot,
    Gfun(External (EF_builtin "__builtin_ais_annot"
@@ -1055,22 +1484,36 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_copy_of_flag, Gfun(Internal f_copy_of_flag)) ::
  (_other_pointer, Gfun(Internal f_other_pointer)) ::
  (_flag_bits, Gfun(Internal f_flag_bits)) ::
+ (_large_number, Gfun(Internal f_large_number)) ::
+ (_large_opposite, Gfun(Internal f_large_opposite)) ::
+ (_large_and_small, Gfun(Internal f_large_and_small)) ::
+ (_large_equal, Gfun(Internal f_large_equal)) ::
+ (_below_zero, Gfun(Internal f_below_zero)) ::
+ (_more_than_none, Gfun(Internal f_more_than_none)) ::
+ (_large_zero, Gfun(Internal f_large_zero)) ::
  (_other_number, Gfun(Internal f_other_number)) ::
  (_changed, Gfun(Internal f_changed)) ::
  (_changed_in_loop, Gfun(Internal f_changed_in_loop)) ::
  (_twice, Gfun(Internal f_twice)) ::
  (_wrong_way, Gfun(Internal f_wrong_way)) ::
  (_leaks_if_off, Gfun(Internal f_leaks_if_off)) ::
- (_large_number, Gfun(Internal f_large_number)) ::
- (_large_zero, Gfun(Internal f_large_zero)) ::
+ (_other_large, Gfun(Internal f_other_large)) ::
+ (_large_changed, Gfun(Internal f_large_changed)) ::
+ (_with_sign, Gfun(Internal f_with_sign)) ::
+ (_mixed_signs, Gfun(Internal f_mixed_signs)) ::
+ (_large_sum, Gfun(Internal f_large_sum)) ::
+ (_large_sum_kept, Gfun(Internal f_large_sum_kept)) ::
  (_main, Gfun(Internal f_main)) :: nil).
 
 Definition public_idents : list ident :=
-(_main :: _large_zero :: _large_number :: _leaks_if_off :: _wrong_way ::
- _twice :: _changed_in_loop :: _changed :: _other_number :: _flag_bits ::
- _other_pointer :: _copy_of_flag :: _remembers :: _switch_between ::
- _loop_between :: _both :: _opposite :: _same_number :: _same_flag :: _use ::
- _free :: _malloc :: ___builtin_debug :: ___builtin_write32_reversed ::
+(_main :: _large_sum_kept :: _large_sum :: _mixed_signs :: _with_sign ::
+ _large_changed :: _other_large :: _leaks_if_off :: _wrong_way :: _twice ::
+ _changed_in_loop :: _changed :: _other_number :: _large_zero ::
+ _more_than_none :: _below_zero :: _large_equal :: _large_and_small ::
+ _large_opposite :: _large_number :: _flag_bits :: _other_pointer ::
+ _copy_of_flag :: _remembers :: _switch_between :: _loop_between :: _both ::
+ _opposite :: _same_number :: _same_flag :: _use :: _free :: _malloc ::
+ ___builtin_debug :: ___builtin_write32_reversed ::
  ___builtin_write16_reversed :: ___builtin_read32_reversed ::
  ___builtin_read16_reversed :: ___builtin_fnmsub :: ___builtin_fnmadd ::
  ___builtin_fmsub :: ___builtin_fmadd :: ___builtin_fmin ::

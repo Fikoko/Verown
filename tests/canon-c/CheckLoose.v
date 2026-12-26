@@ -2,12 +2,12 @@
 
   [overlap] is the test that Canon-C's [mem_copy] does first: do two pieces of memory overlap?
   It compares pointers as numbers. In CompCert's semantics, a run stops at that comparison
-  ([no_value]). In the runs that Verown's theorems are about, it goes on, and [overlap] returns
-  both 0 and 1 ([both_answers]). So the theorems cover the code after such a call. *)
+  ([no_value]). In the runs that Verown's theorems are about, it goes on. Whatever [answer] says about the comparison, [overlap] returns
+  0 in some runs and 1 in others ([both_answers]). So the theorems cover the code after such a call. *)
 
 From compcert Require Import Coqlib Maps AST Integers Values Memory Globalenvs Events Smallstep.
 From compcert Require Import Ctypes Cop Clight Clightdefs.
-From Verown Require Import Loose.
+From Verown Require Import Loose Conditions.
 From VerownTests Require Import overlap.
 
 Definition comparison := Ebinop Ole (Etempvar _ua tulong) (Etempvar _ub tulong) tint.
@@ -80,25 +80,29 @@ Proof.
   plain_step. { eapply step_set. value. }
   plain_step. { constructor. }
   plain_step. { constructor. }
-  (* the comparison: take the answer "yes" *)
-  go.
-  { eapply loose_state.
-    - eapply in_if, reads_answer with (v := Vtrue);
-        [apply reads_same | value | apply reads_same | value | reflexivity | split; [left; exact I | auto] | reflexivity].
-    - apply step2_full. eapply step_ifthenelse; [value | reflexivity]. }
-  cbv iota.
+  (* the comparison: either answer may be the one *)
+  destruct (decided_bool Ole eq_refl tulong tulong (Vptr b1 o1) (Vptr b2 o2)) as (z & D).
+  destruct z.
+  all: go;
+  [ eapply loose_state;
+    [ match type of D with _ = Val.of_bool ?z =>
+        eapply in_if, reads_answer with (v := Val.of_bool z);
+          [apply reads_same | value | apply reads_same | value | reflexivity
+           | rewrite <- D; apply answered; [reflexivity | left; exact I] | reflexivity] end
+    | apply step2_full; eapply step_ifthenelse; [value | reflexivity] ]
+  | cbv iota ].
   (* the difference: take the number [d] *)
-  go.
-  { eapply loose_state.
-    - eapply in_set, reads_cast, reads_binop; [ | apply reads_same].
+  all: go;
+  [ eapply loose_state;
+    [ eapply in_set, reads_cast, reads_binop; [ | apply reads_same];
       eapply reads_answer with (v := Vlong d);
-        [apply reads_same | value | apply reads_same | value | reflexivity | split; [left; exact I | eauto] | reflexivity].
-    - apply step2_full. eapply step_set with (v := Val.of_bool yes). eapply Clight.eval_Ecast; [eapply Clight.eval_Ebinop; [value | value | ] | ].
-      + exact (f_equal (fun x => Some (Val.of_bool x)) LT).
-      + destruct yes; reflexivity. }
-  plain_step. { constructor. }
-  plain_step. { eapply step_return_1 with (v' := Val.of_bool yes); [value | destruct yes; reflexivity | reflexivity]. }
-  destruct k; try contradiction; apply star_refl.
+        [apply reads_same | value | apply reads_same | value | reflexivity
+         | split; [left; exact I | split; [eauto | intros; discriminate]] | reflexivity]
+    | apply step2_full; eapply step_set with (v := Val.of_bool yes); eapply Clight.eval_Ecast; [eapply Clight.eval_Ebinop; [value | value | ] | ];
+      [ exact (f_equal (fun x => Some (Val.of_bool x)) LT) | destruct yes; reflexivity ] ]
+  | go; [apply step2_loose; unfold step2; constructor | ];
+    go; [apply step2_loose; unfold step2; eapply step_return_1 with (v' := Val.of_bool yes); [value | destruct yes; reflexivity | reflexivity] | ] ].
+  all: destruct k; try contradiction; apply star_refl.
 Qed.
 
 (** *** An aligned pointer

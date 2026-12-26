@@ -138,7 +138,7 @@ Proof.
   assert (S2: small (typeof a2) = true) by (destruct a2; simpl in *; apply andb_true_iff in N2; tauto).
   destruct (small_operation b _ _ S1 S2) as (f & F1 & F2). match goal with X: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => rewrite F2 in X; rename X into U end.
   destruct v1; try discriminate U. destruct v2; try discriminate U. destruct (F1 _ _ _ U) as (i1 & ->). simpl; auto.
-- match goal with X: any_answer _ _ _ _ _ _ |- _ => destruct X as [PV AN] end.
+- match goal with X: any_answer _ _ _ _ _ _ |- _ => destruct X as [PV [AN _]] end.
   destruct (comparing b) eqn:C.
   + destruct b; try discriminate C; simpl in AN; intros P; destruct v0; simpl in P; auto; unfold Vtrue, Vfalse in AN; intuition discriminate.
   + simpl in N. apply andb_true_iff in N. destruct N as [N1 N2]. exfalso. destruct PV as [PV | PV]; [eapply IHa1 | eapply IHa2]; eauto.

@@ -11,10 +11,10 @@
   [Outcomes] uses this. Here is what is known after a condition, and when another one follows from it. This is only about variables
   whose address is not taken: [clightgen] keeps these apart from memory.
 
-  There is one difficulty. In the runs of [Loose], a comparison of an address with a number can have any answer, and another one each time. So
-  [n > 5] only says something about the next [n > 5] if [n] is no address. That is so for a variable of an integer type
-  that is smaller than a pointer, as [Typed] proves. But a [long] may hold one. So of these, and of pointers, only whether they are
-  [0] is followed: all comparisons with [0] by [==] and [!=] agree. *)
+  There is one difficulty: a [long] may hold an address. In the runs of [Loose], a comparison of one has the answer that [answer] gives, always the same one. So
+  [n > 5] says something about the next [n > 5], whatever [n] is. But calculations with addresses can have another result each time, so [n + 1 > 5] says
+  something about the next one only if [n] is no address. That is so for a variable of an integer type that is smaller than a pointer, as
+  [Typed] proves. Of pointers, only whether they are [0] is followed: all comparisons with [0] by [==] and [!=] agree. *)
 
 From compcert Require Import Coqlib Maps AST Integers Floats Values Memory Globalenvs Events.
 From compcert Require Import Ctypes Cop Clight.
@@ -25,6 +25,7 @@ Local Open Scope list_scope.
 
 Definition small (ty: type) : bool := match ty with Tint _ _ _ => true | _ => false end.
 Definition wide (ty: type) : bool := match ty with Tlong _ _ | Tpointer _ _ => true | _ => false end.
+Definition whole (ty: type) : bool := match ty with Tint _ _ _ | Tlong _ _ => true | _ => false end.
 Definition scalar (ty: type) : bool := small ty || wide ty.
 
 (** Whether [v] is not [0]. *)
@@ -200,7 +201,7 @@ Proof.
 - match goal with X: Loose.eval_expr _ _ _ _ z _ |- _ => apply (zero_null _ Z) in X end.
   match goal with X: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => destruct (compare_null _ _ _ _ _ _ _ _ X T T') as (b & B1 & B2); auto end. eauto.
 - match goal with X: Loose.eval_expr _ _ _ _ z _ |- _ => apply (zero_null _ Z) in X; rename X into N end.
-  match goal with X: any_answer _ _ _ _ _ _ |- _ => destruct X as [PV AN] end.
+  match goal with X: any_answer _ _ _ _ _ _ |- _ => destruct X as [PV [AN _]] end.
   destruct PV as [PV | PV]; [ | destruct N; subst; contradiction]. destruct v1; try contradiction.
   exists (Vptr b i), true. split; auto. split; [reflexivity | ].
   destruct op; try discriminate OP; simpl in *; destruct AN as [-> | (-> & _ & NN)]; auto; contradiction.
@@ -212,22 +213,32 @@ Qed.
 
 Definition typed (ints: ids) (le: temp_env) : Prop := forall x v, mem x ints = true -> le!x = Some v -> ~ a_pointer v.
 
-Definition comparing (op: binary_operation) : bool := match op with Oeq | One | Olt | Ogt | Ole | Oge => true | _ => false end.
+(** Expressions whose value is never an address. *)
 
-(** Expressions that only compute with such variables. Their value only depends on these. *)
-
-Fixpoint steady (ints: ids) (a: expr) : bool :=
-  small (typeof a) &&
+Fixpoint no_address (ints: ids) (a: expr) : bool :=
+  whole (typeof a) &&
   match a with
   | Etempvar x _ => mem x ints
-  | Econst_int _ _ => true
+  | Econst_int _ _ | Econst_long _ _ => true
+  | Eunop (Onotbool | Onotint | Oneg) a _ => true
+  | Ebinop op a b _ => whole (typeof a) && whole (typeof b) && (comparing op || no_address ints a && no_address ints b)
+  | Ecast a _ => no_address ints a
+  | _ => false
+  end.
+
+(** Expressions that only compute with variables, so that their value only depends on these. *)
+
+Fixpoint steady (ints: ids) (a: expr) : bool :=
+  whole (typeof a) &&
+  match a with
+  | Etempvar _ _ | Econst_int _ _ | Econst_long _ _ => true
   | Eunop (Onotbool | Onotint | Oneg) a _ => steady ints a
-  | Ebinop _ a b _ => steady ints a && steady ints b
+  | Ebinop op a b _ => steady ints a && steady ints b && (comparing op || no_address ints a && no_address ints b)
   | Ecast a _ => steady ints a
   | _ => false
   end.
 
-Lemma steady_small: forall I a, steady I a = true -> small (typeof a) = true.
+Lemma steady_whole: forall I a, steady I a = true -> whole (typeof a) = true.
 Proof. destruct a; simpl; intros; try discriminate; apply andb_true_iff in H; tauto. Qed.
 
 Lemma small_cast: forall ty, small ty = true -> forall sg a v m, sem_cast v ty (Tint I32 sg a) m = match v with Vint n => Some (Vint n) | _ => None end.
@@ -268,52 +279,114 @@ Proof.
   + intros ce v v' m. destruct v; reflexivity.
 Qed.
 
-Lemma small_unary: forall op a v ty m m' w, small ty = true -> steady (PTree.empty _) (Eunop op (Econst_int Int.zero ty) a) = true ->
-  sem_unary_operation op v ty m = Some w -> sem_unary_operation op v ty m' = Some w /\ ~ a_pointer w.
+(** The same for integers that can be addresses: what an operation does does not depend on memory. Only casts to [bool] and [!] stop at an address in some memories. *)
+
+Lemma whole_cast: forall ty, whole ty = true -> forall sg v m m',
+  sem_cast v ty (Tint I32 sg noattr) m = sem_cast v ty (Tint I32 sg noattr) m' /\ sem_cast v ty (Tlong sg noattr) m = sem_cast v ty (Tlong sg noattr) m'.
+Proof. intros. destruct ty as [ | [] ? ? | ? ? | | | | | | ]; try discriminate; destruct v; split; reflexivity. Qed.
+
+Lemma whole_types: forall ty ty', whole ty = true -> whole ty' = true ->
+  classify_add ty ty' = add_default /\ classify_sub ty ty' = sub_default /\ classify_cmp ty ty' = cmp_default
+  /\ exists sg, classify_binarith ty ty' = bin_case_i sg \/ classify_binarith ty ty' = bin_case_l sg.
 Proof.
-  intros * T S U. destruct ty as [ | [] [] ? | | | | | | | ]; try discriminate T; destruct op; simpl in S; try (rewrite andb_false_r in S; discriminate S);
-  destruct v; try discriminate U; cbn in *; inv U; (split; [reflexivity | ]); unfold Val.of_bool; try (destruct (Int.eq _ _)); simpl; auto.
+  intros. destruct ty as [ | [] [] ? | [] ? | | | | | | ]; try discriminate; destruct ty' as [ | [] [] ? | [] ? | | | | | | ]; try discriminate;
+  (split; [reflexivity | split; [reflexivity | split; [reflexivity | eexists; first [left; reflexivity | right; reflexivity]]]]).
 Qed.
 
-Lemma cast_small: forall ty ty', small ty = true -> small ty' = true -> forall v m m' w, sem_cast v ty ty' m = Some w ->
-  sem_cast v ty ty' m' = Some w /\ ~ a_pointer w.
+Lemma whole_operation: forall op ty ty', whole ty = true -> whole ty' = true ->
+  forall ce ce' v v' m m', sem_binary_operation ce op v ty v' ty' m = sem_binary_operation ce' op v ty v' ty' m'.
 Proof.
-  intros * T T' v m m' w C. destruct ty as [ | [] [] ? | | | | | | | ]; try discriminate T; destruct ty' as [ | [] [] ? | | | | | | | ]; try discriminate T';
-  destruct v; try discriminate C; cbn in *; inv C; (split; [reflexivity | ]); simpl; auto.
+  intros * T T' ce ce' v v' m m'. destruct (whole_types _ _ T T') as (A & U & C & sg & B).
+  assert (BI: forall fi fl ff fs, sem_binarith fi fl ff fs v ty v' ty' m = sem_binarith fi fl ff fs v ty v' ty' m').
+  { intros. unfold sem_binarith. destruct (whole_cast _ T sg v m m') as [X1 X2]. destruct (whole_cast _ T' sg v' m m') as [Y1 Y2].
+    destruct B as [B | B]; rewrite B; cbn [binarith_type]; rewrite ?X1, ?X2, ?Y1, ?Y2; reflexivity. }
+  destruct op; cbn [sem_binary_operation]; unfold sem_add, sem_sub, sem_mul, sem_div, sem_mod, sem_and, sem_or, sem_xor, sem_cmp; rewrite ?A, ?U, ?C; auto.
+Qed.
+
+Lemma whole_result: forall op ty ty' ce v v' m w, whole ty = true -> whole ty' = true ->
+  sem_binary_operation ce op v ty v' ty' m = Some w -> ~ a_pointer w.
+Proof.
+  intros * T T' E P. destruct (whole_types _ _ T T') as (A & U & C & sg & B). destruct w; try contradiction. clear P.
+  assert (BI: forall fi fl ff fs, sem_binarith fi fl ff fs v ty v' ty' m = Some (Vptr b i) ->
+    (exists n n', fi sg n n' = Some (Vptr b i)) \/ (exists n n', fl sg n n' = Some (Vptr b i))).
+  { intros * X. unfold sem_binarith in X. destruct (sem_cast v _ _ _) as [x | ]; try discriminate. destruct (sem_cast v' _ _ _) as [y | ]; try discriminate.
+    destruct B as [B | B]; rewrite B in X; destruct x; try discriminate; destruct y; try discriminate; eauto. }
+  destruct op; cbn [sem_binary_operation] in E; unfold sem_add, sem_sub, sem_mul, sem_div, sem_mod, sem_and, sem_or, sem_xor, sem_shl, sem_shr, sem_shift, sem_cmp in E; rewrite ?A, ?U, ?C in E;
+  try (apply BI in E; cbv beta in E; destruct E as [(n & n' & E) | (n & n' & E)];
+       repeat (match type of E with (if ?c then _ else _) = _ => destruct c | match ?c with _ => _ end = _ => destruct c end; try discriminate);
+       unfold Val.of_bool in E; repeat (match type of E with context [if ?c then _ else _] => destruct c end); discriminate);
+  (destruct (classify_shift ty ty'); try discriminate; destruct v; try discriminate; destruct v'; try discriminate;
+   match type of E with (if ?c then _ else _) = _ => destruct c end; discriminate).
+Qed.
+
+Lemma whole_unary: forall op v ty m m' w w', whole ty = true -> (op = Onotbool \/ op = Onotint \/ op = Oneg) ->
+  sem_unary_operation op v ty m = Some w -> sem_unary_operation op v ty m' = Some w' -> w' = w /\ ~ a_pointer w.
+Proof.
+  intros * T O U U'. destruct ty as [ | [] [] ? | ? ? | | | | | | ]; try discriminate T; destruct O as [-> | [-> | ->]];
+  destruct v; try discriminate U; cbn in U, U'; unfold sem_notbool, bool_val in U, U'; cbn [classify_bool typeconv remove_attributes change_attributes] in U, U'; try change Archi.ptr64 with true in U; try change Archi.ptr64 with true in U'; cbn in U, U';
+  try (destruct (Mem.weak_valid_pointer m _ _); try discriminate U); try (destruct (Mem.weak_valid_pointer m' _ _); try discriminate U');
+  cbn in U, U'; inv U; inv U'; (split; [reflexivity | ]); unfold Val.of_bool; repeat match goal with |- context [if ?c then _ else _] => destruct c end; simpl; auto.
+Qed.
+
+Lemma whole_casts: forall ty ty', whole ty = true -> whole ty' = true -> forall v m m' w w', sem_cast v ty ty' m = Some w -> sem_cast v ty ty' m' = Some w' ->
+  w' = w /\ (~ a_pointer v -> ~ a_pointer w).
+Proof.
+  intros * T T' v m m' w w' C C'. destruct ty as [ | [] [] ? | ? ? | | | | | | ]; try discriminate T; destruct ty' as [ | [] [] ? | ? ? | | | | | | ]; try discriminate T';
+  destruct v; try discriminate C; unfold sem_cast in C, C'; cbn [classify_cast] in C, C'; try change Archi.ptr64 with true in C; try change Archi.ptr64 with true in C'; cbn in C, C';
+  try (destruct (Mem.weak_valid_pointer m _ _); try discriminate C); try (destruct (Mem.weak_valid_pointer m' _ _); try discriminate C');
+  inv C; inv C'; (split; [reflexivity | simpl; auto]).
+Qed.
+
+Lemma decided_bool: forall op, comparing op = true -> forall t1 t2 v1 v2, exists b, decided op t1 t2 v1 v2 = Val.of_bool b.
+Proof. destruct op; intros; try discriminate; eexists; reflexivity. Qed.
+
+Lemma no_address_right: forall I le, typed I le -> forall a, no_address I a = true -> forall ge e m v, Loose.eval_expr ge e le m a v -> ~ a_pointer v.
+Proof.
+  intros I le TY. induction a; intros S ge e m v0 E; simpl in S; try (rewrite andb_false_r in S; discriminate S);
+  apply andb_true_iff in S; destruct S as [W S]; (inv E; try no_place); try (simpl; tauto).
+- eapply TY; eauto.
+- match goal with X: sem_unary_operation _ _ _ _ = _ |- _ => rename X into U end. intros P. destruct v0; try contradiction.
+  destruct u; try discriminate S; cbn in U; unfold sem_notbool, sem_notint, sem_neg in U;
+  [destruct (bool_val _ _ _) as [[] | ]; discriminate U | destruct (classify_notint _); destruct v1; discriminate U | destruct (classify_neg _); destruct v1; discriminate U].
+- apply andb_true_iff in S. destruct S as [T _]. apply andb_true_iff in T. destruct T as [T1 T2]. match goal with X: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => exact (whole_result _ _ _ _ _ _ _ _ T1 T2 X) end.
+- apply andb_true_iff in S. destruct S as [_ S]. match goal with X: any_answer _ _ _ _ _ _ |- _ => destruct X as [PV [_ D]] end.
+  destruct (comparing b) eqn:C.
+  + destruct (decided_bool _ C (typeof a1) (typeof a2) v1 v2) as (r & R). rewrite D, R by auto. destruct r; simpl; auto.
+  + simpl in S. apply andb_true_iff in S. destruct S. exfalso. destruct PV; [eapply IHa1 | eapply IHa2]; eauto.
+- assert (W': whole (typeof a) = true) by (destruct a; simpl in *; apply andb_true_iff in S; tauto).
+  match goal with X: sem_cast _ _ _ _ = _ |- _ => destruct (whole_casts _ _ W' W _ _ _ _ _ X X) as [_ N]; apply N end. eauto.
 Qed.
 
 (** These expressions have one value, in any memory. *)
 
 Lemma steady_one: forall I le, typed I le -> forall a, steady I a = true -> forall ge e m v, Loose.eval_expr ge e le m a v ->
-  ~ a_pointer v /\ forall ge' e' m' v', Loose.eval_expr ge' e' le m' a v' -> v' = v.
+  forall ge' e' m' v', Loose.eval_expr ge' e' le m' a v' -> v' = v.
 Proof.
-  intros I le TY. induction a; intros S ge e m v0 E; pose proof (steady_small _ _ S) as SM; simpl in S; try (rewrite andb_false_r in S; discriminate S);
-  apply andb_true_iff in S; destruct S as [_ S]; (inv E; try no_place).
-- split; [simpl; auto | ]. intros * E'. inv E'; [auto | no_place].
-- split; [eapply TY; eauto | ]. intros * E'. inv E'; [congruence | no_place].
+  intros I le TY. induction a; intros S ge e m v0 E ge1 e1 m1 v3 E'; simpl in S; try (rewrite andb_false_r in S; discriminate S);
+  apply andb_true_iff in S; destruct S as [W S].
+- inv E; [ | no_place]. inv E'; [auto | no_place].
+- inv E; [ | no_place]. inv E'; [auto | no_place].
+- inv E; [ | no_place]. inv E'; [congruence | no_place].
 - assert (S1: steady I a = true) by (destruct u; try discriminate; auto).
-  match goal with X: Loose.eval_expr _ _ _ _ a _ |- _ => destruct (IHa S1 _ _ _ _ X) as [N1 O1] end. pose proof (steady_small _ _ S1) as SA.
-  assert (S2: steady (PTree.empty _) (Eunop u (Econst_int Int.zero (typeof a)) t) = true) by (simpl in *; rewrite SM, SA; destruct u; auto).
-  match goal with X: sem_unary_operation _ _ _ _ = _ |- _ => rename X into U; destruct (small_unary _ _ _ _ _ m _ SA S2 U) as [_ N] end.
-  split; auto. intros ge1 e1 m1 v3 E'. repeat match goal with X: Loose.eval_expr ge e le m _ _ |- _ => clear X end. inv E'; [ | no_place].
-  match goal with X: Loose.eval_expr _ _ _ _ a _ |- _ => apply O1 in X; subst end.
-  destruct (small_unary _ _ _ _ _ m1 _ SA S2 U) as [U' _]. congruence.
-- apply andb_true_iff in S. destruct S as [S1 S2].
-  match goal with X: Loose.eval_expr _ _ _ _ a1 _, Y: Loose.eval_expr _ _ _ _ a2 _ |- _ => destruct (IHa1 S1 _ _ _ _ X) as [N1 O1]; destruct (IHa2 S2 _ _ _ _ Y) as [N2 O2] end.
-  destruct (small_operation b _ _ (steady_small _ _ S1) (steady_small _ _ S2)) as (f & F1 & F2).
-  match goal with X: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => rename X into U; rewrite F2 in U end.
-  destruct v1; try discriminate. destruct v2; try discriminate.
-  split; [destruct (F1 _ _ _ U) as (k & ->); simpl; auto | ]. intros ge1 e1 m1 v3 E'. repeat match goal with X: Loose.eval_expr ge e le m _ _ |- _ => clear X end. inv E'; [ | no_place | ];
-  (match goal with X: Loose.eval_expr _ _ _ _ a1 _, Y: Loose.eval_expr _ _ _ _ a2 _ |- _ => apply O1 in X; apply O2 in Y; subst end);
-  (match goal with X: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => rewrite F2 in X; congruence end).
-- apply andb_true_iff in S. destruct S as [S1 S2].
-  match goal with X: Loose.eval_expr _ _ _ _ a1 _, Y: Loose.eval_expr _ _ _ _ a2 _ |- _ => destruct (IHa1 S1 _ _ _ _ X) as [N1 O1]; destruct (IHa2 S2 _ _ _ _ Y) as [N2 O2] end.
-  match goal with X: any_answer _ _ _ _ _ _ |- _ => destruct X as [[X | X] _]; contradiction end.
-- match goal with X: Loose.eval_expr _ _ _ _ a _ |- _ => destruct (IHa S _ _ _ _ X) as [N1 O1] end. pose proof (steady_small _ _ S) as SA.
-  match goal with X: sem_cast _ _ _ _ = _ |- _ => rename X into U; destruct (cast_small _ _ SA SM _ _ m _ U) as [_ N] end.
-  split; auto. intros ge1 e1 m1 v3 E'. repeat match goal with X: Loose.eval_expr ge e le m _ _ |- _ => clear X end. inv E'; [ | no_place].
-  match goal with X: Loose.eval_expr _ _ _ _ a _ |- _ => apply O1 in X; subst end.
-  destruct (cast_small _ _ SA SM _ _ m1 _ U) as [U' _]. simpl typeof in *. congruence.
+  assert (O: u = Onotbool \/ u = Onotint \/ u = Oneg) by (destruct u; try discriminate; auto).
+  inversion E as [ | | | | | | ? ? ? w1 ? E1 U1 | | | | | | | ]; subst; [ | no_place]. inversion E' as [ | | | | | | ? ? ? w2 ? E2 U2 | | | | | | | ]; subst; [ | no_place].
+  rewrite (IHa S1 _ _ _ _ E1 _ _ _ _ E2) in *. exact (proj1 (whole_unary _ _ _ _ _ _ _ (steady_whole _ _ S1) O U1 U2)).
+- apply andb_true_iff in S. destruct S as [S N]. apply andb_true_iff in S. destruct S as [S1 S2].
+  pose proof (steady_whole _ _ S1) as W1. pose proof (steady_whole _ _ S2) as W2.
+  assert (X: exists x1 x2, Loose.eval_expr ge e le m a1 x1 /\ Loose.eval_expr ge e le m a2 x2
+    /\ (sem_binary_operation ge b x1 (typeof a1) x2 (typeof a2) m = Some v0
+        \/ sem_binary_operation ge b x1 (typeof a1) x2 (typeof a2) m = None /\ any_answer b (typeof a1) (typeof a2) x1 x2 v0)) by (inv E; [eauto 6 | no_place | eauto 7]).
+  assert (Y: exists x1 x2, Loose.eval_expr ge1 e1 le m1 a1 x1 /\ Loose.eval_expr ge1 e1 le m1 a2 x2
+    /\ (sem_binary_operation ge1 b x1 (typeof a1) x2 (typeof a2) m1 = Some v3
+        \/ sem_binary_operation ge1 b x1 (typeof a1) x2 (typeof a2) m1 = None /\ any_answer b (typeof a1) (typeof a2) x1 x2 v3)) by (inv E'; [eauto 6 | no_place | eauto 7]).
+  destruct X as (x1 & x2 & X1 & X2 & X). destruct Y as (y1 & y2 & Y1 & Y2 & Y).
+  rewrite (IHa1 S1 _ _ _ _ X1 _ _ _ _ Y1), (IHa2 S2 _ _ _ _ X2 _ _ _ _ Y2) in Y.
+  rewrite (whole_operation b _ _ W1 W2 ge1 ge _ _ m1 m) in Y.
+  destruct X as [X | [X [XP [_ XD]]]]; destruct Y as [Y | [Y [_ [_ YD]]]]; try congruence.
+  destruct (comparing b); [rewrite XD, YD; auto | ]. simpl in N. apply andb_true_iff in N. destruct N as [N1 N2].
+  exfalso. destruct XP as [XP | XP]; [exact (no_address_right _ _ TY a1 N1 _ _ _ _ X1 XP) | exact (no_address_right _ _ TY a2 N2 _ _ _ _ X2 XP)].
+- inversion E as [ | | | | | | | | ? ? w1 ? E1 U1 | | | | | ]; subst; [ | no_place]. inversion E' as [ | | | | | | | | ? ? w2 ? E2 U2 | | | | | ]; subst; [ | no_place].
+  rewrite (IHa S _ _ _ _ E1 _ _ _ _ E2) in *. exact (proj1 (whole_casts _ _ (steady_whole _ _ S) W _ _ _ _ _ U1 U2)).
 Qed.
 
 (** ** Facts
@@ -380,15 +453,16 @@ Definition recall (op: binary_operation) (a b: expr) (ty: type) : option bool :=
     | None => find F (Ebinop op a b ty) end
   else None.
 
+(** What [a op 0] says, if [b] says whether [a] is not [0], and if it follows from that. *)
+
+Definition ordered (op: binary_operation) (b: bool) : bool := match op with Ogt => b | Ole => negb b | Olt => false | _ => true end.
+
 (** The result of a comparison with [0], if it is known whether the other operand is [0]. *)
 
-Definition compared (op: binary_operation) (x: option bool) : option bool :=
-  match op, x with
-  | Oeq, Some b => Some (negb b)
-  | One, Some b => Some b
-  | Olt, Some false | Ogt, Some false => Some false
-  | Ole, Some false | Oge, Some false => Some true
-  | _, _ => None
+Definition compared (op: binary_operation) (nosign: bool) (x: option bool) : option bool :=
+  match x with
+  | Some b => if is_equality op then Some (equal_to op b) else if comparing op && (negb b || nosign) then Some (ordered op b) else None
+  | None => None
   end.
 
 Section LOOK.
@@ -404,7 +478,7 @@ Fixpoint truth_by (a: expr) : option bool :=
   | Eunop Onotbool a _ => if scalar (typeof a) then option_map negb (truth_by a) else None
   | Eunop Oneg a _ => if small (typeof a) then truth_by a else None
   | Ebinop op a b ty =>
-      first_of (if is_zero b && scalar (typeof a) && scalar (typeof b) && (is_equality op || small (typeof a) && small (typeof b)) then compared op (truth_by a) else None)
+      first_of (if is_zero b && scalar (typeof a) && scalar (typeof b) && (is_equality op || whole (typeof a) && whole (typeof b)) then compared op (without_sign (typeof a) (typeof b)) (truth_by a) else None)
                (recall op a b ty)
   | _ => None
   end.
@@ -440,8 +514,9 @@ Fixpoint derive (I: ids) (a: expr) (b: bool) : facts :=
       noted I a b ++
       if is_zero a2 && scalar (typeof a1) && scalar (typeof a2) then
         if is_equality op then derive I a1 (equal_to op b)
-        else if small (typeof a1) && small (typeof a2) then
-          match op, b with Olt, true | Ogt, true | Ole, false | Oge, false => derive I a1 true | _, _ => nil end
+        else if comparing op && whole (typeof a1) && whole (typeof a2) then
+          if negb (eqb b (ordered op false)) then derive I a1 true
+          else if without_sign (typeof a1) (typeof a2) && negb (eqb b (ordered op true)) then derive I a1 false else nil
         else nil
       else nil
   | _ => noted I a b
@@ -492,24 +567,48 @@ Definition comparison_of (op: binary_operation) : comparison :=
 Lemma compares: forall op, comparing op = true -> forall ce v ty v' ty' m, sem_binary_operation ce op v ty v' ty' m = sem_cmp (comparison_of op) v ty v' ty' m.
 Proof. destruct op; intros; try discriminate; reflexivity. Qed.
 
-Lemma opposite_right: forall I le ge e m op op' a b ty v, typed I le -> steady I (Ebinop op a b ty) = true -> opposite op = Some op' ->
+Lemma whole_compare: forall ty ty', whole ty = true -> whole ty' = true -> forall c v v' m,
+  sem_cmp (negate_comparison c) v ty v' ty' m = option_map Val.notbool (sem_cmp c v ty v' ty' m).
+Proof.
+  intros * T T' c v v' m. destruct (whole_types _ _ T T') as (_ & _ & C & sg & B). unfold sem_cmp. rewrite C. unfold sem_binarith.
+  destruct (sem_cast v ty _ m) as [x | ]; [ | reflexivity]. destruct (sem_cast v' ty' _ m) as [y | ]; [ | reflexivity].
+  destruct B as [B | B]; rewrite B; destruct x; try reflexivity; destruct y; try reflexivity;
+  destruct sg; cbn [option_map]; rewrite ?Int.negate_cmp, ?Int.negate_cmpu, ?Int64.negate_cmp, ?Int64.negate_cmpu;
+  match goal with |- context [negb ?z] => destruct z end; reflexivity.
+Qed.
+
+Lemma compare_bool: forall ty ty', whole ty = true -> whole ty' = true -> forall c v v' m w, sem_cmp c v ty v' ty' m = Some w -> exists r, w = Val.of_bool r.
+Proof.
+  intros * T T' c v v' m w E. destruct (whole_types _ _ T T') as (_ & _ & C & sg & B). unfold sem_cmp in E. rewrite C in E. unfold sem_binarith in E.
+  destruct (sem_cast v ty _ m) as [x | ]; [ | discriminate]. destruct (sem_cast v' ty' _ m) as [y | ]; [ | discriminate].
+  destruct B as [B | B]; rewrite B in E; destruct x; try discriminate; destruct y; try discriminate; inv E; eauto.
+Qed.
+
+Lemma opposite_decided: forall op op' t1 t2 v1 v2, opposite op = Some op' ->
+  exists r, decided op' t1 t2 v1 v2 = Val.of_bool r /\ decided op t1 t2 v1 v2 = Val.of_bool (negb r).
+Proof. intros * O. destruct op; inv O; eexists; split; reflexivity. Qed.
+
+Lemma opposite_right: forall I le ge e m op op' a b ty v, steady I (Ebinop op a b ty) = true -> opposite op = Some op' ->
   Loose.eval_expr ge e le m (Ebinop op a b ty) v ->
   exists r, Loose.eval_expr ge e le m (Ebinop op' a b ty) (Val.of_bool r) /\ v = Val.of_bool (negb r).
 Proof.
-  intros * TY S O E. simpl in S. apply andb_true_iff in S. destruct S as [_ S]. apply andb_true_iff in S. destruct S as [S1 S2].
-  destruct (small_compare _ _ (steady_small _ _ S1) (steady_small _ _ S2)) as (sg & C). inv E; [ | no_place | ].
-- match goal with X: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => rename X into U end.
-  rewrite compares, C in U by (destruct op; try discriminate O; reflexivity). destruct v1; try discriminate U. destruct v2; try discriminate U. inv U.
-  exists (match sg with Signed => Int.cmp (comparison_of op') i i0 | Unsigned => Int.cmpu (comparison_of op') i i0 end). split.
-  + econstructor; eauto. rewrite compares by (destruct op; inv O; reflexivity). rewrite C. reflexivity.
-  + f_equal. destruct op; inv O; destruct sg; simpl; rewrite <- ?Int.negate_cmp, <- ?Int.negate_cmpu; reflexivity.
-- match goal with X: any_answer _ _ _ _ _ _ |- _ => destruct X as [[X | X] _] end;
-  [match goal with E1: Loose.eval_expr _ _ _ _ a _ |- _ => destruct (steady_one _ _ TY _ S1 _ _ _ _ E1); contradiction end
-  | match goal with E1: Loose.eval_expr _ _ _ _ b _ |- _ => destruct (steady_one _ _ TY _ S2 _ _ _ _ E1); contradiction end].
+  intros * S O E. simpl in S. apply andb_true_iff in S. destruct S as [_ S]. apply andb_true_iff in S. destruct S as [S _]. apply andb_true_iff in S. destruct S as [S1 S2].
+  apply steady_whole in S1. apply steady_whole in S2.
+  assert (C: comparing op = true) by (destruct op; try discriminate O; reflexivity). assert (C': comparing op' = true) by (destruct op; inv O; reflexivity).
+  assert (NC: comparison_of op = negate_comparison (comparison_of op')) by (destruct op; inv O; reflexivity).
+  assert (NC': comparison_of op' = negate_comparison (comparison_of op)) by (destruct op; inv O; reflexivity).
+  inv E; [ | no_place | ].
+- match goal with X: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => rename X into U end. rewrite compares in U by auto.
+  destruct (compare_bool _ _ S1 S2 _ _ _ _ _ U) as (r & ->). exists (negb r). split.
+  + eapply value_binop; eauto. rewrite compares, NC', whole_compare, U by auto. destruct r; reflexivity.
+  + rewrite negb_involutive. reflexivity.
+- match goal with X: any_answer _ _ _ _ _ _ |- _ => destruct X as [P [_ D]] end. match goal with X: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => rename X into U end.
+  destruct (opposite_decided _ _ (typeof a) (typeof b) v1 v2 O) as (r & R1 & R2). exists r. split; [ | rewrite D by auto; exact R2].
+  rewrite <- R1. eapply value_answer; eauto using answered. rewrite compares in U |- * by auto. rewrite NC', whole_compare, U by auto. reflexivity.
 Qed.
 
-Lemma steady_opposite: forall I op op' a b ty, steady I (Ebinop op a b ty) = steady I (Ebinop op' a b ty).
-Proof. reflexivity. Qed.
+Lemma steady_opposite: forall I op op' a b ty, comparing op = comparing op' -> steady I (Ebinop op a b ty) = steady I (Ebinop op' a b ty).
+Proof. intros * E. simpl. rewrite E. reflexivity. Qed.
 
 Lemma says_bool: forall b r, says b (Val.of_bool r) -> b = r.
 Proof. intros b [] S; simpl in S; exact S. Qed.
@@ -519,7 +618,7 @@ Lemma recall_right: forall I F le op a b ty r, typed I le -> holds F le -> recal
 Proof.
   unfold recall. intros * TY H R ge e m v E. destruct (steady I (Ebinop op a b ty)) eqn:S; try discriminate. destruct (opposite op) as [op' | ] eqn:O.
 - destruct (find F _) as [r' | ] eqn:FI; inv R. apply find_in, H in FI.
-  destruct (opposite_right _ _ _ _ _ _ _ _ _ _ _ TY S O E) as (q & E' & ->). apply FI, says_bool in E'. subst. apply tells_says, tells_bool.
+  destruct (opposite_right _ _ _ _ _ _ _ _ _ _ _ S O E) as (q & E' & ->). apply FI, says_bool in E'. subst. apply tells_says, tells_bool.
 - apply find_in, H in R. eapply R; eauto.
 Qed.
 
@@ -538,22 +637,41 @@ Qed.
 Lemma equal_twice: forall op b, equal_to op (equal_to op b) = b.
 Proof. intros. destruct op, b; reflexivity. Qed.
 
-(** A comparison with [0] of numbers by [<], [>], [<=] or [>=]. *)
+(** A comparison of integers with [0] by [<], [>], [<=] or [>=]. If they have no sign, [>] and [<=] tell whether the integer is [0]. *)
 
 Lemma order_loose: forall ge e le m op a z ty w, Loose.eval_expr ge e le m (Ebinop op a z ty) w ->
-  small (typeof a) = true -> small (typeof z) = true -> is_zero z = true -> comparing op = true -> is_equality op = false ->
-  exists v b, Loose.eval_expr ge e le m a v /\ tells v b /\ (b = true \/ w = Val.of_bool (match op with Olt | Ogt => false | _ => true end)).
+  whole (typeof a) = true -> whole (typeof z) = true -> is_zero z = true -> comparing op = true -> is_equality op = false ->
+  exists v b, Loose.eval_expr ge e le m a v /\ tells v b /\ (b = false \/ without_sign (typeof a) (typeof z) = true -> w = Val.of_bool (ordered op b)).
 Proof.
-  intros * E T T' Z OP NE. inv E; [ | no_place | ].
-- match goal with X: Loose.eval_expr _ _ _ _ z _ |- _ => apply (zero_null _ Z) in X; rename X into N end.
-  match goal with X: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => rename X into U end. rewrite compares in U by auto.
-  destruct (small_compare _ _ T T') as (sg & C). rewrite C in U. destruct v1; try discriminate U. destruct N; subst v2; try discriminate U.
-  eexists _, _. split; [eassumption | split; [reflexivity | ]]. pose proof (Int.eq_spec i Int.zero) as Q. destruct (Int.eq i Int.zero); [right | left; reflexivity].
-  subst i. destruct op; try discriminate; destruct sg; inv U; reflexivity.
-- match goal with X: Loose.eval_expr _ _ _ _ z _ |- _ => apply (zero_null _ Z) in X; rename X into N end.
-  match goal with X: any_answer _ _ _ _ _ _ |- _ => destruct X as [PV _] end.
-  destruct PV as [PV | PV]; [ | destruct N; subst; contradiction]. destruct v1; try contradiction.
-  eexists _, true. split; [eassumption | split; [reflexivity | left; reflexivity]].
+  intros * E T T' Z OP NE. destruct (whole_types _ _ T T') as (_ & _ & C & sg & B). inv E; [ | no_place | ];
+  (match goal with X: Loose.eval_expr _ _ _ _ z _ |- _ => apply (zero_null _ Z), null_tells in X; rename X into N end);
+  (match goal with X: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => rename X into U; rewrite compares in U by auto end).
+- unfold sem_cmp in U. rewrite C in U. unfold sem_binarith in U. unfold without_sign. rewrite C.
+  destruct (sem_cast v1 _ _ m) as [x | ] eqn:C1; [ | discriminate]. destruct (sem_cast v2 _ _ m) as [y | ] eqn:C2; [ | discriminate].
+  destruct B as [B | B]; rewrite B in *; cbn [binarith_type] in C1, C2;
+  (eapply cast_keeps in C1; [ | destruct (typeof a) as [ | [] [] ? | [] ? | | | | | | ]; try discriminate T; destruct (typeof z) as [ | [] [] ? | [] ? | | | | | | ]; try discriminate T'; try discriminate B; reflexivity];
+   eapply cast_keeps in C2; [ | destruct (typeof a) as [ | [] [] ? | [] ? | | | | | | ]; try discriminate T; destruct (typeof z) as [ | [] [] ? | [] ? | | | | | | ]; try discriminate T'; try discriminate B; reflexivity]);
+  destruct C1 as (b1 & A1 & A2); destruct C2 as (b2 & A3 & A4);
+  (assert (b2 = false) by (destruct v2; simpl in N, A3; try contradiction; congruence)); subst b2;
+  (destruct x; try discriminate); (destruct y; try discriminate); apply null_tells in A4; destruct A4 as [A4 | A4]; inv A4;
+  exists v1, b1; (split; [assumption | split; [assumption | ]]); intros H; simpl in A2; subst b1;
+  match goal with i: int |- _ => pose proof (Int.eq_spec i Int.zero) as Q; destruct (Int.eq i Int.zero) eqn:Q0
+                | i: int64 |- _ => pose proof (Int64.eq_spec i Int64.zero) as Q; destruct (Int64.eq i Int64.zero) eqn:Q0 end;
+  try (subst; destruct op; try discriminate; destruct sg; inv U; reflexivity);
+  (destruct H as [H | H]; [discriminate H | ]); destruct sg; try discriminate H; inv U; f_equal.
+  + assert (P: Int.unsigned i <> 0) by (intros X; apply Q; rewrite <- (Int.repr_unsigned i), X; reflexivity).
+    pose proof (Int.unsigned_range i) as R.
+    destruct op; try discriminate; simpl; unfold Int.ltu; rewrite Int.unsigned_zero;
+    match goal with |- context [zlt ?x ?y] => destruct (zlt x y) end; simpl; auto; lia.
+  + assert (P: Int64.unsigned i <> 0) by (intros X; apply Q; rewrite <- (Int64.repr_unsigned i), X; reflexivity).
+    pose proof (Int64.unsigned_range i) as R.
+    destruct op; try discriminate; simpl; unfold Int64.ltu; rewrite Int64.unsigned_zero;
+    match goal with |- context [zlt ?x ?y] => destruct (zlt x y) end; simpl; auto; lia.
+- match goal with X: any_answer _ _ _ _ _ _ |- _ => destruct X as [PV [_ D]] end.
+  destruct PV as [PV | PV]; [ | destruct v2; try contradiction; discriminate N]. destruct v1; try contradiction.
+  eexists _, true. split; [eassumption | split; [reflexivity | ]]. intros [H | H]; [discriminate H | ].
+  rewrite D by auto. apply null_tells in N. apply zero_value_right in N.
+  destruct op; try discriminate; simpl; unfold less_answer; rewrite H, N; reflexivity.
 Qed.
 
 Section RIGHT.
@@ -578,20 +696,20 @@ Proof.
     match goal with X: Loose.eval_expr _ _ _ _ a _ |- _ => specialize (IHa _ T _ _ _ _ X) end.
     match goal with X: sem_unary_operation _ _ _ _ = _ |- _ => rename X into U end.
     destruct (typeof a) as [ | [] [] ? | | | | | | | ]; try discriminate SC; destruct v1; try discriminate U; inv U; simpl in *; rewrite neg_zero; auto.
-- destruct (is_zero a2 && scalar (typeof a1) && scalar (typeof a2) && (is_equality b || small (typeof a1) && small (typeof a2))) eqn:G;
+- destruct (is_zero a2 && scalar (typeof a1) && scalar (typeof a2) && (is_equality b || whole (typeof a1) && whole (typeof a2))) eqn:G;
     [ | simpl in T; eapply recall_right; eauto].
-  destruct (compared b (truth_by I F lk a1)) as [r | ] eqn:CO; [ | simpl in T; eapply recall_right; eauto]. inv T.
+  destruct (compared b _ (truth_by I F lk a1)) as [r | ] eqn:CO; [ | simpl in T; eapply recall_right; eauto]. inv T.
   repeat (apply andb_true_iff in G; destruct G as [G ?]).
   match goal with X: _ || _ = true |- _ => rename X into G4 end.
+  unfold compared in CO. destruct (truth_by I F lk a1) as [t1 | ]; [ | discriminate].
   destruct (is_equality b) eqn:EQ.
   + destruct (equal_loose _ _ _ _ _ _ _ _ _ E) as (w & b1 & E1 & T1 & ->); auto.
-    destruct (truth_by I F lk a1) as [t1 | ]; [ | destruct b; discriminate].
-    rewrite (says_tells _ _ _ (IHa1 _ eq_refl _ _ _ _ E1) T1). apply tells_says. destruct b; inv CO; try discriminate EQ; apply tells_bool.
-  + simpl in G4. apply andb_true_iff in G4. destruct G4 as [S1 S2].
-    destruct (order_loose _ _ _ _ _ _ _ _ _ E) as (w & b1 & E1 & T1 & W); auto; [destruct b; try discriminate CO; reflexivity | ].
-    destruct (truth_by I F lk a1) as [t1 | ]; [ | destruct b; discriminate].
+    rewrite (says_tells _ _ _ (IHa1 _ eq_refl _ _ _ _ E1) T1). inv CO. apply tells_says, tells_bool.
+  + simpl in G4. apply andb_true_iff in G4. destruct G4 as [S1 S2]. destruct (comparing b) eqn:CM; [ | discriminate]. cbn [andb] in CO.
+    destruct (order_loose _ _ _ _ _ _ _ _ _ E) as (w & b1 & E1 & T1 & W); auto.
     pose proof (says_tells _ _ _ (IHa1 _ eq_refl _ _ _ _ E1) T1). subst b1.
-    destruct W as [-> | ->]; [destruct b; discriminate | ]. apply tells_says. destruct b, t1; inv CO; try discriminate EQ; apply tells_bool.
+    destruct (negb t1 || _) eqn:Q in CO; inv CO. rewrite W; [apply tells_says, tells_bool | ].
+    apply orb_true_iff in Q. destruct Q as [Q | Q]; [left; apply negb_true_iff; auto | auto].
 - destruct (keeps (typeof a) t) eqn:K; try discriminate T. inv E; [ | no_place].
   match goal with X: Loose.eval_expr _ _ _ _ a _, Y: sem_cast _ _ _ _ = _ |- _ => specialize (IHa _ T _ _ _ _ X); destruct (cast_keeps _ _ _ _ _ Y K) as (b1 & B1 & B2) end.
   rewrite <- (says_tells _ _ _ IHa B1). apply tells_says. auto.
@@ -618,12 +736,12 @@ Proof.
   unfold noted. intros * E T NT f IN. destruct (steady I a) eqn:S; try contradiction.
   assert (D: f = known a b -> sure f).
   { intros ->. split; [ | destruct a; auto; exfalso; eapply NT; eauto].
-    intros ge1 e1 m1 v1 E1. destruct (steady_one _ _ TY _ S _ _ _ _ E) as [_ O]. rewrite (O _ _ _ _ E1). apply tells_says; auto. }
+    intros ge1 e1 m1 v1 E1. pose proof (steady_one _ _ TY _ S _ _ _ _ E) as O. rewrite (O _ _ _ _ E1). apply tells_says; auto. }
   destruct a; try (simpl in IN; destruct IN as [<- | []]; auto; fail).
   destruct (opposite b0) as [op' | ] eqn:OP; destruct IN as [<- | []]; auto. clear D. split; [ | exact Logic.I].
-  destruct (opposite_right _ _ _ _ _ _ _ _ _ _ _ TY S OP E) as (r & E' & ->).
+  destruct (opposite_right _ _ _ _ _ _ _ _ _ _ _ S OP E) as (r & E' & ->).
   assert (b = negb r) by (destruct r; exact T). subst b. rewrite negb_involutive.
-  intros ge1 e1 m1 v1 E1. destruct (steady_one _ _ TY (Ebinop op' a1 a2 t) S _ _ _ _ E') as [_ O]. rewrite (O _ _ _ _ E1). apply tells_says, tells_bool.
+  intros ge1 e1 m1 v1 E1. pose proof (steady_one _ _ TY (Ebinop op' a1 a2 t)) as O. rewrite <- (steady_opposite I b0 op') in O by (destruct b0; inv OP; reflexivity). specialize (O S _ _ _ _ E'). rewrite (O _ _ _ _ E1). apply tells_says, tells_bool.
 Qed.
 
 Lemma derive_right: forall a b ge e m v, Loose.eval_expr ge e le m a v -> tells v b -> forall f, In f (derive I a b) -> sure f.
@@ -640,12 +758,14 @@ Proof.
   destruct (is_equality b) eqn:EQ.
   + destruct (equal_loose _ _ _ _ _ _ _ _ _ E) as (w & b1 & E1 & T1 & ->); auto.
     assert (bb = equal_to b b1) by (destruct (equal_to b b1); exact T). subst bb. rewrite equal_twice in IN. eauto.
-  + destruct (small (typeof a1) && small (typeof a2)) eqn:S; try contradiction. apply andb_true_iff in S. destruct S as [S1 S2].
-    destruct (comparing b) eqn:CM; [ | destruct b; try discriminate CM; contradiction].
+  + destruct (comparing b && whole (typeof a1) && whole (typeof a2)) eqn:S; try contradiction. apply andb_true_iff in S. destruct S as [S S2]. apply andb_true_iff in S. destruct S as [CM S1].
     destruct (order_loose _ _ _ _ _ _ _ _ _ E) as (w & b1 & E1 & T1 & W); auto.
-    assert (X: b1 = true /\ In fa (derive I a1 true)).
-    { destruct W as [-> | ->]; [ | exfalso]; [split; auto | ]; destruct b, bb; try contradiction; auto; discriminate T. }
-    destruct X as [-> X]. eauto.
+    destruct (eqb bb (ordered b false)) eqn:Q1; cbn [negb] in IN.
+    * destruct (without_sign (typeof a1) (typeof a2)) eqn:NS; [ | contradiction]. cbn [andb] in IN.
+      destruct (eqb bb (ordered b true)) eqn:Q2; [contradiction | ]. cbn [negb] in IN. rewrite W in T by auto.
+      assert (bb = ordered b b1) by (destruct (ordered b b1); exact T). subst bb. destruct b1; [rewrite eqb_reflx in Q2; discriminate | eauto].
+    * destruct b1; [eauto | ]. rewrite W in T by auto.
+      assert (bb = ordered b false) by (destruct (ordered b false); exact T). subst bb. rewrite eqb_reflx in Q1. discriminate.
 - destruct (keeps (typeof a) t) eqn:K; try contradiction. inv E; [ | no_place].
   match goal with X: sem_cast _ _ _ _ = _ |- _ => destruct (cast_keeps _ _ _ _ _ X K) as (b1 & B1 & B2) end.
   rewrite (says_tells _ _ _ (tells_says _ _ B2) T) in IN. eauto.

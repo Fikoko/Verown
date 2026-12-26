@@ -22,9 +22,11 @@ on a pointer that has no meaning in CompCert has any answer: a comparison is tru
 64-bit number. All else is CompCert's own step, except for those calls. Every run of CompCert's semantics is one of these runs (`star_loose`),
 so nothing is lost.
 
-- *The answers are free.* Asking the same question twice may give two different answers, and `p < q` and `q < p` can both be true. No real
-  computer does that. The theorems hold for these runs as well.
-- *Null is special.* A pointer to a block is never equal to null, even after a release. It may be equal to another number, so
+- *Comparisons always answer the same.* What `p < q` says is given by [`answer`](../theories/Loose.v), a function of the operator, the types and the two values. In Rocq it is a `Parameter`,
+  without any assumption about it, so `Print Assumptions` lists it next to the axioms of CompCert. The theorems hold for each such function, so also for the one that belongs to the real addresses, which do not change while the program runs.
+  `p < q` and `q < p` can still both be true. No real computer does that, and the theorems hold for these runs as well. `>=`, `<=` and `!=` are the opposites of `<`, `>` and `==`.
+- *Calculations are free.* Adding the same numbers twice may give two different results if one of them is an address.
+- *Null is special.* A pointer to a block is never equal to null, even after a release, and as a number without a sign it is greater than 0. It may be equal to another number, so
   after `if (p == (char *) -1) return;` the leak check still expects a release.
 - *A computed number can be a pointer.* The results of `+`, `-`, `&`, `|` and `^` on an address can be a number, or a pointer to the block
   that the address is in, at any offset. So a run goes on after `(char *) (((uintptr_t) p + 15) & ~15)`, which aligns `p`, and after
@@ -540,9 +542,10 @@ The checker does not know what a condition says. So it would follow four paths t
 What is known in a branch is a list of facts: that an expression is 0 or is not, or that a variable has the value of an expression. [`Conditions.v`](../theories/Conditions.v) says what follows from them
 (`truth_right`, `learned_right`). A fact is dropped when one of its variables is set. Before a loop or a `switch`, those about variables that are set inside are dropped, and the others hold in it and after it.
 
-This needs that an expression gives the same answer again. In the [runs](#addresses) that the theorems are about, that is not so for addresses: comparing two of them may say one thing now and another later.
-So [`Typed.v`](../theories/Typed.v) proves that a local variable of type `int`, or of a smaller one, never holds an address: there is no way to store one there on a machine with 64-bit addresses
-(`good_step`). Expressions over such variables can be trusted. For all others, only whether they are 0 is used.
+This needs that an expression gives the same answer again (`steady_one`). In the [runs](#addresses) that the theorems are about, that is so for all comparisons of integers, also if a `size_t` holds an address. For the result
+of a calculation with an address it is not. So [`Typed.v`](../theories/Typed.v) proves that a local variable of type `int`, or of a smaller one, never holds an address: there is no way to store one there on a machine with 64-bit addresses
+(`good_step`). With such variables, all calculations are followed. With a `long` or a `size_t`, only comparisons are, and of pointers, only whether they are 0:
+in CompCert's semantics, comparing two pointers may have a meaning while both blocks are there, and none after a release.
 
 How much of the code is written twice is a guess, which needs no proof: up to the last `if` that is decided by the first one. If there is none, the `if` stays as it is.
 So most functions are not changed at all.

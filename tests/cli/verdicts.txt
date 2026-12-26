@@ -8419,6 +8419,7 @@ Rejected.
 exit 1
 
 $ verown --verbose tests/cli/repeated.v signatures/libc.sig tests/cli/repeated.sig
+ok        below_zero
 ok        both
 rejected  changed
           `p` is released or given away a second time
@@ -8428,17 +8429,32 @@ rejected  changed_in_loop
           at: free(p);
 ok        copy_of_flag
 ok        flag_bits
+ok        large_and_small
+rejected  large_changed
+          `p` is released or given away a second time
+          at: free(p);
+ok        large_equal
 ok        large_number
-leak      large_number
+ok        large_opposite
+ok        large_sum
+leak      large_sum
           the resource from `malloc(10)` may never be released
           at: the end of the function
+ok        large_sum_kept
 ok        large_zero
 ok        leaks_if_off
 leak      leaks_if_off
           the resource from `malloc(10)` may never be released
           at: the end of the function
 ok        loop_between
+rejected  mixed_signs
+          `p` is released or given away a second time
+          at: free(p);
+ok        more_than_none
 ok        opposite
+rejected  other_large
+          `p` is used after it was released or given away
+          at: use(p);
 rejected  other_number
           `p` is used after it was released or given away
           at: use(p);
@@ -8450,6 +8466,9 @@ ok        switch_between
 rejected  twice
           `p` is released or given away a second time
           at: free(p);
+rejected  with_sign
+          `p` is used after it was released or given away
+          at: use(p);
 rejected  wrong_way
           `p` is used after it was released or given away
           at: use(p);
@@ -8469,31 +8488,50 @@ no claim  changed
 no claim  changed_in_loop
           `p` is released or given away a second time
           at: free(p);
+no claim  large_changed
+          `p` is released or given away a second time
+          at: free(p);
+no claim  mixed_signs
+          `p` is released or given away a second time
+          at: free(p);
+no claim  other_large
+          `p` is used after it was released or given away
+          at: use(p);
 no claim  other_number
           `p` is used after it was released or given away
           at: use(p);
 no claim  twice
           `p` is released or given away a second time
           at: free(p);
+no claim  with_sign
+          `p` is used after it was released or given away
+          at: use(p);
 no claim  wrong_way
           `p` is used after it was released or given away
           at: use(p);
-guessed   14 claims
+guessed   21 claims
+          claim below_zero(untracked n)
           claim both(untracked a, untracked b)
           claim copy_of_flag(untracked on)
           claim flag_bits(untracked flags)
+          claim large_and_small(untracked len, untracked i)
+          claim large_equal(untracked len, untracked cap)
           claim large_number(untracked n)
+          claim large_opposite(untracked len, untracked cap)
+          claim large_sum(untracked len, untracked cap)
+          claim large_sum_kept(untracked len, untracked cap)
           claim large_zero(untracked n)
           claim leaks_if_off(untracked on)
           claim loop_between(untracked n, untracked count)
           claim main()
+          claim more_than_none(untracked n)
           claim opposite(untracked n)
           claim other_pointer(borrow name)
           claim remembers(untracked c)
           claim same_flag(untracked on)
           claim same_number(untracked n)
           claim switch_between(untracked n, untracked kind)
-leak      large_number
+leak      large_sum
           the resource from `malloc(10)` may never be released
           at: the end of the function
 leak      leaks_if_off
@@ -8504,7 +8542,7 @@ Trusted signatures: free, malloc, use.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: use.
 Proved to release, return or store the resource as their signatures say: free.
-Not examined: 5 functions without a signature: changed, changed_in_loop, other_number, twice, wrong_way.
+Not examined: 9 functions without a signature: changed, changed_in_loop, large_changed, mixed_signs, other_large, other_number, twice, with_sign, wrong_way.
 The functions fit their claims. This says nothing about a program that uses them.
 Leaks: 2 of the functions above may leak.
 exit 0

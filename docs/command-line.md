@@ -177,12 +177,14 @@ if (n > 5) free(p);
 
 The tool follows that both `if`s go the same way. No signature is needed for this, and it is proved, like the rest of the check.
 
-- The second condition may also be the opposite, as `n <= 5` here, or a part of the first one, as `a` in `if (a && b)`. For `int`, `bool`, `char`, `short` and enumerations, it can be any calculation with
+- The second condition may also be the opposite, as `n <= 5` here, or a part of the first one, as `a` in `if (a && b)`. For `int`, `bool`, `char`, `short` and enumerations, it can contain any calculation with
   local variables and constants.
 - A variable may remember the condition: `int have = 0; if (n > 5) { p = malloc(10); have = 1; } ... if (have) free(p);`, or `int saved = on;`.
 - What is known about a variable is forgotten when it is set. A loop or a `switch` in between is no problem, unless something in it sets the variable.
-- For pointers, `long` and `size_t`, only whether they are 0 is followed: `if (s)`, `if (s != NULL)`, `if (len == 0)`, but not `if (len > 5)`. Such a variable could hold an address, and the theorems
-  also cover runs in which comparing the same addresses twice gives different answers.
+- For `long` and `size_t`, comparisons are followed, such as `if (len > 5)` or `if (len < cap)`, but not calculations: instead of `if (len + 1 > cap)` twice, write `size_t need = len + 1;` and then
+  `if (need > cap)`. Such a variable could hold an address, and the theorems also cover runs in which a calculation with an address has another result the second time.
+- For numbers without a sign, `n > 0` is the same as `n != 0`.
+- For pointers, only whether they are `NULL` is followed: `if (s)` or `if (s != NULL)`, but not `if (p == q)`.
 - Only local variables whose address is not taken are followed, not fields or global variables: `if (s->ready)` twice is not. Neither is a conclusion from one condition to a different one, such as from `n > 5` to `n > 4`.
 - The code between the two `if`s is checked twice. This goes up to eight levels deep, and after that the tool forgets. Then a function may be rejected although it is right, or a leak reported that is not there.
 

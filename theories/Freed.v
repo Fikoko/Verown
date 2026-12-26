@@ -752,7 +752,7 @@ Proof.
 - assert (X: b0 = Oeq \/ b0 = One -> exists y, v = Val.of_bool y).
   { intros CC. inv EV; try (match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end).
     { destruct CC as [-> | ->]; match goal with X: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => simpl in X; eapply CMP; exact X end. }
-    match goal with X: any_answer _ _ _ _ _ _ |- _ => destruct X as [_ X]; destruct CC as [-> | ->];
+    match goal with X: any_answer _ _ _ _ _ _ |- _ => destruct X as [_ [X _]]; destruct CC as [-> | ->];
       destruct X as [-> | (-> & _)]; [exists false | exists true | exists true | exists false]; reflexivity end. }
   destruct b0; try exact Logic.I; (destruct (is_int t) eqn:IT; [ | exact Logic.I]); destruct X as (y & X); auto;
   exact (KN t y IT X eq_refl).
