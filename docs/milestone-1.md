@@ -521,12 +521,31 @@ after all other changes:
 `list_add` itself only borrows the item here. `taken` is a new function that does nothing. Its signature says `taken(borrow l, into l)`. So the checker does not need to know anything about results.
 
 In the first branch, `ok` is not 0, and in the second one it is. The rewriting follows what this says about other variables (`truth`), and leaves out the branches that cannot
-be reached. It writes the rest of the function twice, up to the last statement that uses one of these variables (`region`).
+be reached. It writes the rest of the function twice, up to the last statement that depends on one of these variables (`region`).
 
 `tried_covers` proves that every run of the original program is a run of the new one, with the same variables and the same memory: the one that goes to the first branch whenever the result is not 0. This needs
 no assumption. `untried` lists the functions for which this does not work, because of how they call such a function, and the functions with such a signature whose address is taken. The tool rejects these.
 
 What is trusted is the signature. For the theorems about memory, a function that keeps the item is not `honest`, as with [`into`](#things-that-are-put-into-others): the tool says that this could not be proved.
+
+### Conditions that are tested again
+
+The checker does not know what a condition says. So it would follow four paths through `if (on) p = malloc(10); ...; if (on) free(p);`, and two of them do not exist.
+[`Outcomes.v`](../theories/Outcomes.v) uses the same rewriting here:
+
+| In C | What is checked |
+|---|---|
+| `if (on) p = malloc(10);`<br>`work();`<br>`if (on) free(p);`<br>`end();` | `if (on) { p = malloc(10); work(); free(p); }`<br>`else work();`<br>`end();` |
+
+What is known in a branch is a list of facts: that an expression is 0 or is not, or that a variable has the value of an expression. [`Conditions.v`](../theories/Conditions.v) says what follows from them
+(`truth_right`, `learned_right`). A fact is dropped when one of its variables is set. Before a loop or a `switch`, those about variables that are set inside are dropped, and the others hold in it and after it.
+
+This needs that an expression gives the same answer again. In the [runs](#addresses) that the theorems are about, that is not so for addresses: comparing two of them may say one thing now and another later.
+So [`Typed.v`](../theories/Typed.v) proves that a local variable of type `int`, or of a smaller one, never holds an address: there is no way to store one there on a machine with 64-bit addresses
+(`good_step`). Expressions over such variables can be trusted. For all others, only whether they are 0 is used.
+
+How much of the code is written twice is a guess, which needs no proof: up to the last `if` that is decided by the first one. If there is none, the `if` stays as it is.
+So most functions are not changed at all.
 
 ### `setjmp`
 
@@ -759,8 +778,8 @@ final invariant covers the entry and every return to the loop head
 (`instance_sound` in [`Invariant.v`](../theories/Invariant.v)).
 
 **Correct loops that are rejected:** any whose correctness depends on the value of a
-condition. Examples are a loop that frees a pointer on its only iteration, and one that
-frees it under a flag that is tested again later.
+condition inside the loop. Examples are a loop that frees a pointer on its only iteration, and one that
+frees it under a flag that it also sets, and that is tested again later.
 
 ### Theorem A: the discipline holds
 

@@ -153,16 +153,40 @@ Both ways are always checked. So if the program does not look at the result, the
 
 - The result may be tested later, and more than once: `ok = list_add(l, n); ...; if (!ok) free(n);`. So may a variable that is computed from it with `!`, `-`, casts and comparisons with 0, or
   that is set to a constant on each way, as in `if (list_add(l, n)) rc = 0; else rc = -1;`. This also works with `goto fail`.
-- What is known about the result is forgotten at the beginning and the end of a loop or a `switch`, but not between two statements inside of it. Only whether something is 0 is known, not its sign: for `list_put`, `if (rc < 0) free(n);` does not
+- What is known about the result is forgotten when a loop or a `switch` sets one of these variables. Of the result itself, only whether something is 0 is known, not its sign: for `list_put`, `if (rc < 0) free(n);` does not
   cover a result of `1`, and a leak is reported. This is also so for a function that never returns `1`.
 - The function has to return `int`, `bool` or an enumeration, and must be called by its name. The list and the items have to be variables, or `&v` of a local variable. `list_add(w->list, n)` is
   rejected: with `struct list *l = w->list;` before it, it is accepted.
 - If a function has more than one item, it takes all or none.
-- The code after such a call is checked twice, up to the last statement that depends on the result. If there are more than 12 conditions in it, the tool forgets the result earlier.
+- The code after such a call is checked twice, up to the last statement that depends on the result. This goes up to eight levels deep, and after that the tool forgets.
 - That the function does what its signature says is trusted. The tool lists it: `list_add, to release argument 2 if it succeeds`.
 - A function that you write around `list_add`, and that gives the item back if it fails, cannot have such a claim. It can be trusted, or free the item itself if `list_add` fails.
 
 [`attempts.c`](../tests/cli/attempts.c) has examples. How this works is [described here](milestone-1.md#functions-that-may-fail-to-take-something).
+
+### Repeated conditions
+
+Often the same condition decides twice whether something is there:
+
+```c
+char *p;
+if (n > 5) p = malloc(10);
+...
+if (n > 5) free(p);
+```
+
+The tool follows that both `if`s go the same way. No signature is needed for this, and it is proved, like the rest of the check.
+
+- The second condition may also be the opposite, as `n <= 5` here, or a part of the first one, as `a` in `if (a && b)`. For `int`, `bool`, `char`, `short` and enumerations, it can be any calculation with
+  local variables and constants.
+- A variable may remember the condition: `int have = 0; if (n > 5) { p = malloc(10); have = 1; } ... if (have) free(p);`, or `int saved = on;`.
+- What is known about a variable is forgotten when it is set. A loop or a `switch` in between is no problem, unless something in it sets the variable.
+- For pointers, `long` and `size_t`, only whether they are 0 is followed: `if (s)`, `if (s != NULL)`, `if (len == 0)`, but not `if (len > 5)`. Such a variable could hold an address, and the theorems
+  also cover runs in which comparing the same addresses twice gives different answers.
+- Only local variables whose address is not taken are followed, not fields or global variables: `if (s->ready)` twice is not. Neither is a conclusion from one condition to a different one, such as from `n > 5` to `n > 4`.
+- The code between the two `if`s is checked twice. This goes up to eight levels deep, and after that the tool forgets. Then a function may be rejected although it is right, or a leak reported that is not there.
+
+[`repeated.c`](../tests/cli/repeated.c) has examples. How this works is [described here](milestone-1.md#conditions-that-are-tested-again).
 
 ### Releasing a part of an object
 
@@ -733,7 +757,7 @@ this check. `--no-leaks` does not look at this line. It counts the reports that 
 Some reports are wrong. The tool knows that a pointer is null only where a condition tests its local
 variable directly: `p`, `!p`, `p == NULL` or `p != NULL`, alone or first in a chain of `&&` or `||`.
 It would report a leak that is not there for `if (n > 0 && p == NULL) return 1;`, for a test whose result is
-kept in a variable, and for a pointer whose address is taken.
+kept in a variable, and for a pointer whose address is taken. That two `if`s go the same way is known only [in some cases](#repeated-conditions).
 
 It also knows two things about structures that start with the pointer they own, like `struct { char *data; size_t len, cap; }`,
 if their other fields are numbers:

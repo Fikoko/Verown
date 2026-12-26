@@ -1,4 +1,8 @@
-(** * Functions that take something only if they succeed
+(** * Conditions that belong together
+
+  This pass writes parts of a function twice, so that the checker sees which paths there are. There are two reasons.
+
+  ** Functions that take something only if they succeed
 
   [push(list, item)] may fail, for example if there is no memory. Then the item is still the caller's. The result tells
   which one it is:
@@ -18,9 +22,21 @@
     else { free(item); return; }
 >>
 
-  [?] is any number, as in [Plain]. So both ways are checked, whatever [ok] is. In the first one, [ok] is not [0], and in the second one it is. This is
-  what is known there about [ok] and the variables that are computed from it. The rest of the function is written twice, up to the last
-  statement that uses one of these, and each [if] whose condition is known then is replaced by the way that it goes.
+  [?] is any number, as in [Plain]. So both ways are checked, whatever [ok] is. In the first one, [ok] is not [0], and in the second one it is.
+
+  ** Two [if]s with the same condition
+
+<<
+    if (n > 5) p = malloc(n);              if (n > 5) { p = malloc(n); f(n); free(p); }
+    f(n);                       becomes    else { f(n); }
+    if (n > 5) free(p);
+>>
+
+  ** How it is done
+
+  [Conditions] says what is known after a condition or a call, and when the way that an [if] goes follows from that. The rest of the function is written twice, up to the last
+  statement that depends on what differs, and each [if] whose condition is known then is replaced by the way that it goes. Before a loop or [switch], what is known about variables that it does
+  not set stays known, in it and after it.
 
   The theorem [tried_covers] says that each run of the program is one of the new one, with the same memory and variables. There, [taken] is called in the runs
   where the result is not [0], as [G_try] says, or where it is [0], if the signature says that. *)
@@ -28,59 +44,14 @@
 From Stdlib Require Import String.
 From compcert Require Import Coqlib Maps AST Integers Values Memory Globalenvs Events.
 From compcert Require Import Smallstep Linking Ctypes Cop Clight.
-From Verown Require Import Loose Bodies Plain Once.
+From Verown Require Import Loose Bodies Plain Once Conditions Typed.
 Local Open Scope list_scope.
-
-(** ** What is known about variables *)
-
-Definition facts : Type := PTree.t bool.
-Definition no_facts : facts := PTree.empty bool.
-
-Definition says (b: bool) (v: val) : Prop :=
-  match v with Vint n => b = negb (Int.eq n Int.zero) | Vptr _ _ => b = true | _ => True end.
-
-(** [true] for a variable that is not [0], if it has a value. *)
-
-Definition holds (F: facts) (le: temp_env) : Prop := forall x b v, F!x = Some b -> le!x = Some v -> says b v.
 
 Definition int_type (ty: type) : bool := match ty with Tint I32 _ _ | Tint IBool _ _ => true | _ => false end.
 
-Definition is_zero (a: expr) : bool := match a with Econst_int n ty => Int.eq n Int.zero && int_type ty | _ => false end.
+(** What is known after a condition. *)
 
-(** The result of a comparison with [0], if it is known whether the other operand is [0]. *)
-
-Definition compared (op: binary_operation) (x: option bool) : option bool :=
-  match op, x with
-  | Oeq, Some b => Some (negb b)
-  | One, Some b => Some b
-  | Olt, Some false | Ogt, Some false => Some false
-  | Ole, Some false | Oge, Some false => Some true
-  | _, _ => None
-  end.
-
-Fixpoint truth (F: facts) (a: expr) : option bool :=
-  match a with
-  | Etempvar x _ => F!x
-  | Econst_int n _ => Some (negb (Int.eq n Int.zero))
-  | Ecast a ty => if int_type ty && int_type (typeof a) then truth F a else None
-  | Eunop Onotbool a _ => if int_type (typeof a) then option_map negb (truth F a) else None
-  | Eunop Oneg a _ => if int_type (typeof a) then truth F a else None
-  | Ebinop op a b _ => if int_type (typeof a) && is_zero b then compared op (truth F a) else None
-  | _ => None
-  end.
-
-Definition forget (o: option ident) (F: facts) : facts := match o with Some x => PTree.remove x F | None => F end.
-Definition learn (o: option ident) (b: bool) (F: facts) : facts := match o with Some x => PTree.set x b F | None => F end.
-
-Definition after (F: facts) (s: statement) : facts :=
-  match s with
-  | Sset x a => match truth F a with Some b => PTree.set x b F | None => PTree.remove x F end
-  | Sbuiltin o _ _ _ | Scall o _ _ => forget o F
-  | _ => F
-  end.
-
-Definition simple (s: statement) : bool :=
-  match s with Sassign _ _ | Sset _ _ | Sbuiltin _ _ _ _ => true | _ => false end.
+Definition knowing (I: ids) (F: facts) (a: expr) (b: bool) : facts := if scalar (typeof a) then learned I F a b ++ F else F.
 
 (** ** The call of [taken] *)
 
@@ -115,7 +86,8 @@ Definition then_do (s1 s2: statement) : statement := match s2 with Sskip => s1 |
 
 (** ** Which programs are the same
 
-  [flat s l] are the statements of [s] in order, and then [l]. [covers F l s']: the statement [s'] does what the statements [l] do one after the other, if [F] holds at the beginning. *)
+  [flat s l] are the statements of [s] in order, and then [l]. [covers G F l s']: the statement [s'] does what the statements [l] do one after the other, if [F] holds at the beginning.
+  [G] holds all the time: no statement of [l] sets a variable that it is about. *)
 
 Fixpoint flat (s: statement) (l: list statement) : list statement :=
   match s with Sskip => l | Ssequence s1 s2 => flat s1 (flat s2 l) | _ => s :: l end.
@@ -123,38 +95,45 @@ Fixpoint flat (s: statement) (l: list statement) : list statement :=
 Section COVERS.
 
 Variable rules: ident -> option rule.
+Variable I: ids.
 
-Inductive covers : facts -> list statement -> statement -> Prop :=
-  | G_nil: forall F, covers F nil Sskip
-  | G_cut: forall F l1 l2 s1 s2, covers F l1 s1 -> covers no_facts l2 s2 -> covers F (l1 ++ l2) (Ssequence s1 s2)
-  | G_one: forall F s l s', starts F s l s' -> covers F (s :: l) s'
+Inductive covers : facts -> facts -> list statement -> statement -> Prop :=
+  | G_nil: forall G F, covers G F nil Sskip
+  | G_cut: forall G G1 F l1 l2 s1 s2, part_of G G1 = true -> part_of G1 (F ++ G) = true ->
+      covers G1 F l1 s1 -> covers G G1 l2 s2 -> covers G F (l1 ++ l2) (Ssequence s1 s2)
+  | G_one: forall G F s l s', starts G F s l s' -> covers G F (s :: l) s'
 
 (** The same for the statement [s] and those after it, where [s'] begins with what [s] does. *)
 
-with starts : facts -> statement -> list statement -> statement -> Prop :=
-  | G_then: forall F s l s', simple s = true -> covers (after F s) l s' -> starts F s l (Ssequence s s')
-  | G_call: forall F o a al l s', covers (forget o F) l s' -> starts F (Scall o a al) l (Ssequence (Scall o a al) s')
-  | G_try: forall F o f tys tres cc al l r l' yes no,
+with starts : facts -> facts -> statement -> list statement -> statement -> Prop :=
+  | G_assign: forall G F a1 a2 l s', covers G F l s' -> starts G F (Sassign a1 a2) l (Ssequence (Sassign a1 a2) s')
+  | G_set: forall G F x a l s', spares (Some x) G = true -> covers G (after_set I F x a) l s' -> starts G F (Sset x a) l (Ssequence (Sset x a) s')
+  | G_builtin: forall G F o ef tys al l s', spares o G = true -> covers G (forget o F) l s' ->
+      starts G F (Sbuiltin o ef tys al) l (Ssequence (Sbuiltin o ef tys al) s')
+  | G_call: forall G F o a al l s', spares o G = true -> covers G (forget o F) l s' -> starts G F (Scall o a al) l (Ssequence (Scall o a al) s')
+  | G_try: forall G F o f tys tres cc al l r l' yes no, spares o G = true ->
       rules f = Some r -> length l' = length (passed r) -> (forall a, In a l' -> stays o tys al a) ->
-      covers (learn o true (forget o F)) l yes -> covers (learn o false (forget o F)) l no ->
-      starts F (Scall o (Evar f (Tfunction tys tres cc)) al) l
+      covers G (learn o true (forget o F)) l yes -> covers G (learn o false (forget o F)) l no ->
+      starts G F (Scall o (Evar f (Tfunction tys tres cc)) al) l
         (Ssequence (Scall o (Evar f (Tfunction tys tres cc)) al)
           (Sifthenelse any_outcome (if when r then Ssequence (call_taken r l') yes else yes)
                                    (if when r then no else Ssequence (call_taken r l') no)))
-  | G_known: forall F a s1 s2 l s' b, truth F a = Some b -> int_type (typeof a) = true ->
-      covers F (flat (if b then s1 else s2) l) s' -> starts F (Sifthenelse a s1 s2) l s'
-  | G_if: forall F a s1 s2 l s1' s2', covers F (flat s1 l) s1' -> covers F (flat s2 l) s2' ->
-      starts F (Sifthenelse a s1 s2) l (Sifthenelse a s1' s2')
-  | G_loop: forall F s1 s2 s1' s2', covers no_facts (flat s1 nil) s1' -> covers no_facts (flat s2 nil) s2' ->
-      starts F (Sloop s1 s2) nil (Sloop s1' s2')
-  | G_switch: forall F a sl sl', cover_cases sl sl' -> starts F (Sswitch a sl) nil (Sswitch a sl')
-  | G_break: forall F l, starts F Sbreak l Sbreak
-  | G_continue: forall F l, starts F Scontinue l Scontinue
-  | G_return: forall F o l, starts F (Sreturn o) l (Sreturn o)
-with cover_cases : labeled_statements -> labeled_statements -> Prop :=
-  | cases_nil: cover_cases LSnil LSnil
-  | cases_cons: forall c s sl s' sl', covers no_facts (flat s nil) s' -> cover_cases sl sl' ->
-      cover_cases (LScons c s sl) (LScons c s' sl').
+  | G_known: forall G F a s1 s2 l s' b, truth I F a = Some b -> scalar (typeof a) = true ->
+      covers G F (flat (if b then s1 else s2) l) s' -> starts G F (Sifthenelse a s1 s2) l s'
+  | G_if: forall G F a s1 s2 l s1' s2', covers G (knowing I F a true) (flat s1 l) s1' -> covers G (knowing I F a false) (flat s2 l) s2' ->
+      starts G F (Sifthenelse a s1 s2) l (Sifthenelse a s1' s2')
+  | G_loop: forall G G1 F s1 s2 s1' s2', part_of G G1 = true -> part_of G1 (F ++ G) = true ->
+      covers G1 G1 (flat s1 nil) s1' -> covers G1 G1 (flat s2 nil) s2' ->
+      starts G F (Sloop s1 s2) nil (Sloop s1' s2')
+  | G_switch: forall G G1 F a sl sl', part_of G G1 = true -> part_of G1 (F ++ G) = true ->
+      cover_cases G1 sl sl' -> starts G F (Sswitch a sl) nil (Sswitch a sl')
+  | G_break: forall G F l, starts G F Sbreak l Sbreak
+  | G_continue: forall G F l, starts G F Scontinue l Scontinue
+  | G_return: forall G F o l, starts G F (Sreturn o) l (Sreturn o)
+with cover_cases : facts -> labeled_statements -> labeled_statements -> Prop :=
+  | cases_nil: forall G, cover_cases G LSnil LSnil
+  | cases_cons: forall G c s sl s' sl', covers G G (flat s nil) s' -> cover_cases G sl sl' ->
+      cover_cases G (LScons c s sl) (LScons c s' sl').
 
 End COVERS.
 
@@ -163,6 +142,7 @@ End COVERS.
 Section TRY.
 
 Variable rules: ident -> option rule.
+Variable I: ids.
 
 (** The arguments for [taken]. *)
 
@@ -202,14 +182,6 @@ with tries_in (sl: labeled_statements) : bool :=
 
 (** The variables that a statement reads and sets. *)
 
-Fixpoint temps_of (a: expr) : list ident :=
-  match a with
-  | Etempvar x _ => x :: nil
-  | Ederef a _ | Eaddrof a _ | Eunop _ a _ | Ecast a _ | Efield a _ _ => temps_of a
-  | Ebinop _ a b _ => temps_of a ++ temps_of b
-  | _ => nil
-  end.
-
 Fixpoint read_in (s: statement) : list ident :=
   match s with
   | Sassign a b => temps_of a ++ temps_of b
@@ -227,7 +199,7 @@ with read_cases (sl: labeled_statements) : list ident :=
 
 Definition of_opt (o: option ident) : list ident := match o with Some x => x :: nil | None => nil end.
 
-(** The variables that may tell the outcome: results of these calls, and what is set on one of the ways after them. *)
+(** The variables that a statement sets. *)
 
 Fixpoint set_in (s: statement) : list ident :=
   match s with
@@ -258,76 +230,168 @@ Fixpoint region (live: ids) (l: list statement) : list statement * list statemen
       end
   end.
 
-(** Statements that could be written many times are not. *)
+(** *** How far
 
-Fixpoint branches (s: statement) : nat :=
-  match s with
-  | Scall _ a _ => if asks a then 1 else 0
-  | Ssequence s1 s2 | Sloop s1 s2 => branches s1 + branches s2
-  | Sifthenelse _ s1 s2 => S (branches s1 + branches s2)
-  | _ => 0
-  end%nat.
+  Which statements are written twice after an [if]? This follows two lists of facts through the statements after it: [F] is what may be
+  known if the [if] is written together with them, and [B] is what is known anyway. They go together up to the last [if] whose condition is
+  only known with [F]. This is a guess, and nothing depends on it: the proof below holds for any choice. *)
 
-Definition most_branches : nat := 12.
+Definition in_facts (F: facts) (f: fact) : bool := existsb (fun g => if fact_eq f g then true else false) F.
+Definition union (F1 F2: facts) : facts := F1 ++ filter (fun f => negb (in_facts F1 f)) F2.
 
-Definition limited (a b l: list statement) : list statement * list statement :=
-  if Nat.leb (fold_right Nat.add O (map branches a)) most_branches then (a, b) else (nil, l).
+Definition paths : Type := option (facts * facts).
 
-(** What to write together with [s]. If nothing is known yet, a flag that is set to a constant only matters if one of these calls follows. *)
-
-Definition together (F: facts) (s: statement) (l: list statement) : list statement * list statement :=
-  match PTree.elements F, tries s with
-  | nil, false =>
-      match s with
-      | Sset x a =>
-          match truth F a with
-          | Some _ => let (a, b) := region (add_all (x :: nil) (PTree.empty _)) l in if existsb tries a then limited a b l else (nil, l)
-          | None => (nil, l) end
-      | _ => (nil, l) end
-  | known, _ => let (a, b) := region (add_all (set_in s) (add_all (map fst known) (PTree.empty _))) l in limited a b l
+Definition both_paths (a b: paths) : paths :=
+  match a, b with
+  | Some (F1, B1), Some (F2, B2) => Some (union F1 F2, filter (in_facts B2) B1)
+  | Some x, None | None, Some x => Some x
+  | None, None => None
   end.
+
+Definition known_now (F: facts) (a: expr) : bool :=
+  match scalar (typeof a), truth I F a with true, Some _ => true | _, _ => false end.
+
+Fixpoint scan (p: facts * facts) (s: statement) : bool * paths :=
+  let (F, B) := p in
+  match s with
+  | Sset x a => (false, Some (after_set I F x a, after_set I B x a))
+  | Scall o _ _ | Sbuiltin o _ _ _ => (false, Some (forget o F, forget o B))
+  | Ssequence s1 s2 =>
+      match scan p s1 with
+      | (b, Some q) => let (b', r) := scan q s2 in (b || b', r)
+      | x => x end
+  | Sifthenelse a s1 s2 =>
+      let (b1, r1) := scan p s1 in let (b2, r2) := scan p s2 in
+      (known_now F a && negb (known_now B a) || b1 || b2, both_paths r1 r2)
+  | Sloop s1 s2 =>
+      let q := (staying (set_in s) F, staying (set_in s) B) in
+      (fst (scan q s1) || fst (scan q s2), Some q)
+  | Sswitch _ sl => let q := (staying (set_in s) F, staying (set_in s) B) in (scan_cases q sl, Some q)
+  | Slabel _ s => scan p s
+  | Sbreak | Scontinue | Sreturn _ | Sgoto _ => (false, None)
+  | _ => (false, Some p)
+  end
+with scan_cases (p: facts * facts) (sl: labeled_statements) : bool :=
+  match sl with LSnil => false | LScons _ s sl => fst (scan p s) || scan_cases p sl end.
+
+Fixpoint reach (p: facts * facts) (l: list statement) : list statement * list statement :=
+  match l with
+  | nil => (nil, nil)
+  | s :: l' =>
+      if part_of (fst p) (snd p) then (nil, l) else
+      let (u, r) := scan p s in
+      let (a, b) := match r with Some q => reach q l' | None => (nil, l') end in
+      match u, a with
+      | false, nil => (nil, l)
+      | _, _ => (s :: a, b)
+      end
+  end.
+
+(** What may be known after an [if]. *)
+
+Definition ways (F: facts) (a: expr) (s1 s2: statement) : paths :=
+  let alone b s := match scan (let F1 := knowing I F a b in (F1, F1)) s with (_, Some (F1, _)) => Some (F1, F1) | _ => None end in
+  match alone true s1, alone false s2 with
+  | Some (F1, _), Some (F2, _) => Some (union F1 F2, filter (in_facts F2) F1)
+  | Some (F1, _), None | None, Some (F1, _) => Some (F1, staying (set_in s1 ++ set_in s2) F)
+  | None, None => None
+  end.
+
+(** Parts are not written more often than [2 ^ d] times. *)
+
+Definition most_deep : nat := 8.
+
+(** The statements that are written together with [s], and the others. *)
+
+Definition together (d: nat) (F: facts) (s: statement) (l: list statement) : list statement * list statement :=
+  match s with
+  | Scall o a _ => if asks a then match d with O => (nil, l) | S _ => region (add_all (of_opt o) (PTree.empty _)) l end else (l, nil)
+  | Sifthenelse a s1 s2 =>
+      if known_now F a then (l, nil) else
+      match d with
+      | O => (nil, l)
+      | S _ =>
+          if tries s then region (add_all (set_in s) (PTree.empty _)) l else
+          match ways F a s1 s2 with Some p => reach p l | None => (nil, l) end
+      end
+  | Sloop _ _ | Sswitch _ _ => (nil, l)
+  | _ => (l, nil)
+  end.
+
+(** Whether there is any reason to write something twice. *)
+
+Fixpoint repeats (n: nat) (F: facts) (l: list statement) : bool :=
+  match n, l with
+  | S n, s :: l =>
+      match s with
+      | Sifthenelse a s1 s2 =>
+          match ways F a s1 s2 with Some p => match reach p l with (_ :: _, _) => true | _ => false end | None => false end
+          || match reach (knowing I F a true, F) (flat s1 nil) with (_ :: _, _) => true | _ => false end
+          || match reach (knowing I F a false, F) (flat s2 nil) with (_ :: _, _) => true | _ => false end
+          || repeats n (knowing I F a true) (flat s1 nil) || repeats n (knowing I F a false) (flat s2 nil)
+      | Sloop s1 s2 => let G := staying (set_in s) F in repeats n G (flat s1 nil) || repeats n G (flat s2 nil)
+      | Sswitch _ sl => repeats_in n (staying (set_in s) F) sl
+      | _ => false
+      end
+      || repeats n (match scan (F, F) s with (_, Some (F1, _)) => F1 | _ => nil end) l
+  | _, _ => false
+  end
+with repeats_in (n: nat) (F: facts) (sl: labeled_statements) : bool :=
+  match n, sl with
+  | S n, LScons _ s sl => repeats n F (flat s nil) || repeats_in n F sl
+  | _, _ => false
+  end.
+
+(** What stays known while the statements [l] run. *)
+
+Definition frame (G F: facts) (l: list statement) : facts :=
+  let G1 := staying (flat_map set_in l) F in if part_of G G1 then G1 else G.
 
 Definition both_ways (f: statement -> statement -> statement) (a b: option statement) : option statement :=
   match a, b with Some a, Some b => Some (f a b) | _, _ => None end.
 
-Fixpoint write (n: nat) (F: facts) (l: list statement) : option statement :=
+Definition unless (b: bool) (s: option statement) : option statement := if b then s else None.
+
+Fixpoint write (n d: nat) (G F: facts) (l: list statement) : option statement :=
   match n with
   | O => None
   | S n =>
   match l with
   | nil => Some Sskip
   | s :: l =>
-      match together F s l with
-      | (l1, (_ :: _) as l2) => both_ways Ssequence (write n F (s :: l1)) (write n no_facts l2)
+      match together d F s l with
+      | (l1, (_ :: _) as l2) =>
+          let G1 := frame G F (s :: l1) in both_ways Ssequence (write n d G1 F (s :: l1)) (write n d G G1 l2)
       | (_, nil) =>
+          let d' := match l with nil => d | _ => pred d end in
           match s with
           | Scall o a al =>
+              unless (spares o G)
               match attempt s with
               | Some (r, l') =>
                   both_ways (fun yes no => Ssequence s
                       (Sifthenelse any_outcome (if when r then Ssequence (call_taken r l') yes else yes)
                                                (if when r then no else Ssequence (call_taken r l') no)))
-                    (write n (learn o true (forget o F)) l) (write n (learn o false (forget o F)) l)
-              | None => if asks a then None else option_map (Ssequence s) (write n (forget o F) l)
+                    (write n d' G (learn o true (forget o F)) l) (write n d' G (learn o false (forget o F)) l)
+              | None => if asks a then None else option_map (Ssequence s) (write n d G (forget o F) l)
               end
-          | Sassign _ _ | Sset _ _ | Sbuiltin _ _ _ _ => option_map (Ssequence s) (write n (after F s) l)
+          | Sassign _ _ => option_map (Ssequence s) (write n d G F l)
+          | Sset x a => unless (spares (Some x) G) (option_map (Ssequence s) (write n d G (after_set I F x a) l))
+          | Sbuiltin o _ _ _ => unless (spares o G) (option_map (Ssequence s) (write n d G (forget o F) l))
           | Sifthenelse a s1 s2 =>
-              match (if int_type (typeof a) then truth F a else None) with
-              | Some b => write n F (flat (if b then s1 else s2) l)
-              | None => both_ways (Sifthenelse a) (write n F (flat s1 l)) (write n F (flat s2 l))
+              match (if scalar (typeof a) then truth I F a else None) with
+              | Some b => write n d G F (flat (if b then s1 else s2) l)
+              | None => both_ways (Sifthenelse a) (write n d' G (knowing I F a true) (flat s1 l)) (write n d' G (knowing I F a false) (flat s2 l))
               end
           | Sloop s1 s2 =>
               match l with
-              | nil => both_ways Sloop (write n no_facts (flat s1 nil)) (write n no_facts (flat s2 nil))
-              | _ => option_map (fun x => Ssequence (fst x) (snd x))
-                       (match both_ways Sloop (write n no_facts (flat s1 nil)) (write n no_facts (flat s2 nil)), write n no_facts l with
-                        | Some a, Some b => Some (a, b) | _, _ => None end)
+              | nil => let G1 := frame G F (s :: nil) in both_ways Sloop (write n d G1 G1 (flat s1 nil)) (write n d G1 G1 (flat s2 nil))
+              | _ => None
               end
           | Sswitch a sl =>
-              match option_map (Sswitch a) (write_cases n sl), l with
-              | Some s', nil => Some s'
-              | Some s', _ => option_map (Ssequence s') (write n no_facts l)
-              | None, _ => None
+              match l with
+              | nil => option_map (Sswitch a) (write_cases n d (frame G F (s :: nil)) sl)
+              | _ => None
               end
           | Sbreak | Scontinue | Sreturn _ => Some s
           | _ => None
@@ -335,14 +399,14 @@ Fixpoint write (n: nat) (F: facts) (l: list statement) : option statement :=
       end
   end
   end
-with write_cases (n: nat) (sl: labeled_statements) : option labeled_statements :=
+with write_cases (n d: nat) (G: facts) (sl: labeled_statements) : option labeled_statements :=
   match n with
   | O => None
   | S n =>
   match sl with
   | LSnil => Some LSnil
   | LScons c s sl =>
-      match write n no_facts (flat s nil), write_cases n sl with
+      match write n d G G (flat s nil), write_cases n d G sl with
       | Some s', Some sl' => Some (LScons c s' sl')
       | _, _ => None end
   end
@@ -358,11 +422,21 @@ Fixpoint size (s: statement) : nat :=
 with size_cases (sl: labeled_statements) : nat :=
   match sl with LSnil => 1%nat | LScons _ s sl => S (size s + size_cases sl) end.
 
+End TRY.
+
+Section FUNCTIONS.
+
+Variable rules: ident -> option rule.
+Variable ok: bool.      (**r whether all functions without a body return what their type says *)
+
 Definition written (f: function) : option statement :=
-  let n := size (fn_body f) in write (4 * n + 8) no_facts (flat (fn_body f) nil).
+  let n := size (fn_body f) in write rules (ints_of ok f) (4 * n + 8) most_deep nil nil (flat (fn_body f) nil).
+
+Definition changes (f: function) : bool :=
+  tries rules (fn_body f) || repeats (ints_of ok f) (4 * size (fn_body f)) nil (flat (fn_body f) nil).
 
 Definition try_function (f: function) : function :=
-  if tries (fn_body f) then
+  if changes f then
     match written f with
     | Some s => mkfunction (fn_return f) (fn_callconv f) (fn_params f) (fn_vars f) (fn_temps f) s
     | None => f end
@@ -370,12 +444,12 @@ Definition try_function (f: function) : function :=
 
 (** Functions for which this does not work. *)
 
-Definition untried_body (f: function) : bool := tries (fn_body f) && match written f with None => true | Some _ => false end.
+Definition untried_body (f: function) : bool := tries rules (fn_body f) && match written f with None => true | Some _ => false end.
 
-End TRY.
+Definition try_fundef (fd: fundef) : fundef :=
+  match fd with Internal f => Internal (try_function f) | External _ _ _ _ => fd end.
 
-Definition try_fundef (rules: ident -> option rule) (fd: fundef) : fundef :=
-  match fd with Internal f => Internal (try_function rules f) | External _ _ _ _ => fd end.
+End FUNCTIONS.
 
 Definition rules_of (l: list (ident * rule)) : ident -> option rule :=
   let t := PTree_Properties.of_list l in fun x => t!x.
@@ -419,7 +493,7 @@ Definition usable (l: list (ident * rule)) (defs: list (ident * globdef fundef t
   if ready l defs then l else nil.
 
 Definition tried_defs (l: list (ident * rule)) (defs: list (ident * globdef fundef type)) : list (ident * globdef fundef type) :=
-  map (transform_program_globdef (try_fundef (rules_of (usable l defs)))) defs.
+  map (transform_program_globdef (try_fundef (rules_of (usable l defs)) (fine_results defs))) defs.
 
 (** What is not supported: the bodies that are not changed though they should be, and functions with a rule whose address is taken. The
   command-line tool stops if there are any. *)
@@ -429,7 +503,7 @@ Definition untried (l: list (ident * rule)) (defs: list (ident * globdef fundef 
   let taken := address_taken defs main in
   let ok := ready l defs in
   flat_map (fun d => match snd d with
-    | Gfun (Internal f) => if untried_body rules f || (negb ok && tries rules (fn_body f)) then fst d :: nil else nil | _ => nil end) defs
+    | Gfun (Internal f) => if untried_body rules (fine_results defs) f || (negb ok && tries rules (fn_body f)) then fst d :: nil else nil | _ => nil end) defs
   ++ filter (fun x => match taken!x with Some _ => true | None => false end) (map fst l).
 
 (** ** What is written is the same *)
@@ -437,6 +511,7 @@ Definition untried (l: list (ident * rule)) (defs: list (ident * globdef fundef 
 Section WRITTEN.
 
 Variable rules: ident -> option rule.
+Variable I: ids.
 
 Lemma region_app: forall l live a b, region live l = (a, b) -> l = a ++ b.
 Proof.
@@ -445,16 +520,21 @@ Proof.
   destruct (existsb _ _); [inv E; reflexivity | ]. destruct a1; inv E; reflexivity.
 Qed.
 
-Lemma limited_app: forall live l a b a' b', region live l = (a, b) -> limited rules a b l = (a', b') -> l = a' ++ b'.
-Proof. unfold limited; intros * R E. destruct (Nat.leb _ _); inv E; [eapply region_app; eauto | reflexivity]. Qed.
-
-Lemma together_app: forall F s l a b, together rules F s l = (a, b) -> l = a ++ b.
+Lemma reach_app: forall l p a b, reach I p l = (a, b) -> l = a ++ b.
 Proof.
-  unfold together; intros * E.
-  destruct (PTree.elements F), (tries rules s);
-  try (destruct (region _ l) as [a1 b1] eqn:R in E; eapply limited_app; eauto; fail).
-  destruct s; try (inv E; reflexivity). destruct (truth F e); [ | inv E; reflexivity].
-  destruct (region _ l) as [a1 b1] eqn:R in E. destruct (existsb _ _); [eapply limited_app; eauto | inv E; reflexivity].
+  induction l as [ | s l IHl]; intros p a0 b E; cbn [reach] in E; [inv E; reflexivity | ].
+  destruct (part_of _ _); [inv E; reflexivity | ]. destruct (scan I p s) as [u r].
+  destruct (match r with Some q => reach I q l | None => (nil, l) end) as [a1 b1] eqn:R.
+  assert (Q: l = a1 ++ b1) by (destruct r; [eauto | inv R; reflexivity]).
+  destruct u; [inv E; reflexivity | ]. destruct a1; inv E; reflexivity.
+Qed.
+
+Lemma together_app: forall d F s l a b, together rules I d F s l = (a, b) -> l = a ++ b.
+Proof.
+  unfold together; intros * E. destruct s; try (inv E; rewrite ?app_nil_r; reflexivity).
+- destruct (asks rules e); [ | inv E; rewrite app_nil_r; reflexivity]. destruct d; [inv E; reflexivity | eapply region_app; eauto].
+- destruct (known_now I F e); [inv E; rewrite app_nil_r; reflexivity | ]. destruct d; [inv E; reflexivity | ].
+  destruct (tries _ _); [eapply region_app; eauto | ]. destruct (ways _ _ _ _ _); [eapply reach_app; eauto | inv E; reflexivity].
 Qed.
 
 Lemma chosen_stays: forall o tys al l l', chosen o tys al l = Some l' ->
@@ -463,7 +543,7 @@ Proof.
   induction l as [ | i l IHl]; intros l' E; simpl in E; [inv E; split; [reflexivity | intros a []] | ].
   destruct (nth_error al i) as [x | ] eqn:N1; try discriminate. destruct (nth_error tys i) as [ty | ] eqn:N2; try discriminate.
   destruct (chosen o tys al l) as [l1 | ]; try discriminate. destruct (is_ptr ty && stable o x) eqn:Q; inv E.
-  apply andb_true_iff in Q. destruct Q. destruct (IHl _ eq_refl) as [L I]. split; [simpl; congruence | ].
+  apply andb_true_iff in Q. destruct Q. destruct (IHl _ eq_refl) as [L IN]. split; [simpl; congruence | ].
   intros y [<- | J]; [exists i, ty; auto | auto].
 Qed.
 
@@ -473,49 +553,59 @@ Proof. intros. destruct a, b; inv H; eauto. Qed.
 Lemma map_some: forall A B (f: A -> B) a s, option_map f a = Some s -> exists x, a = Some x /\ s = f x.
 Proof. intros. destruct a; inv H; eauto. Qed.
 
+Lemma unless_some: forall b s x, unless b s = Some x -> b = true /\ s = Some x.
+Proof. intros. destruct b; inv H; auto. Qed.
+
+Lemma part_of_in: forall F G, (forall f, In f F -> In f G) -> part_of F G = true.
+Proof.
+  intros * H. unfold part_of. apply forallb_forall. intros f IN. apply existsb_exists. exists f. split; auto. destruct (fact_eq f f); congruence.
+Qed.
+
+Lemma frame_right: forall G F l, part_of G (frame G F l) = true /\ part_of (frame G F l) (F ++ G) = true.
+Proof.
+  intros. unfold frame. cbv zeta. destruct (part_of G (staying _ _)) eqn:P.
+- split; auto. apply part_of_in. intros f IN. apply filter_In in IN. apply in_or_app. tauto.
+- split; apply part_of_in; intros; auto using in_or_app.
+Qed.
+
+Lemma write_cons: forall n d G c s sl, write_cases rules I (S n) d G (LScons c s sl) =
+  match write rules I n d G G (flat s nil), write_cases rules I n d G sl with Some s', Some sl' => Some (LScons c s' sl') | _, _ => None end.
+Proof. reflexivity. Qed.
+
 Lemma write_covers: forall n,
-  (forall F l s', write rules n F l = Some s' -> covers rules F l s')
-  /\ (forall sl sl', write_cases rules n sl = Some sl' -> cover_cases rules sl sl').
+  (forall d G F l s', write rules I n d G F l = Some s' -> covers rules I G F l s')
+  /\ (forall d G sl sl', write_cases rules I n d G sl = Some sl' -> cover_cases rules I G sl sl').
 Proof.
   induction n as [ | n [IH IHc]]; [split; intros; discriminate | ]. split.
-- intros F l s' W. cbn [write] in W. destruct l as [ | s l]; [inv W; constructor | ].
-  assert (CUT: forall l1 a l2 s1, together rules F s l = (l1, a :: l2) ->
-     both_ways Ssequence (write rules n F (s :: l1)) (write rules n no_facts (a :: l2)) = Some s1 -> covers rules F (s :: l) s1).
-  { intros * T W1. apply together_app in T. subst l. apply both_some in W1. destruct W1 as (x & y & X & Y & ->).
-    apply (G_cut _ _ (s :: l1) (a :: l2)); auto. }
-  destruct s;
-  try (destruct (together rules F _ l) as [lx [ | ax ly]] eqn:T; [clear CUT | eapply CUT; [reflexivity | exact W]]).
-  + discriminate.
-  + apply map_some in W. destruct W as (x & X & ->). apply G_one, G_then; auto.
-  + apply map_some in W. destruct W as (x & X & ->). apply G_one, G_then; auto.
-  + destruct (attempt rules _) as [[r l'] | ] eqn:A.
+- intros d G F l s' W. cbn [write] in W. destruct l as [ | s l]; [inv W; constructor | ].
+  destruct (together rules I d F s l) as [lx [ | ax ly]] eqn:T.
+  2: { apply together_app in T. subst l. apply both_some in W. destruct W as (x & y & X & Y & ->).
+    destruct (frame_right G F (s :: lx)) as [P1 P2]. apply (G_cut _ _ _ _ _ (s :: lx) (ax :: ly) _ _ P1 P2); eauto. }
+  clear T. cbv zeta in W. set (d' := match l with nil => d | _ => pred d end) in *. clearbody d'. apply G_one.
+  destruct s; try discriminate W.
+  + apply map_some in W. destruct W as (x & X & ->). apply G_assign; eauto.
+  + apply unless_some in W. destruct W as [SP W]. apply map_some in W. destruct W as (x & X & ->). apply G_set; eauto.
+  + apply unless_some in W. destruct W as [SP W]. destruct (attempt rules _) as [[r l'] | ] eqn:A.
     * unfold attempt in A. destruct e; try discriminate.
       match type of A with match ?t with _ => _ end = _ => destruct t; try discriminate end. destruct (rules i) as [r0 | ] eqn:R; try discriminate.
       match type of A with (if ?t then _ else _) = _ => destruct t; try discriminate end. apply map_some in A. destruct A as (l3 & CH & A). inv A.
       apply chosen_stays in CH. destruct CH as [CN CH]. apply both_some in W. destruct W as (x & y & X & Y & ->).
-      apply G_one, G_try; auto.
-    * destruct (asks rules e); try discriminate. apply map_some in W. destruct W as (x & X & ->). apply G_one, G_call; auto.
-  + apply map_some in W. destruct W as (x & X & ->). apply G_one, G_then; auto.
-  + discriminate.
-  + destruct (if int_type (typeof e) then truth F e else None) as [b | ] eqn:K.
-    * destruct (int_type (typeof e)) eqn:IT; try discriminate. apply G_one; eapply G_known; eauto.
-    * apply both_some in W. destruct W as (x & y & X & Y & ->). apply G_one, G_if; auto.
-  + destruct l as [ | s l].
-    * apply both_some in W. destruct W as (x & y & X & Y & ->). apply G_one, G_loop; auto.
-    * apply map_some in W. destruct W as ([x y] & X & ->). destruct (both_ways Sloop _ _) as [a | ] eqn:B; try discriminate.
-      destruct (write rules n no_facts (s :: l)) as [b | ] eqn:Y; inv X. apply both_some in B. destruct B as (u & v & U & V & ->).
-      apply (G_cut _ _ (Sloop s1 s2 :: nil) (s :: l)); auto. apply G_one, G_loop; auto.
-  + inv W. apply G_one. constructor.
-  + inv W. apply G_one. constructor.
-  + inv W. apply G_one. constructor.
-  + destruct (option_map (Sswitch e) (write_cases rules n l0)) as [x | ] eqn:SW; try discriminate.
-    apply map_some in SW. destruct SW as (sl' & SW & ->). destruct l as [ | s l]; [inv W; apply G_one, G_switch; auto | ].
-    apply map_some in W. destruct W as (y & Y & ->). apply (G_cut _ _ (Sswitch e l0 :: nil) (s :: l)); auto. apply G_one, G_switch; auto.
-  + discriminate.
-  + discriminate.
-- intros sl sl' W. cbn [write_cases] in W. destruct sl as [ | c s sl]; [inv W; constructor | ].
-  destruct (write rules n no_facts (flat s nil)) eqn:X; try discriminate.
-  destruct (write_cases rules n sl) eqn:Y; inv W. constructor; auto.
+      apply G_try; eauto.
+    * destruct (asks rules e); try discriminate. apply map_some in W. destruct W as (x & X & ->). apply G_call; eauto.
+  + apply unless_some in W. destruct W as [SP W]. apply map_some in W. destruct W as (x & X & ->). apply G_builtin; eauto.
+  + destruct (if scalar (typeof e) then truth I F e else None) as [b | ] eqn:K.
+    * destruct (scalar (typeof e)) eqn:IT; try discriminate. eapply G_known; eauto.
+    * apply both_some in W. destruct W as (x & y & X & Y & ->). apply G_if; eauto.
+  + destruct l; try discriminate W. apply both_some in W. destruct W as (x & y & X & Y & ->).
+    destruct (frame_right G F (Sloop s1 s2 :: nil)) as [P1 P2]. eapply G_loop; eauto.
+  + inv W. constructor.
+  + inv W. constructor.
+  + inv W. constructor.
+  + destruct l; try discriminate W. apply map_some in W. destruct W as (x & X & ->).
+    destruct (frame_right G F (Sswitch e l0 :: nil)) as [P1 P2]. eapply G_switch; eauto.
+- intros d G sl sl' W. destruct sl as [ | c s sl]; [inv W; constructor | rewrite write_cons in W].
+  destruct (write rules I n d G G (flat s nil)) eqn:X; try discriminate.
+  destruct (write_cases rules I n d G sl) eqn:Y; inv W. constructor; eauto.
 Qed.
 
 End WRITTEN.
@@ -537,119 +627,16 @@ Proof. induction s; intros; simpl; auto. rewrite IHs2, IHs1. reflexivity. Qed.
 Lemma call_app: forall l k, call_cont (app_cont l k) = call_cont k.
 Proof. induction l; simpl; auto. Qed.
 
-(** *** Known values *)
+(** *** After an [if] *)
 
-Lemma holds_none: forall le, holds no_facts le.
-Proof. intros le x b v E. unfold no_facts in E. rewrite PTree.gempty in E. discriminate. Qed.
-
-Lemma holds_set: forall F le x b v, holds F le -> says b v -> holds (PTree.set x b F) (PTree.set x v le).
+Lemma knowing_right: forall I F le a b v m ge e, typed I le -> holds F le -> Loose.eval_expr ge e le m a v -> bool_val v (typeof a) m = Some b ->
+  holds (knowing I F a b) le.
 Proof.
-  intros * H V y b' v' E1 E2. rewrite PTree.gsspec in *. destruct (peq y x); [inv E1; inv E2; auto | eauto].
+  unfold knowing. intros * TY H E B. destruct (scalar (typeof a)) eqn:S; auto. eapply learned_right; eauto. eapply bool_tells; eauto.
 Qed.
 
-Lemma holds_remove: forall F le x v, holds F le -> holds (PTree.remove x F) (PTree.set x v le).
-Proof.
-  intros * H y b' v' E1 E2. rewrite PTree.grspec in E1. rewrite PTree.gsspec in E2.
-  destruct (PTree.elt_eq y x); [discriminate | ]. rewrite peq_false in E2 by auto. eauto.
-Qed.
-
-Lemma holds_forget: forall F le o v, holds F le -> holds (forget o F) (set_opttemp o v le).
-Proof. intros. destruct o; simpl; auto using holds_remove. Qed.
-
-Lemma holds_learn: forall F o b v le, holds (forget o F) (set_opttemp o v le) -> says b v ->
-  holds (learn o b (forget o F)) (set_opttemp o v le).
-Proof.
-  intros * H V. destruct o as [x | ]; simpl in *; auto.
-  intros y b' v' E1 E2. rewrite PTree.gsspec in E1. destruct (peq y x).
-- inv E1. rewrite PTree.gss in E2. inv E2. auto.
-- eapply H; eauto.
-Qed.
-
-Definition outcome_of (v: val) : bool := match v with Vint n => negb (Int.eq n Int.zero) | _ => true end.
-
-Lemma outcome_says: forall v, says (outcome_of v) v.
-Proof. destruct v; simpl; auto. Qed.
-
-Lemma cast_int: forall v ty ty' m w, sem_cast v ty ty' m = Some w -> int_type ty = true -> int_type ty' = true ->
-  exists n n', v = Vint n /\ w = Vint n' /\ Int.eq n' Int.zero = Int.eq n Int.zero.
-Proof.
-  intros * C T T'. destruct ty as [ | [] ? ? | | | | | | | ]; try discriminate; destruct ty' as [ | [] ? ? | | | | | | | ]; try discriminate;
-  unfold sem_cast in C; change Archi.ptr64 with true in C; simpl in C; destruct v; try discriminate; inv C;
-  do 2 eexists; (split; [reflexivity | split; [reflexivity | ]]); try reflexivity;
-  destruct (Int.eq i Int.zero) eqn:Q; reflexivity.
-Qed.
-
-Lemma compare_zero: forall ce op c v ty ty' m w, sem_binary_operation ce op v ty (Vint Int.zero) ty' m = Some w ->
-  int_type ty = true -> int_type ty' = true ->
-  In (op, c) ((Oeq, Ceq) :: (One, Cne) :: (Olt, Clt) :: (Ogt, Cgt) :: (Ole, Cle) :: (Oge, Cge) :: nil) ->
-  exists i, v = Vint i /\ (w = Val.of_bool (Int.cmp c i Int.zero) \/ w = Val.of_bool (Int.cmpu c i Int.zero)).
-Proof.
-  intros * U T T' OP.
-  assert (U': sem_cmp c v ty (Vint Int.zero) ty' m = Some w).
-  { simpl in OP. repeat (destruct OP as [OP | OP]; [inv OP; exact U | ]). contradiction. }
-  clear U OP. destruct ty as [ | [] sg ? | | | | | | | ]; try discriminate; destruct ty' as [ | [] sg' ? | | | | | | | ]; try discriminate;
-  unfold sem_cmp in U'; cbn [classify_cmp typeconv remove_attributes change_attributes] in U'; try destruct sg; try destruct sg';
-  unfold sem_binarith, sem_cast in U'; change Archi.ptr64 with true in U'; simpl in U';
-  destruct v; try discriminate; simpl in U'; inv U'; eexists; (split; [reflexivity | auto]).
-Qed.
-
-(** What [compared] says is right for integers. *)
-
-Lemma compared_right: forall op b1 bb, compared op (Some b1) = Some bb ->
-  exists c, In (op, c) ((Oeq, Ceq) :: (One, Cne) :: (Olt, Clt) :: (Ogt, Cgt) :: (Ole, Cle) :: (Oge, Cge) :: nil)
-    /\ (forall i, b1 = negb (Int.eq i Int.zero) -> Int.cmp c i Int.zero = bb /\ Int.cmpu c i Int.zero = bb)
-    /\ (b1 = true -> op = Oeq /\ bb = false \/ op = One /\ bb = true).
-Proof.
-  intros * C. destruct op; try discriminate; destruct b1; inv C; eexists; (split; [simpl; eauto 10 | split]); try discriminate; auto;
-  intros i E; pose proof (Int.eq_spec i Int.zero) as Z; destruct (Int.eq i Int.zero) eqn:Q; try discriminate;
-  try (subst i; split; reflexivity); simpl; rewrite Q; auto.
-Qed.
-
-Lemma neg_zero: forall i, Int.eq (Int.neg i) Int.zero = Int.eq i Int.zero.
-Proof.
-  intros. pose proof (Int.eq_spec i Int.zero) as Z. destruct (Int.eq i Int.zero); [subst; reflexivity | ].
-  apply Int.eq_false. intros N. apply Z. rewrite <- (Int.neg_involutive i), N. reflexivity.
-Qed.
-
-Lemma truth_right: forall ge e le m F a, holds F le -> forall b, truth F a = Some b -> forall v, Loose.eval_expr ge e le m a v -> says b v.
-Proof.
-  intros ge e le m F a H. induction a; intros bb T v0 E; cbn [truth] in T; try discriminate.
-- inv T. inv E; [simpl; reflexivity | match goal with X: Loose.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
-- inv E; [eapply H; eauto | match goal with X: Loose.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
-- destruct u; try discriminate.
-  + destruct (int_type (typeof a)) eqn:IT; try discriminate.
-    apply map_some in T. destruct T as (b1 & T & ->).
-    inv E; [ | match goal with X: Loose.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
-    match goal with X: Loose.eval_expr _ _ _ _ a ?v, Y: sem_unary_operation _ _ _ _ = _ |- _ => specialize (IHa _ T _ X); rename Y into U end.
-    simpl in U. unfold sem_notbool in U. destruct (typeof a) as [ | [] ? ? | | | | | | | ]; try discriminate;
-    unfold bool_val in U; simpl in U; destruct v1; try discriminate; simpl in U; inv U; simpl in *; subst b1;
-    destruct (Int.eq i Int.zero); reflexivity.
-  + destruct (int_type (typeof a)) eqn:IT; try discriminate.
-    inv E; [ | match goal with X: Loose.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
-    match goal with X: Loose.eval_expr _ _ _ _ a ?v, Y: sem_unary_operation _ _ _ _ = _ |- _ => specialize (IHa _ T _ X); rename Y into U end.
-    simpl in U. unfold sem_neg in U. destruct (typeof a) as [ | [] [] ? | | | | | | | ]; try discriminate;
-    simpl in U; destruct v1; try discriminate; inv U; simpl in *; subst bb; f_equal; symmetry; apply neg_zero.
-- destruct (int_type (typeof a1) && is_zero a2) eqn:T1; try discriminate.
-  assert (X: exists b1, truth F a1 = Some b1 /\ compared b (Some b1) = Some bb).
-  { destruct (truth F a1) as [b1 | ]; [eauto | destruct b; discriminate]. }
-  destruct X as (b1 & T2 & CO). destruct (compared_right _ _ _ CO) as (c & OP & INT & PTR).
-  apply andb_true_iff in T1. destruct T1 as [T1 Z].
-  destruct a2; try discriminate. simpl in Z. apply andb_true_iff in Z. destruct Z as [Z Z2]. apply Int.same_if_eq in Z. subst i.
-  inv E; [ | match goal with X: Loose.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end | ];
-  (match goal with X: Loose.eval_expr _ _ _ _ (Econst_int _ _) _ |- _ => inv X;
-     [ | match goal with X: Loose.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end] end);
-  (match goal with X: Loose.eval_expr _ _ _ _ a1 _ |- _ => specialize (IHa1 _ T2 _ X) end).
-  + match goal with X: sem_binary_operation _ _ _ _ _ _ _ = Some _ |- _ => rename X into U end.
-    cbn [typeof] in U. destruct (compare_zero _ _ _ _ _ _ _ _ U T1 Z2 OP) as (i & -> & W). simpl in IHa1.
-    destruct (INT i IHa1) as [I1 I2]. rewrite I1, I2 in W. assert (W': v0 = Val.of_bool bb) by tauto. subst v0. destruct bb; reflexivity.
-  + match goal with X: any_answer _ _ _ _ _ _ |- _ => destruct X as [PV AN] end.
-    destruct PV as [PV | []]. destruct v1; try contradiction. simpl in IHa1. subst b1.
-    destruct (PTR eq_refl) as [[-> ->] | [-> ->]]; cbn in AN; destruct AN as [-> | (-> & _ & NN)]; try (exfalso; apply NN; left; reflexivity); reflexivity.
-- destruct (int_type t && int_type (typeof a)) eqn:IT; try discriminate. apply andb_true_iff in IT. destruct IT as [IT1 IT2].
-  inv E; [ | match goal with X: Loose.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
-  match goal with X: Loose.eval_expr _ _ _ _ a ?v, Y: sem_cast _ _ _ _ = _ |- _ => specialize (IHa _ T _ X); destruct (cast_int _ _ _ _ _ Y IT2 IT1) as (n & n' & -> & -> & Q) end.
-  simpl in *. rewrite Q. exact IHa.
-Qed.
+Lemma holds_frame: forall F G G1 le, part_of G1 (F ++ G) = true -> holds F le -> holds G le -> holds G1 le.
+Proof. intros. eapply part_holds; eauto using holds_app. Qed.
 
 (** *** The runs of the new program *)
 
@@ -661,7 +648,10 @@ Variable p: program.
 Local Notation rules := (rules_of (usable all_rules (prog_defs p))).
 Local Notation ge := (globalenv p).
 Local Notation tge := (globalenv (tried all_rules p)).
-Local Notation fdef := (try_fundef rules).
+Local Notation ok := (fine_results (prog_defs p)).
+Local Notation ints := (ints_of ok).
+Local Notation fdef := (try_fundef rules ok).
+Local Notation new := (try_function rules ok).
 Local Notation covers := (covers rules).
 Local Notation starts := (starts rules).
 Local Notation cover_cases := (cover_cases rules).
@@ -677,9 +667,9 @@ Definition same_evals := keep_evals ge tge eq_refl same_symbols.
 Definition same_alloc := keep_alloc ge tge eq_refl.
 Definition same_assign := keep_assign ge tge eq_refl.
 
-Lemma same_function: forall f, fn_return (try_function rules f) = fn_return f /\ fn_callconv (try_function rules f) = fn_callconv f
-  /\ fn_params (try_function rules f) = fn_params f /\ fn_vars (try_function rules f) = fn_vars f /\ fn_temps (try_function rules f) = fn_temps f.
-Proof. intros. unfold try_function. destruct (tries rules _); auto 6. destruct (written rules f); auto 6. Qed.
+Lemma same_function: forall f, fn_return (new f) = fn_return f /\ fn_callconv (new f) = fn_callconv f
+  /\ fn_params (new f) = fn_params f /\ fn_vars (new f) = fn_vars f /\ fn_temps (new f) = fn_temps f.
+Proof. intros. unfold try_function. destruct (changes _ _ _); auto 6. destruct (written _ _ f); auto 6. Qed.
 
 Lemma same_type: forall fd, type_of_fundef (fdef fd) = type_of_fundef fd.
 Proof.
@@ -689,9 +679,9 @@ Qed.
 Lemma same_received: forall fd tys vl, received (fdef fd) tys vl = received fd tys vl.
 Proof. destruct fd; reflexivity. Qed.
 
-Lemma body_covers: forall f, try_function rules f = f \/ covers no_facts (flat (fn_body f) nil) (fn_body (try_function rules f)).
+Lemma body_covers: forall f, new f = f \/ covers (ints f) nil nil (flat (fn_body f) nil) (fn_body (new f)).
 Proof.
-  intros f. unfold try_function. destruct (tries rules _); auto. destruct (written rules f) as [s | ] eqn:W; auto.
+  intros f. unfold try_function. destruct (changes _ _ _); auto. destruct (written _ _ f) as [s | ] eqn:W; auto.
   right. unfold written in W. cbv zeta in W. apply write_covers in W. exact W.
 Qed.
 
@@ -751,36 +741,36 @@ Proof.
   intros * E F g r R. inv E. eapply alloc_free; eauto using PTree.gempty.
 Qed.
 
-Lemma entry_same: forall f vargs m e le m1, function_entry2 ge f vargs m e le m1 -> function_entry2 tge (try_function rules f) vargs m e le m1.
+Lemma entry_same: forall f vargs m e le m1, function_entry2 ge f vargs m e le m1 -> function_entry2 tge (new f) vargs m e le m1.
 Proof.
   intros * E. destruct (same_function f) as (_ & _ & P & V & T). inv E. constructor; rewrite ?P, ?V, ?T; auto using same_alloc.
 Qed.
 
 (** *** Positions *)
 
-Inductive follow : list statement -> cont -> cont -> Prop :=
-  | follow_base: forall k k', base k k' -> follow nil k k'
-  | follow_seq: forall l1 l2 s1 k k', covers no_facts l1 s1 -> follow l2 k k' -> follow (l1 ++ l2) k (Kseq s1 k')
+Inductive follow : ids -> facts -> list statement -> cont -> cont -> Prop :=
+  | follow_base: forall I G k k', base I G k k' -> follow I G nil k k'
+  | follow_seq: forall I G G1 l1 l2 s1 k k', part_of G G1 = true -> covers I G G1 l1 s1 -> follow I G l2 k k' -> follow I G1 (l1 ++ l2) k (Kseq s1 k')
 
 (** Continuations that do not begin with a statement. *)
 
-with base : cont -> cont -> Prop :=
-  | base_call: forall k k', called k k' -> base k k'
-  | base_loop1: forall s1 s2 s1' s2' l k k', covers no_facts (flat s1 nil) s1' -> covers no_facts (flat s2 nil) s2' ->
-      follow (flats l) k k' -> base (Kloop1 s1 s2 (app_cont l k)) (Kloop1 s1' s2' k')
-  | base_loop2: forall s1 s2 s1' s2' l k k', covers no_facts (flat s1 nil) s1' -> covers no_facts (flat s2 nil) s2' ->
-      follow (flats l) k k' -> base (Kloop2 s1 s2 (app_cont l k)) (Kloop2 s1' s2' k')
-  | base_switch: forall l k k', follow (flats l) k k' -> base (Kswitch (app_cont l k)) (Kswitch k')
+with base : ids -> facts -> cont -> cont -> Prop :=
+  | base_call: forall I G k k', called k k' -> base I G k k'
+  | base_loop1: forall I G G1 s1 s2 s1' s2' l k k', part_of G G1 = true -> covers I G1 G1 (flat s1 nil) s1' -> covers I G1 G1 (flat s2 nil) s2' ->
+      follow I G (flats l) k k' -> base I G1 (Kloop1 s1 s2 (app_cont l k)) (Kloop1 s1' s2' k')
+  | base_loop2: forall I G G1 s1 s2 s1' s2' l k k', part_of G G1 = true -> covers I G1 G1 (flat s1 nil) s1' -> covers I G1 G1 (flat s2 nil) s2' ->
+      follow I G (flats l) k k' -> base I G1 (Kloop2 s1 s2 (app_cont l k)) (Kloop2 s1' s2' k')
+  | base_switch: forall I G G1 l k k', part_of G G1 = true -> follow I G (flats l) k k' -> base I G1 (Kswitch (app_cont l k)) (Kswitch k')
 
 (** Waiting calls. If the calling function is changed, what counts is where it goes on for each result. *)
 
 with called : cont -> cont -> Prop :=
   | called_stop: called Kstop Kstop
-  | called_same: forall o f e le k k', try_function rules f = f -> same k k' -> called (Kcall o f e le k) (Kcall o f e le k')
+  | called_same: forall o f e le k k', new f = f -> same k k' -> called (Kcall o f e le k) (Kcall o f e le k')
   | called_new: forall o f f' e le l k k', free_of e -> fn_return f' = fn_return f ->
-      (forall v m, exists F l1 l2 s1 k1,
+      (forall v m, exists G F l1 l2 s1 k1,
          star loose_step tge (State f' Sskip k' e (set_opttemp o v le) m) E0 (State f' s1 k1 e (set_opttemp o v le) m)
-         /\ holds F (set_opttemp o v le) /\ flats l = l1 ++ l2 /\ covers F l1 s1 /\ follow l2 k k1) ->
+         /\ holds G (set_opttemp o v le) /\ holds F (set_opttemp o v le) /\ flats l = l1 ++ l2 /\ covers (ints f) G F l1 s1 /\ follow (ints f) G l2 k k1) ->
       called (Kcall o f e le (app_cont l k)) (Kcall o f' e le k')
 
 (** In a function that is not changed. *)
@@ -797,13 +787,13 @@ with same : cont -> cont -> Prop :=
 Definition jumps (s: statement) : Prop := s = Sbreak \/ s = Scontinue.
 
 Inductive related : state -> state -> Prop :=
-  | rel_at: forall f f' s l k F l1 l2 s' k' e le m,
-      free_of e -> fn_return f' = fn_return f -> holds F le -> flat s (flats l) = l1 ++ l2 -> covers F l1 s' -> follow l2 k k' ->
+  | rel_at: forall f f' s l k G F l1 l2 s' k' e le m,
+      free_of e -> fn_return f' = fn_return f -> holds G le -> holds F le -> flat s (flats l) = l1 ++ l2 -> covers (ints f) G F l1 s' -> follow (ints f) G l2 k k' ->
       related (State f s (app_cont l k) e le m) (State f' s' k' e le m)
-  | rel_jump: forall f f' s l k k' l2 e le m,
-      free_of e -> fn_return f' = fn_return f -> jumps s -> follow l2 k k' ->
+  | rel_jump: forall f f' s l k k' G l2 e le m,
+      free_of e -> fn_return f' = fn_return f -> jumps s -> holds G le -> follow (ints f) G l2 k k' ->
       related (State f s (app_cont l k) e le m) (State f' s k' e le m)
-  | rel_same: forall f s k k' e le m, same k k' -> try_function rules f = f ->
+  | rel_same: forall f s k k' e le m, same k k' -> new f = f ->
       related (State f s k e le m) (State f s k' e le m)
   | rel_call: forall fd args k k' m, fine_body fd -> called k k' ->
       related (Callstate fd args k m) (Callstate (fdef fd) args k' m)
@@ -812,11 +802,11 @@ Inductive related : state -> state -> Prop :=
 Lemma silent: forall s t s', step2 tge s t s' -> star loose_step tge s t s'.
 Proof. intros. apply star_one, step2_loose; auto. Qed.
 
-Lemma base_no_seq: forall k k', base k k' -> forall s k1, k <> Kseq s k1.
+Lemma base_no_seq: forall I G k k', base I G k k' -> forall s k1, k <> Kseq s k1.
 Proof. intros * B. inv B; intros; try discriminate. match goal with X: called _ _ |- _ => inv X; discriminate end. Qed.
 
-Lemma follow_calls: forall l k k', follow l k k' -> forall k1 k1', call_cont k = k1 -> call_cont k' = k1' -> called k1 k1'
-with base_calls: forall k k', base k k' -> forall k1 k1', call_cont k = k1 -> call_cont k' = k1' -> called k1 k1'.
+Lemma follow_calls: forall I G l k k', follow I G l k k' -> forall k1 k1', call_cont k = k1 -> call_cont k' = k1' -> called k1 k1'
+with base_calls: forall I G k k', base I G k k' -> forall k1 k1', call_cont k = k1 -> call_cont k' = k1' -> called k1 k1'.
 Proof.
 - intros * H. destruct H; intros * E1 E2; [eapply base_calls; eauto | simpl in E2; eapply follow_calls; eauto].
 - intros * H. destruct H; intros * E1 E2; simpl in *; rewrite ?call_app in E1; try (eapply follow_calls; eauto; fail).
@@ -828,7 +818,7 @@ Proof. induction 1; simpl; auto. destruct H; simpl; econstructor; eauto. Qed.
 
 (** The end of a list. *)
 
-Lemma nil_star: forall F l s', covers F l s' -> l = nil -> forall f k e le m,
+Lemma nil_star: forall I G F l s', covers I G F l s' -> l = nil -> forall f k e le m,
   star loose_step tge (State f s' k e le m) E0 (State f Sskip k e le m).
 Proof.
   intros * C. induction C; intros N f k e le m; try discriminate; [constructor | ].
@@ -838,74 +828,75 @@ Proof.
   eapply star_left; [apply step2_loose; constructor | apply IHC2; auto | reflexivity].
 Qed.
 
-Lemma follow_nil: forall l k k', follow l k k' -> l = nil -> forall f e le m,
-  exists k1, star loose_step tge (State f Sskip k' e le m) E0 (State f Sskip k1 e le m) /\ base k k1.
+Lemma follow_nil: forall I G l k k', follow I G l k k' -> l = nil -> forall f e le m, holds G le ->
+  exists G1 k1, star loose_step tge (State f Sskip k' e le m) E0 (State f Sskip k1 e le m) /\ holds G1 le /\ base I G1 k k1.
 Proof.
-  fix IH 4. intros * H. destruct H; intros N f e le m.
-- exists k'. split; [constructor | auto].
-- apply app_eq_nil in N. destruct N as [-> ->]. destruct (IH _ _ _ H0 eq_refl f e le m) as (k1 & ST & B). exists k1. split; auto.
+  fix IH 6. intros * H. destruct H; intros N f e le m HO.
+- exists G, k'. split; [constructor | auto].
+- apply app_eq_nil in N. destruct N as [-> ->]. destruct (IH _ _ _ _ _ H1 eq_refl f e le m (part_holds _ _ _ H HO)) as (G2 & k1 & ST & B). exists G2, k1. split; auto.
   eapply star_left; [apply step2_loose; constructor | | reflexivity].
   eapply star_trans; [eapply nil_star; eauto | exact ST | reflexivity].
 Qed.
 
-Lemma jump_out: forall l k k', follow l k k' -> forall s f e le m, jumps s ->
-  exists k1, star loose_step tge (State f s k' e le m) E0 (State f s k1 e le m) /\ base k k1.
+Lemma jump_out: forall I G l k k', follow I G l k k' -> forall s f e le m, jumps s -> holds G le ->
+  exists G1 k1, star loose_step tge (State f s k' e le m) E0 (State f s k1 e le m) /\ holds G1 le /\ base I G1 k k1.
 Proof.
-  fix IH 4. intros * H. destruct H; intros s f e le m J.
-- exists k'. split; [constructor | auto].
-- destruct (IH _ _ _ H0 s f e le m J) as (k1 & ST & B). exists k1. split; auto.
+  fix IH 6. intros * H. destruct H; intros s f e le m J HO.
+- exists G, k'. split; [constructor | auto].
+- destruct (IH _ _ _ _ _ H1 s f e le m J (part_holds _ _ _ H HO)) as (G2 & k1 & ST & B). exists G2, k1. split; auto.
   destruct J as [-> | ->]; (eapply star_left; [apply step2_loose; constructor | exact ST | reflexivity]).
 Qed.
 
 (** The next statement. *)
 
-Lemma settle_in: forall F l1 s', covers F l1 s' -> forall a l, l1 = a :: l -> forall f k' e le m l2 k, holds F le -> follow l2 k k' ->
-  exists F' l1' s1 l2' k1, star loose_step tge (State f s' k' e le m) E0 (State f s1 k1 e le m)
-    /\ holds F' le /\ starts F' a l1' s1 /\ l ++ l2 = l1' ++ l2' /\ follow l2' k k1.
+Lemma settle_in: forall I G F l1 s', covers I G F l1 s' -> forall a l, l1 = a :: l -> forall f k' e le m l2 k, holds G le -> holds F le -> follow I G l2 k k' ->
+  exists G' F' l1' s1 l2' k1, star loose_step tge (State f s' k' e le m) E0 (State f s1 k1 e le m)
+    /\ holds G' le /\ holds F' le /\ starts I G' F' a l1' s1 /\ l ++ l2 = l1' ++ l2' /\ follow I G' l2' k k1.
 Proof.
-  intros F l1 s' C. induction C; intros a0 l0 E f k' e le m l3 k H1 FO; try discriminate.
-- destruct l1 as [ | a l1].
-  + simpl in E. subst l2. destruct (IHC2 _ _ eq_refl f k' e le m _ _ (holds_none le) FO) as (F' & l1' & s3 & l2' & k1 & ST & Z).
-    exists F', l1', s3, l2', k1. split; [ | exact Z].
+  intros I G F l1 s' C. induction C; intros a0 l0 E f k' e le m l3 k H1 H2 FO; try discriminate.
+- match goal with P: part_of G1 (F ++ G) = true |- _ => pose proof (holds_frame _ _ _ _ P H2 H1) as HG end. destruct l1 as [ | a l1].
+  + simpl in E. subst l2. destruct (IHC2 _ _ eq_refl f k' e le m _ _ H1 HG FO) as (G' & F' & l1' & s3 & l2' & k1 & ST & Z).
+    exists G', F', l1', s3, l2', k1. split; [ | exact Z].
     eapply star_left; [apply step2_loose; constructor | | reflexivity].
     eapply star_trans; [eapply nil_star; eauto | | reflexivity].
     eapply star_left; [apply step2_loose; constructor | exact ST | reflexivity].
-  + inv E. destruct (IHC1 _ _ eq_refl f (Kseq s2 k') e le m _ _ H1 (follow_seq _ _ _ _ _ C2 FO)) as (F' & l1' & s3 & l2' & k1 & ST & Z1 & Z2 & Z3 & Z4).
-    exists F', l1', s3, l2', k1. split; [ | rewrite <- app_assoc; auto].
+  + inv E. match goal with P: part_of G G1 = true |- _ =>
+      destruct (IHC1 _ _ eq_refl f (Kseq s2 k') e le m _ _ HG H2 (follow_seq _ _ _ _ _ _ _ _ P C2 FO)) as (G' & F' & l1' & s3 & l2' & k1 & ST & Z0 & Z1 & Z2 & Z3 & Z4) end.
+    exists G', F', l1', s3, l2', k1. split; [ | rewrite <- app_assoc; auto 6].
     eapply star_left; [apply step2_loose; constructor | exact ST | reflexivity].
-- inv E. do 5 eexists. split; [constructor | ]. eauto 6.
+- inv E. do 6 eexists. split; [constructor | ]. eauto 7.
 Qed.
 
-Lemma settle_next: forall l1 k k', follow l1 k k' -> forall a l, l1 = a :: l -> forall f e le m,
-  exists F' l1' s1 l2' k1, star loose_step tge (State f Sskip k' e le m) E0 (State f s1 k1 e le m)
-    /\ holds F' le /\ starts F' a l1' s1 /\ l = l1' ++ l2' /\ follow l2' k k1.
+Lemma settle_next: forall I G l1 k k', follow I G l1 k k' -> forall a l, l1 = a :: l -> forall f e le m, holds G le ->
+  exists G' F' l1' s1 l2' k1, star loose_step tge (State f Sskip k' e le m) E0 (State f s1 k1 e le m)
+    /\ holds G' le /\ holds F' le /\ starts I G' F' a l1' s1 /\ l = l1' ++ l2' /\ follow I G' l2' k k1.
 Proof.
-  fix IH 4. intros * FO. destruct FO; intros a l0 E f e le m; [discriminate | ].
-  destruct l1 as [ | b l1].
-- simpl in E. destruct (IH _ _ _ FO _ _ E f e le m) as (F' & l1' & s3 & l2' & k1 & ST & Z).
-  exists F', l1', s3, l2', k1. split; [ | exact Z].
+  fix IH 6. intros * FO. destruct FO; intros a l0 E f e le m HO; [discriminate | ].
+  pose proof (part_holds _ _ _ H HO) as HG. destruct l1 as [ | b l1].
+- simpl in E. destruct (IH _ _ _ _ _ FO _ _ E f e le m HG) as (G' & F' & l1' & s3 & l2' & k1 & ST & Z).
+  exists G', F', l1', s3, l2', k1. split; [ | exact Z].
   eapply star_left; [apply step2_loose; constructor | | reflexivity].
   eapply star_trans; [eapply nil_star; eauto | exact ST | reflexivity].
-- inv E. destruct (settle_in _ _ _ H _ _ eq_refl f k' e le m _ _ (holds_none le) FO) as (F' & l1' & s3 & l2' & k1 & ST & Z).
-  exists F', l1', s3, l2', k1. split; [ | exact Z].
+- inv E. destruct (settle_in _ _ _ _ _ H0 _ _ eq_refl f k' e le m _ _ HG HO FO) as (G' & F' & l1' & s3 & l2' & k1 & ST & Z).
+  exists G', F', l1', s3, l2', k1. split; [ | exact Z].
   eapply star_left; [apply step2_loose; constructor | exact ST | reflexivity].
 Qed.
 
-Lemma settle: forall F l1 s' l2 k k' a l f e le m, covers F l1 s' -> follow l2 k k' -> holds F le -> l1 ++ l2 = a :: l ->
-  exists F' l1' s1 l2' k1, star loose_step tge (State f s' k' e le m) E0 (State f s1 k1 e le m)
-    /\ holds F' le /\ starts F' a l1' s1 /\ l = l1' ++ l2' /\ follow l2' k k1.
+Lemma settle: forall I G F l1 s' l2 k k' a l f e le m, covers I G F l1 s' -> follow I G l2 k k' -> holds G le -> holds F le -> l1 ++ l2 = a :: l ->
+  exists G' F' l1' s1 l2' k1, star loose_step tge (State f s' k' e le m) E0 (State f s1 k1 e le m)
+    /\ holds G' le /\ holds F' le /\ starts I G' F' a l1' s1 /\ l = l1' ++ l2' /\ follow I G' l2' k k1.
 Proof.
-  intros * C FO H E. destruct l1 as [ | b l1].
-- simpl in E. destruct (settle_next _ _ _ FO _ _ E f e le m) as (F' & l1' & s3 & l2' & k1 & ST & Z).
-  exists F', l1', s3, l2', k1. split; [ | exact Z]. eapply star_trans; [eapply nil_star; eauto | exact ST | reflexivity].
+  intros * C FO HG H E. destruct l1 as [ | b l1].
+- simpl in E. destruct (settle_next _ _ _ _ _ FO _ _ E f e le m HG) as (G' & F' & l1' & s3 & l2' & k1 & ST & Z).
+  exists G', F', l1', s3, l2', k1. split; [ | exact Z]. eapply star_trans; [eapply nil_star; eauto | exact ST | reflexivity].
 - inv E. eapply settle_in; eauto.
 Qed.
 
-Lemma finish: forall F l1 s' l2 k k' f e le m, covers F l1 s' -> follow l2 k k' -> l1 ++ l2 = nil ->
-  exists k1, star loose_step tge (State f s' k' e le m) E0 (State f Sskip k1 e le m) /\ base k k1.
+Lemma finish: forall I G F l1 s' l2 k k' f e le m, covers I G F l1 s' -> follow I G l2 k k' -> holds G le -> l1 ++ l2 = nil ->
+  exists G1 k1, star loose_step tge (State f s' k' e le m) E0 (State f Sskip k1 e le m) /\ holds G1 le /\ base I G1 k k1.
 Proof.
-  intros * C FO E. apply app_eq_nil in E. destruct E as [-> ->]. destruct (follow_nil _ _ _ FO eq_refl f e le m) as (k1 & ST & B).
-  exists k1. split; auto. eapply star_trans; [eapply nil_star; eauto | exact ST | reflexivity].
+  intros * C FO HG E. apply app_eq_nil in E. destruct E as [-> ->]. destruct (follow_nil _ _ _ _ _ FO eq_refl f e le m HG) as (G1 & k1 & ST & B).
+  exists G1, k1. split; auto. eapply star_trans; [eapply nil_star; eauto | exact ST | reflexivity].
 Qed.
 
 (** *** Calls of [taken] *)
@@ -986,7 +977,7 @@ Proof.
   destruct (fn_vars f0) eqn:FV; try discriminate. destruct (fn_temps f0) eqn:FT; try discriminate. destruct (fn_body f0) eqn:FB; try discriminate.
   apply andb_true_iff in T. destruct T as [TY NR]. apply proj_sumbool_true in TY, NR.
   assert (SA: fdef (Internal f0) = Internal f0).
-  { simpl. unfold try_function. rewrite FB. reflexivity. }
+  { cbn [try_fundef]. unfold try_function, changes. rewrite FB. reflexivity. }
   rewrite SA in F1. destruct (passed_list _ _ _ _ P) as (vl & EV & LV).
   assert (LP: length (fn_params f0) = length vl).
   { simpl in TY. unfold type_of_function, taken_type in TY. inv TY.
@@ -1019,7 +1010,7 @@ Lemma choose: forall g r l yes no F o v f k e le m, rules g = Some r -> length l
                                    (if when r then no else Ssequence (call_taken r l) no)) k e (set_opttemp o v le) m) E0
       (State f (if b then yes else no) k e (set_opttemp o v le) m).
 Proof.
-  intros * R L FR P H. exists (outcome_of v). split; [apply holds_learn; [apply holds_forget; auto | apply outcome_says] | ].
+  intros * R L FR P H. exists (outcome_of v). split; [apply holds_learn; [auto | apply outcome_says] | ].
   set (le1 := set_opttemp o v le) in *. set (b := outcome_of v). clearbody le1 b.
   assert (GO: forall x, star loose_step tge (State f (Ssequence (call_taken r l) x) k e le1 m) E0 (State f x k e le1 m)).
   { intros x. eapply star_left; [apply step2_loose; constructor | | reflexivity].
@@ -1036,10 +1027,10 @@ Qed.
 
 (** *** Steps *)
 
-Lemma follow_based: forall l k k', follow l k k' -> exists k1, base k k1.
-Proof. fix IH 4. intros * H. destruct H; eauto. Qed.
+Lemma follow_based: forall I G l k k', follow I G l k k' -> exists G1 k1, base I G1 k k1.
+Proof. fix IH 6. intros * H. destruct H; eauto. Qed.
 
-Lemma app_seq: forall l k0 k1 s k, base k0 k1 -> app_cont l k0 = Kseq s k -> exists l', l = s :: l' /\ k = app_cont l' k0.
+Lemma app_seq: forall I G l k0 k1 s k, base I G k0 k1 -> app_cont l k0 = Kseq s k -> exists l', l = s :: l' /\ k = app_cont l' k0.
 Proof.
   intros * B E. destruct l as [ | a l]; simpl in E; [exfalso; eapply base_no_seq; eauto | ]. inv E. eauto.
 Qed.
@@ -1047,33 +1038,30 @@ Qed.
 Lemma app_other: forall l k0 k, app_cont l k0 = k -> (forall s k1, k <> Kseq s k1) -> l = nil /\ k0 = k.
 Proof. intros * E N. destruct l; simpl in E; [auto | exfalso; eapply N; eauto]. Qed.
 
-Lemma cases_seq: forall sl sl', cover_cases sl sl' ->
-  covers no_facts (flat (seq_of_labeled_statement sl) nil) (seq_of_labeled_statement sl').
+Lemma cases_seq: forall I G sl sl', cover_cases I G sl sl' ->
+  covers I G G (flat (seq_of_labeled_statement sl) nil) (seq_of_labeled_statement sl').
 Proof.
-  fix IH 3. intros * C. destruct C; simpl; [constructor | ].
+  fix IH 5. intros * C. destruct C; simpl; [constructor | ].
   replace (flat s (flat (seq_of_labeled_statement sl) nil)) with (flat s nil ++ flat (seq_of_labeled_statement sl) nil) by (rewrite <- flat_app; reflexivity).
-  constructor; auto.
+  apply G_cut with (G1 := G); auto; apply part_of_in; auto using in_or_app.
 Qed.
 
-Lemma cases_select: forall n sl sl', cover_cases sl sl' -> cover_cases (select_switch n sl) (select_switch n sl').
+Lemma cases_select: forall I G n sl sl', cover_cases I G sl sl' -> cover_cases I G (select_switch n sl) (select_switch n sl').
 Proof.
-  intros n.
-  assert (D: forall sl sl', cover_cases sl sl' -> cover_cases (select_switch_default sl) (select_switch_default sl')).
-  { fix IH 3. intros * C. destruct C; simpl; [constructor | ]. destruct c; [auto | constructor; auto]. }
-  assert (Q: forall sl sl', cover_cases sl sl' -> match select_switch_case n sl, select_switch_case n sl' with
-      | Some x, Some y => cover_cases x y | None, None => True | _, _ => False end).
-  { fix IH 3. intros * C. destruct C; cbn; [exact Logic.I | ]. destruct c as [z | ]; [destruct (zeq z n); [constructor; auto | apply IH; auto] | apply IH; auto]. }
+  intros I G n.
+  assert (D: forall sl sl', cover_cases I G sl sl' -> cover_cases I G (select_switch_default sl) (select_switch_default sl')).
+  { induction sl as [ | c s sl IH]; intros sl' C; inv C; simpl; [constructor | ]. destruct c; [auto | constructor; auto]. }
+  assert (Q: forall sl sl', cover_cases I G sl sl' -> match select_switch_case n sl, select_switch_case n sl' with
+      | Some x, Some y => cover_cases I G x y | None, None => True | _, _ => False end).
+  { induction sl as [ | c s sl IH]; intros sl' C; inv C; cbn; [exact Logic.I | ]. destruct c as [z | ]; [destruct (zeq z n); [constructor; auto | apply IH; auto] | apply IH; auto]. }
   intros * C. unfold select_switch. specialize (Q _ _ C). destruct (select_switch_case n sl), (select_switch_case n sl'); try contradiction; auto.
 Qed.
 
 Lemma reads_in_to: forall e le m s s1, reads_in ge e le m s s1 -> reads_in tge e le m s s1.
 Proof. induction 1; constructor; auto using reads_to, reads_list_to. Qed.
 
-Lemma bool_says: forall v ty m b b', int_type ty = true -> says b v -> bool_val v ty m = Some b' -> b' = b.
-Proof.
-  intros * T S B. destruct ty as [ | [] ? ? | | | | | | | ]; try discriminate; unfold bool_val in B; simpl in B;
-  destruct v; try discriminate; inv B; simpl in S; auto.
-Qed.
+Lemma bool_says: forall v ty m b b', scalar ty = true -> says b v -> bool_val v ty m = Some b' -> b' = b.
+Proof. intros * T S B. eapply says_tells; eauto. eapply bool_tells; eauto. Qed.
 
 Lemma find_same: forall vf fd, Genv.find_funct ge vf = Some fd -> Genv.find_funct tge vf = Some (fdef fd) /\ fine_body fd.
 Proof.
@@ -1122,7 +1110,7 @@ Proof.
   + rewrite Y. exact (IHsl _ _ C).
 Qed.
 
-Lemma same_step: forall f s k e le m t s' k', loose_step ge (State f s k e le m) t s' -> same k k' -> try_function rules f = f ->
+Lemma same_step: forall f s k e le m t s' k', loose_step ge (State f s k e le m) t s' -> same k k' -> new f = f ->
   exists q, star loose_step tge (State f s k' e le m) t q /\ related s' q.
 Proof.
   intros * H SK U. inversion H as [? ? s1 ? ? ? ? ? ? R FS | | ]; subst; clear H.
@@ -1152,34 +1140,34 @@ Qed.
 
 (** In a function that is changed. *)
 
-Lemma jump_step: forall f f' s l k k' l2 e le m t s', loose_step ge (State f s (app_cont l k) e le m) t s' ->
-  free_of e -> fn_return f' = fn_return f -> jumps s -> follow l2 k k' ->
+Lemma jump_step: forall f f' s l k k' G l2 e le m t s', loose_step ge (State f s (app_cont l k) e le m) t s' ->
+  free_of e -> fn_return f' = fn_return f -> jumps s -> holds G le -> follow (ints f) G l2 k k' ->
   exists q, star loose_step tge (State f' s k' e le m) t q /\ related s' q.
 Proof.
-  intros * H FR RT J FO. destruct (jump_out _ _ _ FO s f' e le m J) as (k1 & ST1 & B).
+  intros * H FR RT J HG0 FO. destruct (jump_out _ _ _ _ _ FO s f' e le m J HG0) as (G1 & k1 & ST1 & HG & B).
   inversion H as [? ? s1 ? ? ? ? ? ? R FS | | ]; subst; clear H.
   assert (s1 = s) by (destruct J as [-> | ->]; inv R; auto). subst s1. clear R.
   inversion FS as [ | ? ? ? NC ST]; subst; clear FS; [destruct J; discriminate | ].
-  assert (IN: forall l3 k3 k3', follow (flats l3) k3 k3' -> related (State f Sskip (app_cont l3 k3) e le m) (State f' Sskip k3' e le m)).
-  { intros. eapply rel_at with (l1 := nil) (l2 := flats l3) (F := no_facts); auto using holds_none. constructor. }
+  assert (IN: forall G l3 k3 k3', holds G le -> follow (ints f) G (flats l3) k3 k3' -> related (State f Sskip (app_cont l3 k3) e le m) (State f' Sskip k3' e le m)).
+  { intros. eapply rel_at with (l1 := nil) (l2 := flats l3) (F := nil); eauto using holds_none. constructor. }
   assert (GO: forall s2, step2 tge (State f' s k1 e le m) t s2 -> related s' s2 -> exists q, star loose_step tge (State f' s k' e le m) t q /\ related s' q).
   { intros s2 X Y. exists s2. split; auto. eapply star_trans; [exact ST1 | apply star_one, step2_loose; exact X | reflexivity]. }
   unfold step2 in ST. inv ST; try (destruct J; discriminate);
   try (match goal with X: _ \/ _ |- _ => destruct X; subst; try (destruct J; discriminate) end);
   match goal with
-  | X: Kseq _ _ = app_cont _ _ |- _ => symmetry in X; destruct (app_seq _ _ _ _ _ B X) as (l' & -> & ->);
-      eexists; split; [apply star_refl | eapply rel_jump; eauto]
+  | X: Kseq _ _ = app_cont _ _ |- _ => symmetry in X; destruct (app_seq _ _ _ _ _ _ _ B X) as (l' & -> & ->);
+      eexists; split; [apply star_refl | eapply rel_jump; [auto | auto | exact J | exact HG0 | exact FO]]
   | X: ?kk = app_cont _ _ |- _ => symmetry in X; apply app_other in X; [ | intros; discriminate]; destruct X as [-> ->];
       inv B; [match goal with Y: called _ _ |- _ => inversion Y end | ]
   end.
   + eapply GO; [apply step_skip_or_continue_loop1; auto | ].
-    match goal with X: follow (flats ?l0) ?k0 ?k0', Y: covers no_facts (flat ?x nil) ?y |- related (State _ ?x (Kloop2 ?a ?x _) _ _ _) _ =>
-      apply (rel_at f f' x nil (Kloop2 a x (app_cont l0 k0)) no_facts (flat x nil) nil); auto using holds_none; [rewrite app_nil_r; reflexivity | ];
-      apply follow_base, base_loop2; auto end.
-  + eapply GO; [apply step_break_loop1 | apply IN; auto].
-  + eapply GO; [apply step_break_loop2 | apply IN; auto].
-  + eapply GO; [apply step_skip_break_switch; auto | apply IN; auto].
-  + eapply GO; [apply step_continue_switch | eapply rel_jump; eauto; right; reflexivity].
+    match goal with X: follow _ ?g (flats ?l0) ?k0 ?k0', Y: covers _ _ _ (flat ?x nil) ?y |- related (State _ ?x (Kloop2 ?a ?x _) _ _ _) _ =>
+      apply (rel_at f f' x nil (Kloop2 a x (app_cont l0 k0)) G1 G1 (flat x nil) nil); auto; [rewrite app_nil_r; reflexivity | ];
+      apply follow_base; eapply base_loop2; eauto end.
+  + eapply GO; [apply step_break_loop1 | eapply IN; [ | eassumption]; eapply part_holds; eauto].
+  + eapply GO; [apply step_break_loop2 | eapply IN; [ | eassumption]; eapply part_holds; eauto].
+  + eapply GO; [apply step_skip_break_switch; auto | eapply IN; [ | eassumption]; eapply part_holds; eauto].
+  + eapply GO; [apply step_continue_switch | eapply rel_jump; [auto | auto | right; reflexivity | | eassumption]; eapply part_holds; eauto].
 Qed.
 
 Lemma then_go: forall f s x k e le m t le2 m2, loose_step tge (State f s (Kseq x k) e le m) t (State f Sskip (Kseq x k) e le2 m2) ->
@@ -1190,154 +1178,160 @@ Proof.
   apply star_one, step2_loose. constructor.
 Qed.
 
-Lemma at_step: forall f f' s l k F l1 l2 s0 k' e le m t s', loose_step ge (State f s (app_cont l k) e le m) t s' ->
-  free_of e -> fn_return f' = fn_return f -> holds F le -> flat s (flats l) = l1 ++ l2 -> covers F l1 s0 -> follow l2 k k' ->
+Lemma at_step: forall f f' s l k G F l1 l2 s0 k' e le m t s', loose_step ge (State f s (app_cont l k) e le m) t s' -> typed (ints f) le ->
+  free_of e -> fn_return f' = fn_return f -> holds G le -> holds F le -> flat s (flats l) = l1 ++ l2 -> covers (ints f) G F l1 s0 -> follow (ints f) G l2 k k' ->
   exists q, star loose_step tge (State f' s0 k' e le m) t q /\ related s' q.
 Proof.
-  intros * H FR RT HO FL CO FO. destruct (follow_based _ _ _ FO) as (kb & B).
+  intros * H TY FR RT HG HO FL CO FO. destruct (follow_based _ _ _ _ _ FO) as (Gb & kb & B).
   inversion H as [? ? s1 ? ? ? ? ? ? R FS | | ]; subst.
   (* settling at a statement that is not a sequence *)
-  assert (AT: forall rest, l1 ++ l2 = s :: rest -> exists F' l1' x l2' k1,
+  assert (AT: forall rest, l1 ++ l2 = s :: rest -> exists G' F' l1' x l2' k1,
      star loose_step tge (State f' s0 k' e le m) E0 (State f' x k1 e le m)
-     /\ holds F' le /\ starts F' s l1' x /\ rest = l1' ++ l2' /\ follow l2' k k1) by (intros; eapply settle; eauto).
-  assert (GOING: forall s3 l3 k3 k3' F3 l4 l5 x le3 m3, holds F3 le3 -> flat s3 (flats l3) = l4 ++ l5 -> covers F3 l4 x -> follow l5 k3 k3' ->
-     related (State f s3 (app_cont l3 k3) e le3 m3) (State f' x k3' e le3 m3)) by (intros; eapply rel_at; eauto).
+     /\ holds G' le /\ holds F' le /\ starts (ints f) G' F' s l1' x /\ rest = l1' ++ l2' /\ follow (ints f) G' l2' k k1) by (intros; eapply settle; eauto).
+  assert (GOING: forall s3 l3 k3 k3' G3 F3 l4 l5 x le3 m3, holds G3 le3 -> holds F3 le3 -> flat s3 (flats l3) = l4 ++ l5 -> covers (ints f) G3 F3 l4 x -> follow (ints f) G3 l5 k3 k3' ->
+     related (State f s3 (app_cont l3 k3) e le3 m3) (State f' x k3' e le3 m3)) by (intros; eapply (rel_at f f' s3 l3 k3 G3 F3 l4 l5); eauto).
   inversion FS as [? ? ? ? ? ? ? ? tyargs tyres cconv more vf vl fd CF EF EA FF TF MO | ? ? ? NC ST]; subst.
 - (* a call *)
   apply reads_in_shape in R. destruct R as (a0 & al0 & -> & R1 & R2). simpl in FL.
-  destruct (AT _ (eq_sym FL)) as (F' & l1' & x & l2' & k1 & S1 & HF & SS & E & FO1).
+  destruct (AT _ (eq_sym FL)) as (G' & F' & l1' & x & l2' & k1 & S1 & HG' & HF & SS & E & FO1).
   assert (CS: forall kk, exists q, star loose_step tge (State f' (Ssequence (Scall optid a0 al0) kk) k1 e le m) E0
       (Callstate (fdef fd) (received fd tyargs vl) (Kcall optid f' e le (Kseq kk k1)) m)
       /\ q = tt).
   { intros kk. exists tt. split; auto. eapply star_left; [apply step2_loose; constructor | apply star_one; eapply call_same; eauto | reflexivity]. }
   inv SS; try discriminate.
   + (* without a rule *)
-    match goal with X: covers _ _ ?y |- _ => rename X into CV; destruct (CS y) as (_ & S2 & _) end.
+    match goal with X: covers _ _ _ _ ?y |- _ => rename X into CV; destruct (CS y) as (_ & S2 & _) end.
     eexists. split; [eapply star_trans; [exact S1 | exact S2 | reflexivity] | ].
     apply rel_call; [eapply find_same; eauto | ]. apply called_new; auto.
-    intros v m1. do 5 eexists. split; [apply star_one, step2_loose; constructor | ].
-    split; [apply holds_forget; exact HF | ]. split; [exact E | ]. split; [exact CV | exact FO1].
+    intros v m1. exists G', (forget optid F'). do 4 eexists. split; [apply star_one, step2_loose; constructor | ].
+    split; [apply holds_spared; eassumption | ]. split; [apply holds_forget; exact HF | ]. split; [exact E | ]. split; [exact CV | exact FO1].
   + match type of S1 with star _ _ _ _ (State _ (Ssequence _ ?z) _ _ _ _) => destruct (CS z) as (_ & S2 & _) end.
     eexists. split; [eapply star_trans; [exact S1 | exact S2 | reflexivity] | ].
     apply rel_call; [eapply find_same; eauto | ]. apply called_new; auto.
     intros v m1.
     match goal with X: _ = Some ?r, L: length ?l0 = length (passed ?r) |- _ => rename X into RR; rename L into LL end.
-    match goal with X: covers (learn _ true _) _ ?yes, Y: covers (learn _ false _) _ ?no |- _ =>
+    match goal with X: covers _ _ (learn _ true _) _ ?yes, Y: covers _ _ (learn _ false _) _ ?no |- _ =>
       destruct (choose _ _ _ yes no F' optid v f' k1 e le m1 RR LL FR) as (b & HB & S3);
         [ | exact HF | ] end.
     { intros ax Iax. match goal with P: forall a, In a _ -> stays _ _ _ _ |- _ => specialize (P _ Iax) end.
       pose proof (reads_type _ _ _ _ _ _ R1) as T. rewrite T in CF. simpl in CF. inv CF. eapply stays_passes; eauto. }
-    exists (learn optid b (forget optid F')), l1', l2', (if b then yes else no), k1.
+    exists G', (learn optid b (forget optid F')), l1', l2', (if b then yes else no), k1.
     split; [eapply star_left; [apply step2_loose; constructor | exact S3 | reflexivity] | ].
-    split; [exact HB | ]. split; [exact E | ]. split; [destruct b; assumption | exact FO1].
+    split; [apply holds_spared; assumption | ]. split; [exact HB | ]. split; [exact E | ]. split; [destruct b; assumption | exact FO1].
 - assert (GO: forall q0 q, star loose_step tge (State f' s0 k' e le m) E0 q0 -> star loose_step tge q0 t q -> related s' q ->
     exists q, star loose_step tge (State f' s0 k' e le m) t q /\ related s' q).
   { intros q0 q X Y Z. exists q. split; auto. eapply star_trans; eauto. }
-  assert (FIN: flat s (flats l) = nil -> exists k1, star loose_step tge (State f' s0 k' e le m) E0 (State f' Sskip k1 e le m) /\ base k k1).
+  assert (FIN: flat s (flats l) = nil -> exists G1 k1, star loose_step tge (State f' s0 k' e le m) E0 (State f' Sskip k1 e le m) /\ holds G1 le /\ base (ints f) G1 k k1).
   { intros N. rewrite FL in N. eapply finish; eauto. }
   unfold step2 in ST. inv ST; try discriminate NC;
   try (match goal with X: _ \/ _ |- _ => destruct X; subst end).
   all: try (apply reads_in_shape in R; cbn beta iota in R; subst s;
     match type of H with loose_step _ (State _ ?x _ _ _ _) _ _ => match x with Sbreak => idtac | Scontinue => idtac end end;
-    destruct (AT _ (eq_sym FL)) as (F' & l1' & x & l2' & k1 & S1 & HF & SS & E & FO1); inv SS; try discriminate;
+    destruct (AT _ (eq_sym FL)) as (G' & F' & l1' & x & l2' & k1 & S1 & HG' & HF & SS & E & FO1); inv SS; try discriminate;
     match type of S1 with star _ _ _ _ (State _ ?y _ _ _ _) =>
-      destruct (jump_step f f' y l k k1 l2' e le m _ _ H FR RT) as (q & Q1 & Q2); [unfold jumps; auto | exact FO1 | eapply GO; eauto] end; fail).
+      destruct (jump_step f f' y l k k1 G' l2' e le m _ _ H FR RT) as (q & Q1 & Q2); [unfold jumps; auto | exact HG' | exact FO1 | eapply GO; eauto] end; fail).
   all: try (match type of FS with full_step _ (State _ (Slabel _ _) _ _ _ _) _ _ => idtac | full_step _ (State _ (Sgoto _) _ _ _ _) _ _ => idtac end;
-    apply reads_in_shape in R; cbn beta iota in R; subst s; destruct (AT _ (eq_sym FL)) as (F' & l1' & x & l2' & k1 & S1 & HF & SS & E & FO1); inv SS; discriminate).
+    apply reads_in_shape in R; cbn beta iota in R; subst s; destruct (AT _ (eq_sym FL)) as (G' & F' & l1' & x & l2' & k1 & S1 & HG' & HF & SS & E & FO1); inv SS; discriminate).
   + (* assignment *)
     apply reads_in_shape in R. destruct R as (a3 & a4 & -> & R1 & R2).
-    destruct (AT _ (eq_sym FL)) as (F' & l1' & x & l2' & k1 & S1 & HF & SS & E & FO1). inv SS.
+    destruct (AT _ (eq_sym FL)) as (G' & F' & l1' & x & l2' & k1 & S1 & HG' & HF & SS & E & FO1). inv SS.
     eapply GO; [exact S1 | apply then_go | ].
     * eapply loose_state; [apply in_assign; apply reads_to; eassumption | apply full_other; [reflexivity | ]].
       unfold step2. eapply step_assign; [apply same_eval; eassumption | apply same_eval; eassumption | eassumption | apply same_assign; eassumption].
-    * eapply GOING; eauto.
+    * match goal with X: covers _ ?g ?ff l1' _ |- _ => apply GOING with (G3 := g) (F3 := ff) (l4 := l1') (l5 := l2') end; auto.
   + (* a variable *)
     apply reads_in_shape in R. destruct R as (a3 & -> & R1).
-    destruct (AT _ (eq_sym FL)) as (F' & l1' & x & l2' & k1 & S1 & HF & SS & E & FO1). inv SS.
+    destruct (AT _ (eq_sym FL)) as (G' & F' & l1' & x & l2' & k1 & S1 & HG' & HF & SS & E & FO1). inv SS.
     eapply GO; [exact S1 | apply then_go | ].
     * eapply loose_state; [apply in_set; apply reads_to; eassumption | apply full_other; [reflexivity | ]].
       unfold step2. eapply step_set. apply same_eval; eassumption.
-    * eapply GOING; eauto. simpl. destruct (truth F' a3) as [b | ] eqn:TR; [ | apply holds_remove; auto].
-      apply holds_set; auto. eapply truth_right; eauto. eapply reads_eval; eauto.
+    * match goal with X: covers _ ?g ?ff l1' _ |- _ => apply GOING with (G3 := g) (F3 := ff) (l4 := l1') (l5 := l2') end; auto; [match goal with X: spares (Some ?z) _ = true |- _ => apply (holds_spared _ _ (Some z)); assumption end | ].
+      eapply holds_after; eauto. eapply reads_eval; eauto.
   + (* a builtin *)
     apply reads_in_shape in R. destruct R as (al3 & -> & R1).
-    destruct (AT _ (eq_sym FL)) as (F' & l1' & x & l2' & k1 & S1 & HF & SS & E & FO1). inv SS.
+    destruct (AT _ (eq_sym FL)) as (G' & F' & l1' & x & l2' & k1 & S1 & HG' & HF & SS & E & FO1). inv SS.
     eapply GO; [exact S1 | apply then_go | ].
     * eapply loose_state; [apply in_builtin; apply reads_list_to; eassumption | apply full_other; [reflexivity | ]].
       unfold step2. eapply step_builtin; [apply same_evals; eassumption | ].
       eapply external_call_symbols_preserved; [exact (Genv.senv_transf progmatch) | eassumption].
-    * eapply GOING; eauto. simpl. apply holds_forget; auto.
+    * match goal with X: covers _ ?g ?ff l1' _ |- _ => apply GOING with (G3 := g) (F3 := ff) (l4 := l1') (l5 := l2') end; auto; [apply holds_spared; assumption | apply holds_forget; auto].
   + (* a sequence *)
     apply reads_in_shape in R. cbn beta iota in R. subst s. eapply GO; [apply star_refl | apply star_refl | ].
-    apply (GOING s2 (s3 :: l) k k' F l1 l2 s0 le m); auto.
+    apply (GOING s2 (s3 :: l) k k' G F l1 l2 s0 le m); auto.
   + apply reads_in_shape in R. cbn beta iota in R. subst s.
-    match goal with X: Kseq _ _ = app_cont _ _ |- _ => symmetry in X; destruct (app_seq _ _ _ _ _ B X) as (l' & -> & ->) end.
-    eapply GO; [apply star_refl | apply star_refl | ]. eapply GOING; eauto.
+    match goal with X: Kseq _ _ = app_cont _ _ |- _ => symmetry in X; destruct (app_seq _ _ _ _ _ _ _ B X) as (l' & -> & ->) end.
+    eapply GO; [apply star_refl | apply star_refl | ]. apply GOING with (G3 := G) (F3 := F) (l4 := l1) (l5 := l2); auto.
   + (* a condition *)
     apply reads_in_shape in R. destruct R as (a3 & -> & R1).
-    destruct (AT _ (eq_sym FL)) as (F' & l1' & x & l2' & k1 & S1 & HF & SS & E & FO1).
+    destruct (AT _ (eq_sym FL)) as (G' & F' & l1' & x & l2' & k1 & S1 & HG' & HF & SS & E & FO1).
     pose proof (reads_type _ _ _ _ _ _ R1) as T. inv SS; try discriminate.
-    * match goal with X: truth F' a3 = Some ?b1, I: int_type (typeof a3) = true |- _ =>
+    * match goal with X: truth _ F' a3 = Some ?b1, I: scalar (typeof a3) = true |- _ =>
         assert (b = b1); [ | subst b];
-        [eapply (bool_says _ (typeof a)); [rewrite T; exact I | eapply truth_right; [exact HF | exact X | eapply reads_eval; eauto] | eassumption] | ] end.
-      eapply GO; [exact S1 | apply star_refl | ]. eapply GOING; [exact HF | | eassumption | exact FO1]. rewrite E. apply flat_app.
+        [eapply (bool_says _ (typeof a)); [rewrite T; exact I | eapply truth_right; [exact TY | exact HF | exact X | eapply reads_eval; eauto] | eassumption] | ] end.
+      eapply GO; [exact S1 | apply star_refl | ]. eapply GOING; [exact HG' | exact HF | | eassumption | exact FO1]. rewrite E. apply flat_app.
     * eapply GO; [exact S1 | apply star_one | ].
       -- eapply loose_state; [apply in_if; apply reads_to; eassumption | apply full_other; [reflexivity | ]].
          unfold step2. eapply step_ifthenelse; [apply same_eval; eassumption | eassumption].
-      -- destruct b; (eapply GOING; [exact HF | rewrite E; apply flat_app | assumption | exact FO1]).
+      -- assert (KN: holds (knowing (ints f) F' a3 b) le) by (eapply knowing_right; eauto; [eapply reads_eval; eauto | rewrite <- T; eassumption]).
+         destruct b; (eapply GOING; [exact HG' | exact KN | rewrite E; apply flat_app | assumption | exact FO1]).
   + (* a loop *)
     apply reads_in_shape in R. cbn beta iota in R. subst s.
-    destruct (AT _ (eq_sym FL)) as (F' & l1' & x & l2' & k1 & S1 & HF & SS & E & FO1). inv SS; try discriminate. simpl in E.
+    destruct (AT _ (eq_sym FL)) as (G' & F' & l1' & x & l2' & k1 & S1 & HG' & HF & SS & E & FO1). inv SS; try discriminate. simpl in E.
     eapply GO; [exact S1 | apply star_one, step2_loose; constructor | ].
-    apply (GOING s2 nil _ _ no_facts (flat s2 nil) nil); auto using holds_none; [rewrite app_nil_r; reflexivity | ].
-    apply follow_base, base_loop1; auto. rewrite E. exact FO1.
+    match goal with P: part_of ?g (F' ++ _) = true |- _ => pose proof (holds_frame _ _ _ _ P HF HG') as HL;
+      apply (GOING s2 nil _ _ g g (flat s2 nil) nil); auto; [rewrite app_nil_r; reflexivity | ] end.
+    apply follow_base. eapply base_loop1; eauto. rewrite E. exact FO1.
   + apply reads_in_shape in R. cbn beta iota in R. subst s.
     match goal with X: _ = app_cont _ _ |- _ => symmetry in X; apply app_other in X; [ | intros; discriminate]; destruct X as [-> ->] end.
-    destruct (FIN eq_refl) as (k1 & S1 & B1). inv B1; [match goal with Y: called _ _ |- _ => inversion Y end | ].
+    destruct (FIN eq_refl) as (G1 & k1 & S1 & HG1 & B1). inv B1; [match goal with Y: called _ _ |- _ => inversion Y end | ].
     eapply GO; [exact S1 | apply star_one, step2_loose; apply step_skip_or_continue_loop1; auto | ].
-    match goal with |- related (State _ ?z ?kk _ _ _) _ => apply (GOING z nil kk _ no_facts (flat z nil) nil) end; auto using holds_none; [rewrite app_nil_r; reflexivity | ].
-    apply follow_base, base_loop2; auto.
+    match goal with |- related (State _ ?z ?kk _ _ _) _ => apply (GOING z nil kk _ G1 G1 (flat z nil) nil) end; auto; [rewrite app_nil_r; reflexivity | ].
+    apply follow_base. eapply base_loop2; eauto.
   + apply reads_in_shape in R. cbn beta iota in R. subst s.
     match goal with X: _ = app_cont _ _ |- _ => symmetry in X; apply app_other in X; [ | intros; discriminate]; destruct X as [-> ->] end.
-    destruct (FIN eq_refl) as (k1 & S1 & B1). inv B1; [match goal with Y: called _ _ |- _ => inversion Y end | ].
+    destruct (FIN eq_refl) as (G1 & k1 & S1 & HG1 & B1). inv B1; [match goal with Y: called _ _ |- _ => inversion Y end | ].
     eapply GO; [exact S1 | apply star_one, step2_loose; apply step_skip_loop2 | ].
-    eapply GOING with (F3 := no_facts) (l4 := Sloop s2 s3 :: nil); [apply holds_none | reflexivity | apply G_one, G_loop; auto | assumption].
+    match goal with P: part_of ?g G1 = true |- _ => apply GOING with (G3 := g) (F3 := G1) (l4 := Sloop s2 s3 :: nil) (l5 := flats l) end;
+      [eapply part_holds; eauto | exact HG1 | reflexivity | | assumption].
+    apply G_one. eapply G_loop; eauto. apply part_of_in. auto using in_or_app.
   + apply reads_in_shape in R. cbn beta iota in R. subst s. rewrite call_app in GO |- *.
-    destruct (AT _ (eq_sym FL)) as (F' & l1' & x & l2' & k1 & S1 & HF & SS & E & FO1). inv SS; try discriminate.
+    destruct (AT _ (eq_sym FL)) as (G' & F' & l1' & x & l2' & k1 & S1 & HG' & HF & SS & E & FO1). inv SS; try discriminate.
     eapply GO; [exact S1 | apply star_one, step2_loose; apply step_return_0; eassumption | ].
     apply rel_return. eapply follow_calls; eauto.
   + apply reads_in_shape in R. cbn beta iota in R. destruct R as (a3 & -> & R1). rewrite call_app in GO |- *.
-    destruct (AT _ (eq_sym FL)) as (F' & l1' & x & l2' & k1 & S1 & HF & SS & E & FO1). inv SS; try discriminate.
+    destruct (AT _ (eq_sym FL)) as (G' & F' & l1' & x & l2' & k1 & S1 & HG' & HF & SS & E & FO1). inv SS; try discriminate.
     eapply GO; [exact S1 | apply star_one | apply rel_return; eapply follow_calls; eauto].
     eapply loose_state; [apply in_return; apply reads_to; eassumption | apply full_other; [reflexivity | ]].
     unfold step2. eapply step_return_1; [apply same_eval; eassumption | rewrite RT; eassumption | eassumption].
   + apply reads_in_shape in R. cbn beta iota in R. subst s.
-    destruct l as [ | sx l]; [ | contradiction]. destruct (FIN eq_refl) as (k1 & S1 & B1). simpl in *.
+    destruct l as [ | sx l]; [ | contradiction]. destruct (FIN eq_refl) as (G1 & k1 & S1 & HG1 & B1). simpl in *.
     assert (C: called k k1) by (inv B1; try contradiction; auto).
     eapply GO; [exact S1 | apply star_one, step2_loose; apply step_skip_call; [destruct C; try contradiction; exact Logic.I | eassumption] | ].
     apply rel_return. exact C.
   + (* a switch *)
     apply reads_in_shape in R. cbn beta iota in R. destruct R as (a3 & -> & R1).
-    destruct (AT _ (eq_sym FL)) as (F' & l1' & x & l2' & k1 & S1 & HF & SS & E & FO1). inv SS; try discriminate. simpl in E.
+    destruct (AT _ (eq_sym FL)) as (G' & F' & l1' & x & l2' & k1 & S1 & HG' & HF & SS & E & FO1). inv SS; try discriminate. simpl in E.
     eapply GO; [exact S1 | apply star_one | ].
     * eapply loose_state; [apply in_switch; apply reads_to; eassumption | apply full_other; [reflexivity | ]].
       unfold step2. eapply step_switch; [apply same_eval; eassumption | eassumption].
-    * match goal with X: cover_cases _ _ |- _ => apply (cases_select n), cases_seq in X; rename X into CV end.
-      match type of CV with covers _ (flat ?z nil) _ => eapply (GOING z nil _ _ no_facts (flat z nil) nil) end; [apply holds_none | rewrite app_nil_r; reflexivity | exact CV | ].
-      apply follow_base, base_switch. rewrite E. exact FO1.
+    * match goal with X: cover_cases _ _ _ _ |- _ => apply (cases_select _ _ n), cases_seq in X; rename X into CV end.
+      match goal with P: part_of ?g (F' ++ _) = true |- _ => pose proof (holds_frame _ _ _ _ P HF HG') as HL end.
+      match type of CV with covers _ ?g _ (flat ?z nil) _ => eapply (GOING z nil _ _ g g (flat z nil) nil) end; [exact HL | exact HL | rewrite app_nil_r; reflexivity | exact CV | ].
+      apply follow_base. eapply base_switch; eauto. rewrite E. exact FO1.
   + apply reads_in_shape in R. cbn beta iota in R. subst s.
     match goal with X: _ = app_cont _ _ |- _ => symmetry in X; apply app_other in X; [ | intros; discriminate]; destruct X as [-> ->] end.
-    destruct (FIN eq_refl) as (k1 & S1 & B1). inv B1; [match goal with Y: called _ _ |- _ => inversion Y end | ].
+    destruct (FIN eq_refl) as (G1 & k1 & S1 & HG1 & B1). inv B1; [match goal with Y: called _ _ |- _ => inversion Y end | ].
     eapply GO; [exact S1 | apply star_one, step2_loose; apply step_skip_break_switch; auto | ].
-    eapply GOING with (F3 := no_facts) (l4 := nil); [apply holds_none | reflexivity | constructor | assumption].
+    match goal with P: part_of ?g G1 = true |- _ => apply GOING with (G3 := g) (F3 := nil) (l4 := nil) (l5 := flats l) end;
+      [eapply part_holds; eauto | apply holds_none | reflexivity | constructor | assumption].
 Qed.
 
-Lemma step_related: forall s t s', loose_step ge s t s' -> forall q, related s q ->
+Lemma step_related: forall s t s', loose_step ge s t s' -> good ok s -> forall q, related s q ->
   exists q', star loose_step tge q t q' /\ related s' q'.
 Proof.
-  intros * H q R. inv R.
-- eapply at_step; eauto.
-- eapply jump_step; eauto.
+  intros * H GD q R. inv R.
+- inv GD. match goal with C: covers _ ?g ?ff ?u _, X: follow _ ?g ?v _ _ |- _ => eapply at_step with (G := g) (F := ff) (l1 := u) (l2 := v); eauto end.
+- match goal with X: follow _ ?g _ _ _ |- _ => eapply jump_step with (G := g); eauto end.
 - eapply same_step; eauto.
 - inversion H as [ | ? ? ? ? ? ? ST | ]; subst. unfold step2 in ST. inv ST.
   + destruct (same_function f) as (RT & _).
@@ -1345,7 +1339,7 @@ Proof.
     eexists. split; [apply star_one, step2_loose; apply step_internal_function; apply entry_same; exact EN | ].
     destruct (body_covers f) as [E | C].
     * rewrite E. apply rel_same; auto. constructor; auto.
-    * apply (rel_at f (try_function rules f) (fn_body f) nil k no_facts (flat (fn_body f) nil) nil); auto using holds_none.
+    * apply (rel_at f (new f) (fn_body f) nil k nil nil (flat (fn_body f) nil) nil); auto using holds_none.
       -- eapply entry_free; eauto.
       -- rewrite app_nil_r. reflexivity.
       -- constructor. constructor. auto.
@@ -1354,27 +1348,31 @@ Proof.
 - inversion H as [ | | ? ? ? ? ? ST]; subst. unfold step2 in ST. inv ST.
   match goal with X: called _ _ |- _ => inv X end.
   + eexists. split; [apply star_one, step2_loose; constructor | ]. apply rel_same; auto.
-  + match goal with X: forall v m, exists _, _ |- _ => destruct (X v m) as (F & l1 & l2 & s1 & k1 & S1 & HF & E & CV & FO) end.
+  + match goal with X: forall v m, exists _, _ |- _ => destruct (X v m) as (G & F & l1 & l2 & s1 & k1 & S1 & HG & HF & E & CV & FO) end.
     eexists. split; [eapply star_left; [apply step2_loose; constructor | exact S1 | reflexivity] | ].
-    eapply rel_at with (F := F) (l1 := l1) (l2 := l2); eauto.
+    eapply rel_at with (G := G) (F := F) (l1 := l1) (l2 := l2); eauto.
 Qed.
 
-Lemma star_related: forall s t s', star loose_step ge s t s' -> forall q, related s q ->
-  exists q', star loose_step tge q t q' /\ related s' q'.
+Lemma still_good: forall s t s', good ok s -> loose_step ge s t s' -> good ok s'.
+Proof. intros * GD H. eapply good_step; eauto. Qed.
+
+Lemma star_related: forall s t s', star loose_step ge s t s' -> good ok s -> forall q, related s q ->
+  good ok s' /\ exists q', star loose_step tge q t q' /\ related s' q'.
 Proof.
-  induction 1; intros q R; [exists q; split; [constructor | auto] | ].
-  destruct (step_related _ _ _ H _ R) as (q1 & S1 & R1). destruct (IHstar _ R1) as (q2 & S2 & R2).
-  exists q2. split; auto. eapply star_trans; eauto.
+  induction 1; intros GD q R; [split; [exact GD | exists q; split; [constructor | auto]] | ].
+  destruct (step_related _ _ _ H GD _ R) as (q1 & S1 & R1). destruct (IHstar (still_good _ _ _ GD H) _ R1) as (GD' & q2 & S2 & R2).
+  split; auto. exists q2. split; auto. eapply star_trans; eauto.
 Qed.
 
 (** *** The same state
 
-  The memory and the variables are the same, and so is the next thing to do. Only a condition may be left out, if it is known. *)
+  The memory and the variables are the same, and so is the next thing to do. Only a condition may be left out, if it is known: what is known of [F] holds, and
+  no variable of [I] has an address as its value. *)
 
 Definition begins (le: temp_env) (s s': statement) : Prop :=
   match s with
   | Sassign _ _ | Sset _ _ | Scall _ _ _ | Sbuiltin _ _ _ _ | Sreturn _ | Sbreak | Scontinue => s' = s
-  | Sifthenelse a _ _ => (exists s1 s2, s' = Sifthenelse a s1 s2) \/ exists F b, holds F le /\ truth F a = Some b
+  | Sifthenelse a _ _ => (exists s1 s2, s' = Sifthenelse a s1 s2) \/ exists I F b, typed I le /\ holds F le /\ truth I F a = Some b
   | _ => True
   end.
 
@@ -1383,18 +1381,19 @@ Inductive like : state -> state -> Prop :=
   | like_call: forall fd args k k' m, like (Callstate fd args k m) (Callstate (fdef fd) args k' m)
   | like_return: forall v k k' m, called k k' -> like (Returnstate v k m) (Returnstate v k' m).
 
-Lemma related_like: forall s q, related s q -> exists q', star loose_step tge q E0 q' /\ like s q'.
+Lemma related_like: forall s q, good ok s -> related s q -> exists q', star loose_step tge q E0 q' /\ like s q'.
 Proof.
-  intros * R. destruct R.
+  intros * GD R. destruct R.
 - assert (ANY: begins le s s' -> exists q', star loose_step tge (State f' s' k' e le m) E0 q' /\ like (State f s (app_cont l k) e le m) q').
   { intros X. eexists. split; [apply star_refl | constructor; exact X]. }
-  assert (AT: flat s (flats l) = s :: flats l -> exists F' l1' x l2' k1,
+  assert (AT: flat s (flats l) = s :: flats l -> exists G' F' l1' x l2' k1,
      star loose_step tge (State f' s' k' e le m) E0 (State f' x k1 e le m)
-     /\ holds F' le /\ starts F' s l1' x /\ flats l = l1' ++ l2' /\ follow l2' k k1)
-    by (intros X; rewrite X in H2; eapply settle; eauto).
+     /\ holds G' le /\ holds F' le /\ starts (ints f) G' F' s l1' x /\ flats l = l1' ++ l2' /\ follow (ints f) G' l2' k k1)
+    by (intros X; rewrite X in H3; eapply settle with (G := G) (F := F); eauto).
+  assert (TY: typed (ints f) le) by (inv GD; auto).
   destruct s; try (apply ANY; exact Logic.I);
-  destruct (AT eq_refl) as (F' & l1' & x & l2' & k1 & S1 & HF & SS & _ & _); clear ANY AT; inv SS; try discriminate;
-  try (eexists; split; [exact S1 | constructor; simpl; eauto 6]; fail);
+  destruct (AT eq_refl) as (G' & F' & l1' & x & l2' & k1 & S1 & HG & HF & SS & _ & _); clear ANY AT; inv SS; try discriminate;
+  try (eexists; split; [exact S1 | constructor; simpl; eauto 8]; fail);
   (eexists; split; [eapply star_trans; [exact S1 | apply star_one, step2_loose; constructor | reflexivity] | constructor; reflexivity]).
 - eexists. split; [apply star_refl | ]. constructor. destruct H1 as [-> | ->]; reflexivity.
 - eexists. split; [apply star_refl | ]. constructor. destruct s; simpl; eauto.
@@ -1413,9 +1412,10 @@ Proof.
   + change (Genv.find_symbol tge (prog_main p) = Some b). rewrite same_symbols. exact H0.
   + exact (Genv.find_funct_ptr_transf progmatch _ H1).
   + rewrite same_type. exact H2.
-- destruct (star_related _ _ _ R (Callstate (fdef f) nil Kstop m0)) as (q & S1 & R1).
+- assert (GD: good ok (Callstate f nil Kstop m0)) by (apply good_initial with (p := p); [auto | apply initial_state_intro with (b := b); auto]).
+  destruct (star_related _ _ _ R GD (Callstate (fdef f) nil Kstop m0)) as (GD' & q & S1 & R1).
   + destruct (Genv.find_funct_ptr_inversion _ _ H1) as (x & J). constructor; [exact (defined_fine _ _ J) | constructor].
-  + destruct (related_like _ _ R1) as (q' & S2 & L). exists q'. split; auto. eapply star_trans; [exact S1 | exact S2 | rewrite E0_right; reflexivity].
+  + destruct (related_like _ _ GD' R1) as (q' & S2 & L). exists q'. split; auto. eapply star_trans; [exact S1 | exact S2 | rewrite E0_right; reflexivity].
 Qed.
 
 End TRIED.

@@ -764,7 +764,7 @@ Qed.
 
   The tool does not check the program [p] of the file, but another one: with a loop after each call of [exit], as in [Ends.ended],
   without the jumps of [longjmp], as in [Once.once], without [goto]s where [Jumps.jumpless] can replace them, with calls for
-  [va_copy], as in [Copies.copied], written as [Plain.plain] says, and with both outcomes of the functions that [rules] lists, as in [Outcomes.tried]. The
+  [va_copy], as in [Copies.copied], written as [Plain.plain] says, with both outcomes of the functions that [rules] lists, and with both ways of repeated conditions, as in [Outcomes.tried]. The
   functions [Outcomes.with_taken] are added, which do nothing, and which [p] never calls. Its runs cover those of [p], with their jumps, in which
   [exit] and [abort] do not return, and nothing outside the program gives it a pointer to a function of [left_out]: see
   [Ends.ending_step] and [Plain.usual_step]. This needs that [Once.not_once] finds nothing: the command-line tool stops otherwise.

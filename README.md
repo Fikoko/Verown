@@ -126,6 +126,7 @@ not carry over to compiled code.
 - [x] Appending a container to itself, with a proof if the function copies before it releases the old memory
 - [x] Functions that fail the check, but where a run on CompCert's memory proves that they never allocate or release anything
 - [x] The same for functions that call `malloc` and `free`, with a proof that they use nothing after its release
+- [x] Two `if`s with the same condition, which go the same way
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs
@@ -141,7 +142,8 @@ This is expected to take years, not months.
 | [`Jumps.v`](theories/Jumps.v) | Replaces `goto`s before a program is checked, with the proof that this covers the runs of the program |
 | [`Once.v`](theories/Once.v) | Says what `longjmp` does, and replaces it with returns and loops, with the same proof |
 | [`Ends.v`](theories/Ends.v) | `exit` and `abort` do not return, nor do functions that always call them: a loop after each call, which covers all such runs |
-| [`Outcomes.v`](theories/Outcomes.v) | Functions that take something only if they succeed: writes both outcomes into the program, with the proof that this covers its runs |
+| [`Outcomes.v`](theories/Outcomes.v) | Functions that take something only if they succeed, and conditions that are tested again: writes both ways into the program, with the proof that this covers its runs |
+| [`Conditions.v`](theories/Conditions.v), [`Typed.v`](theories/Typed.v) | What one condition says about others, and the proof that variables of type `int` never hold an address, so that their conditions can be relied on |
 | [`Copies.v`](theories/Copies.v) | Replaces `va_copy` with a call, with the same proof |
 | [`Plain.v`](theories/Plain.v) | Rewrites a program before it is checked: accesses to `volatile` variables, and the types of functions that are only called by name. With the proof that this covers the runs of the program |
 | [`ClightMonitor.v`](theories/ClightMonitor.v) | The monitor attached to Clight executions, proofs that it only observes them, and the statement of the soundness theorem |

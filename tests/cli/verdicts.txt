@@ -8418,6 +8418,97 @@ Not examined: 25 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
+$ verown --verbose tests/cli/repeated.v signatures/libc.sig tests/cli/repeated.sig
+ok        both
+rejected  changed
+          `p` is released or given away a second time
+          at: free(p);
+rejected  changed_in_loop
+          `p` is released or given away a second time
+          at: free(p);
+ok        copy_of_flag
+ok        flag_bits
+ok        large_number
+leak      large_number
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+ok        large_zero
+ok        leaks_if_off
+leak      leaks_if_off
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+ok        loop_between
+ok        opposite
+rejected  other_number
+          `p` is used after it was released or given away
+          at: use(p);
+ok        other_pointer
+ok        remembers
+ok        same_flag
+ok        same_number
+ok        switch_between
+rejected  twice
+          `p` is released or given away a second time
+          at: free(p);
+rejected  wrong_way
+          `p` is used after it was released or given away
+          at: use(p);
+ok        main (entry point)
+
+Trusted signatures: free, malloc, use.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: use.
+Proved to release, return or store the resource as their signatures say: free.
+Rejected.
+exit 1
+
+$ verown --guess --functions-only --verbose tests/cli/repeated.v signatures/libc.sig build/bad-input/use.sig
+no claim  changed
+          `p` is released or given away a second time
+          at: free(p);
+no claim  changed_in_loop
+          `p` is released or given away a second time
+          at: free(p);
+no claim  other_number
+          `p` is used after it was released or given away
+          at: use(p);
+no claim  twice
+          `p` is released or given away a second time
+          at: free(p);
+no claim  wrong_way
+          `p` is used after it was released or given away
+          at: use(p);
+guessed   14 claims
+          claim both(untracked a, untracked b)
+          claim copy_of_flag(untracked on)
+          claim flag_bits(untracked flags)
+          claim large_number(untracked n)
+          claim large_zero(untracked n)
+          claim leaks_if_off(untracked on)
+          claim loop_between(untracked n, untracked count)
+          claim main()
+          claim opposite(untracked n)
+          claim other_pointer(borrow name)
+          claim remembers(untracked c)
+          claim same_flag(untracked on)
+          claim same_number(untracked n)
+          claim switch_between(untracked n, untracked kind)
+leak      large_number
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+leak      leaks_if_off
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+
+Trusted signatures: free, malloc, use.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: use.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 5 functions without a signature: changed, changed_in_loop, other_number, twice, wrong_way.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 2 of the functions above may leak.
+exit 0
+
 $ verown --guess --entry ok_replace tests/cli/late.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
 guessed   0 claims
 ok        ok_replace (entry point)

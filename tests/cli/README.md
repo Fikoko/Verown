@@ -12,6 +12,7 @@ Run them with `make test`.
 | `into.c` | Things that are put into another object, and used after that: accepted while the object is there |
 | `attempts.c` | Functions that take something only if they succeed, and what a program does with their result |
 | `parts.c` | Functions that release a part of a list, and what a program may still use after that, right and wrong |
+| `repeated.c` | Two `if`s with the same condition, right and wrong, and some that are not followed |
 | `late.c` | Variables that are `NULL` at first and get something in a loop |
 | `ends.c` | `exit`, `abort` and `assert`, which do not return, and functions like `die` that always call them |
 | `pointers.c` | Calls through function pointers |
@@ -50,7 +51,7 @@ Run them with `make test`.
 | `verdicts.sh` | Runs the tool on the tests here and in `../canon-c`, and on invalid input |
 | `verdicts.txt` | What it must print. After an intended change, copy `build/verdicts.txt` over it |
 
-`syntax.v`, `reasons.v`, `unfreed.v`, `cleared.v`, `starting.v`, `texts.v`, `emptied.v`, `running.v`, `memory.v`, `numbered.v`, `reads.v`, `pointers.v`, `paths.v`, `fields.v`, `containers.v`, `growing.v`, `lengths.v`, `copies.v`, `detached.v`, `renewing.v`, `extending.v`, `comparing.v`, `filling.v`, `helpers.v`, `addresses.v`, `switches.v`, `volatiles.v`, `jumps.v`, `setjmp.v`, `setjmp-loops.v`, `variadic.v`, `numbers.v`, `printing.v`, `overlapping.v`, `inside.v`, `attempts.v`, `parts.v`, `named.v` and `taken.v` were generated with CompCert 3.18's `clightgen` for x86_64 Linux:
+`syntax.v`, `reasons.v`, `unfreed.v`, `cleared.v`, `starting.v`, `texts.v`, `emptied.v`, `running.v`, `memory.v`, `numbered.v`, `reads.v`, `pointers.v`, `paths.v`, `fields.v`, `containers.v`, `growing.v`, `lengths.v`, `copies.v`, `detached.v`, `renewing.v`, `extending.v`, `comparing.v`, `filling.v`, `helpers.v`, `addresses.v`, `switches.v`, `volatiles.v`, `jumps.v`, `setjmp.v`, `setjmp-loops.v`, `variadic.v`, `numbers.v`, `printing.v`, `overlapping.v`, `inside.v`, `attempts.v`, `parts.v`, `repeated.v`, `named.v` and `taken.v` were generated with CompCert 3.18's `clightgen` for x86_64 Linux:
 
 ```bash
 clightgen -fstruct-passing -fall -o syntax.v syntax.c

@@ -111,6 +111,9 @@ for line in 'claim helper(borrow)' 'claim helper(prune)' 'claim helper(untracked
   mkdir -p build/bad-input; echo "$line" > build/bad-input/parts.sig
   echo "# $line"; run --entry ok_in_a_function tests/cli/parts.v $std tests/cli/parts.sig build/bad-input/parts.sig
 done
+run --verbose tests/cli/repeated.v signatures/libc.sig tests/cli/repeated.sig
+mkdir -p build/bad-input; echo 'trust use(borrow p)' > build/bad-input/use.sig
+run --guess --functions-only --verbose tests/cli/repeated.v signatures/libc.sig build/bad-input/use.sig
 for f in $(sed -n 's/^int \(\(ok\|bad\|leak\)_[a-z_]*\)(void).*/\1/p' tests/cli/late.c); do
   run --guess --entry $f tests/cli/late.v $std
 done

@@ -1,6 +1,6 @@
 (** Prints every axiom the main theorems rely on. *)
 
-From Verown Require Import Loose Ownership ClightMonitor Checker Tool Escape Primitives Bodies Filling Inside Trust Leaks Promises Reach Untouched Texts Heap Freed Updates Renewals Plain Jumps Copies Once Ends.
+From Verown Require Import Loose Ownership ClightMonitor Checker Tool Escape Primitives Bodies Filling Inside Trust Leaks Promises Reach Untouched Texts Heap Freed Updates Renewals Plain Jumps Copies Once Ends Conditions Typed.
 
 Print Assumptions star_loose.
 Print Assumptions no_use_after_move.
@@ -51,4 +51,6 @@ Print Assumptions copied_covers.
 Print Assumptions once_covers.
 Print Assumptions ended_covers.
 Print Assumptions Outcomes.tried_covers.
+Print Assumptions Conditions.learned_right.
+Print Assumptions Typed.good_step.
 Print Assumptions program_of_covers.
