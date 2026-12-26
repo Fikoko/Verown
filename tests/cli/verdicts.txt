@@ -8619,6 +8619,69 @@ The functions fit their claims. This says nothing about a program that uses them
 Leaks: 11 of the functions above may leak.
 exit 0
 
+$ verown --guess --functions-only --verbose tests/cli/readonly.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/readonly.sig
+guessed   11 claims
+          claim copy(borrow s) -> owned
+          claim in_loop(borrow s, untracked n)
+          claim in_other_file(borrow s)
+          claim main()
+          claim set_and_print(borrow s)
+          claim with_copy(borrow s)
+          claim with_global()
+          claim with_others(borrow s)
+          claim with_printf(borrow s)
+          claim with_update(borrow s)
+          claim writes_text(borrow s, borrow t)
+leak      set_and_print
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+leak      with_update
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+leak      writes_text
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+
+Trusted signatures: fprintf, free, malloc, printf, putchar, puts, show, snprintf, strchr, strcmp, strdup, strlen, update.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: fprintf, printf, putchar, puts, show, snprintf, strchr, strcmp, strdup, strlen, update.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing that the program can read: fprintf, printf, putchar, puts, show, strchr, strcmp, strdup, strlen.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 3 of the functions above may leak.
+exit 0
+
+$ verown --guess --functions-only tests/cli/counting.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   3 claims (--verbose lists them)
+leak      length_of
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+
+Trusted signatures: fprintf, free, malloc, printf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: fprintf, printf.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing that the program can read: fprintf.
+`readonly` does not count for these, because a call may write something with `%n`: printf.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+# claim length_of(borrow) readonly
+$ verown --functions-only tests/cli/counting.v build/bad-input/readonly.sig
+verown: build/bad-input/readonly.sig:1: `readonly` is only for trusted functions: for a claim, the tool finds out itself
+exit 2
+
+# trust free(drop) readonly
+$ verown --functions-only tests/cli/counting.v build/bad-input/readonly.sig
+verown: build/bad-input/readonly.sig:1: a `readonly` function cannot have `move`, `drop`, `into`, `out`, `update` or `clear`
+exit 2
+
+# trust printf(borrow, ...) read
+$ verown --functions-only tests/cli/counting.v build/bad-input/readonly.sig
+verown: build/bad-input/readonly.sig:1: expected nothing, `-> owned`, `-> move x` or `-> borrow x` after the parameters, and then `readonly` or nothing
+exit 2
+
 $ verown --guess --entry ok_replace tests/cli/late.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
 guessed   0 claims
 ok        ok_replace (entry point)
@@ -14413,7 +14476,7 @@ verown: build/bad-input/bad.sig:1: unknown mode release: use untracked, borrow, 
 exit 2
 
 $ verown tests/cli/reasons.v build/bad-input/bad.sig
-verown: build/bad-input/bad.sig:1: expected nothing, `-> owned`, `-> move x` or `-> borrow x` after the parameters
+verown: build/bad-input/bad.sig:1: expected nothing, `-> owned`, `-> move x` or `-> borrow x` after the parameters, and then `readonly` or nothing
 exit 2
 
 $ verown tests/cli/reasons.v build/bad-input/bad.sig

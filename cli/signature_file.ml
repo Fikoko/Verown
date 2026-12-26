@@ -5,6 +5,7 @@
      trust vec_push(update v, untracked)
      trust list_add(borrow list, into list)
      trust list_push(borrow list, into list if result)
+     trust strlen(borrow) readonly
      # a comment
 
    The grammar is described in docs/command-line.md. *)
@@ -21,8 +22,10 @@ type kind = Trust | Claim
    matter, and what it does with them. The signature of the function says that it borrows them. *)
 type attempt = { nonzero : bool; given : int list; taking : fsig }
 
-(* [more] says how the signature goes on if it ends with `...`. *)
-type entry = { line : int; kind : kind; name : string; signature : fsig; more : pmode option; attempt : attempt option }
+(* [more] says how the signature goes on if it ends with `...`. [readonly] says that a function without a body changes no
+   memory that the program can read. *)
+type entry = { line : int; kind : kind; name : string; signature : fsig; more : pmode option; attempt : attempt option;
+               readonly : bool }
 
 type token = Word of string | Sym of string
 
@@ -138,12 +141,21 @@ let parse_line line toks =
         | _ -> fail line "everything must go into the same parameter" in
       if into <> None && List.exists (fun (m, _, _) -> m = "drop" || writes m) pl then
         fail line "a function with `into` cannot have `drop`, `out`, `update` or `clear` as well";
+      let (rest, readonly) = match rest with
+        | [Word "readonly"] -> ([], true)
+        | [Sym "->"; Word "owned" as r; Word "readonly"] -> ([Sym "->"; r], true)
+        | [Sym "->"; r; x; Word "readonly"] -> ([Sym "->"; r; x], true)
+        | _ -> (rest, false) in
+      if readonly && kind = Claim then
+        fail line "`readonly` is only for trusted functions: for a claim, the tool finds out itself";
+      if readonly && (into <> None || condition <> None || List.exists (fun (m, _, _) -> m = "drop" || m = "move" || writes m) pl) then
+        fail line "a `readonly` function cannot have `move`, `drop`, `into`, `out`, `update` or `clear`";
       let result = match rest with
         | [] -> RNone
         | [Sym "->"; Word "owned"] -> ROwned
         | [Sym "->"; Word "move"; Word x] -> RMoveOf (param x (if kind = Trust then [PMove; PDrop] else [PMove]) "move")
         | [Sym "->"; Word "borrow"; Word x] -> RBorrowOf (param x [PBorrow] "borrow")
-        | _ -> fail line "expected nothing, `-> owned`, `-> move x` or `-> borrow x` after the parameters" in
+        | _ -> fail line "expected nothing, `-> owned`, `-> move x` or `-> borrow x` after the parameters, and then `readonly` or nothing" in
       let is_out (m, _, _) = writes m in
       let (result, out) = match List.filter is_out pl with
         | [] -> (result, None)
@@ -170,7 +182,7 @@ let parse_line line toks =
                               sig_echo = false; sig_into = Some O } }
         | _ -> None in
       let into = if condition = None then into else None in
-      Some { line; kind; name; more; attempt;
+      Some { line; kind; name; more; attempt; readonly;
              signature = { sig_params = (match more with Some m -> with_more m modes | None -> modes);
                            sig_result = result; sig_out = out; sig_echo = false; sig_into = into } }
   | [] -> None

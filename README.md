@@ -126,7 +126,7 @@ not carry over to compiled code.
 - [x] Appending a container to itself, with a proof if the function copies before it releases the old memory
 - [x] Functions that fail the check, but where a run on CompCert's memory proves that they never allocate or release anything
 - [x] The same for functions that call `malloc` and `free`, with a proof that they use nothing after its release
-- [x] Two `if`s with the same condition, which go the same way, also if they read a field
+- [x] Two `if`s with the same condition, which go the same way, also if they read a field, with calls such as `printf` in between
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs

@@ -765,40 +765,41 @@ Qed.
   The tool does not check the program [p] of the file, but another one: with a loop after each call of [exit], as in [Ends.ended],
   without the jumps of [longjmp], as in [Once.once], without [goto]s where [Jumps.jumpless] can replace them, with calls for
   [va_copy], as in [Copies.copied], written as [Plain.plain] says, with fields in variables, as in [Fields.saved], with both outcomes of the functions that [rules] lists, and with both ways of repeated conditions, as in [Outcomes.tried]. The
-  functions [Outcomes.with_taken] are added, which do nothing, and which [p] never calls. Its runs cover those of [p], with their jumps, in which
+  functions [Outcomes.with_taken] are added, which do nothing, and which [p] never calls. If the functions without a body that [readers] lists change no memory ([Fields.only_reads]), its runs cover those of [p], with their jumps, in which
   [exit] and [abort] do not return, and nothing outside the program gives it a pointer to a function of [left_out]: see
   [Ends.ending_step] and [Plain.usual_step]. This needs that [Once.not_once] finds nothing: the command-line tool stops otherwise.
   The states have the same memory and variables, except for what [Once] does with a variable that has changed since [setjmp]: see
   [Ends.reaches], [Once.follows], [Jumps.matches], [Copies.copy_state], [Plain.plain_state], [Fields.like] and [Outcomes.like]. *)
 
-Definition program_of (rules: list (ident * Outcomes.rule)) (types: list composite_definition)
+Definition program_of (rules: list (ident * Outcomes.rule)) (readers: list String.string) (types: list composite_definition)
     (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident)
     : option program :=
   match make_program types (Outcomes.with_taken rules defs) public main with
-  | OK p => Some (Outcomes.tried rules (Fields.saved (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p)))))))
+  | OK p => Some (Outcomes.tried rules (Fields.saved readers (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p)))))))
   | Error _ => None end.
 
 (** What is in the variables that [Fields.saved] adds. *)
 
-Definition new_names (rules: list (ident * Outcomes.rule)) (types: list composite_definition)
+Definition new_names (rules: list (ident * Outcomes.rule)) (readers: list String.string) (types: list composite_definition)
     (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident) : list (ident * expr) :=
   match make_program types (Outcomes.with_taken rules defs) public main with
-  | OK p => Fields.saved_names (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p)))))
+  | OK p => Fields.saved_names readers (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p)))))
   | Error _ => nil end.
 
 (** What is not supported about [rules]. The command-line tool stops if there is anything. *)
 
-Definition not_tried (rules: list (ident * Outcomes.rule)) (types: list composite_definition)
+Definition not_tried (rules: list (ident * Outcomes.rule)) (readers: list String.string) (types: list composite_definition)
     (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident) : list ident :=
   match make_program types (Outcomes.with_taken rules defs) public main with
-  | OK p => Outcomes.untried rules (prog_defs (Fields.saved (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p))))))) main
+  | OK p => Outcomes.untried rules (prog_defs (Fields.saved readers (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p))))))) main
   | Error _ => nil end.
 
 Definition left_out (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident) : list ident :=
   Plain.left_out (Copies.copied_defs (Jumps.jumpless_defs (Once.once_defs (Ends.ended_defs defs)))) public main.
 
-Theorem program_of_covers: forall rules types defs public main q,
-  program_of rules types defs public main = Some q ->
+Theorem program_of_covers: forall rules readers types defs public main q,
+  (forall name sg, In name readers -> Fields.only_reads (EF_external name sg)) ->
+  program_of rules readers types defs public main = Some q ->
   exists p, make_program types (Outcomes.with_taken rules defs) public main = OK p /\
     let pe := Ends.ended p in
     let p0 := Once.once pe in
@@ -810,18 +811,18 @@ Theorem program_of_covers: forall rules types defs public main q,
       exists q0, initial_state q q0
       /\ exists c I s1 s2 t' s3 s4, Ends.reaches (Ends.enders_of (prog_defs p)) s c /\ Ends.same_marks (Ends.enders_of (prog_defs p)) J I
         /\ Once.follows pe (c, I) s1 /\ Jumps.matches s1 s2
-        /\ Fields.like (Plain.plain p2) (Plain.plain_state p2 (Copies.copy_state (Copies.copier (prog_defs p1)) s2)) s3
-        /\ Outcomes.like rules (Fields.saved (Plain.plain p2)) s3 s4
+        /\ Fields.like readers (Plain.plain p2) (Plain.plain_state p2 (Copies.copy_state (Copies.copier (prog_defs p1)) s2)) s3
+        /\ Outcomes.like rules (Fields.saved readers (Plain.plain p2)) s3 s4
         /\ star loose_step (globalenv q) q0 t' s4.
 Proof.
-  unfold program_of; intros rules types defs public main q Q.
+  unfold program_of; intros rules readers types defs public main q RR Q.
   destruct (make_program types _ public main) as [p | ]; inv Q. exists p. split; auto.
   cbv zeta. intros N s0 t s J I0 R0. destruct (Ends.ended_covers _ _ _ _ _ _ I0 R0) as (i0 & I00 & c & I' & R00 & RE & MK).
   destruct (Once.once_covers _ _ N _ _ _ _ I00 R00) as (b0 & I & b & R & F).
   destruct (Jumps.jumpless_covers (Once.once (Ends.ended p)) _ _ _ _ I R) as (c0 & I1 & s1 & R1 & M).
   destruct (Copies.copied_covers _ _ _ _ _ I1 R1) as (I2 & R2).
   destruct (Plain.plain_covers _ _ _ _ I2 R2) as (I3 & t' & R3).
-  destruct (Fields.saved_covers _ _ _ _ I3 R3) as (f0 & I4 & f1 & R4 & LF).
+  destruct (Fields.saved_covers readers RR _ _ _ _ I3 R3) as (f0 & I4 & f1 & R4 & LF).
   destruct (Outcomes.tried_covers rules _ _ _ _ I4 R4) as (q0 & I5 & q1 & R5 & LK).
   exists q0. split; [exact I5 | ]. do 6 eexists. exists q1.
   split; [exact RE | split; [exact MK | split; [exact F | split; [exact M | split; [exact LF | split; [exact LK | exact R5]]]]]].

@@ -564,6 +564,8 @@ Nothing uses `u`. The field is read again only because the program does so too, 
 - An assignment to another place: another field of the same structure (`misses_right`), or another global variable.
 - An assignment to memory that is newer than `t`. Two more variables remember whether the function had got any memory when `t` was set (`mine_right`).
 - A call of a function that only writes to its own memory. `calm_in` tests this for a set of functions that may call each other, and the proof follows all callers that are waiting.
+- A call of a function without a body whose signature says `readonly`. `only_reads` says what is assumed: after the call, the memory that was there before is the same. The theorems need this only for
+  the functions in this list, and only for the calls that the program makes. `printf("%n", &x)` would contradict it, so [`reading.ml`](../cli/reading.ml) looks for such calls. That it finds them all is not proved.
 
 Fields are only followed where this is of use: if a function asks the same thing at least twice. All other functions stay as they are.
 

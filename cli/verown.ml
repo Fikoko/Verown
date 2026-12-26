@@ -143,8 +143,15 @@ let () =
   (match not_once (ended_defs file.defs) with
    | [] -> ()
    | l -> stop "%s: `setjmp` is not supported as it is used here: %s" program (String.concat ", " (List.map name l)));
-  Show.saved := List.map (fun (id, a) -> (id, Show.expr file.names a)) (new_names rules file.types file.defs file.public entry);
-  let p = match program_of rules file.types file.defs file.public entry with
+  (* Functions without a body that change nothing. See Fields.v. *)
+  let (readers, writing) = Reading.select file.defs
+      (List.filter_map (fun (_, id, (e : Signature_file.entry)) -> if e.readonly then Some id else None) trusted) in
+  let made readers = program_of rules readers file.types file.defs file.public entry in
+  (* If they make no difference, nothing is assumed about them. *)
+  let reader_names = List.map snd readers in
+  let reader_names = if made reader_names = made [] then [] else reader_names in
+  Show.saved := List.map (fun (id, a) -> (id, Show.expr file.names a)) (new_names rules reader_names file.types file.defs file.public entry);
+  let p = match made reader_names with
     | Some p -> p
     | None -> stop "%s: the structure definitions are not well formed" program in
   if o.functions_only then begin
@@ -157,7 +164,7 @@ let () =
               --functions-only" program
     | _ -> not_defined (name entry)
   end;
-  let untried = if attempts = [] then [] else not_tried rules file.types file.defs file.public entry in
+  let untried = if attempts = [] then [] else not_tried rules reader_names file.types file.defs file.public entry in
   let sp = echoing sp cl p in
   let either f = match PTree.get f sp with Some sg -> not (fits_result sg) | None -> false in
   let print_verdict what id v =
@@ -505,6 +512,13 @@ let () =
   if left_out <> [] then
     Printf.printf "Assumed not to be called through a pointer, because the program never takes their address: %s.\n"
       (list (List.map name left_out));
+  if !Show.saved <> [] then begin
+    let names l = list (List.map (fun (id, _) -> name id) l) in
+    if reader_names <> [] then
+      Printf.printf "Assumed to change nothing that the program can read: %s.\n" (names readers);
+    if writing <> [] then
+      Printf.printf "`readonly` does not count for these, because a call may write something with `%%n`: %s.\n" (names writing)
+  end;
   let (stopping, proved_to_stop) = stopping file.defs in
   let names_of l = list (List.sort_uniq compare (List.map name l)) in
   if stopping <> [] then

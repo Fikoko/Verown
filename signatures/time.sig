@@ -2,8 +2,8 @@
 # gmtime, localtime, asctime and ctime return memory of the library, which nobody releases.
 
 trust time(borrow)
-trust clock()
-trust difftime(untracked, untracked)
+trust clock() readonly
+trust difftime(untracked, untracked) readonly
 trust mktime(borrow)
 trust timespec_get(borrow, untracked)
 trust strftime(borrow, untracked, borrow, borrow)

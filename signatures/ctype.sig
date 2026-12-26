@@ -1,14 +1,14 @@
 # <ctype.h>
-trust isalnum(untracked)
-trust isalpha(untracked)
-trust iscntrl(untracked)
-trust isdigit(untracked)
-trust isgraph(untracked)
-trust islower(untracked)
-trust isprint(untracked)
-trust ispunct(untracked)
-trust isspace(untracked)
-trust isupper(untracked)
-trust isxdigit(untracked)
-trust tolower(untracked)
-trust toupper(untracked)
+trust isalnum(untracked) readonly
+trust isalpha(untracked) readonly
+trust iscntrl(untracked) readonly
+trust isdigit(untracked) readonly
+trust isgraph(untracked) readonly
+trust islower(untracked) readonly
+trust isprint(untracked) readonly
+trust ispunct(untracked) readonly
+trust isspace(untracked) readonly
+trust isupper(untracked) readonly
+trust isxdigit(untracked) readonly
+trust tolower(untracked) readonly
+trust toupper(untracked) readonly

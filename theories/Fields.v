@@ -8,7 +8,7 @@
     if (s->ready) free(p);
 >>
 
-  [saved p] is [p] with new variables. The first condition above becomes
+  [saved readers p] is [p] with new variables. The first condition above becomes
 
 <<
     if (h) u = s->ready; else { t = s->ready; h = 1; }
@@ -24,9 +24,10 @@
   - to memory that the function has got from [malloc] after [t] was set. For this there are two more variables: [w] is [1] as long as
     the function has called no [malloc], and [z] is what [w] was when [t] was set.
 
-  Also each call, except of [malloc], of [free], and of functions that only write to their own variables, and to memory that they have got from [malloc]
-  themselves. After [free], the field can be gone, but then the program stops where it reads the field, and so does [saved p]. *)
+  Also each call, except of [malloc], of [free], of the functions without a body that [readers] lists, and of functions that only write to their own variables,
+  and to memory that they have got from [malloc] themselves. That the [readers] change nothing is an assumption: see [only_reads]. After [free], the field can be gone, but then the program stops where it reads the field, and so does [saved readers p]. *)
 
+From Stdlib Require Import String.
 From compcert Require Import Coqlib Maps AST Integers Values Memory Globalenvs Events.
 From compcert Require Import Smallstep Linking Ctypes Cop Clight.
 From Verown Require Provenance.
@@ -115,7 +116,7 @@ Inductive effect : Type := Loud | Quiet | New.
 Section EFFECTS.
 
 Variable defs: PTree.t (globdef fundef type).
-Variable calm: PTree.t bool.      (**r functions with a body that change no memory but their own, and whether they return new memory *)
+Variable calm: PTree.t bool.      (**r functions that change no memory but their own, and whether they return new memory *)
 
 Definition effect_of (vs: list ident) (a: expr) : effect :=
   match a with
@@ -125,6 +126,7 @@ Definition effect_of (vs: list ident) (a: expr) : effect :=
       | Some (Gfun (External EF_malloc _ _ _)) => New
       | Some (Gfun (External EF_free _ _ _)) => Quiet
       | Some (Gfun (Internal _)) => match calm!g with Some true => New | Some false => Quiet | None => Loud end
+      | Some (Gfun (External (EF_external _ _) _ _ _)) => match calm!g with Some false => Quiet | _ => Loud end
       | _ => Loud
       end
   | _ => Loud
@@ -212,10 +214,20 @@ Definition calm_function (b: bool) (f: function) : bool :=
 
 End EFFECTS.
 
-(** The functions for which this is so. At first they are all supposed to be, and the others are removed until nothing changes. *)
+(** The functions for which this is so. At first they are all supposed to be, and the others are removed until nothing changes. [readers] are names of
+  functions without a body. *)
+
+Section CALM.
+
+Variable readers: list string.
+
+Definition is_reader (ef: external_function) : bool := match ef with EF_external name _ => existsb (String.eqb name) readers | _ => false end.
 
 Definition calm_right (defs: PTree.t (globdef fundef type)) (calm: PTree.t bool) (g: ident) (b: bool) : bool :=
-  match defs!g with Some (Gfun (Internal f)) => calm_function defs calm b f | _ => false end.
+  match defs!g with
+  | Some (Gfun (Internal f)) => calm_function defs calm b f
+  | Some (Gfun (External ef _ _ _)) => negb b && is_reader ef
+  | _ => false end.
 
 Definition calmer (defs: PTree.t (globdef fundef type)) (calm: PTree.t bool) : PTree.t bool :=
   PTree.fold (fun t g b =>
@@ -232,7 +244,17 @@ Fixpoint calm_after (n: nat) (defs: PTree.t (globdef fundef type)) (calm: PTree.
 
 Definition calm_in_program (l: list (ident * globdef fundef type)) : PTree.t bool :=
   let defs := PTree_Properties.of_list l in
-  calm_after 50 defs (fold_left (fun t d => match snd d with Gfun (Internal _) => PTree.set (fst d) true t | _ => t end) l (PTree.empty _)).
+  calm_after 50 defs (fold_left (fun t d => match snd d with
+    | Gfun (Internal _) => PTree.set (fst d) true t
+    | Gfun (External ef _ _ _) => if is_reader ef then PTree.set (fst d) false t else t
+    | _ => t end) l (PTree.empty _)).
+
+End CALM.
+
+(** What is assumed of them. They may get new memory, but what was there before is the same after the call. *)
+
+Definition only_reads (ef: external_function) : Prop :=
+  forall ge vl m t v m', external_call ef ge vl m t v m' -> Mem.unchanged_on (fun _ _ => True) m m'.
 
 (** ** Which assignments change other places *)
 
@@ -460,21 +482,21 @@ Definition save_function (i: info) (f: function) : function :=
 Definition save_fundef (i: info) (fd: fundef) : fundef :=
   match fd with Internal f => Internal (save_function i f) | External _ _ _ _ => fd end.
 
-Definition info_of (p: program) : info :=
+Definition info_of (readers: list string) (p: program) : info :=
   let bodies := flat_map (fun d => match snd d with Gfun (Internal f) => f :: nil | _ => nil end) (prog_defs p) in
   let next := Pos.succ (fold_left (fun m f => match wanted f with nil => m | _ => fold_left Pos.max (names_of f) m end) bodies 1%positive) in
   let l := nodup expr_eq (flat_map wanted bodies) in
-  {| by_name := PTree_Properties.of_list (prog_defs p); calm_ones := match l with nil => PTree.empty _ | _ => calm_in_program (prog_defs p) end;
+  {| by_name := PTree_Properties.of_list (prog_defs p); calm_ones := match l with nil => PTree.empty _ | _ => calm_in_program readers (prog_defs p) end;
      types_in := prog_comp_env p; first := next; all_slots := slots (Pos.succ next) l |}.
 
-Definition saved (p: program) : program :=
-  let i := info_of p in
+Definition saved (readers: list string) (p: program) : program :=
+  let i := info_of readers p in
   {| prog_defs := map (transform_program_globdef (save_fundef i)) (prog_defs p); prog_public := prog_public p; prog_main := prog_main p;
      prog_types := prog_types p; prog_comp_env := prog_comp_env p; prog_comp_env_eq := prog_comp_env_eq p |}.
 
 (** How the new variables are shown. *)
 
-Definition saved_names (p: program) : list (ident * expr) := flat_map (fun x => (value x, source x) :: (seen x, source x) :: nil) (all_slots (info_of p)).
+Definition saved_names (readers: list string) (p: program) : list (ident * expr) := flat_map (fun x => (value x, source x) :: (seen x, source x) :: nil) (all_slots (info_of readers p)).
 
 (** ** What an expression still means
 
@@ -1439,6 +1461,13 @@ Qed.
 Lemma free_does: forall ge vl m t v m', extcall_free_sem ge vl m t v m' -> kept always m m' /\ Mem.nextblock m' = Mem.nextblock m.
 Proof. intros * E. inv E; [split; [eapply kept_free; eauto | eapply Mem.nextblock_free; eauto] | split; [intros c b o v _ L; auto | auto]]. Qed.
 
+Lemma reader_does: forall ef, only_reads ef -> forall ge vl m t v m', external_call ef ge vl m t v m' ->
+  kept (fun b => Plt b (Mem.nextblock m)) m m' /\ Ple (Mem.nextblock m) (Mem.nextblock m').
+Proof.
+  intros ef O * E. pose proof (O _ _ _ _ _ _ E) as U. split; [ | exact (external_call_nextblock _ _ _ _ _ _ _ E)].
+  intros c b o w PB L. rewrite <- L. symmetry. eapply Mem.load_unchanged_on_1; [exact U | exact PB | intros; exact Logic.I].
+Qed.
+
 (** ** The program *)
 
 Lemma set_all: forall tge e m n (g: slot -> ident) l le1, exists le2, does tge (map (fun x => set_flag (g x) n) l) e m le1 le2
@@ -1453,10 +1482,10 @@ Proof.
   + intros z N. rewrite Z by (intros y I; apply N; right; auto). apply PTree.gso. apply N. left; auto.
 Qed.
 
-Lemma calm_after_right: forall n defs calm g b, (calm_after n defs calm)!g = Some b -> calm_right defs (calm_after n defs calm) g b = true.
+Lemma calm_after_right: forall readers n defs calm g b, (calm_after readers n defs calm)!g = Some b -> calm_right readers defs (calm_after readers n defs calm) g b = true.
 Proof.
   induction n; intros * H; simpl in *; [rewrite PTree.gempty in H; discriminate | ].
-  destruct (calm_all defs calm) eqn:C; [ | auto]. unfold calm_all in C. rewrite PTree_Properties.for_all_correct in C. auto.
+  destruct (calm_all readers defs calm) eqn:C; [ | auto]. unfold calm_all in C. rewrite PTree_Properties.for_all_correct in C. auto.
 Qed.
 
 Lemma asked_loads: forall s a, In a (asked s) -> loads a = true /\ incl (temps_of a) (names_in s)
@@ -1521,11 +1550,14 @@ End NONE.
 
 Section SAVED.
 
+Variable readers: list string.
+Hypothesis readers_read: forall name sg, In name readers -> only_reads (EF_external name sg).
+
 Variable p: program.
 
 Local Notation ge := (globalenv p).
-Local Notation tge := (globalenv (saved p)).
-Local Notation inf := (info_of p).
+Local Notation tge := (globalenv (saved readers p)).
+Local Notation inf := (info_of readers p).
 Local Notation fdef := (save_fundef inf).
 Local Notation defs := (by_name inf).
 Local Notation calm := (calm_ones inf).
@@ -1537,11 +1569,15 @@ Proof. eexists. split; [ | reflexivity]. apply NoDup_nodup. Qed.
 
 (** Functions that change no memory of others. *)
 
-Lemma calm_is: forall g b, calm!g = Some b -> exists f, defs!g = Some (Gfun (Internal f)) /\ calm_function defs calm b f = true.
+Lemma calm_is: forall g b, calm!g = Some b ->
+  (exists f, defs!g = Some (Gfun (Internal f)) /\ calm_function defs calm b f = true)
+  \/ (exists ef tys ty cc, defs!g = Some (Gfun (External ef tys ty cc)) /\ b = false /\ only_reads ef).
 Proof.
-  intros g b H. assert (R: calm_right defs calm g b = true).
+  intros g b H. assert (R: calm_right readers defs calm g b = true).
   { revert H. unfold info_of. cbn [calm_ones by_name]. destruct (nodup _ _); [rewrite PTree.gempty; discriminate | ]. apply calm_after_right. }
-  unfold calm_right in R. destruct (defs!g) as [[[f | ] | ] | ]; try discriminate R. eauto.
+  unfold calm_right in R. destruct (defs!g) as [[[f | ef tys ty cc] | ] | ]; try discriminate R; [eauto | ].
+  apply andb_true_iff in R. destruct R as [B R]. right. exists ef, tys, ty, cc. split; auto. split; [destruct b; auto; discriminate B | ].
+  destruct ef; try discriminate R. apply readers_read. simpl in R. apply existsb_exists in R. destruct R as (n & I & E). apply String.eqb_eq in E. subst n. exact I.
 Qed.
 
 Lemma defs_are: defs = PTree_Properties.of_list (prog_defs p).
@@ -1626,7 +1662,7 @@ Qed.
 Lemma Lf_loads: forall f x, In x (Lf f) -> loads (source x) = true.
 Proof. intros f x I. apply Lf_in in I. destruct I as (_ & I & _). apply wanted_asked, asked_loads in I. tauto. Qed.
 
-Lemma progmatch: match_program (fun _ f tf => tf = fdef f) eq (program_of_program p) (program_of_program (saved p)).
+Lemma progmatch: match_program (fun _ f tf => tf = fdef f) eq (program_of_program p) (program_of_program (saved readers p)).
 Proof. exact (match_transform_program fdef (program_of_program p)). Qed.
 
 Lemma same_symbols: forall x, Genv.find_symbol tge x = Genv.find_symbol ge x.
@@ -2010,7 +2046,7 @@ Qed.
 Definition callee_ok (g: guard) (fd: fundef) : Prop :=
   match fd with
   | Internal f => must g = true -> calm_function defs calm (fresh g) f = true
-  | External ef _ _ _ => must g = true -> ef = EF_malloc \/ (ef = EF_free /\ fresh g = false)
+  | External ef _ _ _ => must g = true -> ef = EF_malloc \/ ((ef = EF_free \/ only_reads ef) /\ fresh g = false)
   end.
 
 Inductive sim : state -> state -> Prop :=
@@ -2044,8 +2080,9 @@ Proof.
   assert (EN: e!i = None) by (apply D; intros I; apply listed_in in I; unfold vf in LI; congruence).
   pose proof (name_found p _ _ _ _ _ _ _ _ _ EN E FF) as X. change (definitions (facts_in p)) with (PTree_Properties.of_list (prog_defs p)) in X. rewrite <- defs_are in X. rewrite X in *.
   destruct fd as [f1 | ef tys ty cc].
-- destruct (calm!i) as [b | ] eqn:CA; try discriminate L. destruct (calm_is _ _ CA) as (f2 & Y & Z). rewrite X in Y. inv Y. simpl. intros _. destruct b; exact Z.
-- destruct ef; try discriminate L; simpl; auto.
+- destruct (calm!i) as [b | ] eqn:CA; try discriminate L. destruct (calm_is _ _ CA) as [(f2 & Y & Z) | (ef & tys & ty & cc & Y & _)]; rewrite X in Y; inv Y. simpl. intros _. destruct b; exact Z.
+- destruct ef; try discriminate L; simpl; auto. destruct (calm!i) as [[ | ] | ] eqn:CA; try discriminate L.
+  destruct (calm_is _ _ CA) as [(f2 & Y & Z) | (ef & tys1 & ty1 & cc1 & Y & _ & Z)]; rewrite X in Y; inv Y. simpl. auto.
 Qed.
 
 Ltac by_calm F MU := let X := fresh "CM" in assert (X := proj1 (proj2 (proj2 F)) MU); cbn [calm_in] in X.
@@ -2322,12 +2359,14 @@ Proof.
   intros * E C IC CO FS FL. exists (Returnstate v k' m1). split.
 - apply star_one, loose_call. constructor. eapply external_call_symbols_preserved; [exact (Genv.senv_transf progmatch) | exact E].
 - simpl in CO. destruct (must g) eqn:MU.
-  + destruct (CO eq_refl) as [-> | [-> FR]].
+  + destruct (CO eq_refl) as [-> | [[-> | OR] FR]].
     * destruct (malloc_does _ _ _ _ _ _ E) as (K & N & V). econstructor; eauto.
       -- eapply conts_change; [exact C | ]. intros _. eapply kept_less; [exact K | ]. intros b B. eapply Plt_Ple_trans; eauto.
       -- intros _. destruct v; simpl in *; auto. eapply Ple_trans; eauto.
       -- intros _. eapply Ple_trans; eauto.
     * destruct (free_does _ _ _ _ _ _ E) as (K & N). econstructor; eauto; [eapply conts_kept; eauto | congruence | rewrite N; auto].
+    * destruct (reader_does _ OR _ _ _ _ _ _ E) as (K & N). apply (sim_return f0 v k k' m1 g); auto; [ | intros X; congruence | intros _; eapply Ple_trans; eauto].
+      eapply conts_change; [exact C | ]. intros _. eapply kept_less; [exact K | ]. intros b B. eapply Plt_Ple_trans; eauto.
   + econstructor; eauto; [eapply conts_change; [exact C | congruence] | intros FR; discriminate (FS FR) | congruence].
 Qed.
 
@@ -2466,7 +2505,7 @@ Proof.
 Qed.
 
 Theorem saved_covers: forall s0 t s, initial_state p s0 -> star loose_step ge s0 t s ->
-  exists q0, initial_state (saved p) q0 /\ exists q, star loose_step tge q0 t q /\ like s q.
+  exists q0, initial_state (saved readers p) q0 /\ exists q, star loose_step tge q0 t q /\ like s q.
 Proof.
   intros * I R. inv I. exists (Callstate (fdef f) nil Kstop m0). split.
 - apply initial_state_intro with (b := b).

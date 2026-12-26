@@ -4,24 +4,24 @@
 trust memcpy(borrow dst, borrow, untracked) -> borrow dst
 trust memmove(borrow dst, borrow, untracked) -> borrow dst
 trust memset(borrow dst, untracked, untracked) -> borrow dst
-trust memcmp(borrow, borrow, untracked)
-trust memchr(borrow s, untracked, untracked) -> borrow s
-trust strlen(borrow)
-trust strcmp(borrow, borrow)
-trust strncmp(borrow, borrow, untracked)
+trust memcmp(borrow, borrow, untracked) readonly
+trust memchr(borrow s, untracked, untracked) -> borrow s readonly
+trust strlen(borrow) readonly
+trust strcmp(borrow, borrow) readonly
+trust strncmp(borrow, borrow, untracked) readonly
 trust strcpy(borrow dst, borrow) -> borrow dst
 trust strncpy(borrow dst, borrow, untracked) -> borrow dst
 trust strcat(borrow dst, borrow) -> borrow dst
 trust strncat(borrow dst, borrow, untracked) -> borrow dst
-trust strchr(borrow s, untracked) -> borrow s
-trust strrchr(borrow s, untracked) -> borrow s
-trust strstr(borrow s, borrow) -> borrow s
-trust strspn(borrow, borrow)
-trust strcspn(borrow, borrow)
-trust strdup(borrow) -> owned
-trust atoi(borrow)
-trust atol(borrow)
-trust atoll(borrow)
+trust strchr(borrow s, untracked) -> borrow s readonly
+trust strrchr(borrow s, untracked) -> borrow s readonly
+trust strstr(borrow s, borrow) -> borrow s readonly
+trust strspn(borrow, borrow) readonly
+trust strcspn(borrow, borrow) readonly
+trust strdup(borrow) -> owned readonly
+trust atoi(borrow) readonly
+trust atol(borrow) readonly
+trust atoll(borrow) readonly
 
 # These store a pointer into the string in *end, so `end` borrows from `s`. The argument must be the address of a local
 # variable, or NULL. The base must be 0 or 2 to 36, as C requires: some libraries store nothing if it is not.

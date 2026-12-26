@@ -192,14 +192,38 @@ Conditions can also read numbers from memory: `if (s->ready)`, `if (list->len > 
 
 - These change nothing: assignments to other fields of `s` and to other global variables, `malloc`, `free`, and functions of the program that only write to their own variables and to memory that they
   have got from `malloc` themselves.
+- Functions without a body change nothing if their signature ends with [`readonly`](#functions-that-change-nothing), such as `printf` and `strlen`.
 - Writing to memory that the function has got from `malloc` after the first condition is no problem either.
-- Anything else may change the field: an assignment through another pointer, such as `*q = 1`, and a call of any other function. That includes functions without a body, even `printf`.
+- Anything else may change the field: an assignment through another pointer, such as `*q = 1`, and a call of any other function.
 - Fields that are pointers are not followed, as in `if (s->next)`, and neither are elements of arrays, as in `if (a[i])`. Bit fields count as changed if others in the same bytes are, and members of a union always do.
 - If a condition is asked once in a loop and once after it, the tool does not follow that they agree.
 
 If the field may have changed, copy it before the first `if`: `int ready = s->ready;`. A variable is always followed.
 
 [`repeated.c`](../tests/cli/repeated.c) and [`saved.c`](../tests/cli/saved.c) have examples. How this works is [described here](milestone-1.md#conditions-that-are-tested-again).
+
+### Functions that change nothing
+
+A function without a body could change everything. If it does not, its signature can say `readonly` at the end:
+
+```
+trust strlen(borrow) readonly
+trust strchr(borrow s, untracked) -> borrow s readonly
+trust log_message(borrow) readonly
+```
+
+The files in [`signatures`](../signatures) already say this for `printf`, `puts`, `strlen`, `strcmp`, `isdigit` and others. It is only used for [conditions that are repeated](#repeated-conditions).
+
+- It means that the function changes nothing that the program can read, not even global variables. It may print, write to files, and return new memory. It must not call a function of the program that changes something.
+- **It is trusted**, like the rest of the signature. If it was needed, the tool says so: `Assumed to change nothing that the program can read: printf.`
+- For functions with a body in the file, it is not needed: the tool finds out itself, and `readonly` has no effect.
+- `printf` and `fprintf` write something if the format has `%n`. If a call in the file may do this, `readonly` does not count for the function, and the tool says so. For formats that are not literals, it only looks for arguments
+  that point to numbers.
+- Two things are not noticed, because C hides them: files that write to memory of the program (`setvbuf`, `fmemopen`, `open_memstream`), and `errno`, if the program reads it twice through the same pointer. Do not use `readonly` for functions that
+  can change such memory, if the program has conditions about it.
+- `snprintf`, `memcpy`, `strcpy`, `scanf` and `fgets` write to their arguments, so they are not `readonly`. Neither are `vprintf` and its relatives, because the tool does not see their format.
+
+[`readonly.c`](../tests/cli/readonly.c) and [`counting.c`](../tests/cli/counting.c) have examples.
 
 ### Releasing a part of an object
 
