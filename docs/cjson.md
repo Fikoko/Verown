@@ -41,7 +41,8 @@ leak      create_monitor_with_helpers
 
 A run in which one call of `malloc` fails confirms it: for 12 of the calls, between 1 and 3 blocks are lost.
 
-The other example there, `create_monitor`, loses memory too, if `cJSON_AddItemToObject` fails: it does not take the item then, and its result is not looked at. **Verown misses this**, because the signature says that the function always takes the item.
+The other example there, `create_monitor`, loses memory too, if `cJSON_AddItemToObject` fails: it does not take the item then, and its result is not looked at. Verown misses this with [`cjson.sig`](../signatures/cjson.sig), which says that the function always takes the item, because few programs test for this.
+A signature can also say [what really happens](command-line.md#if-that-may-fail), `into o if result` instead of `into o`. Then Verown rejects `create_monitor`, at the first of these calls in the loop.
 
 The other 12 reports are wrong. In 11 of them, the test checks that a function returns `NULL`, or fails: the signature only says that the result is new if it is not `NULL`. In the last one, the nodes are local variables of the test.
 
@@ -64,8 +65,6 @@ cJSON_AddStringToObject(fmt, "type", "rect");          // rejected
 ```
 
 ## What stops it
-
-**Functions that may fail to take something.** See the leak above.
 
 **Functions that release a part of an object.** After `cJSON_DeleteItemFromObject(root, "a")`, pointers to that item are dead. **Verown misses this**: it still takes them for borrowed from `root`.
 

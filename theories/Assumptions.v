@@ -49,4 +49,5 @@ Print Assumptions jumpless_covers.
 Print Assumptions copied_covers.
 Print Assumptions once_covers.
 Print Assumptions ended_covers.
+Print Assumptions Outcomes.tried_covers.
 Print Assumptions program_of_covers.

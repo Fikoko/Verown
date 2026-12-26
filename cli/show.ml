@@ -53,12 +53,17 @@ and inner names a = match a with
   | Ecast (a, _) -> inner names a
   | _ -> expr names a
 
+(* Functions that stand for "it has succeeded", with the names of the real ones. *)
+let takers : (positive * string) list ref = ref []
+
 let stmt names s =
   let e = expr names and x = ident names in
   match s with
   | Sskip -> ";"
   | Sassign (a, b) -> e a ^ " = " ^ e b ^ ";"
   | Sset (i, a) -> x i ^ " = " ^ e a ^ ";"
+  | Scall (None, Evar (f, _), al) when List.mem_assoc f !takers ->
+      List.assoc f !takers ^ "(...) if it takes " ^ String.concat ", " (List.map e (List.tl al))
   | Scall (o, f, al) ->
       (match o with Some i -> x i ^ " = " | None -> "")
       ^ inner names f ^ "(" ^ String.concat ", " (List.map e al) ^ ");"

@@ -4,6 +4,7 @@
      claim widget_name(borrow w) -> borrow w
      trust vec_push(update v, untracked)
      trust list_add(borrow list, into list)
+     trust list_push(borrow list, into list if result)
      # a comment
 
    The grammar is described in docs/command-line.md. *)
@@ -16,8 +17,12 @@ let fail line fmt = Printf.ksprintf (fun s -> raise (Error (line, s))) fmt
 
 type kind = Trust | Claim
 
+(* For a function that takes something only if it succeeds: whether the result is not 0 then, which arguments
+   matter, and what it does with them. The signature of the function says that it borrows them. *)
+type attempt = { nonzero : bool; given : int list; taking : fsig }
+
 (* [more] says how the signature goes on if it ends with `...`. *)
-type entry = { line : int; kind : kind; name : string; signature : fsig; more : pmode option }
+type entry = { line : int; kind : kind; name : string; signature : fsig; more : pmode option; attempt : attempt option }
 
 type token = Word of string | Sym of string
 
@@ -49,10 +54,16 @@ let modes = ["untracked", PIgnore; "borrow", PBorrow; "overlap", POverlap; "move
 let writes m = List.mem m ["out"; "update"; "clear"]
 
 (* Parameters: the word for the mode, the mode, and the parameter's name if it has one. [into list] says that the
-   argument goes into the one for the parameter [list], and has no name itself. It is added to [targets]. *)
+   argument goes into the one for the parameter [list], and has no name itself. It is added to [targets], with the condition
+   if there is one. *)
 let rec params line targets acc = function
   | Word "into" :: Word x :: rest ->
-      targets := x :: !targets;
+      let (condition, rest) = match rest with
+        | Word "if" :: Word "result" :: rest -> (Some true, rest)
+        | Word "if" :: Word "not" :: Word "result" :: rest -> (Some false, rest)
+        | Word "if" :: _ -> fail line "expected `if result` or `if not result`"
+        | _ -> (None, rest) in
+      targets := (x, condition) :: !targets;
       let acc = ("into", PDrop, None) :: acc in
       (match rest with
        | Sym "," :: Sym "..." :: _ -> fail line "expected `)` or another parameter"
@@ -108,7 +119,11 @@ let parse_line line toks =
             if not (List.mem m modes) then
               fail line "the result is `%s %s`, so the parameter must be `%s %s` too" word x word x;
             nat i in
-      let into = match List.sort_uniq compare !targets with
+      let condition = match List.sort_uniq compare (List.map snd !targets) with
+        | [] -> None
+        | [c] -> c
+        | _ -> fail line "everything must go into the other parameter under the same condition" in
+      let into = match List.sort_uniq compare (List.map fst !targets) with
         | [] -> None
         | [x] ->
             if kind = Claim then fail line "`into` is only for trusted functions";
@@ -141,8 +156,19 @@ let parse_line line toks =
         fail line "`...` is only for trusted functions, such as printf";
       if kind = Claim && out = None && List.exists (fun (_, m, _) -> m = POverlap) pl then
         fail line "a claim can only have `overlap` if it has `update` or `clear` as well";
-      let modes = List.map (fun (_, m, _) -> m) pl in
-      Some { line; kind; name; more;
+      if condition <> None && result <> RNone then
+        fail line "a function with `into ... if` returns a number, so it cannot have a result here";
+      (* With a condition, the call only uses what it may take. *)
+      let modes = List.map (fun (w, m, _) -> if w = "into" && condition <> None then PBorrow else m) pl in
+      let attempt = match condition, index (fun (_, _, y) -> List.exists (fun (x, _) -> y = Some x) !targets) pl with
+        | Some nonzero, Some i ->
+            let items = List.filter_map Fun.id (List.mapi (fun j (w, _, _) -> if w = "into" then Some j else None) pl) in
+            Some { nonzero; given = i :: items;
+                   taking = { sig_params = PBorrow :: List.map (fun _ -> PDrop) items; sig_result = RNone; sig_out = None;
+                              sig_echo = false; sig_into = Some O } }
+        | _ -> None in
+      let into = if condition = None then into else None in
+      Some { line; kind; name; more; attempt;
              signature = { sig_params = (match more with Some m -> with_more m modes | None -> modes);
                            sig_result = result; sig_out = out; sig_echo = false; sig_into = into } }
   | [] -> None

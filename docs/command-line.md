@@ -88,6 +88,7 @@ to a rejection, never to a wrong acceptance.
 | `move` | takes the resource |
 | `drop` | takes the resource, to release it |
 | `into p` | puts the resource into the one of parameter `p`: see [below](#putting-something-into-another-object) |
+| `into p if result` | the same, but only if the function succeeds: see [below](#if-that-may-fail). For functions that return 0 then: `into p if not result` |
 | `untracked` | gets something that is not a tracked resource, such as a number |
 | `out` | writes its result through this pointer |
 | `update` | gets the address of a variable, and may replace what the variable owns |
@@ -125,12 +126,43 @@ n->value = 3;       /* rejected */
 - All variables that stood for the item are borrowed from the list then, not only the one in the call.
 - Freeing the item, or putting it into something a second time, is rejected.
 - If the list is not a tracked resource, the variables are not tracked any more either.
-- The function always takes the item, as with `move`. If it may fail and leave it with the caller, that is not seen.
+- The function always takes the item, as with `move`. If it may fail, see the next section.
 - A pointer that was read from the item before the call, as in `next = n->next`, is not covered. Using it afterwards is rejected.
 - **If a function releases only a part of the list, such as one item, the tool does not notice** that pointers to this part are dead. This also holds for
   pointers that were found in the list, with a function that has `-> borrow list`.
 - Only trusted functions can have `into`, and only for one other parameter, without `drop`, `out`, `update` or `clear`. A function that you wrote around `list_add` has `drop` or `move` in its claim, so
   for its callers, the item is given away.
+
+### If that may fail
+
+Many functions leave the item with the caller if they fail, for example because there is no memory. Their result says which one it was:
+
+```
+trust list_add(borrow list, into list if result)
+trust list_put(borrow list, into list if not result)
+```
+
+The first one returns `true`, or another number that is not 0, if it has taken the item. The second one returns 0 then.
+
+```c
+if (!list_add(l, n)) { free(n); return -1; }    /* accepted, and needed: without `free(n)` this is a leak */
+n->value = 2;                                   /* accepted: `n` is borrowed from `l` here */
+```
+
+Both ways are always checked. So if the program does not look at the result, the tool reports a leak, or rejects a `free(n)`.
+
+- The result may be tested later, and more than once: `ok = list_add(l, n); ...; if (!ok) free(n);`. So may a variable that is computed from it with `!`, `-`, casts and comparisons with 0, or
+  that is set to a constant on each way, as in `if (list_add(l, n)) rc = 0; else rc = -1;`. This also works with `goto fail`.
+- What is known about the result is forgotten at the beginning and the end of a loop or a `switch`, but not between two statements inside of it. Only whether something is 0 is known, not its sign: for `list_put`, `if (rc < 0) free(n);` does not
+  cover a result of `1`, and a leak is reported. This is also so for a function that never returns `1`.
+- The function has to return `int`, `bool` or an enumeration, and must be called by its name. The list and the items have to be variables, or `&v` of a local variable. `list_add(w->list, n)` is
+  rejected: with `struct list *l = w->list;` before it, it is accepted.
+- If a function has more than one item, it takes all or none.
+- The code after such a call is checked twice, up to the last statement that depends on the result. If there are more than 12 conditions in it, the tool forgets the result earlier.
+- That the function does what its signature says is trusted. The tool lists it: `list_add, to release argument 2 if it succeeds`.
+- A function that you write around `list_add`, and that gives the item back if it fails, cannot have such a claim. It can be trusted, or free the item itself if `list_add` fails.
+
+[`attempts.c`](../tests/cli/attempts.c) has examples. How this works is [described here](milestone-1.md#functions-that-may-fail-to-take-something).
 
 ### Structures that own memory
 

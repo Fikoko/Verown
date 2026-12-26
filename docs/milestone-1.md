@@ -509,6 +509,25 @@ how a body can end: by reaching its end, or with `break`, `continue`, `return` o
 a body can neither reach its end nor return. `found_ends` finds these functions, starting with those that call `exit` directly, and then checks the whole set once more. The proof
 follows each running function: as long as it cannot return, neither can what is left of its body, so the call that it belongs to is never over.
 
+### Functions that may fail to take something
+
+A signature says what a call does, but it cannot depend on the result. So for a function with `into list if result`, [`Outcomes.v`](../theories/Outcomes.v) writes both outcomes into the program,
+after all other changes:
+
+| In C | What is checked |
+|---|---|
+| `if (!list_add(l, n)) {`<br>`  free(n); return -1;`<br>`}`<br>`n->value = 2;` | `ok = list_add(l, n);`<br>`if (`any number`) { taken(l, n); n->value = 2; }`<br>`else { free(n); return -1; }` |
+
+`list_add` itself only borrows the item here. `taken` is a new function that does nothing. Its signature says `taken(borrow l, into l)`. So the checker does not need to know anything about results.
+
+In the first branch, `ok` is not 0, and in the second one it is. The rewriting follows what this says about other variables (`truth`), and leaves out the branches that cannot
+be reached. It writes the rest of the function twice, up to the last statement that uses one of these variables (`region`).
+
+`tried_covers` proves that every run of the original program is a run of the new one, with the same variables and the same memory: the one that goes to the first branch whenever the result is not 0. This needs
+no assumption. `untried` lists the functions for which this does not work, because of how they call such a function, and the functions with such a signature whose address is taken. The tool rejects these.
+
+What is trusted is the signature. For the theorems about memory, a function that keeps the item is not `honest`, as with [`into`](#things-that-are-put-into-others): the tool says that this could not be proved.
+
 ### `setjmp`
 
 `setjmp` returns once when it is called, and again after each `longjmp` to its buffer. No signature can say that, and CompCert's semantics

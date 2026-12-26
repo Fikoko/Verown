@@ -121,10 +121,29 @@ let () =
   (* For the monitor, a function that gets a container is a primitive, but its claim has to be proved. *)
   let sp = List.fold_left (fun t (id, sg) -> PTree.set id sg t) sp containers in
   let cl = spec (List.filter (fun (_, id, _) -> not (List.mem_assoc id containers)) claimed) in
+  (* Functions that take something only if they succeed: another function takes it then. See Outcomes.v. *)
+  let attempts = List.filter_map (fun (here, id, (e : Signature_file.entry)) ->
+      Option.map (fun a -> (here, id, a)) e.attempt) trusted in
+  let result_type id = match definition id with
+    | Some (Gfun (Internal f)) -> Some f.fn_return
+    | Some (Gfun (External (_, _, t, _))) -> Some t
+    | _ -> None in
+  List.iter (fun (here, id, _) -> match result_type id with
+      | Some (Tint0 ((I32 | IBool), _, _)) -> ()
+      | _ -> stop "%s: `if result` needs a function that returns `int`, `bool` or an enumeration" here) attempts;
+  let rec unused id =
+    if PTree.get id file.names = None && definition id = None && id <> stale && id <> kept then id else unused (XI id) in
+  let rec nat k = if k = 0 then O else S (nat (k - 1)) in
+  let takers = List.map (fun (_, id, a) -> (unused (XI id), (id, a))) attempts in
+  let rules = List.map (fun (t, (id, (a : Signature_file.attempt))) -> (id, rule_for t (List.map nat a.given) a.nonzero)) takers in
+  let is_taker id = List.mem_assoc id takers in
+  Show.takers := List.map (fun (t, (id, _)) -> (t, name id)) takers;
+  let sp = List.fold_left (fun t (id, (_, (a : Signature_file.attempt))) -> PTree.set id a.taking t) sp takers in
+  let defs = with_taken rules file.defs in
   (match not_once (ended_defs file.defs) with
    | [] -> ()
    | l -> stop "%s: `setjmp` is not supported as it is used here: %s" program (String.concat ", " (List.map name l)));
-  let p = match program_of file.types file.defs file.public entry with
+  let p = match program_of rules file.types file.defs file.public entry with
     | Some p -> p
     | None -> stop "%s: the structure definitions are not well formed" program in
   if o.functions_only then begin
@@ -137,11 +156,13 @@ let () =
               --functions-only" program
     | _ -> not_defined (name entry)
   end;
+  let untried = if attempts = [] then [] else not_tried rules file.types file.defs file.public entry in
   let sp = echoing sp cl p in
   let either f = match PTree.get f sp with Some sg -> not (fits_result sg) | None -> false in
-  let print_verdict what v =
+  let print_verdict what id v =
     let reject m = Printf.printf "rejected  %s\n          %s\n" what m in
     match v with
+    | _ when List.mem id untried -> reject "it calls a function with `if result` in a way that is not supported"
     | Good -> Printf.printf "ok        %s\n" what
     | NotDefined -> reject "this file does not define it, so the claim cannot be checked"
     | ReturnsStructure -> reject "claims about functions that return a structure are not supported"
@@ -184,7 +205,7 @@ let () =
     (sp, cl, []) (List.filter_map (fun (_, id, (e : Signature_file.entry)) ->
         if List.mem_assoc id containers then None else Some (id, e.signature)) claimed) in
   let containers = List.map fst containers @ given @ ran in
-  let not_given = List.filter (fun id -> not (List.mem id containers)) in
+  let not_given = List.filter (fun id -> not (List.mem id containers || is_taker id)) in
   let is_guessed id = List.exists (fun (i, _, _) -> i = id) guessed in
   if o.guess then begin
     let failed id = List.mem_assoc id unguessed in
@@ -217,7 +238,9 @@ let () =
     else
       let r = report sp cl p in (r.on_claims, Some r.on_entry, accepted r) in
   let on_containers = judge_containers sp cl p containers in
-  let all = all && all_proved on_containers in
+  let all = all && all_proved on_containers
+            && not (List.exists (fun id -> List.exists (fun (_, i, _) -> i = id) attempts || List.mem_assoc id claims
+                                           || List.mem id containers || (main <> None && id = entry)) untried) in
   (* Leaks are only looked for in functions that are accepted. *)
   let found = find_leaks sp cl p in
   (* What follows memory instead of signatures shows that some reports are wrong. *)
@@ -240,20 +263,21 @@ let () =
   claims |> List.map (fun (i, v) -> (name i, i, v, List.assoc i found.in_claims, is_guessed i))
   |> List.sort (fun (x, _, _, _, _) (y, _, _, _, _) -> compare x y)
   |> List.iter (fun (x, i, v, l, guessed) ->
-      if not (guessed && v = Good) then print_verdict x v;
-      print_leak x i v l);
+      if not (guessed && v = Good) || List.mem i untried then print_verdict x i v;
+      if not (List.mem i untried) then print_leak x i v l);
   on_containers |> List.map (fun (i, v) -> (name i, v, i)) |> List.sort (fun (x, _, _) (y, _, _) -> compare x y)
   |> List.iter (fun (x, v, i) ->
       let because = function Some s -> ", because of: " ^ Show.stmt file.names s | None -> "" in
       let reject m = Printf.printf "rejected  %s\n          %s\n" x m in
       match v with
+      | _ when List.mem i untried -> print_verdict x i Good
       | Proved ->
           if not (is_guessed i) then Printf.printf "ok        %s\n" x;
           print_leak x i Good (leaks_of_container sp cl p i)
       | ProvedByRun | ProvedByMemory -> if not (is_guessed i) then Printf.printf "ok        %s\n" x
-      | NoBody -> print_verdict x NotDefined
-      | OtherCount -> print_verdict x WrongCount
-      | OwnFault e -> print_verdict x (Rejected e)
+      | NoBody -> print_verdict x i NotDefined
+      | OtherCount -> print_verdict x i WrongCount
+      | OwnFault e -> print_verdict x i (Rejected e)
       | KeepsCopy why ->
           reject ("it could not be proved to keep no copies of pointers and release only what its claim says"
                   ^ (match why with
@@ -269,7 +293,11 @@ let () =
       | MayNotRelease ->
           reject "it could not be proved to release, return or store what its claim says");
   main |> Option.iter (fun v ->
-      let x = name entry ^ " (entry point)" in print_verdict x v; print_leak x entry v found.in_entry);
+      let x = name entry ^ " (entry point)" in print_verdict x entry v;
+      if not (List.mem entry untried) then print_leak x entry v found.in_entry);
+  untried |> List.filter (fun id -> List.exists (fun (_, i, _) -> i = id) attempts) |> List.sort_uniq compare
+  |> List.iter (fun id -> Printf.printf "rejected  %s\n          its address is taken, so calls through pointers may reach it, but what it does with `if result` is only \
+                                         seen where it is called by its name\n" (name id));
   let has_signature id = PTree.get id sp <> None || PTree.get id cl <> None in
   let skipped = List.filter (fun i ->
       not (has_signature i) && (o.functions_only || i <> entry)) defined in
@@ -416,14 +444,17 @@ let () =
           let duty = function
             | ((_, _), Some pr) when pr.needs = [] || bad = "" -> []
             | ((a, j), pr) ->
-                let which = Printf.sprintf "argument %d" (int_of_nat j + 1) in
+                let j = int_of_nat j in
+                let which = Printf.sprintf "argument %d" (match List.assoc_opt id takers with
+                    | Some (_, a) -> List.nth a.given j + 1 | None -> j + 1) in
                 [(match a with
+                  | Releases when is_taker id -> "release " ^ which ^ " if it succeeds"
                   | Releases -> "release " ^ which
                   | Returns -> "return " ^ which
                   | Stores _ -> "store " ^ which ^ " in its result"
                   | Keeps -> "keep " ^ which)
                  ^ (if pr = None then "" else ", because it is given " ^ bad)] in
-          Printf.printf "          %s, to %s\n" (name id)
+          Printf.printf "          %s, to %s\n" (name (match List.assoc_opt id takers with Some (f, _) -> f | None -> id))
             (String.concat ", and to " (List.concat_map duty l)))
     end in
   (* What a variable holds is not followed if a trusted function may return a pointer into the variable itself. *)
@@ -469,7 +500,7 @@ let () =
                    everything that malloc and realloc returned during the call.\n          \
                    This assumes that functions without a body leave string literals readable%s.\n" (list in_memory) (as_in_c ());
   let on_containers = List.filter (fun (_, v) -> v <> ProvedByRun && v <> ProvedByMemory) on_containers in
-  let left_out = left_out file.defs file.public entry in
+  let left_out = left_out defs file.public entry in
   if left_out <> [] then
     Printf.printf "Assumed not to be called through a pointer, because the program never takes their address: %s.\n"
       (list (List.map name left_out));
@@ -495,7 +526,7 @@ let () =
     let boxed = List.filter_map (fun (id, l, _, _, _) ->
         if List.exists (function (_, Some pr) -> pr.how = Boxed | _ -> false) l
         then Some (name id) else None) promised in
-    let keepers = List.map name (keepers sp) in
+    let keepers = List.map (fun id -> name (match List.assoc_opt id takers with Some (f, _) -> f | None -> id)) (keepers sp) in
     let given = if keepers = [] then "" else
         ", except what is given to " ^ list keepers ^ " for good" in
     (match main with

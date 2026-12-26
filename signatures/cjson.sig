@@ -1,7 +1,7 @@
 # The public functions of cJSON, as cJSON.h and its README describe them. See docs/cjson.md.
-# Three things cannot be said here:
+# Three things are not said here:
 # - Functions like cJSON_AddItemToObject only take the item if they succeed. Here, they always do.
-#   So a leak after a failed call is not reported.
+#   So a leak after a failed call is not reported. Few programs test for this. To find these leaks, write `into o if result` instead of `into o`.
 # - Functions like cJSON_DeleteItemFromObject release a part of an object. A later use of a pointer to that part is not noticed.
 # - cJSON_CreateObjectReference and cJSON_CreateArrayReference, whose result must not outlive the argument, are left out.
 #   So is the text given to cJSON_CreateStringReference and cJSON_AddItemToObjectCS: it is not tracked, and must stay.

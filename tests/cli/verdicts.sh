@@ -116,6 +116,20 @@ for line in 'claim f(borrow l, into l)' 'trust f(borrow, into)' 'trust f(borrow,
   echo "# $line"; run tests/cli/into.v build/bad-input/into.sig
 done
 
+# The same if the function may fail.
+for f in $(sed -n 's/^int \(\(ok\|bad\|leak\|strict\)_[a-z_]*\)(void).*/\1/p' tests/cli/attempts.c); do
+  run --guess --entry $f tests/cli/attempts.v $std tests/cli/attempts.sig
+done
+run --guess --verbose --entry ok_wrapper tests/cli/attempts.v $std tests/cli/attempts.sig
+run --guess --entry strict_pointer tests/cli/attempts.v $std tests/cli/attempts.sig tests/cli/attempts-pointer.sig
+run --functions-only tests/cli/attempts.v $std tests/cli/attempts.sig tests/cli/attempts-claims.sig
+for line in 'trust f(borrow l, into l if)' 'trust f(borrow l, into l if not)' 'claim f(borrow l, into l if result)' \
+            'trust f(borrow l, into l if result) -> owned' 'trust f(borrow l, into l, into l if result)' \
+            'trust f(borrow l, into l if result, into l if not result)' 'trust list_add(borrow l, into l if result)'; do
+  echo "$line" > build/bad-input/into.sig
+  echo "# $line"; run tests/cli/into.v build/bad-input/into.sig
+done
+
 # Many paths.
 for f in $(sed -n 's/^int \(ok_[a-z_]*\|bad_[a-z_]*\)(void).*/\1/p' tests/cli/paths.c); do
   run --entry $f tests/cli/paths.v signatures/libc.sig signatures/stdio.sig
