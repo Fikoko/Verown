@@ -473,9 +473,12 @@ let () =
   if left_out <> [] then
     Printf.printf "Assumed not to be called through a pointer, because the program never takes their address: %s.\n"
       (list (List.map name left_out));
-  let stopping = List.sort_uniq compare (List.map name (stopping file.defs)) in
+  let (stopping, proved_to_stop) = stopping file.defs in
+  let names_of l = list (List.sort_uniq compare (List.map name l)) in
   if stopping <> [] then
-    Printf.printf "Assumed never to return: %s.\n" (list stopping);
+    Printf.printf "Assumed never to return: %s.\n" (names_of stopping);
+  if proved_to_stop <> [] then
+    Printf.printf "Proved never to return%s: %s.\n" (if stopping = [] then "" else ", if these do not") (names_of proved_to_stop);
   if skipped <> [] then
     Printf.printf "Not examined: %d functions without a signature%s\n" (List.length skipped)
       (if o.verbose then ": " ^ String.concat ", " (List.sort compare (List.map name skipped)) ^ "."

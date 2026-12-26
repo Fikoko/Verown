@@ -789,16 +789,16 @@ Theorem program_of_covers: forall types defs public main q,
     Once.not_once (prog_defs pe) = nil ->
     forall s0 t s J, initial_state p s0 -> star (Ends.ending_step names) (globalenv p) (s0, nil) t (s, J) ->
       exists q0, initial_state q q0
-      /\ exists c s1 s2 t', Ends.reaches (Ends.enders_of (prog_defs p)) s c
-        /\ Once.follows pe (c, Ends.end_marks (Ends.enders_of (prog_defs p)) J) s1 /\ Jumps.matches s1 s2
+      /\ exists c I s1 s2 t', Ends.reaches (Ends.enders_of (prog_defs p)) s c /\ Ends.same_marks (Ends.enders_of (prog_defs p)) J I
+        /\ Once.follows pe (c, I) s1 /\ Jumps.matches s1 s2
         /\ star loose_step (globalenv q) q0 t' (Plain.plain_state p2 (Copies.copy_state (Copies.copier (prog_defs p1)) s2)).
 Proof.
   unfold program_of; intros types defs public main q Q.
   destruct (make_program types defs public main) as [p | ]; inv Q. exists p. split; auto.
-  cbv zeta. intros N s0 t s J I0 R0. destruct (Ends.ended_covers _ _ _ _ _ _ I0 R0) as (I00 & c & R00 & RE).
+  cbv zeta. intros N s0 t s J I0 R0. destruct (Ends.ended_covers _ _ _ _ _ _ I0 R0) as (i0 & I00 & c & I' & R00 & RE & MK).
   destruct (Once.once_covers _ _ N _ _ _ _ I00 R00) as (b0 & I & b & R & F).
   destruct (Jumps.jumpless_covers (Once.once (Ends.ended p)) _ _ _ _ I R) as (c0 & I1 & s1 & R1 & M).
   destruct (Copies.copied_covers _ _ _ _ _ I1 R1) as (I2 & R2).
   destruct (Plain.plain_covers _ _ _ _ I2 R2) as (I3 & t' & R3).
-  eexists. split; [exact I3 | ]. do 4 eexists. split; [exact RE | split; [exact F | split; [exact M | exact R3]]].
+  eexists. split; [exact I3 | ]. do 5 eexists. split; [exact RE | split; [exact MK | split; [exact F | split; [exact M | exact R3]]]].
 Qed.

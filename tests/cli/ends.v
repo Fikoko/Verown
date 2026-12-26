@@ -94,9 +94,16 @@ Definition ___compcert_va_int64 : ident := $"__compcert_va_int64".
 Definition ___func__ : ident := $"__func__".
 Definition ___pad5 : ident := $"__pad5".
 Definition ___stringlit_1 : ident := $"__stringlit_1".
+Definition ___stringlit_10 : ident := $"__stringlit_10".
+Definition ___stringlit_11 : ident := $"__stringlit_11".
 Definition ___stringlit_2 : ident := $"__stringlit_2".
 Definition ___stringlit_3 : ident := $"__stringlit_3".
 Definition ___stringlit_4 : ident := $"__stringlit_4".
+Definition ___stringlit_5 : ident := $"__stringlit_5".
+Definition ___stringlit_6 : ident := $"__stringlit_6".
+Definition ___stringlit_7 : ident := $"__stringlit_7".
+Definition ___stringlit_8 : ident := $"__stringlit_8".
+Definition ___stringlit_9 : ident := $"__stringlit_9".
 Definition __chain : ident := $"_chain".
 Definition __codecvt : ident := $"_codecvt".
 Definition __cur_column : ident := $"_cur_column".
@@ -115,35 +122,57 @@ Definition __unused2 : ident := $"_unused2".
 Definition __vtable_offset : ident := $"_vtable_offset".
 Definition __wide_data : ident := $"_wide_data".
 Definition _abort : ident := $"abort".
+Definition _bad_die_after : ident := $"bad_die_after".
 Definition _bad_freed_twice : ident := $"bad_freed_twice".
+Definition _bad_leaves : ident := $"bad_leaves".
+Definition _bad_maybe : ident := $"bad_maybe".
 Definition _bad_other_way : ident := $"bad_other_way".
 Definition _bad_used_before : ident := $"bad_used_before".
 Definition _calloc : ident := $"calloc".
+Definition _die : ident := $"die".
+Definition _die_in_loop : ident := $"die_in_loop".
+Definition _die_two_ways : ident := $"die_two_ways".
 Definition _end : ident := $"end".
 Definition _exit : ident := $"exit".
 Definition _fail : ident := $"fail".
 Definition _failed : ident := $"failed".
 Definition _fprintf : ident := $"fprintf".
 Definition _free : ident := $"free".
+Definition _going : ident := $"going".
 Definition _i : ident := $"i".
 Definition _leak_other_way : ident := $"leak_other_way".
+Definition _leaves : ident := $"leaves".
 Definition _main : ident := $"main".
 Definition _malloc : ident := $"malloc".
+Definition _maybe : ident := $"maybe".
+Definition _message : ident := $"message".
+Definition _n : ident := $"n".
 Definition _ok_assert : ident := $"ok_assert".
+Definition _ok_die : ident := $"ok_die".
+Definition _ok_die_in_loop : ident := $"ok_die_in_loop".
+Definition _ok_die_not_freed : ident := $"ok_die_not_freed".
+Definition _ok_die_two_ways : ident := $"ok_die_two_ways".
 Definition _ok_freed_before : ident := $"ok_freed_before".
 Definition _ok_goto : ident := $"ok_goto".
 Definition _ok_in_function : ident := $"ok_in_function".
 Definition _ok_loop : ident := $"ok_loop".
+Definition _ok_no_return : ident := $"ok_no_return".
 Definition _ok_not_freed : ident := $"ok_not_freed".
 Definition _ok_switch : ident := $"ok_switch".
 Definition _p : ident := $"p".
 Definition _q : ident := $"q".
 Definition _stderr : ident := $"stderr".
 Definition _stop : ident := $"stop".
+Definition _stop_by_value : ident := $"stop_by_value".
 Definition _strcpy : ident := $"strcpy".
-Definition _strict_in_function : ident := $"strict_in_function".
+Definition _strict_by_value : ident := $"strict_by_value".
 Definition _strict_pointer : ident := $"strict_pointer".
 Definition _t'1 : ident := 128%positive.
+Definition _t'10 : ident := 137%positive.
+Definition _t'11 : ident := 138%positive.
+Definition _t'12 : ident := 139%positive.
+Definition _t'13 : ident := 140%positive.
+Definition _t'14 : ident := 141%positive.
 Definition _t'2 : ident := 129%positive.
 Definition _t'3 : ident := 130%positive.
 Definition _t'4 : ident := 131%positive.
@@ -161,12 +190,71 @@ Definition v___stringlit_4 := {|
   gvar_volatile := false
 |}.
 
+Definition v___stringlit_11 := {|
+  gvar_info := (tarray tschar 9);
+  gvar_init := (Init_int8 (Int.repr 116) :: Init_int8 (Int.repr 111) ::
+                Init_int8 (Int.repr 111) :: Init_int8 (Int.repr 32) ::
+                Init_int8 (Int.repr 108) :: Init_int8 (Int.repr 97) ::
+                Init_int8 (Int.repr 116) :: Init_int8 (Int.repr 101) ::
+                Init_int8 (Int.repr 0) :: nil);
+  gvar_readonly := true;
+  gvar_volatile := false
+|}.
+
 Definition v___stringlit_2 := {|
   gvar_info := (tarray tschar 7);
   gvar_init := (Init_int8 (Int.repr 101) :: Init_int8 (Int.repr 110) ::
                 Init_int8 (Int.repr 100) :: Init_int8 (Int.repr 115) ::
                 Init_int8 (Int.repr 46) :: Init_int8 (Int.repr 99) ::
                 Init_int8 (Int.repr 0) :: nil);
+  gvar_readonly := true;
+  gvar_volatile := false
+|}.
+
+Definition v___stringlit_10 := {|
+  gvar_info := (tarray tschar 10);
+  gvar_init := (Init_int8 (Int.repr 110) :: Init_int8 (Int.repr 111) ::
+                Init_int8 (Int.repr 32) :: Init_int8 (Int.repr 109) ::
+                Init_int8 (Int.repr 101) :: Init_int8 (Int.repr 109) ::
+                Init_int8 (Int.repr 111) :: Init_int8 (Int.repr 114) ::
+                Init_int8 (Int.repr 121) :: Init_int8 (Int.repr 0) :: nil);
+  gvar_readonly := true;
+  gvar_volatile := false
+|}.
+
+Definition v___stringlit_9 := {|
+  gvar_info := (tarray tschar 7);
+  gvar_init := (Init_int8 (Int.repr 102) :: Init_int8 (Int.repr 97) ::
+                Init_int8 (Int.repr 105) :: Init_int8 (Int.repr 108) ::
+                Init_int8 (Int.repr 101) :: Init_int8 (Int.repr 100) ::
+                Init_int8 (Int.repr 0) :: nil);
+  gvar_readonly := true;
+  gvar_volatile := false
+|}.
+
+Definition v___stringlit_7 := {|
+  gvar_info := (tarray tschar 7);
+  gvar_init := (Init_int8 (Int.repr 116) :: Init_int8 (Int.repr 104) ::
+                Init_int8 (Int.repr 114) :: Init_int8 (Int.repr 101) ::
+                Init_int8 (Int.repr 101) :: Init_int8 (Int.repr 10) ::
+                Init_int8 (Int.repr 0) :: nil);
+  gvar_readonly := true;
+  gvar_volatile := false
+|}.
+
+Definition v___stringlit_6 := {|
+  gvar_info := (tarray tschar 4);
+  gvar_init := (Init_int8 (Int.repr 111) :: Init_int8 (Int.repr 110) ::
+                Init_int8 (Int.repr 101) :: Init_int8 (Int.repr 0) :: nil);
+  gvar_readonly := true;
+  gvar_volatile := false
+|}.
+
+Definition v___stringlit_8 := {|
+  gvar_info := (tarray tschar 6);
+  gvar_init := (Init_int8 (Int.repr 109) :: Init_int8 (Int.repr 97) ::
+                Init_int8 (Int.repr 121) :: Init_int8 (Int.repr 98) ::
+                Init_int8 (Int.repr 101) :: Init_int8 (Int.repr 0) :: nil);
   gvar_readonly := true;
   gvar_volatile := false
 |}.
@@ -178,6 +266,14 @@ Definition v___stringlit_3 := {|
                 Init_int8 (Int.repr 32) :: Init_int8 (Int.repr 78) ::
                 Init_int8 (Int.repr 85) :: Init_int8 (Int.repr 76) ::
                 Init_int8 (Int.repr 76) :: Init_int8 (Int.repr 0) :: nil);
+  gvar_readonly := true;
+  gvar_volatile := false
+|}.
+
+Definition v___stringlit_5 := {|
+  gvar_info := (tarray tschar 4);
+  gvar_init := (Init_int8 (Int.repr 37) :: Init_int8 (Int.repr 115) ::
+                Init_int8 (Int.repr 10) :: Init_int8 (Int.repr 0) :: nil);
   gvar_readonly := true;
   gvar_volatile := false
 |}.
@@ -467,6 +563,97 @@ Definition f_stop := {|
     ((Econst_int (Int.repr 1) tint) :: nil)))
 |}.
 
+Definition f_die := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_message, (tptr tschar)) :: nil);
+  fn_vars := nil;
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Scall None
+    (Evar _fprintf (Tfunction
+                     ((tptr (Tstruct __IO_FILE noattr)) :: (tptr tschar) ::
+                      nil) tint
+                     {|cc_vararg:=(Some 2); cc_unproto:=false; cc_structret:=false|}))
+    ((Evar _stderr (tptr (Tstruct __IO_FILE noattr))) ::
+     (Evar ___stringlit_5 (tarray tschar 4)) ::
+     (Etempvar _message (tptr tschar)) :: nil))
+  (Scall None (Evar _exit (Tfunction (tint :: nil) tvoid cc_default))
+    ((Econst_int (Int.repr 1) tint) :: nil)))
+|}.
+
+Definition f_die_two_ways := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_n, tint) :: nil);
+  fn_vars := nil;
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Sifthenelse (Ebinop Oeq (Etempvar _n tint) (Econst_int (Int.repr 1) tint)
+                 tint)
+    (Scall None
+      (Evar _die (Tfunction ((tptr tschar) :: nil) tvoid cc_default))
+      ((Evar ___stringlit_6 (tarray tschar 4)) :: nil))
+    Sskip)
+  (Sswitch (Etempvar _n tint)
+    (LScons (Some 2)
+      (Scall None (Evar _exit (Tfunction (tint :: nil) tvoid cc_default))
+        ((Econst_int (Int.repr 2) tint) :: nil))
+      (LScons (Some 3)
+        (Scall None
+          (Evar _fprintf (Tfunction
+                           ((tptr (Tstruct __IO_FILE noattr)) ::
+                            (tptr tschar) :: nil) tint
+                           {|cc_vararg:=(Some 2); cc_unproto:=false; cc_structret:=false|}))
+          ((Evar _stderr (tptr (Tstruct __IO_FILE noattr))) ::
+           (Evar ___stringlit_7 (tarray tschar 7)) :: nil))
+        (LScons None
+          (Scall None (Evar _abort (Tfunction nil tvoid cc_default)) nil)
+          LSnil)))))
+|}.
+
+Definition f_die_in_loop := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := nil;
+  fn_temps := nil;
+  fn_body :=
+(Sloop
+  (Ssequence
+    Sskip
+    (Sifthenelse (Evar _failed tint)
+      (Scall None (Evar _exit (Tfunction (tint :: nil) tvoid cc_default))
+        ((Econst_int (Int.repr 1) tint) :: nil))
+      Sskip))
+  Sskip)
+|}.
+
+Definition f_maybe := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_n, tint) :: nil);
+  fn_vars := nil;
+  fn_temps := nil;
+  fn_body :=
+(Sifthenelse (Etempvar _n tint)
+  (Scall None (Evar _die (Tfunction ((tptr tschar) :: nil) tvoid cc_default))
+    ((Evar ___stringlit_8 (tarray tschar 6)) :: nil))
+  Sskip)
+|}.
+
+Definition f_leaves := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_n, tint) :: nil);
+  fn_vars := nil;
+  fn_temps := nil;
+  fn_body :=
+(Sloop (Ssequence Sskip (Sifthenelse (Etempvar _n tint) Sbreak Sskip)) Sskip)
+|}.
+
 Definition f_ok_in_function := {|
   fn_return := tint;
   fn_callconv := cc_default;
@@ -488,6 +675,152 @@ Definition f_ok_in_function := {|
           ((Etempvar _p (tptr tschar)) :: nil))
         (Sreturn (Some (Econst_int (Int.repr 1) tint))))
       Sskip)
+    (Ssequence
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      (Sreturn (Some (Econst_int (Int.repr 0) tint))))))
+|}.
+
+Definition f_ok_no_return := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Econst_int (Int.repr 4) tint) :: nil))
+    (Sset _p (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Sifthenelse (Evar _failed tint)
+      (Scall None
+        (Evar _stop (Tfunction ((tptr tschar) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      Sskip)
+    (Ssequence
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      (Sreturn (Some (Econst_int (Int.repr 0) tint))))))
+|}.
+
+Definition f_ok_die := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Econst_int (Int.repr 4) tint) :: nil))
+    (Sset _p (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Sifthenelse (Evar _failed tint)
+      (Ssequence
+        (Scall None
+          (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+          ((Etempvar _p (tptr tschar)) :: nil))
+        (Scall None
+          (Evar _die (Tfunction ((tptr tschar) :: nil) tvoid cc_default))
+          ((Evar ___stringlit_9 (tarray tschar 7)) :: nil)))
+      Sskip)
+    (Ssequence
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      (Sreturn (Some (Econst_int (Int.repr 0) tint))))))
+|}.
+
+Definition f_ok_die_not_freed := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Econst_int (Int.repr 4) tint) :: nil))
+    (Sset _p (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Sifthenelse (Eunop Onotbool (Etempvar _p (tptr tschar)) tint)
+      (Scall None
+        (Evar _die (Tfunction ((tptr tschar) :: nil) tvoid cc_default))
+        ((Evar ___stringlit_10 (tarray tschar 10)) :: nil))
+      Sskip)
+    (Ssequence
+      (Sassign
+        (Ederef
+          (Ebinop Oadd (Etempvar _p (tptr tschar))
+            (Econst_int (Int.repr 0) tint) (tptr tschar)) tschar)
+        (Econst_int (Int.repr 97) tint))
+      (Ssequence
+        (Scall None
+          (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+          ((Etempvar _p (tptr tschar)) :: nil))
+        (Sreturn (Some (Econst_int (Int.repr 0) tint)))))))
+|}.
+
+Definition f_ok_die_two_ways := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Econst_int (Int.repr 4) tint) :: nil))
+    (Sset _p (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Sifthenelse (Evar _failed tint)
+      (Ssequence
+        (Scall None
+          (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+          ((Etempvar _p (tptr tschar)) :: nil))
+        (Scall None
+          (Evar _die_two_ways (Tfunction (tint :: nil) tvoid cc_default))
+          ((Evar _failed tint) :: nil)))
+      Sskip)
+    (Ssequence
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      (Sreturn (Some (Econst_int (Int.repr 0) tint))))))
+|}.
+
+Definition f_ok_die_in_loop := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Econst_int (Int.repr 4) tint) :: nil))
+    (Sset _p (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Swhile
+      (Evar _failed tint)
+      (Ssequence
+        (Scall None
+          (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+          ((Etempvar _p (tptr tschar)) :: nil))
+        (Scall None (Evar _die_in_loop (Tfunction nil tvoid cc_default)) nil)))
     (Ssequence
       (Scall None
         (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
@@ -593,6 +926,94 @@ Definition f_bad_freed_twice := {|
       (Sreturn (Some (Econst_int (Int.repr 0) tint))))))
 |}.
 
+Definition f_bad_maybe := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Econst_int (Int.repr 4) tint) :: nil))
+    (Sset _p (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Sifthenelse (Eunop Onotbool (Evar _failed tint) tint)
+      (Ssequence
+        (Scall None
+          (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+          ((Etempvar _p (tptr tschar)) :: nil))
+        (Scall None (Evar _maybe (Tfunction (tint :: nil) tvoid cc_default))
+          ((Evar _failed tint) :: nil)))
+      Sskip)
+    (Ssequence
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      (Sreturn (Some (Econst_int (Int.repr 0) tint))))))
+|}.
+
+Definition f_bad_leaves := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Econst_int (Int.repr 4) tint) :: nil))
+    (Sset _p (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Sifthenelse (Eunop Onotbool (Evar _failed tint) tint)
+      (Ssequence
+        (Scall None
+          (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+          ((Etempvar _p (tptr tschar)) :: nil))
+        (Scall None (Evar _leaves (Tfunction (tint :: nil) tvoid cc_default))
+          ((Econst_int (Int.repr 1) tint) :: nil)))
+      Sskip)
+    (Ssequence
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      (Sreturn (Some (Econst_int (Int.repr 0) tint))))))
+|}.
+
+Definition f_bad_die_after := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Econst_int (Int.repr 4) tint) :: nil))
+    (Sset _p (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Scall None
+      (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+      ((Etempvar _p (tptr tschar)) :: nil))
+    (Ssequence
+      (Sifthenelse (Eunop Onotbool (Evar _failed tint) tint)
+        (Ssequence
+          (Scall None
+            (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+            ((Etempvar _p (tptr tschar)) :: nil))
+          (Scall None
+            (Evar _die (Tfunction ((tptr tschar) :: nil) tvoid cc_default))
+            ((Evar ___stringlit_11 (tarray tschar 9)) :: nil)))
+        Sskip)
+      (Sreturn (Some (Econst_int (Int.repr 0) tint))))))
+|}.
+
 Definition f_leak_other_way := {|
   fn_return := tint;
   fn_callconv := cc_default;
@@ -618,7 +1039,24 @@ Definition f_leak_other_way := {|
     (Sreturn (Some (Econst_int (Int.repr 0) tint)))))
 |}.
 
-Definition f_strict_in_function := {|
+Definition f_stop_by_value := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := nil;
+  fn_temps := ((_going, tint) :: nil);
+  fn_body :=
+(Ssequence
+  (Sset _going (Econst_int (Int.repr 1) tint))
+  (Swhile
+    (Etempvar _going tint)
+    (Sifthenelse (Evar _failed tint)
+      (Scall None (Evar _exit (Tfunction (tint :: nil) tvoid cc_default))
+        ((Econst_int (Int.repr 1) tint) :: nil))
+      Sskip)))
+|}.
+
+Definition f_strict_by_value := {|
   fn_return := tint;
   fn_callconv := cc_default;
   fn_params := nil;
@@ -633,9 +1071,12 @@ Definition f_strict_in_function := {|
     (Sset _p (Etempvar _t'1 (tptr tvoid))))
   (Ssequence
     (Sifthenelse (Evar _failed tint)
-      (Scall None
-        (Evar _stop (Tfunction ((tptr tschar) :: nil) tvoid cc_default))
-        ((Etempvar _p (tptr tschar)) :: nil))
+      (Ssequence
+        (Scall None
+          (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+          ((Etempvar _p (tptr tschar)) :: nil))
+        (Scall None (Evar _stop_by_value (Tfunction nil tvoid cc_default))
+          nil))
       Sskip)
     (Ssequence
       (Scall None
@@ -682,9 +1123,11 @@ Definition f_main := {|
   fn_callconv := cc_default;
   fn_params := nil;
   fn_vars := nil;
-  fn_temps := ((_t'9, tint) :: (_t'8, tint) :: (_t'7, tint) ::
-               (_t'6, tint) :: (_t'5, tint) :: (_t'4, tint) ::
-               (_t'3, tint) :: (_t'2, tint) :: (_t'1, tint) :: nil);
+  fn_temps := ((_t'14, tint) :: (_t'13, tint) :: (_t'12, tint) ::
+               (_t'11, tint) :: (_t'10, tint) :: (_t'9, tint) ::
+               (_t'8, tint) :: (_t'7, tint) :: (_t'6, tint) ::
+               (_t'5, tint) :: (_t'4, tint) :: (_t'3, tint) ::
+               (_t'2, tint) :: (_t'1, tint) :: nil);
   fn_body :=
 (Ssequence
   (Ssequence
@@ -696,25 +1139,44 @@ Definition f_main := {|
               (Ssequence
                 (Ssequence
                   (Ssequence
-                    (Scall (Some _t'1)
-                      (Evar _ok_freed_before (Tfunction nil tint cc_default))
-                      nil)
-                    (Scall (Some _t'2)
-                      (Evar _ok_not_freed (Tfunction nil tint cc_default))
+                    (Ssequence
+                      (Ssequence
+                        (Ssequence
+                          (Ssequence
+                            (Ssequence
+                              (Scall (Some _t'1)
+                                (Evar _ok_freed_before (Tfunction nil tint
+                                                         cc_default)) nil)
+                              (Scall (Some _t'2)
+                                (Evar _ok_not_freed (Tfunction nil tint
+                                                      cc_default)) nil))
+                            (Scall (Some _t'3)
+                              (Evar _ok_assert (Tfunction nil tint
+                                                 cc_default)) nil))
+                          (Scall (Some _t'4)
+                            (Evar _ok_switch (Tfunction nil tint cc_default))
+                            nil))
+                        (Scall (Some _t'5)
+                          (Evar _ok_loop (Tfunction nil tint cc_default))
+                          nil))
+                      (Scall (Some _t'6)
+                        (Evar _ok_goto (Tfunction nil tint cc_default)) nil))
+                    (Scall (Some _t'7)
+                      (Evar _ok_in_function (Tfunction nil tint cc_default))
                       nil))
-                  (Scall (Some _t'3)
-                    (Evar _ok_assert (Tfunction nil tint cc_default)) nil))
-                (Scall (Some _t'4)
-                  (Evar _ok_switch (Tfunction nil tint cc_default)) nil))
-              (Scall (Some _t'5)
-                (Evar _ok_loop (Tfunction nil tint cc_default)) nil))
-            (Scall (Some _t'6)
-              (Evar _ok_goto (Tfunction nil tint cc_default)) nil))
-          (Scall (Some _t'7)
-            (Evar _ok_in_function (Tfunction nil tint cc_default)) nil))
-        (Scall (Some _t'8)
-          (Evar _strict_in_function (Tfunction nil tint cc_default)) nil))
-      (Scall (Some _t'9)
+                  (Scall (Some _t'8)
+                    (Evar _ok_no_return (Tfunction nil tint cc_default)) nil))
+                (Scall (Some _t'9)
+                  (Evar _ok_die (Tfunction nil tint cc_default)) nil))
+              (Scall (Some _t'10)
+                (Evar _ok_die_not_freed (Tfunction nil tint cc_default)) nil))
+            (Scall (Some _t'11)
+              (Evar _ok_die_two_ways (Tfunction nil tint cc_default)) nil))
+          (Scall (Some _t'12)
+            (Evar _ok_die_in_loop (Tfunction nil tint cc_default)) nil))
+        (Scall (Some _t'13)
+          (Evar _strict_by_value (Tfunction nil tint cc_default)) nil))
+      (Scall (Some _t'14)
         (Evar _strict_pointer (Tfunction nil tint cc_default)) nil))
     (Sreturn (Some (Ebinop Oadd
                      (Ebinop Oadd
@@ -723,13 +1185,24 @@ Definition f_main := {|
                            (Ebinop Oadd
                              (Ebinop Oadd
                                (Ebinop Oadd
-                                 (Ebinop Oadd (Etempvar _t'1 tint)
-                                   (Etempvar _t'2 tint) tint)
-                                 (Etempvar _t'3 tint) tint)
-                               (Etempvar _t'4 tint) tint)
-                             (Etempvar _t'5 tint) tint) (Etempvar _t'6 tint)
-                           tint) (Etempvar _t'7 tint) tint)
-                       (Etempvar _t'8 tint) tint) (Etempvar _t'9 tint) tint))))
+                                 (Ebinop Oadd
+                                   (Ebinop Oadd
+                                     (Ebinop Oadd
+                                       (Ebinop Oadd
+                                         (Ebinop Oadd
+                                           (Ebinop Oadd (Etempvar _t'1 tint)
+                                             (Etempvar _t'2 tint) tint)
+                                           (Etempvar _t'3 tint) tint)
+                                         (Etempvar _t'4 tint) tint)
+                                       (Etempvar _t'5 tint) tint)
+                                     (Etempvar _t'6 tint) tint)
+                                   (Etempvar _t'7 tint) tint)
+                                 (Etempvar _t'8 tint) tint)
+                               (Etempvar _t'9 tint) tint)
+                             (Etempvar _t'10 tint) tint)
+                           (Etempvar _t'11 tint) tint) (Etempvar _t'12 tint)
+                         tint) (Etempvar _t'13 tint) tint)
+                     (Etempvar _t'14 tint) tint))))
   (Sreturn (Some (Econst_int (Int.repr 0) tint))))
 |}.
 
@@ -842,8 +1315,15 @@ Definition global_definitions : list (ident * globdef fundef type) :=
                    (mksignature (AST.Xlong :: AST.Xlong :: nil) AST.Xlong
                      cc_default)) (tulong :: tulong :: nil) tulong
      cc_default)) :: (___stringlit_4, Gvar v___stringlit_4) ::
+ (___stringlit_11, Gvar v___stringlit_11) ::
  (___stringlit_2, Gvar v___stringlit_2) ::
+ (___stringlit_10, Gvar v___stringlit_10) ::
+ (___stringlit_9, Gvar v___stringlit_9) ::
+ (___stringlit_7, Gvar v___stringlit_7) ::
+ (___stringlit_6, Gvar v___stringlit_6) ::
+ (___stringlit_8, Gvar v___stringlit_8) ::
  (___stringlit_3, Gvar v___stringlit_3) ::
+ (___stringlit_5, Gvar v___stringlit_5) ::
  (___stringlit_1, Gvar v___stringlit_1) ::
  (___builtin_ais_annot,
    Gfun(External (EF_builtin "__builtin_ais_annot"
@@ -1059,18 +1539,33 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_ok_switch, Gfun(Internal f_ok_switch)) ::
  (_ok_loop, Gfun(Internal f_ok_loop)) ::
  (_ok_goto, Gfun(Internal f_ok_goto)) :: (_stop, Gfun(Internal f_stop)) ::
+ (_die, Gfun(Internal f_die)) ::
+ (_die_two_ways, Gfun(Internal f_die_two_ways)) ::
+ (_die_in_loop, Gfun(Internal f_die_in_loop)) ::
+ (_maybe, Gfun(Internal f_maybe)) :: (_leaves, Gfun(Internal f_leaves)) ::
  (_ok_in_function, Gfun(Internal f_ok_in_function)) ::
+ (_ok_no_return, Gfun(Internal f_ok_no_return)) ::
+ (_ok_die, Gfun(Internal f_ok_die)) ::
+ (_ok_die_not_freed, Gfun(Internal f_ok_die_not_freed)) ::
+ (_ok_die_two_ways, Gfun(Internal f_ok_die_two_ways)) ::
+ (_ok_die_in_loop, Gfun(Internal f_ok_die_in_loop)) ::
  (_bad_used_before, Gfun(Internal f_bad_used_before)) ::
  (_bad_other_way, Gfun(Internal f_bad_other_way)) ::
  (_bad_freed_twice, Gfun(Internal f_bad_freed_twice)) ::
+ (_bad_maybe, Gfun(Internal f_bad_maybe)) ::
+ (_bad_leaves, Gfun(Internal f_bad_leaves)) ::
+ (_bad_die_after, Gfun(Internal f_bad_die_after)) ::
  (_leak_other_way, Gfun(Internal f_leak_other_way)) ::
- (_strict_in_function, Gfun(Internal f_strict_in_function)) ::
+ (_stop_by_value, Gfun(Internal f_stop_by_value)) ::
+ (_strict_by_value, Gfun(Internal f_strict_by_value)) ::
  (_strict_pointer, Gfun(Internal f_strict_pointer)) ::
  (_main, Gfun(Internal f_main)) :: nil).
 
 Definition public_idents : list ident :=
-(_main :: _strict_pointer :: _strict_in_function :: _leak_other_way ::
- _bad_freed_twice :: _bad_other_way :: _bad_used_before :: _ok_in_function ::
+(_main :: _strict_pointer :: _strict_by_value :: _leak_other_way ::
+ _bad_die_after :: _bad_leaves :: _bad_maybe :: _bad_freed_twice ::
+ _bad_other_way :: _bad_used_before :: _ok_die_in_loop :: _ok_die_two_ways ::
+ _ok_die_not_freed :: _ok_die :: _ok_no_return :: _ok_in_function ::
  _ok_goto :: _ok_loop :: _ok_switch :: _ok_assert :: _ok_not_freed ::
  _ok_freed_before :: _strcpy :: _exit :: _abort :: _free :: _calloc ::
  _malloc :: _fprintf :: _stderr :: ___assert_fail :: ___builtin_debug ::

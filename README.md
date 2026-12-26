@@ -97,7 +97,7 @@ not carry over to compiled code.
 - [x] [A run on code that it was not developed with](docs/cjson.md): cJSON
 - [x] Pointers inside a tracked object, as in `node->next`: they are borrowed from it
 - [x] Using something after it was put into another object, as long as that object is there
-- [x] `exit` and `abort`, which do not return
+- [x] `exit` and `abort`, which do not return, and functions of the program that always end in one of them
 - [x] Calls through function pointers
 - [x] Programs that use containers, which own memory through a field
 - [x] Proof that most of `vec`, a container that never moves its memory, handles the field correctly
@@ -139,7 +139,7 @@ This is expected to take years, not months.
 | [`Loose.v`](theories/Loose.v) | The runs that the theorems are about: those of CompCert's semantics, and those that go on after an operation on addresses that it gives no meaning, or after a call with more arguments than the function's type lists |
 | [`Jumps.v`](theories/Jumps.v) | Replaces `goto`s before a program is checked, with the proof that this covers the runs of the program |
 | [`Once.v`](theories/Once.v) | Says what `longjmp` does, and replaces it with returns and loops, with the same proof |
-| [`Ends.v`](theories/Ends.v) | `exit` and `abort` do not return: a loop after each call, which covers all such runs |
+| [`Ends.v`](theories/Ends.v) | `exit` and `abort` do not return, nor do functions that always call them: a loop after each call, which covers all such runs |
 | [`Copies.v`](theories/Copies.v) | Replaces `va_copy` with a call, with the same proof |
 | [`Plain.v`](theories/Plain.v) | Rewrites a program before it is checked: accesses to `volatile` variables, and the types of functions that are only called by name. With the proof that this covers the runs of the program |
 | [`ClightMonitor.v`](theories/ClightMonitor.v) | The monitor attached to Clight executions, proofs that it only observes them, and the statement of the soundness theorem |

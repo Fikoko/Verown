@@ -63,12 +63,70 @@ fail:
   exit(1);
 }
 
-// The functions that call this one do not know that it never returns, but nothing is wrong here.
+// Functions of the program that never return, because each way through them ends in a call of `exit`.
 static void stop(char *p) { free(p); exit(1); }
+
+static void die(const char *message) { fprintf(stderr, "%s\n", message); exit(1); }
+
+static void die_two_ways(int n) {
+  if (n == 1) die("one");
+  switch (n) {
+    case 2: exit(2);
+    case 3: fprintf(stderr, "three\n");
+    default: abort();
+  }
+}
+
+static void die_in_loop(void) {
+  for (;;) if (failed) exit(1);
+}
+
+// These can return.
+static void maybe(int n) { if (n) die("maybe"); }
+
+static void leaves(int n) {
+  for (;;) if (n) break;
+}
 
 int ok_in_function(void) {
   char *p = malloc(4);
   if (failed) { stop(p); return 1; }
+  free(p);
+  return 0;
+}
+
+int ok_no_return(void) {
+  char *p = malloc(4);
+  if (failed) stop(p);
+  free(p);
+  return 0;
+}
+
+int ok_die(void) {
+  char *p = malloc(4);
+  if (failed) { free(p); die("failed"); }
+  free(p);
+  return 0;
+}
+
+int ok_die_not_freed(void) {
+  char *p = malloc(4);
+  if (!p) die("no memory");
+  p[0] = 'a';
+  free(p);
+  return 0;
+}
+
+int ok_die_two_ways(void) {
+  char *p = malloc(4);
+  if (failed) { free(p); die_two_ways(failed); }
+  free(p);
+  return 0;
+}
+
+int ok_die_in_loop(void) {
+  char *p = malloc(4);
+  while (failed) { free(p); die_in_loop(); }
   free(p);
   return 0;
 }
@@ -98,6 +156,27 @@ int bad_freed_twice(void) {
   return 0;
 }
 
+int bad_maybe(void) {
+  char *p = malloc(4);
+  if (!failed) { free(p); maybe(failed); }
+  free(p);
+  return 0;
+}
+
+int bad_leaves(void) {
+  char *p = malloc(4);
+  if (!failed) { free(p); leaves(1); }
+  free(p);
+  return 0;
+}
+
+int bad_die_after(void) {
+  char *p = malloc(4);
+  free(p);
+  if (!failed) { free(p); die("too late"); }
+  return 0;
+}
+
 // ---- Leaks ----
 
 int leak_other_way(void) {
@@ -108,9 +187,12 @@ int leak_other_way(void) {
 
 // ---- Correct, but rejected ----
 
-int strict_in_function(void) {
+// It never returns, but only because of the value of a variable.
+static void stop_by_value(void) { int going = 1; while (going) if (failed) exit(1); }
+
+int strict_by_value(void) {
   char *p = malloc(4);
-  if (failed) stop(p);
+  if (failed) { free(p); stop_by_value(); }
   free(p);
   return 0;
 }
@@ -125,5 +207,6 @@ int strict_pointer(void) {
 
 int main(void) {
   return ok_freed_before() + ok_not_freed() + ok_assert() + ok_switch() + ok_loop() + ok_goto() + ok_in_function()
-    + strict_in_function() + strict_pointer();
+    + ok_no_return() + ok_die() + ok_die_not_freed() + ok_die_two_ways() + ok_die_in_loop()
+    + strict_by_value() + strict_pointer();
 }

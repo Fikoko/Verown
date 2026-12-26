@@ -355,8 +355,18 @@ free(p);                             /* accepted: not reached after `exit` */
 A resource that is still there when the program ends this way is not reported as a leak. The tool lists the functions that it assumes this of,
 if the program calls them. [How it works](milestone-1.md#exit).
 
-It does not know this of other functions, not even of one in the program that always calls `exit`, such as `static void die(void) { ...; exit(1); }`.
-There, a `return` after the call of `die` helps.
+A function of the program that always ends in one of these calls does not return either. This needs no assumption, because the tool proves it from the body:
+
+```c
+static void die(const char *message) { fprintf(stderr, "%s\n", message); exit(1); }
+
+if (failed) { free(p); die("failed"); }
+free(p);                             /* accepted: not reached after `die` */
+```
+
+The tool lists such functions as "Proved never to return". It looks at every way through the body, but not at values: a function that stays in
+`while (going)` because `going` never changes can return, as far as the tool knows. So can one that is called through a pointer. There, a `return` after
+the call helps.
 
 ### setjmp
 

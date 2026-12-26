@@ -11,7 +11,7 @@ Run them with `make test`.
 | `inner.c` | Pointers inside a tracked object, as in `node->next`: programs that walk a list, print a name or release too much, right and wrong |
 | `into.c` | Things that are put into another object, and used after that: accepted while the object is there |
 | `late.c` | Variables that are `NULL` at first and get something in a loop |
-| `ends.c` | `exit`, `abort` and `assert`, which do not return |
+| `ends.c` | `exit`, `abort` and `assert`, which do not return, and functions like `die` that always call them |
 | `pointers.c` | Calls through function pointers |
 | `paths.c` | Functions with far too many paths to check each one |
 | `fields.c` | A vector that owns its memory through a field, used well and badly |

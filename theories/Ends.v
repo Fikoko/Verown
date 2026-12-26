@@ -11,7 +11,10 @@
   [ended p] is [p] with an endless loop after each call of such a function by its name. The checker knows that nothing comes after
   the loop.
 
-  That these functions do not return is an assumption. It is part of the runs that the theorem [ended_covers] is about: they have
+  Functions of the program that never return, such as [static void die(void) { puts("failed"); exit(1); }], get a loop as well. For
+  these, nothing is assumed: see [never_returns].
+
+  That [exit] and the others do not return is an assumption. It is part of the runs that the theorem [ended_covers] is about: they have
   no step from inside of one of them. It says that each such run of [p] is a run of [ended p], through the same memory. *)
 
 From Stdlib Require Import String.
@@ -28,32 +31,109 @@ Definition is_ender := is_named ("exit" :: "abort" :: "_Exit" :: "_exit" :: "qui
 
 Definition forever : statement := Sloop Sskip Sskip.
 
-(** [x] is the name of one of these functions. If a local variable has such a name somewhere, nothing is replaced. *)
+(** *** Functions with a body
 
-Definition names_ender (t: PTree.t (globdef fundef type)) (x: ident) : bool :=
-  match t!x with Some (Gfun fd) => is_ender fd | _ => false end.
+  A function of the program does not return either, if every way through its body ends in a call of such a function, or in a
+  loop without an end. This is not assumed, but follows from the body.
 
-Definition no_variables (defs: defs_t) : bool :=
-  let t := PTree_Properties.of_list defs in
-  forallb (fun d => match snd d with
-    | Gfun (Internal f) => forallb (fun x => negb (names_ender t x)) (var_names (fn_vars f))
-    | _ => true end) defs.
+  How a statement can end: normally, with [break], with [continue], or by returning from the function. All of these may be [true]
+  without need. *)
 
-Definition enders_of (defs: defs_t) : ident -> bool :=
-  let t := PTree_Properties.of_list defs in
-  let ok := no_variables defs in
-  fun x => ok && names_ender t x.
+Record ways : Type := mk_ways { goes_on: bool; breaks: bool; continues: bool; returns: bool }.
 
-Section REPLACE.
+Definition only_on : ways := mk_ways true false false false.
+Definition no_way : ways := mk_ways false false false false.
+
+Definition in_order (a b: ways) : ways :=
+  mk_ways (goes_on a && goes_on b) (breaks a || goes_on a && breaks b) (continues a || goes_on a && continues b)
+          (returns a || goes_on a && returns b).
+
+Definition either (a b: ways) : ways :=
+  mk_ways (goes_on a || goes_on b) (breaks a || breaks b) (continues a || continues b) (returns a || returns b).
+
+Definition around (a b: ways) : ways :=
+  let second := goes_on a || continues a in
+  mk_ways (breaks a || second && breaks b) false false (returns a || second && returns b).
+
+Fixpoint has_default (sl: labeled_statements) : bool :=
+  match sl with LSnil => false | LScons None _ _ => true | LScons (Some _) _ sl => has_default sl end.
+
+Section WAYS.
 
 Variable ends: ident -> bool.
 
 Definition ends_call (a: expr) : bool :=
   match a with Evar x (Tfunction _ _ _) => ends x | _ => false end.
 
+(** For the cases of a [switch]: from the first one on, and from any of them on. *)
+
+Fixpoint ways_of (s: statement) : ways :=
+  match s with
+  | Scall _ a _ => if ends_call a then no_way else only_on
+  | Ssequence s1 s2 => in_order (ways_of s1) (ways_of s2)
+  | Sifthenelse _ s1 s2 => either (ways_of s1) (ways_of s2)
+  | Sloop s1 s2 => around (ways_of s1) (ways_of s2)
+  | Sbreak => mk_ways false true false false
+  | Scontinue => mk_ways false false true false
+  | Sreturn _ | Sgoto _ => mk_ways false false false true
+  | Sswitch _ sl =>
+      let w := snd (ways_in sl) in
+      mk_ways (goes_on w || breaks w || negb (has_default sl)) false (continues w) (returns w)
+  | Slabel _ s => ways_of s
+  | _ => only_on
+  end
+with ways_in (sl: labeled_statements) : ways * ways :=
+  match sl with
+  | LSnil => (only_on, no_way)
+  | LScons _ s sl => let r := ways_in sl in let w := in_order (ways_of s) (fst r) in (w, either w (snd r))
+  end.
+
+Definition never_returns (fd: fundef) : bool :=
+  match fd with
+  | Internal f => let w := ways_of (fn_body f) in negb (goes_on w || returns w)
+  | External _ _ _ _ => is_ender fd
+  end.
+
+End WAYS.
+
+(** The names of all of them. A name that some local variable has as well is left out. This starts with the functions without a body,
+  and adds those that call them, and so on. [consistent] checks what it finds. *)
+
+Definition variable_names (defs: defs_t) : ids :=
+  ids_of (flat_map (fun d => match snd d with Gfun (Internal f) => var_names (fn_vars f) | _ => nil end) defs).
+
+Definition right_name (t: PTree.t (globdef fundef type)) (taken found: ids) (x: ident) : bool :=
+  negb (mem x taken) && match t!x with Some (Gfun fd) => never_returns (fun y => mem y found) fd | _ => false end.
+
+Definition consistent (t: PTree.t (globdef fundef type)) (taken found: ids) : bool :=
+  forallb (fun x => right_name t taken found (fst x)) (PTree.elements found).
+
+Fixpoint grow_ends (n: nat) (t: PTree.t (globdef fundef type)) (taken: ids) (l: list ident) (found: ids) : ids :=
+  match n with
+  | O => found
+  | S n =>
+      match filter (fun x => negb (mem x found) && right_name t taken found x) l with
+      | nil => found
+      | new => grow_ends n t taken l (fold_left (fun t x => PTree.set x tt t) new found)
+      end
+  end.
+
+Definition found_ends (defs: defs_t) : ids :=
+  let t := PTree_Properties.of_list defs in
+  let taken := variable_names defs in
+  let l := flat_map (fun d => match snd d with Gfun _ => fst d :: nil | _ => nil end) defs in
+  let found := grow_ends (length l) t taken l (PTree.empty _) in
+  if consistent t taken found then found else PTree.empty _.
+
+Definition enders_of (defs: defs_t) : ident -> bool := let found := found_ends defs in fun x => mem x found.
+
+Section REPLACE.
+
+Variable ends: ident -> bool.
+
 Fixpoint end_stmt (s: statement) : statement :=
   match s with
-  | Scall _ a _ => if ends_call a then Ssequence s forever else s
+  | Scall _ a _ => if ends_call ends a then Ssequence s forever else s
   | Ssequence s1 s2 => Ssequence (end_stmt s1) (end_stmt s2)
   | Sifthenelse a s1 s2 => Sifthenelse a (end_stmt s1) (end_stmt s2)
   | Sloop s1 s2 => Sloop (end_stmt s1) (end_stmt s2)
@@ -70,26 +150,6 @@ Definition end_function (f: function) : function :=
 
 Definition end_fundef (fd: fundef) : fundef :=
   match fd with Internal f => Internal (end_function f) | External _ _ _ _ => fd end.
-
-Fixpoint end_cont (k: cont) : cont :=
-  match k with
-  | Kstop => Kstop
-  | Kseq s k => Kseq (end_stmt s) (end_cont k)
-  | Kloop1 s1 s2 k => Kloop1 (end_stmt s1) (end_stmt s2) (end_cont k)
-  | Kloop2 s1 s2 k => Kloop2 (end_stmt s1) (end_stmt s2) (end_cont k)
-  | Kswitch k => Kswitch (end_cont k)
-  | Kcall o f e le k => Kcall o (end_function f) e le (end_cont k)
-  end.
-
-Definition end_state (s: state) : state :=
-  match s with
-  | State f s k e le m => State (end_function f) (end_stmt s) (end_cont k) e le m
-  | Callstate fd vl k m => Callstate (end_fundef fd) vl (end_cont k) m
-  | Returnstate v k m => Returnstate v (end_cont k) m
-  end.
-
-Definition end_mark (x: mark) : mark := mk_mark (m_buf x) (m_res x) (end_cont (m_next x)) (m_temps x).
-Definition end_marks (J: marks) : marks := map (map end_mark) J.
 
 (** Which of them [s] calls. For the messages of the tool. *)
 
@@ -113,10 +173,13 @@ Definition ended (p: program) : program :=
      prog_public := prog_public p; prog_main := prog_main p; prog_types := prog_types p;
      prog_comp_env := prog_comp_env p; prog_comp_env_eq := prog_comp_env_eq p |}.
 
-(** The functions that are assumed not to return. *)
+(** Those that are assumed not to return, if the program calls them, and those that are proved not to. *)
 
-Definition stopping (defs: defs_t) : list ident :=
-  flat_map (fun d => match snd d with Gfun (Internal f) => enders_called (enders_of defs) (fn_body f) | _ => nil end) defs.
+Definition stopping (defs: defs_t) : list ident * list ident :=
+  let ends := enders_of defs in
+  let t := PTree_Properties.of_list defs in
+  let called := flat_map (fun d => match snd d with Gfun (Internal f) => enders_called ends (fn_body f) | _ => nil end) defs in
+  partition (fun x => match t!x with Some (Gfun (External _ _ _ _)) => true | _ => false end) called.
 
 (** ** The runs that are covered *)
 
@@ -125,13 +188,131 @@ Definition at_ender (s: state) : bool := match s with Callstate fd _ _ _ => is_e
 Definition ending_step (names: list external_function) (ge: genv) (a: state * marks) (t: trace) (b: state * marks) : Prop :=
   jump_step names ge a t b /\ at_ender (fst a) = false.
 
-(** The states have the same memory and variables. At the end, in a function that does not return, the caller would go on with the
-  loop. *)
+(** What can come after a statement in the continuation [k], within the function: whether the function can return if the statement goes
+  on, breaks or continues. *)
 
-Definition reaches (ends: ident -> bool) (s c: state) : Prop :=
-  c = end_state ends s
-  \/ exists fd vl o f e le k m, is_ender fd = true /\ s = Callstate fd vl (Kcall o f e le k) m
-       /\ c = Callstate fd vl (Kcall o (end_function ends f) e le (Kseq forever (end_cont ends k))) m.
+Definition can_return (w: ways) (k: bool * bool * bool) : bool :=
+  match k with (n, b, c) => goes_on w && n || breaks w && b || continues w && c || returns w end.
+
+Fixpoint after (ends: ident -> bool) (k: cont) : bool * bool * bool :=
+  match k with
+  | Kstop | Kcall _ _ _ _ _ => (true, false, false)
+  | Kseq s k => match after ends k with (n, b, c) => (can_return (ways_of ends s) (n, b, c), b, c) end
+  | Kloop2 s1 s2 k => match after ends k with (n, b, c) => (can_return (ways_of ends (Sloop s1 s2)) (n, b, c), n, false) end
+  | Kloop1 s1 s2 k =>
+      match after ends k with (n, b, c) =>
+        let second := can_return (ways_of ends s2) (can_return (ways_of ends (Sloop s1 s2)) (n, b, c), n, false) in
+        (second, n, second) end
+  | Kswitch k => match after ends k with (n, b, c) => (n, n, c) end
+  end.
+
+Definition may_end (ends: ident -> bool) (s: statement) (k: cont) : bool := can_return (ways_of ends s) (after ends k).
+
+(** What the functions do next, in both programs. [d] says that the function that is running cannot return. Then its caller goes on
+  with the loop. *)
+
+Inductive conts (ends: ident -> bool) : bool -> cont -> cont -> Prop :=
+  | conts_stop: conts ends false Kstop Kstop
+  | conts_seq: forall d s k K, conts ends d k K -> conts ends d (Kseq s k) (Kseq (end_stmt ends s) K)
+  | conts_loop1: forall d s1 s2 k K, conts ends d k K ->
+      conts ends d (Kloop1 s1 s2 k) (Kloop1 (end_stmt ends s1) (end_stmt ends s2) K)
+  | conts_loop2: forall d s1 s2 k K, conts ends d k K ->
+      conts ends d (Kloop2 s1 s2 k) (Kloop2 (end_stmt ends s1) (end_stmt ends s2) K)
+  | conts_switch: forall d k K, conts ends d k K -> conts ends d (Kswitch k) (Kswitch K)
+  | conts_call: forall d o f e le k K, conts ends d k K -> (may_end ends Sskip k = true -> d = false) ->
+      conts ends false (Kcall o f e le k) (Kcall o (end_function ends f) e le K)
+  | conts_end: forall d o f e le k K, conts ends d k K ->
+      conts ends true (Kcall o f e le k) (Kcall o (end_function ends f) e le (Kseq forever K)).
+
+(** The states have the same memory and variables. *)
+
+Inductive reaches (ends: ident -> bool) : state -> state -> Prop :=
+  | reach_state: forall d f s k e le m K, conts ends d k K -> (may_end ends s k = true -> d = false) ->
+      reaches ends (State f s k e le m) (State (end_function ends f) (end_stmt ends s) K e le m)
+  | reach_call: forall d fd vl k m K, conts ends d k K -> is_call_cont k -> (never_returns ends fd = false -> d = false) ->
+      reaches ends (Callstate fd vl k m) (Callstate (end_fundef ends fd) vl K m)
+  | reach_return: forall v k m K, conts ends false k K -> is_call_cont k ->
+      reaches ends (Returnstate v k m) (Returnstate v K m).
+
+Definition same_mark (ends: ident -> bool) (x y: mark) : Prop :=
+  m_buf y = m_buf x /\ m_res y = m_res x /\ m_temps y = m_temps x
+  /\ exists d, conts ends d (m_next x) (m_next y) /\ (may_end ends Sskip (m_next x) = true -> d = false).
+
+Definition same_marks (ends: ident -> bool) (J I: marks) : Prop := Forall2 (Forall2 (same_mark ends)) J I.
+
+(** ** How functions end *)
+
+Ltac bools_in H := cbn in H; repeat first [rewrite orb_true_iff in H | rewrite andb_true_iff in H | rewrite negb_true_iff in H].
+Ltac bools_out := cbn; repeat first [rewrite orb_true_iff | rewrite andb_true_iff | rewrite negb_true_iff].
+
+Section ENDING.
+
+Variable ends: ident -> bool.
+
+Lemma ways_seq: forall sl, ways_of ends (seq_of_labeled_statement sl) = fst (ways_in ends sl).
+Proof. induction sl; simpl; congruence. Qed.
+
+Definition within (a b: ways) : Prop :=
+  (goes_on a = true -> goes_on b = true) /\ (breaks a = true -> breaks b = true)
+  /\ (continues a = true -> continues b = true) /\ (returns a = true -> returns b = true).
+
+Lemma within_either: forall a b c, a = b \/ within a c -> within a (either b c).
+Proof. intros * [-> | (A & B & C & D)]; unfold within; simpl; rewrite ?orb_true_iff; tauto. Qed.
+
+Lemma ways_select: forall n sl, (select_switch n sl = LSnil /\ has_default sl = false)
+  \/ within (fst (ways_in ends (select_switch n sl))) (snd (ways_in ends sl)).
+Proof.
+  intros n sl. unfold select_switch.
+  assert (D: (select_switch_default sl = LSnil /\ has_default sl = false)
+    \/ within (fst (ways_in ends (select_switch_default sl))) (snd (ways_in ends sl))).
+  { induction sl as [ | [k | ] s sl IH]; [left; auto | | right; apply within_either; left; reflexivity].
+    destruct IH as [IH | IH]; [left; exact IH | right; apply within_either; right; exact IH]. }
+  assert (C: forall c, select_switch_case n sl = Some c -> within (fst (ways_in ends c)) (snd (ways_in ends sl))).
+  { clear D. induction sl as [ | [k | ] s sl IH]; intros c E; [discriminate | | ]; cbn in E.
+    - destruct (zeq k n); [inv E; apply within_either; left; reflexivity | apply within_either; right; exact (IH _ E)].
+    - apply within_either; right; exact (IH _ E). }
+  destruct (select_switch_case n sl); auto.
+Qed.
+
+Lemma end_switch: forall a n sl k, may_end ends (seq_of_labeled_statement (select_switch n sl)) (Kswitch k) = true ->
+  may_end ends (Sswitch a sl) k = true.
+Proof.
+  unfold may_end; intros a n sl k H. rewrite ways_seq in H. cbn [ways_of after] in *. destruct (after ends k) as [[nk b] c].
+  destruct (ways_select n sl) as [[E D] | (A & B & C & D)].
+  - rewrite E in H. rewrite D. bools_in H. bools_out. intuition discriminate.
+  - destruct (fst (ways_in ends (select_switch n sl))) as [g1 b1 c1 r1], (snd (ways_in ends sl)) as [g2 b2 c2 r2].
+    bools_in H. bools_out. simpl in *. tauto.
+Qed.
+
+Lemma end_body: forall f k, is_call_cont k -> never_returns ends (Internal f) = false <-> may_end ends (fn_body f) k = true.
+Proof.
+  intros f k C. unfold may_end. replace (after ends k) with (true, false, false) by (destruct k; simpl in *; tauto).
+  simpl. rewrite negb_false_iff. destruct (ways_of ends (fn_body f)) as [[] [] [] []]; simpl; tauto.
+Qed.
+
+Lemma end_end: forall k, is_call_cont k -> may_end ends Sskip k = true.
+Proof. destruct k; simpl; tauto. Qed.
+
+Lemma end_part: forall k s1 s2, may_end ends s1 (Kseq s2 k) = true -> may_end ends (Ssequence s1 s2) k = true.
+Proof.
+  unfold may_end; intros k s1 s2 H. cbn [ways_of after] in *. destruct (after ends k) as [[n b] c].
+  destruct (ways_of ends s1), (ways_of ends s2). bools_in H. bools_out. tauto.
+Qed.
+
+Lemma end_loop: forall k s1 s2, may_end ends s1 (Kloop1 s1 s2 k) = true -> may_end ends (Sloop s1 s2) k = true.
+Proof.
+  unfold may_end; intros k s1 s2 H. cbn [ways_of after] in *. destruct (after ends k) as [[n b] c].
+  destruct (ways_of ends s1) as [g1 b1 c1 r1], (ways_of ends s2) as [g2 b2 c2 r2].
+  bools_in H. bools_out. intuition discriminate.
+Qed.
+
+End ENDING.
+
+Ltac easy_ways :=
+  unfold may_end; cbn [ways_of after];
+  repeat match goal with |- context [after ?e ?k] => destruct (after e k) as [[[] []] []] end;
+  repeat match goal with |- context [ways_of ?e ?s] => destruct (ways_of e s) as [[] [] [] []] end;
+  intros; first [reflexivity | discriminate].
 
 (** ** The proof *)
 
@@ -146,7 +327,10 @@ Local Notation ends := (enders_of (prog_defs p)).
 Local Notation fn := (end_function ends).
 Local Notation fdef := (end_fundef ends).
 Local Notation stm := (end_stmt ends).
-Local Notation con := (end_cont ends).
+Local Notation conts := (conts ends).
+Local Notation may_end := (may_end ends).
+Local Notation reaches := (reaches ends).
+Local Notation same_marks := (same_marks ends).
 
 Lemma progmatch: match_program (fun _ f tf => tf = fdef f) eq (program_of_program p) (program_of_program (ended p)).
 Proof. exact (match_transform_program fdef (program_of_program p)). Qed.
@@ -170,6 +354,29 @@ Proof. destruct fd; reflexivity. Qed.
 
 Lemma same_in: forall fd, is_in names (fdef fd) = is_in names fd.
 Proof. destruct fd; reflexivity. Qed.
+
+(** What is known about the names. *)
+
+Lemma right_found: forall t taken found x, consistent t taken found = true -> mem x found = true -> right_name t taken found x = true.
+Proof.
+  unfold consistent, mem; intros * C E. rewrite forallb_forall in C. destruct (found!x) as [u | ] eqn:X; [ | discriminate].
+  apply PTree.elements_correct in X. exact (C _ X).
+Qed.
+
+Lemma name_right: forall x, ends x = true ->
+  (forall y f, In (y, Gfun (Internal f)) (prog_defs p) -> ~ In x (var_names (fn_vars f)))
+  /\ exists fd, (PTree_Properties.of_list (prog_defs p))!x = Some (Gfun fd) /\ never_returns ends fd = true.
+Proof.
+  intros x E.
+  assert (R: right_name (PTree_Properties.of_list (prog_defs p)) (variable_names (prog_defs p)) (found_ends (prog_defs p)) x = true).
+  { change (mem x (found_ends (prog_defs p)) = true) in E. unfold found_ends in *. cbv zeta in *.
+    match type of E with mem _ (if ?c then _ else _) = _ => destruct c eqn:C end; [ | unfold mem in E; rewrite PTree.gempty in E; discriminate].
+    apply right_found; assumption. }
+  unfold right_name in R. apply andb_true_iff in R. destruct R as [T C]. split.
+- intros y f I J. apply negb_true_iff in T. enough (mem x (variable_names (prog_defs p)) = true) by congruence.
+  unfold variable_names. apply mem_ids. apply in_flat_map. eexists; split; [exact I | exact J].
+- match type of C with match ?z with _ => _ end = _ => destruct z as [[fd | ] | ] eqn:D end; try discriminate. exists fd. split; [exact D | exact C].
+Qed.
 
 (** No variable has the name of one of these functions. *)
 
@@ -195,11 +402,7 @@ Definition fine (s: state) : Prop :=
 Definition fine_marks (J: marks) : Prop := Forall (Forall (fun x => fine_cont (m_next x))) J.
 
 Lemma defined_fine: forall x fd, In (x, Gfun fd) (prog_defs p) -> fine_body fd.
-Proof.
-  intros x [f | ] I; simpl; auto. intros y E J. unfold enders_of in E. apply andb_true_iff in E. destruct E as [N E].
-  unfold no_variables in N. cbv zeta in N. rewrite forallb_forall in N. specialize (N _ I). simpl in N.
-  rewrite forallb_forall in N. specialize (N _ J). rewrite E in N. discriminate.
-Qed.
+Proof. intros x [f | ] I; simpl; auto. intros y E. exact (proj1 (name_right _ E) _ _ I). Qed.
 
 Lemma fine_call: forall k, fine_cont k -> fine_cont (call_cont k).
 Proof. induction k; simpl; auto. Qed.
@@ -217,12 +420,6 @@ Proof.
   destruct (find_label l s _) as [[] | ] eqn:Y; [inv F; eapply fine_label | eapply IHsl]; eauto.
 Qed.
 
-Lemma end_call: forall k, call_cont (con k) = con (call_cont k).
-Proof. induction k; simpl; auto. Qed.
-
-Lemma end_is_call: forall k, is_call_cont k -> is_call_cont (con k).
-Proof. destruct k; simpl; auto. Qed.
-
 Lemma end_seq: forall sl, stm (seq_of_labeled_statement sl) = seq_of_labeled_statement (end_cases ends sl).
 Proof. induction sl; simpl; congruence. Qed.
 
@@ -236,57 +433,63 @@ Proof.
   rewrite C. destruct (select_switch_case n sl); simpl; auto.
 Qed.
 
-Definition moved (y: option (statement * cont)) : option (statement * cont) :=
-  match y with Some (s, k) => Some (stm s, con k) | None => None end.
+(** The continuations. *)
 
-Lemma end_label: forall l s k, find_label l (stm s) (con k) = moved (find_label l s k)
-with end_label_cases: forall l sl k, find_label_ls l (end_cases ends sl) (con k) = moved (find_label_ls l sl k).
+Lemma conts_callers: forall d k K, conts d k K -> conts d (call_cont k) (call_cont K).
+Proof. induction 1; simpl; auto; econstructor; eauto. Qed.
+
+Lemma conts_is_call: forall d k K, conts d k K -> is_call_cont k -> is_call_cont K.
+Proof. intros * C I. inv C; simpl in *; auto. Qed.
+
+Lemma conts_same: forall d k K, conts d k K -> is_call_cont k -> call_cont K = K.
+Proof. intros * C I. inv C; simpl in *; auto; contradiction. Qed.
+
+Lemma end_label: forall l d s k K, conts d k K ->
+  match find_label l s k with
+  | Some (s', k') => exists K', find_label l (stm s) K = Some (stm s', K') /\ conts d k' K'
+  | None => find_label l (stm s) K = None end
+with end_label_cases: forall l d sl k K, conts d k K ->
+  match find_label_ls l sl k with
+  | Some (s', k') => exists K', find_label_ls l (end_cases ends sl) K = Some (stm s', K') /\ conts d k' K'
+  | None => find_label_ls l (end_cases ends sl) K = None end.
 Proof.
-- intros l. induction s; intros k; simpl; auto.
+- intros l d. induction s; intros k K C; simpl; auto.
   + destruct (ends_call ends e); reflexivity.
-  + pose proof (IHs1 (Kseq s2 k)) as Y. cbn [end_cont] in Y. rewrite Y. clear Y.
-    destruct (find_label l s1 _) as [[] | ]; simpl; auto.
-  + rewrite IHs1. destruct (find_label l s1 _) as [[] | ]; simpl; auto.
-  + pose proof (IHs1 (Kloop1 s1 s2 k)) as Y. cbn [end_cont] in Y. rewrite Y. clear Y.
-    destruct (find_label l s1 _) as [[] | ]; simpl; auto. exact (IHs2 (Kloop2 s1 s2 k)).
-  + exact (end_label_cases l l0 (Kswitch k)).
-  + destruct (ident_eq l l0); auto.
-- intros l. induction sl; intros k; simpl; auto.
-  rewrite <- end_seq. pose proof (end_label l s (Kseq (seq_of_labeled_statement sl) k)) as Y.
-  cbn [end_cont] in Y. rewrite Y. clear Y. destruct (find_label l s _) as [[] | ]; simpl; auto.
+  + pose proof (IHs1 _ _ (conts_seq _ _ s2 _ _ C)) as Y. destruct (find_label l s1 _) as [[] | ].
+    * destruct Y as (K' & -> & Y). eauto.
+    * rewrite Y. apply IHs2; auto.
+  + pose proof (IHs1 _ _ C) as Y. destruct (find_label l s1 _) as [[] | ].
+    * destruct Y as (K' & -> & Y). eauto.
+    * rewrite Y. apply IHs2; auto.
+  + pose proof (IHs1 _ _ (conts_loop1 _ _ s1 s2 _ _ C)) as Y. destruct (find_label l s1 _) as [[] | ].
+    * destruct Y as (K' & -> & Y). eauto.
+    * rewrite Y. apply IHs2. constructor; auto.
+  + apply end_label_cases. constructor; auto.
+  + destruct (ident_eq l l0); [eexists; split; [reflexivity | exact C] | apply IHs; exact C].
+- intros l d. induction sl; intros k K C; simpl; auto. rewrite <- end_seq.
+  pose proof (end_label l d s _ _ (conts_seq _ _ (seq_of_labeled_statement sl) _ _ C)) as Y. destruct (find_label l s _) as [[] | ].
+  + destruct Y as (K' & -> & Y). eauto.
+  + rewrite Y. apply IHsl; auto.
 Qed.
 
 (** A call that gets a loop reaches one of these functions. *)
 
 Lemma ender_reached: forall a e le m vf fd, ends_call ends a = true -> free_of e ->
-  Clight.eval_expr ge e le m a vf -> Genv.find_funct ge vf = Some fd -> is_ender fd = true.
+  Clight.eval_expr ge e le m a vf -> Genv.find_funct ge vf = Some fd -> never_returns ends fd = true.
 Proof.
   intros * E FR EV FF. destruct a as [ | | | | x ty | | | | | | | | | ]; try discriminate. destruct ty; try discriminate. simpl in E.
   pose proof (name_found p _ _ _ _ _ _ _ _ _ (FR _ E) EV FF) as D. unfold Plain.facts_in, Plain.facts_of in D. cbn [definitions] in D.
-  unfold enders_of in E. apply andb_true_iff in E. destruct E as [_ E]. unfold names_ender in E. rewrite D in E. exact E.
-Qed.
-
-Lemma ender_other: forall fd, is_ender fd = true -> is_setjmp fd = false /\ is_longjmp fd = false /\ fdef fd = fd.
-Proof.
-  destruct fd as [f | ef tys ty cc]; [discriminate | ]. intros E. repeat split; auto;
-  unfold is_ender, is_setjmp, is_longjmp, is_named in *; destruct ef; auto; apply proj_sumbool_true in E;
-  destruct (in_dec _ _ _) as [J | J]; auto; exfalso; simpl in E, J; intuition (subst; discriminate).
+  destruct (name_right _ E) as [_ (fd1 & D1 & N)].
+  assert (X: Some (Gfun fd) = Some (Gfun fd1)) by (rewrite <- D; exact D1). injection X as ->. exact N.
 Qed.
 
 (** ** Steps *)
 
 Local Notation steps := (star (jump_step names) tge).
-Local Notation st := (end_state ends).
-Local Notation js := (end_marks ends).
 
-(** One step that is a step of the semantics. *)
-
-Lemma one: forall s t s' J, full_step tge (st s) t (st s') -> proper t -> by_name names (st s) (st s') -> at_longjmp s = false ->
-  track (st s) (st s') (js J) = js (track s s' J) -> steps (st s, js J) t (st s', js (track s s' J)).
-Proof.
-  intros * F P B L T. apply star_one. rewrite <- T. apply jump_own; [split; auto | ].
-  destruct s; auto. simpl in *. unfold is_longjmp. rewrite same_named. exact L.
-Qed.
+Lemma one: forall c t c' I, full_step tge c t c' -> proper t -> by_name names c c' -> at_longjmp c = false ->
+  steps (c, I) t (c', track c c' I).
+Proof. intros. apply star_one. apply jump_own; [split; auto | assumption]. Qed.
 
 Lemma track_marks: forall s s' J, fine s -> fine_marks J -> fine_marks (track s s' J).
 Proof.
@@ -298,12 +501,22 @@ Proof.
 Qed.
 
 Lemma lands_same: forall vb k J m mk f e le J' m', lands ge vb k J m mk f e le J' m' ->
-  lands tge vb (con k) (js J) m (end_mark ends mk) (fn f) e le (js J') m'.
+  forall d K I, conts d k K -> same_marks J I ->
+  exists mk' I', lands tge vb K I m mk' (fn f) e le I' m' /\ same_mark ends mk mk' /\ same_marks J' I'.
 Proof.
-  induction 1.
-- simpl. rewrite map_app. simpl. apply lands_here; auto. intros x I. apply in_map_iff in I. destruct I as (y & <- & I). simpl. auto.
-- simpl. eapply lands_below; [ | exact H0 | rewrite end_call; exact IHlands].
-  intros x I. apply in_map_iff in I. destruct I as (y & <- & I). simpl. auto.
+  assert (OTHER: forall vb l l', Forall2 (same_mark ends) l l' -> (forall x, In x l -> m_buf x <> vb) -> forall x, In x l' -> m_buf x <> vb).
+  { induction 1; intros N z I; [contradiction | ]. destruct I as [<- | I]; [ | apply IHForall2; auto; intros; apply N; right; auto].
+    destruct H as (-> & _). apply N. left; auto. }
+  induction 1; intros d K I C M.
+- inv M. match goal with X: Forall2 _ (l1 ++ mk :: l2) _ |- _ => pose proof X as MM; apply Forall2_app_inv_l in X; destruct X as (l1' & l3 & M1 & M2 & ->) end.
+  inv M2. eexists _, _. split; [ | split; [eassumption | constructor; eassumption]].
+  assert (B: m_buf y = m_buf mk) by (match goal with X: same_mark _ mk y |- _ => exact (proj1 X) end).
+  inv C; (eapply lands_here; [eapply OTHER; eauto | exact B]).
+- inv M. inv C.
+  + match goal with X: conts _ k _ |- _ => destruct (IHlands _ _ _ (conts_callers _ _ _ X) ltac:(eassumption)) as (mk' & I' & A & B & D) end.
+    exists mk', I'. split; auto. eapply lands_below; eauto.
+  + match goal with X: conts _ k _ |- _ => destruct (IHlands _ _ _ (conts_callers _ _ _ X) ltac:(eassumption)) as (mk' & I' & A & B & D) end.
+    exists mk', I'. split; auto. eapply lands_below; eauto.
 Qed.
 
 Lemma lands_fine: forall vb k J m mk f e le J' m', lands ge vb k J m mk f e le J' m' -> fine_cont k -> fine_marks J ->
@@ -326,104 +539,138 @@ Proof.
   assert (W: e!y = None) by (apply Z; auto using PTree.gempty). congruence.
 Qed.
 
-Theorem ended_step: forall s J t s' J', ending_step names ge (s, J) t (s', J') -> fine s -> fine_marks J ->
-  fine s' /\ fine_marks J' /\ exists c, steps (st s, js J) t (c, js J') /\ reaches ends s' c.
+Lemma setjmp_returns: forall fd, never_returns ends fd = true -> is_setjmp fd = false /\ is_longjmp fd = false.
 Proof.
-  intros s J t s' J' [ST AE] G M. inv ST.
+  destruct fd as [f | ef tys ty cc]; [split; reflexivity | ]. intros E. cbn [never_returns] in E. split;
+  unfold is_ender, is_setjmp, is_longjmp, is_named in *; destruct ef; auto; apply proj_sumbool_true in E;
+  destruct (in_dec _ _ _) as [J | J]; auto; exfalso; simpl in E, J; intuition (subst; discriminate).
+Qed.
+
+Lemma marks_tail: forall J I, same_marks J I -> same_marks (tl J) (tl I).
+Proof. intros * M. inv M; simpl; auto. constructor. Qed.
+
+Lemma single: forall s' c t c' I M, full_step tge c t c' -> by_name names c c' -> at_longjmp c = false -> proper t ->
+  reaches s' c' -> same_marks M (track c c' I) ->
+  exists c' I', steps (c, I) t (c', I') /\ reaches s' c' /\ same_marks M I'.
+Proof. intros. eexists _, _. split; [apply one; eassumption | split; assumption]. Qed.
+
+Theorem ended_step: forall s J t s' J', ending_step names ge (s, J) t (s', J') -> fine s -> fine_marks J ->
+  forall c I, reaches s c -> same_marks J I ->
+  fine s' /\ fine_marks J' /\ exists c' I', steps (c, I) t (c', I') /\ reaches s' c' /\ same_marks J' I'.
+Proof.
+  intros s J t s' J' [ST AE] G M c I R MI. inv ST.
 - match goal with X: own_step _ _ _ _ _ |- _ => destruct X as (ST & PR & BN) end.
   split; [eapply step_fine; eauto | split; [apply track_marks; auto | ]].
   match goal with X: at_longjmp _ = false |- _ => rename X into LJ end. cbn [fst] in AE.
-  inv_full ST; simpl in G; repeat match goal with Y: _ /\ _ |- _ => destruct Y end.
-  1: { eexists; split; [ | left; reflexivity]. apply one; auto. simpl. apply step2_full.
-       econstructor; try (apply same_eval; eassumption); [eassumption | apply same_assign; eassumption]. }
-  1: { eexists; split; [ | left; reflexivity]. apply one; auto. simpl. apply step2_full. constructor. apply same_eval; auto. }
-  1: { (* a call *)
+  inv_full ST; simpl in G; repeat match goal with Y: _ /\ _ |- _ => destruct Y end; inv R;
+  try (match goal with X: conts _ _ _ |- _ => rename X into CT end); try (match goal with X: _ = _ -> _ = false |- _ => rename X into OK end).
+  3: { (* a call *)
     match goal with X: Genv.find_funct _ ?vf = Some _, Y: type_of_fundef _ = _ |- _ =>
       pose proof (Genv.find_funct_transf progmatch _ X) as FF; pose proof Y as TY; rewrite <- same_type in TY end.
-    assert (C: full_step tge (State (fn f) (Scall optid a al) (con k) e le m) E0
-                 (st (Callstate fd (received fd tyargs vl) (Kcall optid f e le k) m))).
-    { cbn [end_state end_cont]. rewrite <- (same_received fd).
+    assert (C: forall K1, full_step tge (State (fn f) (Scall optid a al) K1 e le m) E0
+                 (Callstate (fdef fd) (received fd tyargs vl) (Kcall optid (fn f) e le K1) m)).
+    { intros K1. rewrite <- (same_received fd).
       eapply full_call; [eassumption | apply same_eval; eassumption | apply same_evals; eassumption | exact FF | exact TY | assumption]. }
-    destruct (ends_call ends a) eqn:EC.
-    - assert (E: is_ender fd = true) by (eapply ender_reached; eauto). destruct (ender_other _ E) as (NS & NL & SF).
-      rewrite SF in *.
-      exists (Callstate fd (received fd tyargs vl) (Kcall optid (fn f) e le (Kseq forever (con k))) m). split; [ | right; do 8 eexists; split; [exact E | split; reflexivity]].
-      cbn [end_state end_stmt track]. rewrite EC, NS.
+    assert (BN1: forall K1, by_name names (State (fn f) (Scall optid a al) K1 e le m) (Callstate (fdef fd) (received fd tyargs vl) (Kcall optid (fn f) e le K1) m)).
+    { intros K1. simpl in *. rewrite same_in. exact BN. }
+    cbn [end_stmt track]. destruct (ends_call ends a) eqn:EC.
+    - assert (E: never_returns ends fd = true) by (eapply ender_reached; eauto). destruct (setjmp_returns _ E) as [NS NL]. rewrite NS.
+      eexists _, I. split; [ | split; [eapply reach_call; [eapply conts_end; exact CT | exact Logic.I | congruence] | exact MI]].
       eapply star_two with (t1 := E0) (t2 := E0); [ | | reflexivity].
-      + apply (jump_own names tge _ E0 (State (fn f) (Scall optid a al) (Kseq forever (con k)) e le m)); [ | reflexivity].
-        split; [apply step2_full; constructor | split; [constructor | exact I]].
-      + pose proof (jump_own names tge (State (fn f) (Scall optid a al) (Kseq forever (con k)) e le m) E0
-          (Callstate fd (received fd tyargs vl) (Kcall optid (fn f) e le (Kseq forever (con k))) m) (js J)) as X.
-        cbn [track] in X. rewrite NS in X. apply X; [ | reflexivity].
-        split; [ | split; [constructor | exact BN]].
-        eapply full_call; [eassumption | apply same_eval; eassumption | apply same_evals; eassumption | exact FF | exact TY | assumption].
-    - eexists; split; [ | left; reflexivity].
-      assert (ES: st (State f (Scall optid a al) k e le m) = State (fn f) (Scall optid a al) (con k) e le m)
-        by (cbn [end_state end_stmt]; rewrite EC; reflexivity).
-      apply one; auto; rewrite ES; [exact C | | ].
-      + simpl in *. rewrite same_in. exact BN.
-      + simpl. unfold is_setjmp. rewrite same_named. destruct (is_named _ fd); auto. destruct J; reflexivity. }
-  all: eexists; (split; [ | left; reflexivity]); apply one; auto; try (destruct J; reflexivity);
-    try (match goal with Y: _ \/ _ |- by_name _ _ _ => destruct Y; subst; exact I | Y: _ \/ _ |- track _ _ _ = _ => destruct Y; subst; reflexivity end);
-    apply step2_full; cbn [end_state end_stmt end_cont].
-  + econstructor; [apply same_evals; eassumption | eapply external_call_symbols_preserved; [exact (Genv.senv_transf progmatch) | eassumption]].
-  + constructor.
-  + constructor.
-  + constructor.
-  + constructor.
-  + replace (stm (if b then s1 else s2)) with (if b then stm s1 else stm s2) by (destruct b; reflexivity).
-    econstructor; [apply same_eval; eassumption | assumption].
-  + constructor.
-  + match goal with Y: _ \/ _ |- _ => destruct Y; subst end; (apply step_skip_or_continue_loop1; auto).
-  + apply step_break_loop1.
-  + apply step_skip_loop2.
-  + apply step_break_loop2.
-  + rewrite <- end_call. constructor. assumption.
-  + rewrite <- end_call. econstructor; [apply same_eval; eassumption | eassumption | assumption].
-  + apply step_skip_call; [apply end_is_call; auto | assumption].
-  + rewrite end_seq, end_select. econstructor; [apply same_eval; eassumption | assumption].
-  + match goal with Y: _ \/ _ |- _ => destruct Y; subst end; (apply step_skip_break_switch; auto).
-  + apply step_continue_switch.
-  + constructor.
-  + constructor. rewrite end_call. cbn [fn_body end_function]. rewrite end_label.
-    match goal with X: find_label _ _ _ = _ |- _ => rewrite X end. reflexivity.
-  + apply step_internal_function. match goal with X: function_entry2 _ _ _ _ _ _ _ |- _ => inv X end. constructor; auto. apply same_alloc; auto.
-  + apply step_external_function. eapply external_call_symbols_preserved; [exact (Genv.senv_transf progmatch) | eassumption].
-  + constructor.
-- (* a jump *) destruct G as [_ G].
-  match goal with X: lands _ _ _ _ _ _ _ _ _ _ _ |- _ => destruct (lands_fine _ _ _ _ _ _ _ _ _ _ X G M) as (A & B & C); apply lands_same in X end.
-  split; [split; auto | split; [exact C | ]]. eexists; split; [ | left; reflexivity]. apply star_one.
-  cbn [end_state end_stmt]. replace (fdef fd) with fd by (destruct fd; [discriminate | reflexivity]).
-  eapply (jump_back names tge fd vb n (con k) (js J) m (end_mark ends mk)); eassumption.
+      + apply (jump_own names tge _ E0 (State (fn f) (Scall optid a al) (Kseq forever K) e le m) I); [ | reflexivity].
+        split; [apply step2_full; constructor | split; [constructor | exact Logic.I]].
+      + pose proof (jump_own names tge (State (fn f) (Scall optid a al) (Kseq forever K) e le m) E0
+          (Callstate (fdef fd) (received fd tyargs vl) (Kcall optid (fn f) e le (Kseq forever K)) m) I) as X.
+        cbn [track] in X. unfold is_setjmp in X, NS. rewrite same_named, NS in X. apply X; [ | reflexivity].
+        split; [apply C | split; [constructor | apply BN1]].
+    - assert (SK: may_end Sskip k = true -> d = false).
+      { intros Y. apply OK. unfold Ends.may_end in *. cbn [ways_of] in *. rewrite EC. exact Y. }
+      eexists _, _. split; [apply one; [apply C | constructor | apply BN1 | reflexivity] | ].
+      split; [eapply reach_call; [eapply conts_call; [exact CT | exact SK] | exact Logic.I | reflexivity] | ].
+      cbn [track]. unfold is_setjmp. rewrite same_named. destruct (is_named _ fd); [ | exact MI].
+      inv MI; constructor; auto. constructor; auto. split; [reflexivity | split; [reflexivity | split; [reflexivity | ]]]. exists d. auto. }
+  (* the others *)
+  all: try (match goal with X: ?x = Sskip \/ ?x = _ |- _ => destruct X; subst x end).
+  all: cbn [end_stmt] in *.
+  all: try (match goal with X: conts _ (Kseq _ _) _ |- _ => inv X | X: conts _ (Kloop1 _ _ _) _ |- _ => inv X
+                          | X: conts _ (Kloop2 _ _ _) _ |- _ => inv X | X: conts _ (Kswitch _) _ |- _ => inv X
+                          | X: conts false (Kcall _ _ _ _ _) _ |- _ => inv X end).
+  all: lazymatch goal with
+  | FL: find_label ?l _ _ = Some _ |- _ =>
+      assert (d = false) by (apply OK; easy_ways); subst d;
+      pose proof (end_label l _ (fn_body f) _ _ (conts_callers _ _ _ CT)) as Y; rewrite FL in Y; destruct Y as (K' & Y & CT');
+      eapply single; [apply step2_full; apply step_goto; exact Y | exact Logic.I | reflexivity | assumption
+        | eapply reach_state; [exact CT' | reflexivity] | exact MI]
+  | X: function_entry2 _ _ _ _ _ _ _ |- _ =>
+      inv X; eapply single;
+      [ apply step2_full; apply step_internal_function; constructor; try eassumption; apply same_alloc; eassumption
+      | exact Logic.I | reflexivity | assumption
+      | eapply reach_state; [exact CT | intros Y; apply OK; apply (proj2 (end_body _ _ _ ltac:(eassumption))); exact Y]
+      | cbn [track]; constructor; [constructor | exact MI] ]
+  | _ => idtac end.
+  all: eapply single; [first [apply step2_full | idtac] | exact Logic.I | first [reflexivity | exact LJ | idtac] | assumption | | first [exact MI | apply marks_tail; exact MI | constructor; [constructor | exact MI] | idtac]].
+  all: cbn [end_stmt end_fundef].
+  (* the steps *)
+  all: try (match goal with |- step2 _ _ _ _ => first
+    [ econstructor; [apply same_eval; eassumption | apply same_eval; eassumption | eassumption | apply same_assign; eassumption]
+    | constructor; apply same_eval; eassumption
+    | econstructor; [apply same_evals; eassumption | eapply external_call_symbols_preserved; [exact (Genv.senv_transf progmatch) | eassumption]]
+    | econstructor; [apply same_eval; eassumption | eassumption | eassumption]
+    | econstructor; [apply same_eval; eassumption | eassumption]
+    | apply step_break_loop1 | apply step_break_loop2 | apply step_skip_loop2 | apply step_continue_switch
+    | apply step_skip_or_continue_loop1; auto
+    | apply step_skip_break_switch; auto
+    | apply step_skip_call; [eapply conts_is_call; eassumption | eassumption]
+    | apply step_external_function; eapply external_call_symbols_preserved; [exact (Genv.senv_transf progmatch) | eassumption]
+    | apply step_internal_function; match goal with X: function_entry2 _ _ _ _ _ _ _ |- _ => inv X end; constructor; auto; apply same_alloc; auto
+    | constructor; eassumption
+    | constructor ] end).
+  all: try (match goal with |- same_marks _ _ => cbn [track]; first [exact MI | apply marks_tail; exact MI | constructor; [constructor | exact MI] | destruct s0; exact MI | destruct s1; exact MI] end).
+  all: try (match goal with |- reaches (State _ (if ?b then _ else _) _ _ _ _) _ => destruct b end).
+  all: try (match goal with |- reaches (State _ _ _ _ _ _) _ => 
+         eapply reach_state; [first [eassumption | econstructor; eassumption] | first [assumption | intros Y; apply OK; revert Y; easy_ways]] end).
+  all: try (match goal with |- reaches (Returnstate _ (call_cont _) _) _ =>
+         assert (d = false) by (apply OK; easy_ways); subst d; apply reach_return; [apply conts_callers; assumption | apply ends_in_call] end).
+  + (* the end of a function *) assert (d = false) by (apply OK, end_end; assumption). subst d. apply reach_return; assumption.
+  + (* a switch *) rewrite <- end_select, <- end_seq.
+    eapply reach_state; [apply conts_switch; exact CT | intros Y; apply OK; eapply end_switch; exact Y].
+  + (* a function without a body *) assert (d = false) by (apply OK; exact AE). subst d. apply reach_return; assumption.
+- (* a jump *) destruct G as [_ G]. inv R.
+  match goal with X: lands _ _ _ _ _ _ _ _ _ _ _ |- _ =>
+    destruct (lands_fine _ _ _ _ _ _ _ _ _ _ X G M) as (A & B & D);
+    destruct (lands_same _ _ _ _ _ _ _ _ _ _ X _ _ _ ltac:(eassumption) MI) as (mk' & I' & L & SM & MI') end.
+  split; [split; auto | split; [exact D | ]]. destruct SM as (B1 & B2 & B3 & d1 & CT & OK).
+  eexists _, I'. split; [apply star_one | split; [eapply reach_state; [exact CT | exact OK] | exact MI']].
+  replace (fdef fd) with fd by (destruct fd; [discriminate | reflexivity]). cbn [end_stmt].
+  rewrite <- B2. eapply (jump_back names tge fd vb n K I m mk'); [assumption | exact L | rewrite B3; assumption].
 Qed.
 
 (** ** Each run *)
 
 Lemma ended_star: forall a t b, star (ending_step names) ge a t b -> fine (fst a) -> fine_marks (snd a) ->
-  exists c, steps (st (fst a), js (snd a)) t (c, js (snd b)) /\ reaches ends (fst b) c.
+  forall c I, reaches (fst a) c -> same_marks (snd a) I ->
+  exists c' I', steps (c, I) t (c', I') /\ reaches (fst b) c' /\ same_marks (snd b) I'.
 Proof.
-  induction 1; intros G M; [eexists; split; [apply star_refl | left; reflexivity] | ]. subst t.
+  induction 1; intros G M c I R MI; [exists c, I; split; [apply star_refl | auto] | ]. subst t.
   destruct s1 as [s1 J1], s2 as [s2 J2]. cbn [fst snd] in *.
-  destruct (ended_step _ _ _ _ _ H G M) as (G2 & M2 & c & A & R).
-  destruct R as [-> | R].
-- destruct (IHstar G2 M2) as (c2 & B & R2). exists c2. split; auto. eapply star_trans; eauto.
-- (* there is no next step *) destruct R as (fd & vl & o & f & e & le & k & m & E & -> & ->).
-  assert (X: t2 = E0 /\ s3 = (Callstate fd vl (Kcall o f e le k) m, J2)).
-  { inv H0; auto. match goal with Y: ending_step _ _ _ _ _ |- _ => destruct Y as [_ Y]; simpl in Y; congruence end. }
-  destruct X as [-> ->]. rewrite E0_right. eexists; split; [exact A | right; exists fd, vl, o, f, e, le, k, m; auto].
+  destruct (ended_step _ _ _ _ _ H G M _ _ R MI) as (G2 & M2 & c1 & I1 & A & R1 & MI1).
+  destruct (IHstar G2 M2 _ _ R1 MI1) as (c2 & I2 & B & R2 & MI2).
+  exists c2, I2. split; [eapply star_trans; eauto | auto].
 Qed.
 
 Theorem ended_covers: forall s0 t s J, initial_state p s0 -> star (ending_step names) ge (s0, nil) t (s, J) ->
-  initial_state (ended p) (st s0) /\ exists c, steps (st s0, nil) t (c, js J) /\ reaches ends s c.
+  exists c0, initial_state (ended p) c0
+  /\ exists c I, steps (c0, nil) t (c, I) /\ reaches s c /\ same_marks J I.
 Proof.
-  intros * I0 R. inv I0. split.
-- simpl. apply initial_state_intro with (b := b).
+  intros * I0 R. inv I0. exists (Callstate (fdef f) nil Kstop m0). split.
+- apply initial_state_intro with (b := b).
   + exact (Genv.init_mem_transf progmatch H).
   + change (Genv.find_symbol tge (prog_main p) = Some b). rewrite same_symbols. exact H0.
   + exact (Genv.find_funct_ptr_transf progmatch _ H1).
   + rewrite same_type. exact H2.
-- apply (ended_star _ _ _ R); [ | constructor]. split; [ | exact I].
-  destruct (Genv.find_funct_ptr_inversion _ _ H1) as (y & J1). exact (defined_fine _ _ J1).
+- apply (ended_star _ _ _ R); [ | constructor | | constructor].
+  + split; [ | exact I]. destruct (Genv.find_funct_ptr_inversion _ _ H1) as (y & J1). exact (defined_fine _ _ J1).
+  + eapply reach_call; [apply conts_stop | exact I | reflexivity].
 Qed.
 
 End ENDS.

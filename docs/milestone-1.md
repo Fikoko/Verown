@@ -502,7 +502,12 @@ puts an endless loop after each call of `exit(...)`, `abort()` and a few others 
 
 `ended_covers` proves that every run of the original program is a run of the one with loops, with the same variables and the same memory, **if these functions do not return**. The
 assumption is part of what a run is: `ending_step` has no step from inside of one of them. A call through a pointer gets no loop, so for the checker it can return. If the program defines
-a function with such a name itself, that one is checked like any other.
+a function with such a name itself, that one is treated like any other function of the program.
+
+Calls of functions of the program that never return, such as a `die` that prints a message and calls `exit`, get a loop as well. Nothing is assumed about these. `ways_of` computes
+how a body can end: by reaching its end, or with `break`, `continue`, `return` or `goto`. A call of a function that never returns ends in none of these ways. `never_returns` says that
+a body can neither reach its end nor return. `found_ends` finds these functions, starting with those that call `exit` directly, and then checks the whole set once more. The proof
+follows each running function: as long as it cannot return, neither can what is left of its body, so the call that it belongs to is never over.
 
 ### `setjmp`
 
