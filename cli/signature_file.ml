@@ -2,6 +2,7 @@
 
      trust malloc(untracked) -> owned
      claim widget_name(borrow w) -> borrow w
+     claim longer(borrow p, borrow q) -> borrow p or q
      trust vec_push(update v, untracked)
      trust list_add(borrow list, into list)
      trust list_push(borrow list, into list if result)
@@ -23,9 +24,9 @@ type kind = Trust | Claim
 type attempt = { nonzero : bool; given : int list; taking : fsig }
 
 (* [more] says how the signature goes on if it ends with `...`. [readonly] says that a function without a body changes no
-   memory that the program can read. *)
+   memory that the program can read. [one_of] lists the parameters of `-> borrow p or q`: the signature itself has no result then. *)
 type entry = { line : int; kind : kind; name : string; signature : fsig; more : pmode option; attempt : attempt option;
-               readonly : bool }
+               readonly : bool; one_of : int list }
 
 type token = Word of string | Sym of string
 
@@ -49,6 +50,7 @@ let tokens line s =
   go 0 []
 
 let rec nat k = if k = 0 then O else S (nat (k - 1))
+let rec int_of = function O -> 0 | S n -> 1 + int_of n
 
 (* The last three are for the address of a variable that the function writes to. [update] drops
    what the variable owned and leaves something new there, [clear] leaves nothing. *)
@@ -150,13 +152,26 @@ let parse_line line toks =
         fail line "`readonly` is only for trusted functions: for a claim, the tool finds out itself";
       if readonly && (into <> None || condition <> None || List.exists (fun (m, _, _) -> m = "drop" || m = "move" || writes m) pl) then
         fail line "a `readonly` function cannot have `move`, `drop`, `into`, `out`, `update` or `clear`";
+      let rec others = function
+        | [] -> [] | Word "or" :: Word x :: rest -> x :: others rest
+        | _ -> fail line "expected `or` and the name of a parameter" in
+      let one_of = match rest with
+        | Sym "->" :: Word "borrow" :: Word x :: (Word "or" :: _ as rest) ->
+            if kind = Trust then fail line "`-> borrow x or y` is only for claims";
+            let l = List.map (fun x -> int_of (param x [PBorrow] "borrow")) (x :: others rest) in
+            if List.length (List.sort_uniq compare l) <> List.length l then fail line "the result names a parameter twice";
+            l
+        | _ -> [] in
       let result = match rest with
         | [] -> RNone
+        | _ when one_of <> [] -> RNone
         | [Sym "->"; Word "owned"] -> ROwned
         | [Sym "->"; Word "move"; Word x] -> RMoveOf (param x (if kind = Trust then [PMove; PDrop] else [PMove]) "move")
         | [Sym "->"; Word "borrow"; Word x] -> RBorrowOf (param x [PBorrow] "borrow")
-        | _ -> fail line "expected nothing, `-> owned`, `-> move x` or `-> borrow x` after the parameters, and then `readonly` or nothing" in
+        | _ -> fail line "expected nothing, `-> owned`, `-> move x`, `-> borrow x` or `-> borrow x or y` after the parameters, and then `readonly` or nothing" in
       let is_out (m, _, _) = writes m in
+      if one_of <> [] && List.exists (fun (_, m, _) -> m = PMove || m = PDrop) pl then
+        fail line "a function that returns one of several parameters cannot release or give away anything";
       let (result, out) = match List.filter is_out pl with
         | [] -> (result, None)
         | [(m, _, _)] ->
@@ -182,7 +197,7 @@ let parse_line line toks =
                               sig_echo = false; sig_into = Some O } }
         | _ -> None in
       let into = if condition = None then into else None in
-      Some { line; kind; name; more; attempt; readonly;
+      Some { line; kind; name; more; attempt; readonly; one_of;
              signature = { sig_params = (match more with Some m -> with_more m modes | None -> modes);
                            sig_result = result; sig_out = out; sig_echo = false; sig_into = into } }
   | [] -> None

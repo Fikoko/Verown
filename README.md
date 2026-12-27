@@ -144,6 +144,7 @@ This is expected to take years, not months.
 | [`Once.v`](theories/Once.v) | Says what `longjmp` does, and replaces it with returns and loops, with the same proof |
 | [`Ends.v`](theories/Ends.v) | `exit` and `abort` do not return, nor do functions that always call them: a loop after each call, which covers all such runs |
 | [`Outcomes.v`](theories/Outcomes.v) | Functions that take something only if they succeed, and conditions that are tested again: writes both ways into the program, with the proof that this covers its runs |
+| [`Twins.v`](theories/Twins.v) | Functions that return one of several arguments: writes each possible result into the program where they are called, with the proof that this covers its runs |
 | [`Fields.v`](theories/Fields.v) | Conditions that read a field or an element of an array twice: saves it in a variable, or only whether it is `NULL` if it is a pointer, and comparisons of two pointers, as long as nothing can have changed it, with the proof that this covers the runs of the program |
 | [`Existing.v`](theories/Existing.v) | A program has no pointers to memory that it will only get later |
 | [`Conditions.v`](theories/Conditions.v) | What one condition says about others |

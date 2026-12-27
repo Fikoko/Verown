@@ -85,3 +85,12 @@ let select defs ids =
     | Some (Gfun (External (EF_external (n, _), _, _, _))) -> Some (id, n)
     | _ -> None in
   List.partition (fun (id, _) -> not (writes defs id)) (List.filter_map without_body (List.sort_uniq compare ids))
+
+(* Whether the program uses [id], other than in its own body. *)
+let mentions defs id = List.exists (fun (i, d) -> i <> id && match d with
+    | Gfun (Internal f) ->
+        List.exists (function
+            | `Call (f, al) -> List.exists (names id) (f :: al)
+            | `Use a -> names id a) (parts f.fn_body [])
+    | Gvar v -> List.exists (function Init_addrof (x, _) -> x = id | _ -> false) v.gvar_init
+    | _ -> false) defs

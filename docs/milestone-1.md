@@ -588,6 +588,24 @@ is the same as before, so the loops are never reached (`finishes_confirm`).
 
 Fields are only followed where this is of use: if a function asks the same thing at least twice. All other functions stay as they are.
 
+### Functions that return one of several arguments
+
+A signature can say that the result is borrowed from one parameter, but not that it is one of two: which one can be different in each call. [`Twins.v`](../theories/Twins.v) does not need such a signature.
+For a function that changes nothing, it adds a second one with the same body, but without a result, and replaces the calls:
+
+| In C | What is checked |
+|---|---|
+| `r = longer(a, b);` | `longer'(a, b);`<br>`if (?) r = a; else r = b;` |
+
+The checker follows both branches, as after any other condition. If the function may return `NULL`, there is one more. The signature of `longer'` says what `longer` does with its arguments, and it is checked in the usual way.
+
+`fits` decides for which functions this is done. `pure` tests the body: it has no assignments except to variables whose address is not taken, and only calls functions without a body that are `readonly`. It
+also has a list of variables that get no values except from each other and `NULL`. What the function returns is in one of them, so it is what one of the parameters in this list was at the start.
+
+`twinned_covers` proves that every run of the program is a run of the new one, with the same memory and variables. While the function runs, the new program is in the second one, at the same place. The two differ in what they return, and the branch
+that is taken after the call makes up for this. The proof needs that the arguments still have the same value then. That is so because the memory that was there before is the same, except for expressions that compare addresses
+(`steady`): calls with such an argument stay as they are.
+
 ### `setjmp`
 
 `setjmp` returns once when it is called, and again after each `longjmp` to its buffer. No signature can say that, and CompCert's semantics

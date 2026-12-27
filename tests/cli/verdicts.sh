@@ -124,6 +124,14 @@ run --guess --functions-only --verbose tests/cli/strays.v $std
 run --guess tests/cli/strays.v $std
 run --guess --functions-only --verbose tests/cli/moved.v $std
 run --guess tests/cli/moved.v $std
+run --guess --functions-only --verbose tests/cli/one-of.v $std
+run --guess tests/cli/one-of.v $std
+run --functions-only tests/cli/one-of.v tests/cli/one-of.sig
+for line in 'claim longer(borrow p, borrow q) -> borrow p or' 'claim longer(borrow p, borrow q) -> borrow p or p' \
+            'claim longer(borrow p, drop q) -> borrow p or q' 'trust longer(borrow p, borrow q) -> borrow p or q'; do
+  mkdir -p build/bad-input; echo "$line" > build/bad-input/one-of.sig
+  run --functions-only tests/cli/one-of.v build/bad-input/one-of.sig
+done
 run --guess --functions-only --verbose tests/cli/readonly.v $std tests/cli/readonly.sig
 run --guess --functions-only tests/cli/counting.v $std
 for line in 'claim length_of(borrow) readonly' 'trust free(drop) readonly' 'trust printf(borrow, ...) read'; do

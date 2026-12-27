@@ -101,6 +101,7 @@ to a rejection, never to a wrong acceptance.
 | `-> owned` | a new resource, which the caller must release |
 | `-> move p` | the resource of parameter `p`, given back or passed on |
 | `-> borrow p` | a pointer that may be used while the resource of `p` lives and does not move |
+| `-> borrow p or q` | one of these arguments, or `NULL`. Only for claims: see [below](#returning-one-of-several-arguments) |
 
 Parameters need a name only if the result refers to them. The names need not be those in the
 C code.
@@ -230,7 +231,8 @@ trust strchr(borrow s, untracked) -> borrow s readonly
 trust log_message(borrow) readonly
 ```
 
-The files in [`signatures`](../signatures) already say this for `printf`, `puts`, `strlen`, `strcmp`, `isdigit` and others. It is only used for [conditions that are repeated](#repeated-conditions).
+The files in [`signatures`](../signatures) already say this for `printf`, `puts`, `strlen`, `strcmp`, `isdigit` and others. It is only used for [conditions that are repeated](#repeated-conditions), and for functions that
+[return one of several arguments](#returning-one-of-several-arguments).
 
 - It means that the function changes nothing that the program can read, not even global variables. It may print, write to files, and return new memory. It must not call a function of the program that changes something.
 - **It is trusted**, like the rest of the signature. If it was needed, the tool says so: `Assumed to change nothing that the program can read: printf.`
@@ -242,6 +244,27 @@ The files in [`signatures`](../signatures) already say this for `printf`, `puts`
 - `snprintf`, `memcpy`, `strcpy`, `scanf` and `fgets` write to their arguments, so they are not `readonly`. Neither are `vprintf` and its relatives, because the tool does not see their format.
 
 [`readonly.c`](../tests/cli/readonly.c) and [`counting.c`](../tests/cli/counting.c) have examples.
+
+### Returning one of several arguments
+
+```c
+char *longer(char *p, char *q) { return strlen(p) > strlen(q) ? p : q; }
+
+char *c = longer(a, b);
+free(a);
+char x = c[0];       /* rejected: `c` may be `a` */
+free(b);
+```
+
+The claim for such a function is `claim longer(borrow p, borrow q) -> borrow p or q`, and `--guess` finds it. The tool then checks the caller once for each argument that the function can return.
+
+- The function must change nothing. It may read memory, use loops, and call functions without a body that are [`readonly`](#functions-that-change-nothing), but no functions with a body.
+- It must return the argument itself, or `NULL`: `return p + 1;` does not count. Everything that it returns has to be a parameter, or a variable that is only set to parameters and `NULL`.
+- The tool does not know which argument it is. After `c = either(a, b);`, where `either` returns `a` if this is not `NULL`, it also looks at the case that `c` is `b` and `a` is not `NULL`. This can cause a wrong report.
+- The function has to be called by its name. For calls through a pointer, the tool needs another claim. The same goes for a call with an argument such as `!x` or `p == q` in place of one that can be returned.
+- For a function without a body, use `borrow p`, if it is always the same one. `trust f(borrow p, borrow q) -> borrow p or q` is an error.
+
+[`one-of.c`](../tests/cli/one-of.c) has examples. How this works is [described here](milestone-1.md#functions-that-return-one-of-several-arguments).
 
 ### Releasing a part of an object
 

@@ -184,6 +184,9 @@ let reason names either err = match err.why with
 
 (* ---- Claims ---- *)
 
+(* The second functions for those that return one of several arguments, and which: see Twins.v. *)
+let one_of : (positive * int list) list ref = ref []
+
 (* As in a signature file. *)
 let claim names id (f : function0) sg =
   let param (i, _) = ident names i in
@@ -200,6 +203,8 @@ let claim names id (f : function0) sg =
     (String.concat ", " (List.mapi (fun i (m, x) -> mode i m ^ " " ^ param x)
                           (List.combine sg.sig_params f.fn_params)))
     (match sg.sig_result with
+     | RNone when List.mem_assoc id !one_of ->
+         " -> borrow " ^ String.concat " or " (List.map (fun i -> param (List.nth f.fn_params i)) (List.assoc id !one_of))
      | RNone -> "" | ROwned when update -> "" | ROwned -> " -> owned"
      | RMoveOf n -> " -> move " ^ nth f.fn_params n
      | RBorrowOf n -> " -> borrow " ^ nth f.fn_params n)

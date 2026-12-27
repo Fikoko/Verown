@@ -116,7 +116,8 @@ let () =
                 more than in C, for the result: `out`, before the others" here e.name n program
       | _ -> ()) signatures;
   let sp = spec trusted in
-  let containers = Containers.select sp (List.map (fun (_, id, (e : Signature_file.entry)) -> (id, e.signature)) claimed)
+  let containers = Containers.select sp (List.filter_map (fun (_, id, (e : Signature_file.entry)) ->
+      if e.one_of = [] then Some (id, e.signature) else None) claimed)
       file.defs in
   (* For the monitor, a function that gets a container is a primitive, but its claim has to be proved. *)
   let sp = List.fold_left (fun t (id, sg) -> PTree.set id sg t) sp containers in
@@ -140,22 +141,46 @@ let () =
   Show.takers := List.map (fun (t, (id, _)) -> (t, name id)) takers;
   let sp = List.fold_left (fun t (id, (_, (a : Signature_file.attempt))) -> PTree.set id a.taking t) sp takers in
   let defs = with_taken rules file.defs in
+  (* Functions that return one of several arguments: a second function does the same without a result. See Twins.v. *)
+  let claims_one = List.filter (fun (_, _, (e : Signature_file.entry)) -> e.one_of <> []) claimed in
+  let pairs = List.filter_map (fun (id, d) -> match d with
+      | Gfun (Internal { fn_return = Tpointer _; fn_params; _ })
+        when List.length (List.filter (fun (_, ty) -> Guess.pointer ty) fn_params) > 1
+          && (if List.exists (fun (_, i, _) -> i = id) signatures then List.exists (fun (_, i, _) -> i = id) claims_one else o.guess) ->
+          Some (id, unused (XO id))
+      | _ -> None) file.defs in
   (match not_once (ended_defs file.defs) with
    | [] -> ()
    | l -> stop "%s: `setjmp` is not supported as it is used here: %s" program (String.concat ", " (List.map name l)));
   (* Functions without a body that change nothing. See Fields.v. *)
   let (readers, writing) = Reading.select file.defs
       (List.filter_map (fun (_, id, (e : Signature_file.entry)) -> if e.readonly then Some id else None) trusted) in
-  let made readers = program_of rules readers file.types file.defs file.public entry in
+  let twins = if pairs = [] then [] else twins_of rules (List.map snd readers) pairs file.types file.defs file.public entry in
+  let twins = List.filter (fun (id, w) -> List.for_all (fun (_, i, (e : Signature_file.entry)) ->
+      i <> id || List.for_all (fun k -> List.mem (Signature_file.int_of k) e.one_of) w.picks) claims_one) twins in
+  let pairs = List.filter (fun (id, _) -> List.mem_assoc id twins) pairs in
+  let made readers = program_of rules readers pairs file.types file.defs file.public entry in
   (* If they make no difference, nothing is assumed about them. *)
   let reader_names = List.map snd readers in
   let reader_names = if made reader_names = made [] then [] else reader_names in
-  Show.saved := List.map (fun (id, a) -> (id, Show.expr file.names a)) (new_names rules reader_names file.types file.defs file.public entry);
+  Show.saved := List.map (fun (id, a) -> (id, Show.expr file.names a)) (new_names rules reader_names pairs file.types file.defs file.public entry);
   let p = match made reader_names with
     | Some p -> p
     | None -> stop "%s: the structure definitions are not well formed" program in
+  (* From here on, the second functions have the names of the first. Those that are not called any more need no signature. *)
+  let source = file in
+  let file = { source with defs = with_twins pairs source.defs;
+                           names = List.fold_left (fun t (id, id') -> PTree.set id' (name id) t) source.names pairs } in
+  let name = Show.ident file.names and definition id = List.assoc_opt id file.defs in
+  Show.one_of := List.map (fun (_, w) -> (w.other, List.map Signature_file.int_of w.picks)) twins;
+  let replaced id = List.mem_assoc id pairs && not (Reading.mentions p.prog_defs0 id) in
+  let (shown, not_shown) = List.partition (fun (_, id, _) -> replaced id) claims_one in
+  let claimed = List.filter (fun (_, id, _) -> not (List.exists (fun (_, i, _) -> i = id) claims_one)) claimed
+                @ List.map (fun (here, id, e) -> (here, List.assoc id pairs, e)) shown in
+  let cl = List.fold_left (fun t (_, id, _) -> PTree.remove id t) cl claims_one in
+  let cl = List.fold_left (fun t (_, id, (e : Signature_file.entry)) -> PTree.set (List.assoc id pairs) e.signature t) cl shown in
   if o.functions_only then begin
-    if claimed = [] && not o.guess then stop "--functions-only needs at least one claim"
+    if claimed = [] && not_shown = [] && not o.guess then stop "--functions-only needs at least one claim"
   end else begin
     match definition entry with
     | Some (Gfun (Internal _)) -> ()
@@ -164,7 +189,7 @@ let () =
               --functions-only" program
     | _ -> not_defined (name entry)
   end;
-  let untried = if attempts = [] then [] else not_tried rules reader_names file.types file.defs file.public entry in
+  let untried = if attempts = [] then [] else not_tried rules reader_names pairs file.types source.defs file.public entry in
   let sp = echoing sp cl p in
   let either f = match PTree.get f sp with Some sg -> not (fits_result sg) | None -> false in
   let print_verdict what id v =
@@ -187,7 +212,7 @@ let () =
                | WrongResult -> "the end of the function"
                | _ -> "a loop")) in
   let defined = List.filter_map (fun (i, d) -> match d with
-      | Gfun (Internal _) -> Some i | _ -> None) file.defs in
+      | Gfun (Internal _) when not (replaced i) -> Some i | _ -> None) file.defs in
   (* Guessed claims are checked below like the others: nothing is taken for granted. *)
   let nothing = mk_fsig [] RNone in
   (* A function that fails may still be proved by its run. For the monitor it is a primitive then, like those that get a container.
@@ -246,7 +271,7 @@ let () =
     else
       let r = report sp cl p in (r.on_claims, Some r.on_entry, accepted r) in
   let on_containers = judge_containers sp cl p containers in
-  let all = all && all_proved on_containers
+  let all = all && all_proved on_containers && not_shown = []
             && not (List.exists (fun id -> List.exists (fun (_, i, _) -> i = id) attempts || List.mem_assoc id claims
                                            || List.mem id containers || (main <> None && id = entry)) untried) in
   (* Leaks are only looked for in functions that are accepted. *)
@@ -273,6 +298,10 @@ let () =
   |> List.iter (fun (x, i, v, l, guessed) ->
       if not (guessed && v = Good) || List.mem i untried then print_verdict x i v;
       if not (List.mem i untried) then print_leak x i v l);
+  not_shown |> List.iter (fun (_, id, _) ->
+      Printf.printf "rejected  %s\n          %s\n" (name id)
+        (if List.mem_assoc id pairs then "its result is only followed where it is called by its name, with arguments that are easy to follow"
+         else "it could not be shown that it changes nothing, and returns one of these arguments, or NULL. Functions without a body that it calls need `readonly`"));
   on_containers |> List.map (fun (i, v) -> (name i, v, i)) |> List.sort (fun (x, _, _) (y, _, _) -> compare x y)
   |> List.iter (fun (x, v, i) ->
       let because = function Some s -> ", because of: " ^ Show.stmt file.names s | None -> "" in
@@ -512,7 +541,7 @@ let () =
   if left_out <> [] then
     Printf.printf "Assumed not to be called through a pointer, because the program never takes their address: %s.\n"
       (list (List.map name left_out));
-  if !Show.saved <> [] then begin
+  if !Show.saved <> [] || pairs <> [] then begin
     let names l = list (List.map (fun (id, _) -> name id) l) in
     if reader_names <> [] then
       Printf.printf "Assumed to change nothing that the program can read: %s.\n" (names readers);

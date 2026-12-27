@@ -52,5 +52,6 @@ Print Assumptions once_covers.
 Print Assumptions ended_covers.
 Print Assumptions Fields.saved_covers.
 Print Assumptions Outcomes.tried_covers.
+Print Assumptions Twins.twinned_covers.
 Print Assumptions Conditions.learned_right.
 Print Assumptions program_of_covers.
