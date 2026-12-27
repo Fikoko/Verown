@@ -8790,13 +8790,10 @@ Leaks: 6 of the functions above may leak.
 exit 0
 
 $ verown --guess --functions-only --verbose tests/cli/stack.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
-no claim  other_buffer
-          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
-          at: free(p);
 no claim  used_later
           `p` is used after it was released or given away
           at: return p[0];
-guessed   13 claims
+guessed   14 claims
           claim by_a_function(untracked n)
           claim conditional(untracked n)
           claim global_buffer(untracked n)
@@ -8805,6 +8802,7 @@ guessed   13 claims
           claim moved_on(untracked n)
           claim one_node(untracked local)
           claim one_way_out(untracked n)
+          claim other_buffer(untracked n)
           claim plain(untracked n)
           claim release(drop p)
           claim two_buffers(untracked n, untracked k)
@@ -8816,6 +8814,9 @@ leak      moved_on
 leak      one_way_out
           the resource from `malloc(n)` may never be released
           at: return 1;
+leak      other_buffer
+          the resource from `malloc(n)` may never be released
+          at: return other[0];
 leak      wrong_way
           the resource from `malloc(n)` may never be released
           at: return 1;
@@ -8825,9 +8826,9 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memset, printf.
 Proved to release, return or store the resource as their signatures say: free.
 Assumed to change nothing that the program can read: printf.
-Not examined: 2 functions without a signature: other_buffer, used_later.
+Not examined: 1 functions without a signature: used_later.
 The functions fit their claims. This says nothing about a program that uses them.
-Leaks: 3 of the functions above may leak.
+Leaks: 4 of the functions above may leak.
 exit 0
 
 $ verown --guess tests/cli/stack.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
@@ -8935,6 +8936,103 @@ Proved to release, return or store the resource as their signatures say: free.
 Not examined: 16 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 2 of the functions above may leak.
+exit 0
+
+$ verown --guess --functions-only --verbose tests/cli/moved.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+no claim  array_field
+          this may release a pointer that is not at the start of what was allocated, because something was added to it
+          at: free(x->more);
+no claim  as_number
+          this may release a pointer that is not at the start of what was allocated, because something was added to it
+          at: free(p + 4);
+no claim  drops_next
+          this may release a pointer that is not at the start of what was allocated, because something was added to it
+          at: free(p + 1);
+no claim  element
+          this may release a pointer that is not at the start of what was allocated, because something was added to it
+          at: free(p + 1);
+no claim  field
+          this may release a pointer that is not at the start of what was allocated, because something was added to it
+          at: free(&x->second);
+no claim  grown
+          this function releases its argument or gives it back, as `realloc` does. Only trusted functions may call it
+          at: t'2 = realloc(p + 1, 16);
+no claim  next_one
+          this may release a pointer that is not at the start of what was allocated, because something was added to it
+          at: free(p + 1);
+no claim  not_back
+          this may release a pointer that is not at the start of what was allocated, because something was added to it
+          at: free(p - 8);
+no claim  one_before
+          this may release a pointer that is not at the start of what was allocated, because something was added to it
+          at: free(p - 1);
+no claim  skipped
+          this may release a pointer that is not at the start of what was allocated, because something was added to it
+          at: free(s);
+no claim  sometimes
+          this may release a pointer that is not at the start of what was allocated, because something was added to it
+          at: free(p);
+no claim  stepped
+          this may release a pointer that is not at the start of what was allocated, because something was added to it
+          at: free(p);
+guessed   13 claims
+          claim again()
+          claim down()
+          claim first_field()
+          claim from_a_function()
+          claim gives_moved()
+          claim in_place()
+          claim kept()
+          claim main()
+          claim make() -> owned
+          claim sized_free(drop p)
+          claim sized_new(untracked n) -> owned
+          claim there_and_back()
+          claim with_size()
+leak      down
+          the resource from `malloc(8)` may never be released
+          at: return 0;
+leak      first_field
+          the resource from `malloc(sizeof(...))` may never be released
+          at: return 0;
+leak      gives_moved
+          the resource from `malloc(16)` may never be released
+          at: return 0;
+leak      in_place
+          the resource from `malloc(24)` may never be released
+          at: return 0;
+leak      sized_new
+          the resource from `malloc(n + sizeof(...))` may never be released
+          at: return p + 1;
+leak      there_and_back
+          the resource from `malloc(8)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc, printf, realloc, strcpy.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: printf, realloc, strcpy.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 12 functions without a signature: array_field, as_number, drops_next, element, field, grown, next_one, not_back, one_before, skipped, sometimes, stepped.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 6 of the functions above may leak.
+exit 0
+
+$ verown --guess tests/cli/moved.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   10 claims (--verbose lists them)
+leak      sized_new
+          the resource from `malloc(n + sizeof(...))` may never be released
+          at: return p + 1;
+ok        main (entry point)
+
+Trusted signatures: free, malloc, printf, realloc, strcpy.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: printf, realloc, strcpy.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 14 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: down, first_field, gives_moved, in_place, there_and_back.
+What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, printf, realloc): down, first_field, gives_moved, in_place, there_and_back.
 exit 0
 
 $ verown --guess --functions-only --verbose tests/cli/readonly.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/readonly.sig

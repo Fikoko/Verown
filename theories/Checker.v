@@ -708,6 +708,7 @@ Inductive reason : Type :=
   | LoadsPointer       (**r loads a pointer from the memory of a tracked resource *)
   | UnknownPointer     (**r releases or gives away a pointer of unknown origin *)
   | StrayPointer       (**r releases what never came from a primitive: see [Strays] *)
+  | MovedPointer       (**r releases what does not point to the start of a resource: the same *)
   | SeveralPointers    (**r an expression that could be one of several tracked pointers *)
   | StoresPointer      (**r stores a tracked pointer outside a local variable *)
   | Leaks              (**r a tracked pointer in a variable whose address leaks *)

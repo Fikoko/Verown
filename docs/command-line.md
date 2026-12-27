@@ -676,16 +676,29 @@ The tool follows each way through the function. So `if (p != buf) free(p)` is ri
 `malloc` and `free`. If it [cannot follow](#repeated-conditions) that two conditions agree, because `s->ready` may have changed in between, it rejects the function: `p` may still be what it was before.
 Setting `p = NULL` at first helps, because `free(NULL)` is fine.
 
+A pointer to memory from `malloc` must also be at its **start**:
+
+```c
+char *p = malloc(24);
+free(p + 1);                            // rejected, and so is free(p - 1)
+while (*p == ' ') p++;  free(p);        // rejected. Keep the start in another variable
+free(&x->second);                       // rejected, if this is not the first field
+char *q = p + 16; free(q - 16);         // accepted: this is the start again
+```
+
+This is about functions without a body, such as `free` and `realloc`. A function of the program may get a pointer that was moved, and may return one as `owned`: it may keep something before it, such as the size, and move
+back before it calls `free`. So the tool does not know if `p - 16` is right for a pointer that such a function gets or returns, and accepts it. `p + 16` is rejected.
+
 This is a search for mistakes, and **not proved** to find all of them. It says nothing if
 
 - the address went through memory, as in `v.data = buf; free(v.data);`, or through a variable whose own address is taken;
-- the pointer is one into memory from `malloc`, but not its start, as in `free(p + 1)`;
+- a pointer into memory from `malloc` was moved by a number that is not a constant, as in `free(p + n)`, or comes from a function like `strchr`;
 - a function gets the address of a structure with pointers in it, because it may be the pointer inside that is released, as in `owned_drop(&o)`. This goes by the type of the parameter, so `free(&o)` is rejected;
 - a function of the program takes the pointer, and returns something to release. It may only give it back;
 - the parameter is `move`: a list may keep an element that is a variable;
 - there are more than 24 different ways to the same place, and they do not agree on what the variable holds.
 
-It can only reject more, so all theorems hold as before. It is in [`Strays.v`](../theories/Strays.v), and [`strays.c`](../tests/cli/strays.c) has examples.
+It can only reject more, so all theorems hold as before. It is in [`Strays.v`](../theories/Strays.v), and [`strays.c`](../tests/cli/strays.c) and [`moved.c`](../tests/cli/moved.c) have examples.
 
 #### New memory in structures
 

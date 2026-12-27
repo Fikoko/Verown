@@ -30,8 +30,8 @@ Definition of_answer (a: answer) : verdict :=
 
 Definition no_strays (sp cl: spec) (p: program) (f: function) (sg: fsig) (v: verdict) : verdict :=
   match v with
-  | Good => match Strays.releases_stray sp cl (prog_comp_env p) f sg with
-            | Some s => Rejected (mk_error StrayPointer (Some s) penv_empty ledger_init) | None => Good end
+  | Good => match Strays.releases_stray sp cl p f sg with
+            | Some (r, s) => Rejected (mk_error r (Some s) penv_empty ledger_init) | None => Good end
   | _ => v
   end.
 
@@ -380,8 +380,8 @@ Definition judge_containers (sp cl: spec) (p: program) (l: list ident) : list (i
              then LosesTrack (explain_filling sp cl p id)
         else if negb (keeps_word sp cl p id sg) then MayNotRelease
         else match check_own max_iterations sp cl (pointed cl p) f sg with
-             | Pass => match Strays.releases_stray sp cl (prog_comp_env p) f sg with
-                       | Some s => OwnFault (mk_error StrayPointer (Some s) penv_empty ledger_init) | None => Proved end
+             | Pass => match Strays.releases_stray sp cl p f sg with
+                       | Some (r, s) => OwnFault (mk_error r (Some s) penv_empty ledger_init) | None => Proved end
              | Fail e => if runs_inside sp p id then ProvedByRun else if runs_by_memory sp p id then ProvedByMemory else OwnFault e
              | _ => OwnFault (mk_error NoInvariant None penv_empty ledger_init)
              end

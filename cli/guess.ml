@@ -123,10 +123,15 @@ let guess_with ~addresses ~containers sp cl p defs ~only_called roots =
     let insight = Some (insight_of sp p) in
     let leaks sg = match leaks_of_claim insight sp (PTree.set id sg !known) p (id, sg) with
       | Fine -> false | _ -> true in
+    (* If a claim fits but for this mistake, then the mistake is what to report. *)
+    let mistake = ref None in
+    let fits sg = match judge sg with
+      | Rejected ({ why = StrayPointer | MovedPointer; _ } as e) -> if !mistake = None then mistake := Some e; false
+      | v -> is_good v in
     (* The first that is right and leaks nothing, or else the first that is right. *)
     let rec first n l leaky = match l with
       | sg :: r when n > 0 ->
-          if not (is_good (judge sg)) then first (n - 1) r leaky
+          if not (fits sg) then first (n - 1) r leaky
           else if not (leaks sg) then Some sg
           else first (n - 1) r (if leaky = None then Some sg else leaky)
       | _ -> leaky in
@@ -145,7 +150,7 @@ let guess_with ~addresses ~containers sp cl p defs ~only_called roots =
     match within 1.0 (fun () ->
         match best (candidates ~prunes f), judge (weakest f) with
         | Some sg, _ -> Either.Left (if addresses && not (leaks sg) then widen sg else sg)
-        | None, Rejected e -> Either.Right (Because e)
+        | None, Rejected e -> Either.Right (Because (Option.value !mistake ~default:e))
         | None, _ -> Either.Right Slow) with
     | Some (Either.Left sg) -> known := PTree.set id sg !known; found := (id, f, sg) :: !found
     | Some (Either.Right e) -> failed := (id, e) :: !failed

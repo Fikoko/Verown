@@ -19,6 +19,7 @@ Run them with `make test`.
 | `same.c` | The same with conditions that compare two pointers, right and wrong, and what may be released in between |
 | `stack.c` | A buffer that is a variable, or comes from `malloc` if it has to be larger, released with `if (p != buf) free(p)`, right and wrong |
 | `strays.c` | `free` of what was never allocated: arrays, string literals, structures and pointers that were never set |
+| `moved.c` | `free` of a pointer that is not at the start of what was allocated, and right programs that move pointers |
 | `readonly.c` | The same with calls of functions without a body in between, which may change the field or not |
 | `counting.c` | `printf` with `%n`, which writes something |
 | `late.c` | Variables that are `NULL` at first and get something in a loop |
@@ -59,7 +60,7 @@ Run them with `make test`.
 | `verdicts.sh` | Runs the tool on the tests here and in `../canon-c`, and on invalid input |
 | `verdicts.txt` | What it must print. After an intended change, copy `build/verdicts.txt` over it |
 
-`syntax.v`, `reasons.v`, `unfreed.v`, `cleared.v`, `starting.v`, `texts.v`, `emptied.v`, `running.v`, `memory.v`, `numbered.v`, `reads.v`, `pointers.v`, `paths.v`, `fields.v`, `containers.v`, `growing.v`, `lengths.v`, `copies.v`, `detached.v`, `renewing.v`, `extending.v`, `comparing.v`, `filling.v`, `helpers.v`, `addresses.v`, `switches.v`, `volatiles.v`, `jumps.v`, `setjmp.v`, `setjmp-loops.v`, `variadic.v`, `numbers.v`, `printing.v`, `overlapping.v`, `inside.v`, `attempts.v`, `parts.v`, `repeated.v`, `saved.v`, `nulls.v`, `elements.v`, `same.v`, `stack.v`, `strays.v`, `readonly.v`, `counting.v`, `named.v` and `taken.v` were generated with CompCert 3.18's `clightgen` for x86_64 Linux:
+`syntax.v`, `reasons.v`, `unfreed.v`, `cleared.v`, `starting.v`, `texts.v`, `emptied.v`, `running.v`, `memory.v`, `numbered.v`, `reads.v`, `pointers.v`, `paths.v`, `fields.v`, `containers.v`, `growing.v`, `lengths.v`, `copies.v`, `detached.v`, `renewing.v`, `extending.v`, `comparing.v`, `filling.v`, `helpers.v`, `addresses.v`, `switches.v`, `volatiles.v`, `jumps.v`, `setjmp.v`, `setjmp-loops.v`, `variadic.v`, `numbers.v`, `printing.v`, `overlapping.v`, `inside.v`, `attempts.v`, `parts.v`, `repeated.v`, `saved.v`, `nulls.v`, `elements.v`, `same.v`, `stack.v`, `strays.v`, `moved.v`, `readonly.v`, `counting.v`, `named.v` and `taken.v` were generated with CompCert 3.18's `clightgen` for x86_64 Linux:
 
 ```bash
 clightgen -fstruct-passing -fall -o syntax.v syntax.c

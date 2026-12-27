@@ -147,6 +147,8 @@ let reason names either err = match err.why with
        passed as `untracked`, or returned without a signature that says what it is"
   | StrayPointer ->
       "this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set"
+  | MovedPointer ->
+      "this may release a pointer that is not at the start of what was allocated, because something was added to it"
   | SeveralPointers -> "this could be one of several tracked pointers"
   | StoresPointer -> "a tracked pointer is stored outside a local variable"
   | Leaks ->

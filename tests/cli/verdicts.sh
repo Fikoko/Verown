@@ -122,6 +122,8 @@ run --guess --functions-only --verbose tests/cli/stack.v $std
 run --guess tests/cli/stack.v $std
 run --guess --functions-only --verbose tests/cli/strays.v $std
 run --guess tests/cli/strays.v $std
+run --guess --functions-only --verbose tests/cli/moved.v $std
+run --guess tests/cli/moved.v $std
 run --guess --functions-only --verbose tests/cli/readonly.v $std tests/cli/readonly.sig
 run --guess --functions-only tests/cli/counting.v $std
 for line in 'claim length_of(borrow) readonly' 'trust free(drop) readonly' 'trust printf(borrow, ...) read'; do
