@@ -145,6 +145,8 @@ let reason names either err = match err.why with
   | UnknownPointer ->
       "a pointer is released or given away that was read from memory, made from an integer, \
        passed as `untracked`, or returned without a signature that says what it is"
+  | StrayPointer ->
+      "this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set"
   | SeveralPointers -> "this could be one of several tracked pointers"
   | StoresPointer -> "a tracked pointer is stored outside a local variable"
   | Leaks ->

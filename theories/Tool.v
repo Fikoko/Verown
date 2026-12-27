@@ -7,7 +7,7 @@
 From compcert Require Import Coqlib Maps Errors AST Values Globalenvs Smallstep Ctypes Cop Clight.
 From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Contract Checker Frames Escape Bodies Filling Inside Trust Leaks Pools.
-From Verown Require Frames Promises Untouched Exact Texts Heap Alive Freed Renewals Plain Jumps Copies Once Ends Fields Outcomes.
+From Verown Require Frames Promises Untouched Exact Texts Heap Alive Freed Renewals Plain Jumps Copies Once Ends Fields Outcomes Strays.
 
 Inductive verdict : Type :=
   | Good
@@ -26,6 +26,15 @@ Definition of_answer (a: answer) : verdict :=
   | Weaken _ _ | Arrived _ _ => Rejected (mk_error NoInvariant None penv_empty ledger_init)
   end.
 
+(** A function that passes the check is rejected all the same if it releases something that never came from a primitive, such as an array: see [Strays]. *)
+
+Definition no_strays (sp cl: spec) (p: program) (f: function) (sg: fsig) (v: verdict) : verdict :=
+  match v with
+  | Good => match Strays.releases_stray sp cl (prog_comp_env p) f sg with
+            | Some s => Rejected (mk_error StrayPointer (Some s) penv_empty ledger_init) | None => Good end
+  | _ => v
+  end.
+
 Definition judge_claim (sp cl: spec) (p: program) (x: ident * fsig) : verdict :=
   match (prog_defmap p)!(fst x) with
   | Some (Gfun (Internal f)) =>
@@ -39,8 +48,8 @@ Definition judge_claim (sp cl: spec) (p: program) (x: ident * fsig) : verdict :=
           else if negb (borrows_well ml r) then IllFormed
           else match strange_result sp cl f r lp with
           | Some s => Rejected (mk_error UnknownPointer (Some s) penv_empty ledger_init)
-          | None => of_answer (check_body max_iterations sp cl (pointed cl p) f (pinned r lp)
-                            (returns r (pinned r lp)) lp (snd (enter_params ml ledger_init)))
+          | None => no_strays sp cl p f (snd x) (of_answer (check_body max_iterations sp cl (pointed cl p) f (pinned r lp)
+                            (returns r (pinned r lp)) lp (snd (enter_params ml ledger_init))))
           end
       end
   | _ => NotDefined
@@ -54,7 +63,7 @@ Definition judge_entry (sp cl: spec) (p: program) : verdict :=
   | Some (Gfun (Internal f)) =>
       if type_eq (type_of_function f) (Tfunction nil type_int32s cc_default)
       then if unique_names p
-           then of_answer (check_body max_iterations sp cl (pointed cl p) f None (fun _ _ => Pass) nil ledger_init)
+           then no_strays sp cl p f (mk_fsig nil RNone) (of_answer (check_body max_iterations sp cl (pointed cl p) f None (fun _ _ => Pass) nil ledger_init))
            else SameName
       else WrongType
   | _ => NotDefined
@@ -82,6 +91,9 @@ Definition accepted (r: result) : bool := all_good (on_claims r) && is_good (on_
 Lemma of_answer_good: forall a, is_good (of_answer a) = true -> passes a = true.
 Proof. destruct a; simpl; auto. Qed.
 
+Lemma no_strays_good: forall sp cl p f sg v, is_good (no_strays sp cl p f sg v) = true -> is_good v = true.
+Proof. destruct v; auto. Qed.
+
 Lemma judge_claim_good: forall sp cl p x, is_good (judge_claim sp cl p x) = true ->
   match (prog_defmap p)!(fst x) with
   | Some (Gfun (Internal f)) => check_claim max_iterations sp cl (pointed cl p) f (snd x)
@@ -93,7 +105,7 @@ Proof.
   unfold check_claim. destruct (sig_out (snd x)); [discriminate G | ].
   destruct (Nat.eqb _ _); [ | discriminate G]. destruct (borrows_well _ _); [ | discriminate G].
   simpl negb in G; cbv iota in G. destruct (strange_result _ _ _ _ _); [discriminate G | ].
-  apply of_answer_good in G. rewrite G. reflexivity.
+  apply no_strays_good, of_answer_good in G. rewrite G. reflexivity.
 Qed.
 
 Lemma report_checks: forall sp cl p,
@@ -111,7 +123,7 @@ Proof.
 - unfold judge_entry in G2.
   destruct ((prog_defmap p)!(prog_main p)) as [[[f | ] | ] | ]; try discriminate G2.
   destruct (type_eq _ _); [ | discriminate G2]. rewrite U in G2.
-  apply of_answer_good in G2. exact G2.
+  apply no_strays_good, of_answer_good in G2. exact G2.
 Qed.
 
 Theorem report_sound: forall sp cl p,
@@ -368,7 +380,8 @@ Definition judge_containers (sp cl: spec) (p: program) (l: list ident) : list (i
              then LosesTrack (explain_filling sp cl p id)
         else if negb (keeps_word sp cl p id sg) then MayNotRelease
         else match check_own max_iterations sp cl (pointed cl p) f sg with
-             | Pass => Proved
+             | Pass => match Strays.releases_stray sp cl (prog_comp_env p) f sg with
+                       | Some s => OwnFault (mk_error StrayPointer (Some s) penv_empty ledger_init) | None => Proved end
              | Fail e => if runs_inside sp p id then ProvedByRun else if runs_by_memory sp p id then ProvedByMemory else OwnFault e
              | _ => OwnFault (mk_error NoInvariant None penv_empty ledger_init)
              end

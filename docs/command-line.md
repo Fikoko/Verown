@@ -623,7 +623,7 @@ right. [The design](milestone-1.md) explains what that covers. In particular:
 - A **whole structure** can be copied from the memory of a tracked resource, as in `p = v.items[0]`, if it has no pointers or
   unions in it. That is a use of the resource, so it is rejected after the release, but the copy can be used for longer.
   The same holds for structures that are passed to a function. A structure with a pointer in it is rejected like the pointer.
-- To release something that never came from `malloc`, such as `free(buf)` for an array `buf`, is a mistake that the tool does **not** see.
+- To release something that was **never allocated**, such as `free(buf)` for an array `buf`, is rejected where the tool sees it, but no theorem says that it always does: see [below](#releasing-what-was-never-allocated).
 - Null pointers and array bounds are not checked. [Leaks](#leaks) are reported, but do not change
   the verdict.
 
@@ -657,6 +657,35 @@ Assumed to keep no copies of pointers and release only what their signatures say
   with a tracked pointer in it is rejected.
 
 Nothing else is assumed, says `report_no_access_assuming`, except what the next section describes.
+
+#### Releasing what was never allocated
+
+`free` may only get what `malloc` returned. These are rejected:
+
+```c
+char buf[64];          free(buf);       // an array, or any other variable, also a global one
+char *s = "abc";       free(s);         // a string literal
+char *t = buf + 1;     free(t);         // a pointer into one of these, also the result of strchr(buf, 'x')
+char *u;               free(u);         // a pointer that was never set
+free((void *) 16);                      // a number
+```
+
+The same holds for every function that gets the pointer as `drop`, and for a function that returns such a pointer where its claim says `-> owned`.
+
+The tool follows each way through the function. So `if (p != buf) free(p)` is right, and so are `if (own) free(p)` with a variable `own` that was set together with `p`, and `if (n > 64)` before both
+`malloc` and `free`. If it [cannot follow](#repeated-conditions) that two conditions agree, because `s->ready` may have changed in between, it rejects the function: `p` may still be what it was before.
+Setting `p = NULL` at first helps, because `free(NULL)` is fine.
+
+This is a search for mistakes, and **not proved** to find all of them. It says nothing if
+
+- the address went through memory, as in `v.data = buf; free(v.data);`, or through a variable whose own address is taken;
+- the pointer is one into memory from `malloc`, but not its start, as in `free(p + 1)`;
+- a function gets the address of a structure with pointers in it, because it may be the pointer inside that is released, as in `owned_drop(&o)`. This goes by the type of the parameter, so `free(&o)` is rejected;
+- a function of the program takes the pointer, and returns something to release. It may only give it back;
+- the parameter is `move`: a list may keep an element that is a variable;
+- there are more than 24 different ways to the same place, and they do not agree on what the variable holds.
+
+It can only reject more, so all theorems hold as before. It is in [`Strays.v`](../theories/Strays.v), and [`strays.c`](../tests/cli/strays.c) has examples.
 
 #### New memory in structures
 
