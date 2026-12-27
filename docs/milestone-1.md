@@ -23,8 +23,10 @@ on a pointer that has no meaning in CompCert has some answer, and nothing is kno
 so nothing is lost.
 
 - *The same operation always answers the same.* What `p < q` says is given by [`answer`](../theories/Loose.v), a function of the operator, the types and the two values, and what `(uintptr_t) p + 15` is by `computed`. In Rocq they are `Parameter`s,
-  without any assumption about them, so `Print Assumptions` lists them next to the axioms of CompCert. The theorems hold for all such functions, so also for those that belong to the real addresses, which do not change while the program runs.
+  without any assumption about them, so `Print Assumptions` lists them, and `number_at`, next to the axioms of CompCert. The theorems hold for all such functions, so also for those that belong to the real addresses, which do not change while the program runs.
   `p < q` and `q < p` can still both be true. No real computer does that, and the theorems hold for these runs as well. `>=`, `<=` and `!=` are the opposites of `<`, `>` and `==`.
+- *An address is one number.* If an address is compared with a number, as in `(uintptr_t) p == 4`, the address stands for a number, too (`number_at`): nothing is known about it, except that it is always the same one and not 0. So `(uintptr_t) p == 4` and
+  `(uintptr_t) p == 5` are not both true, and neither are `<` and `>`. This does not say how the numbers of two addresses are related.
 - *Uninitialized numbers.* `p + i` also has some answer if `i` was never set, and the same one each time. In C, that is a mistake, and an actual compiler could make it another one the second time.
 - *Null is special.* A pointer to a block is never equal to null, even after a release, and as a number without a sign it is greater than 0. It may be equal to another number, so
   after `if (p == (char *) -1) return;` the leak check still expects a release.
@@ -542,8 +544,12 @@ The checker does not know what a condition says. So it would follow four paths t
 What is known in a branch is a list of facts: that an expression is 0 or is not, or that a variable has the value of an expression. [`Conditions.v`](../theories/Conditions.v) says what follows from them
 (`truth_right`, `learned_right`). A fact is dropped when one of its variables is set. Before a loop or a `switch`, those about variables that are set inside are dropped, and the others hold in it and after it.
 
+Comparisons with constants, such as `state == 2`, are different conditions, but about one number. `impossible` keeps a lower and an upper limit for it, and makes the range smaller with each comparison
+that is known: `n > 1` and `n < 4` leave 2 and 3, and `n != 2` then leaves 3. If no number is left when `n == 5` is assumed, too, `n == 5` is false (`in_range_right`). If only 2 is excluded between 1 and 3, the range stays the same: then the tool knows less than
+it could, but nothing wrong. A variable that is set to a constant counts as `==`. The comparison can be one of 32 or 64 bits, with a sign or not, and only those of the same kind are put together.
+
 This needs that an expression gives the same answer again (`steady_one`). In the [runs](#addresses) that the theorems are about, that is so for all calculations and comparisons of integers. A `size_t` can hold an address, and
-then CompCert's semantics may give `len + 1 > cap` no meaning, but it has the same unknown answer both times. Of pointers, only whether they are 0 is a fact of this kind:
+then CompCert's semantics may give `len + 1 > cap` no meaning, but it has the same unknown answer both times. If it is compared with constants, the address counts as [one unknown number](#addresses). Of pointers, only whether they are 0 is a fact of this kind:
 in CompCert's semantics, comparing two pointers may have a meaning while both blocks are there, and none after a release. So `p == q` is treated like something that is read from memory, as described next.
 
 How much of the code is written twice is a guess, which needs no proof: up to the last `if` that is decided by the first one. If there is none, the `if` stays as it is.

@@ -122,6 +122,7 @@ Definition _ok_free_if_not : ident := $"ok_free_if_not".
 Definition _ok_later : ident := $"ok_later".
 Definition _ok_loop : ident := $"ok_loop".
 Definition _ok_result : ident := $"ok_result".
+Definition _ok_sign : ident := $"ok_sign".
 Definition _ok_try_again : ident := $"ok_try_again".
 Definition _ok_two : ident := $"ok_two".
 Definition _ok_use_after : ident := $"ok_use_after".
@@ -132,7 +133,6 @@ Definition _rc : ident := $"rc".
 Definition _strict_compare : ident := $"strict_compare".
 Definition _strict_field : ident := $"strict_field".
 Definition _strict_pointer : ident := $"strict_pointer".
-Definition _strict_sign : ident := $"strict_sign".
 Definition _v : ident := $"v".
 Definition _value : ident := $"value".
 Definition _t'1 : ident := 128%positive.
@@ -1084,6 +1084,72 @@ Definition f_ok_wrapper := {|
       (Sreturn (Some (Etempvar _k tint))))))
 |}.
 
+Definition f_ok_sign := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := nil;
+  fn_temps := ((_l, (tptr (Tstruct _list noattr))) ::
+               (_n, (tptr (Tstruct _item noattr))) :: (_rc, tint) ::
+               (_t'4, tint) :: (_t'3, tint) ::
+               (_t'2, (tptr (Tstruct _item noattr))) ::
+               (_t'1, (tptr (Tstruct _list noattr))) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _list_new (Tfunction nil (tptr (Tstruct _list noattr))
+                        cc_default)) nil)
+    (Sset _l (Etempvar _t'1 (tptr (Tstruct _list noattr)))))
+  (Ssequence
+    (Ssequence
+      (Scall (Some _t'2)
+        (Evar _item_new (Tfunction (tint :: nil)
+                          (tptr (Tstruct _item noattr)) cc_default))
+        ((Econst_int (Int.repr 1) tint) :: nil))
+      (Sset _n (Etempvar _t'2 (tptr (Tstruct _item noattr)))))
+    (Ssequence
+      (Ssequence
+        (Scall (Some _t'3)
+          (Evar _list_put (Tfunction
+                            ((tptr (Tstruct _item noattr)) ::
+                             (tptr (Tstruct _list noattr)) :: nil) tint
+                            cc_default))
+          ((Etempvar _n (tptr (Tstruct _item noattr))) ::
+           (Etempvar _l (tptr (Tstruct _list noattr))) :: nil))
+        (Sset _rc (Etempvar _t'3 tint)))
+      (Ssequence
+        (Ssequence
+          (Sifthenelse (Ebinop Olt (Etempvar _rc tint)
+                         (Econst_int (Int.repr 0) tint) tint)
+            (Sset _t'4 (Econst_int (Int.repr 1) tint))
+            (Sset _t'4
+              (Ecast
+                (Ebinop Ogt (Etempvar _rc tint)
+                  (Econst_int (Int.repr 0) tint) tint) tbool)))
+          (Sifthenelse (Etempvar _t'4 tint)
+            (Scall None
+              (Evar _item_free (Tfunction
+                                 ((tptr (Tstruct _item noattr)) :: nil) tvoid
+                                 cc_default))
+              ((Etempvar _n (tptr (Tstruct _item noattr))) :: nil))
+            Sskip))
+        (Ssequence
+          (Sifthenelse (Ebinop Oge (Etempvar _rc tint)
+                         (Econst_int (Int.repr 0) tint) tint)
+            (Sassign (Evar _choice tint)
+              (Ebinop Oadd (Evar _choice tint) (Econst_int (Int.repr 0) tint)
+                tint))
+            Sskip)
+          (Ssequence
+            (Scall None
+              (Evar _list_free (Tfunction
+                                 ((tptr (Tstruct _list noattr)) :: nil) tvoid
+                                 cc_default))
+              ((Etempvar _l (tptr (Tstruct _list noattr))) :: nil))
+            (Sreturn (Some (Econst_int (Int.repr 0) tint)))))))))
+|}.
+
 Definition f_bad_free_always := {|
   fn_return := tint;
   fn_callconv := cc_default;
@@ -1680,72 +1746,6 @@ Definition f_strict_compare := {|
         (Sreturn (Some (Econst_int (Int.repr 0) tint)))))))
 |}.
 
-Definition f_strict_sign := {|
-  fn_return := tint;
-  fn_callconv := cc_default;
-  fn_params := nil;
-  fn_vars := nil;
-  fn_temps := ((_l, (tptr (Tstruct _list noattr))) ::
-               (_n, (tptr (Tstruct _item noattr))) :: (_rc, tint) ::
-               (_t'4, tint) :: (_t'3, tint) ::
-               (_t'2, (tptr (Tstruct _item noattr))) ::
-               (_t'1, (tptr (Tstruct _list noattr))) :: nil);
-  fn_body :=
-(Ssequence
-  (Ssequence
-    (Scall (Some _t'1)
-      (Evar _list_new (Tfunction nil (tptr (Tstruct _list noattr))
-                        cc_default)) nil)
-    (Sset _l (Etempvar _t'1 (tptr (Tstruct _list noattr)))))
-  (Ssequence
-    (Ssequence
-      (Scall (Some _t'2)
-        (Evar _item_new (Tfunction (tint :: nil)
-                          (tptr (Tstruct _item noattr)) cc_default))
-        ((Econst_int (Int.repr 1) tint) :: nil))
-      (Sset _n (Etempvar _t'2 (tptr (Tstruct _item noattr)))))
-    (Ssequence
-      (Ssequence
-        (Scall (Some _t'3)
-          (Evar _list_put (Tfunction
-                            ((tptr (Tstruct _item noattr)) ::
-                             (tptr (Tstruct _list noattr)) :: nil) tint
-                            cc_default))
-          ((Etempvar _n (tptr (Tstruct _item noattr))) ::
-           (Etempvar _l (tptr (Tstruct _list noattr))) :: nil))
-        (Sset _rc (Etempvar _t'3 tint)))
-      (Ssequence
-        (Ssequence
-          (Sifthenelse (Ebinop Olt (Etempvar _rc tint)
-                         (Econst_int (Int.repr 0) tint) tint)
-            (Sset _t'4 (Econst_int (Int.repr 1) tint))
-            (Sset _t'4
-              (Ecast
-                (Ebinop Ogt (Etempvar _rc tint)
-                  (Econst_int (Int.repr 0) tint) tint) tbool)))
-          (Sifthenelse (Etempvar _t'4 tint)
-            (Scall None
-              (Evar _item_free (Tfunction
-                                 ((tptr (Tstruct _item noattr)) :: nil) tvoid
-                                 cc_default))
-              ((Etempvar _n (tptr (Tstruct _item noattr))) :: nil))
-            Sskip))
-        (Ssequence
-          (Sifthenelse (Ebinop Oge (Etempvar _rc tint)
-                         (Econst_int (Int.repr 0) tint) tint)
-            (Sassign (Evar _choice tint)
-              (Ebinop Oadd (Evar _choice tint) (Econst_int (Int.repr 0) tint)
-                tint))
-            Sskip)
-          (Ssequence
-            (Scall None
-              (Evar _list_free (Tfunction
-                                 ((tptr (Tstruct _list noattr)) :: nil) tvoid
-                                 cc_default))
-              ((Etempvar _l (tptr (Tstruct _list noattr))) :: nil))
-            (Sreturn (Some (Econst_int (Int.repr 0) tint)))))))))
-|}.
-
 Definition f_strict_field := {|
   fn_return := tint;
   fn_callconv := cc_default;
@@ -1935,7 +1935,7 @@ Definition f_main := {|
                             (Evar _ok_try_again (Tfunction nil tint
                                                   cc_default)) nil))
                         (Scall (Some _t'10)
-                          (Evar _strict_sign (Tfunction nil tint cc_default))
+                          (Evar _ok_sign (Tfunction nil tint cc_default))
                           nil))
                       (Scall (Some _t'11)
                         (Evar _ok_wrapper (Tfunction nil tint cc_default))
@@ -2273,6 +2273,7 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_ok_try_again, Gfun(Internal f_ok_try_again)) ::
  (_give, Gfun(Internal f_give)) ::
  (_ok_wrapper, Gfun(Internal f_ok_wrapper)) ::
+ (_ok_sign, Gfun(Internal f_ok_sign)) ::
  (_bad_free_always, Gfun(Internal f_bad_free_always)) ::
  (_bad_free_if_taken, Gfun(Internal f_bad_free_if_taken)) ::
  (_bad_zero, Gfun(Internal f_bad_zero)) ::
@@ -2285,16 +2286,15 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_leak_early, Gfun(Internal f_leak_early)) ::
  (_leak_wrong_test, Gfun(Internal f_leak_wrong_test)) ::
  (_strict_compare, Gfun(Internal f_strict_compare)) ::
- (_strict_sign, Gfun(Internal f_strict_sign)) ::
  (_strict_field, Gfun(Internal f_strict_field)) :: (_adder, Gvar v_adder) ::
  (_strict_pointer, Gfun(Internal f_strict_pointer)) ::
  (_main, Gfun(Internal f_main)) :: nil).
 
 Definition public_idents : list ident :=
-(_main :: _strict_pointer :: _strict_field :: _strict_sign ::
- _strict_compare :: _leak_wrong_test :: _leak_early :: _leak_ignored ::
- _bad_loop :: _bad_changed :: _bad_other_name :: _bad_use_after_free ::
- _bad_after_list :: _bad_zero :: _bad_free_if_taken :: _bad_free_always ::
+(_main :: _strict_pointer :: _strict_field :: _strict_compare ::
+ _leak_wrong_test :: _leak_early :: _leak_ignored :: _bad_loop ::
+ _bad_changed :: _bad_other_name :: _bad_use_after_free :: _bad_after_list ::
+ _bad_zero :: _bad_free_if_taken :: _bad_free_always :: _ok_sign ::
  _ok_wrapper :: _ok_try_again :: _ok_two :: _ok_cleanup :: _ok_loop ::
  _ok_result :: _ok_later :: _ok_zero :: _ok_use_after :: _ok_free_if_not ::
  _abort :: _free :: _malloc :: ___builtin_debug ::

@@ -8569,6 +8569,87 @@ The functions fit their claims. This says nothing about a program that uses them
 Leaks: 1 of the functions above may leak.
 exit 0
 
+$ verown --guess --functions-only --verbose tests/cli/constants.v signatures/libc.sig build/bad-input/use.sig
+no claim  bad_boundary
+          `p` is released or given away a second time
+          at: free(p);
+no claim  bad_changed
+          `p` is released or given away a second time
+          at: free(p);
+no claim  bad_cut
+          `p` is released or given away a second time
+          at: free(p);
+no claim  bad_result_code
+          `p` is released or given away a second time
+          at: free(p);
+no claim  bad_sign
+          `p` is released or given away a second time
+          at: free(p);
+no claim  bad_twice
+          `p` is released or given away a second time
+          at: free(p);
+no claim  bad_unset
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(p);
+guessed   25 claims
+          claim bad_forgotten(untracked state)
+          claim bad_gap(untracked n)
+          claim bad_leaks(untracked n)
+          claim chain(untracked n)
+          claim copied_number(untracked n)
+          claim excluded(untracked n)
+          claim field(borrow j)
+          claim from_range(untracked n)
+          claim larger(untracked n)
+          claim lengths(untracked n)
+          claim main()
+          claim modes(untracked m)
+          claim negative(untracked n)
+          claim other_number(untracked n)
+          claim result_code(untracked count)
+          claim set_number(untracked c)
+          claim set_other(untracked c)
+          claim small_type(untracked k)
+          claim squeezed(untracked n)
+          claim states(untracked state)
+          claim truth_from(untracked n)
+          claim truth_too(untracked n)
+          claim two_values(borrow j)
+          claim with_unsigned(untracked n)
+          claim written_differently(untracked n)
+leak      bad_forgotten
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+leak      bad_gap
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+leak      bad_leaks
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+
+Trusted signatures: free, malloc, use.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: use.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 7 functions without a signature: bad_boundary, bad_changed, bad_cut, bad_result_code, bad_sign, bad_twice, bad_unset.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 3 of the functions above may leak.
+exit 0
+
+$ verown --guess tests/cli/constants.v signatures/libc.sig build/bad-input/use.sig
+guessed   21 claims (--verbose lists them)
+ok        main (entry point)
+
+Trusted signatures: free, malloc, use.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: use.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 10 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when main returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when main returns, free has taken back everything that malloc returned.
+exit 0
+
 $ verown --guess --functions-only --verbose tests/cli/saved.v signatures/libc.sig tests/cli/saved.sig
 no claim  after_free
           `s` is used after it was released or given away
@@ -9049,7 +9130,8 @@ no claim  releases_text
 no claim  used_after
           `a` or `c` is used after it was released or given away
           at: r = c[0];
-guessed   28 claims
+guessed   29 claims
+          claim another_order(untracked n)
           claim asks_again(untracked n)
           claim before(borrow a, borrow b, borrow p, borrow q) -> borrow p or q
           claim checked(untracked n, borrow p, borrow q) -> borrow p or q
@@ -9099,7 +9181,7 @@ Leaks: 3 of the functions above may leak.
 exit 0
 
 $ verown --guess tests/cli/one-of.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
-guessed   23 claims (--verbose lists them)
+guessed   24 claims (--verbose lists them)
 ok        main (entry point)
 
 Trusted signatures: free, malloc, strcpy, strlen.
@@ -9136,7 +9218,7 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: strcpy, strlen.
 Proved to release, return or store the resource as their signatures say: free.
 Assumed to change nothing that the program can read: strlen.
-Not examined: 28 functions without a signature (--verbose lists them).
+Not examined: 29 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
@@ -10035,6 +10117,36 @@ No leaks: when ok_wrapper returns, everything that a trusted function returned a
 This relies on the signatures. It could not be proved from what happens in memory.
 exit 0
 
+$ verown --guess --entry ok_sign tests/cli/attempts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/attempts.sig
+guessed   0 claims
+ok        ok_sign (entry point)
+
+Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, list_put, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_free, list_new, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          list_add, because of: l->items[t'2] = n;
+          list_add_two, because of: l->items[t'2] = a;
+          list_put, because of: list_add(...) if it takes n
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_free, item_new, list_new.
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          list_add, not checked because of the failure above
+          list_add_two, not checked because of the failure above
+          list_free, because of: if (i < l->len) ...
+          list_put, not checked because of the failure above
+Assumed to leave only valid pointers behind: abort, list_add, list_add_two, list_free, list_put.
+Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          list_add_two, to release argument 2 if it succeeds, and to release argument 3 if it succeeds
+          list_add, to release argument 2 if it succeeds
+          list_put, to release argument 1 if it succeeds
+Assumed never to return: abort.
+Not examined: 27 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_sign returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
 $ verown --guess --entry bad_free_always tests/cli/attempts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/attempts.sig
 guessed   0 claims
 rejected  bad_free_always (entry point)
@@ -10403,38 +10515,6 @@ Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 exit 0
 
-$ verown --guess --entry strict_sign tests/cli/attempts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/attempts.sig
-guessed   0 claims
-ok        strict_sign (entry point)
-leak      strict_sign (entry point)
-          the resource from `item_new(1)` may never be released
-          at: return 0;
-
-Trusted signatures: abort, free, item_free, item_new, list_add, list_add_two, list_free, list_new, list_put, malloc.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, item_free, item_new, list_free, list_new, malloc.
-Assumed to keep no copies of pointers and release only what their signatures say: abort.
-Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
-          list_add, because of: l->items[t'2] = n;
-          list_add_two, because of: l->items[t'2] = a;
-          list_put, because of: list_add(...) if it takes n
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: item_free, item_new, list_new.
-Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
-          list_add, not checked because of the failure above
-          list_add_two, not checked because of the failure above
-          list_free, because of: if (i < l->len) ...
-          list_put, not checked because of the failure above
-Assumed to leave only valid pointers behind: abort, list_add, list_add_two, list_free, list_put.
-Proved to release, return or store the resource as their signatures say: free, item_free, list_free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          list_add_two, to release argument 2 if it succeeds, and to release argument 3 if it succeeds
-          list_add, to release argument 2 if it succeeds
-          list_put, to release argument 1 if it succeeds
-Assumed never to return: abort.
-Not examined: 27 functions without a signature (--verbose lists them).
-Accepted: the program respects ownership, if the trusted signatures are right.
-Leaks: 1 of the functions above may leak.
-exit 0
-
 $ verown --guess --entry strict_field tests/cli/attempts.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/attempts.sig
 guessed   0 claims
 rejected  strict_field (entry point)
@@ -10522,7 +10602,7 @@ Could not be proved to release, return or store the resource as their signatures
           list_add, to release argument 2 if it succeeds
           list_put, to release argument 1 if it succeeds
 Assumed never to return: abort.
-Not examined: 26 functions without a signature: bad_after_list, bad_changed, bad_free_always, bad_free_if_taken, bad_loop, bad_other_name, bad_use_after_free, bad_zero, leak_early, leak_ignored, leak_wrong_test, list_append, main, ok_cleanup, ok_free_if_not, ok_later, ok_loop, ok_result, ok_try_again, ok_two, ok_use_after, ok_zero, strict_compare, strict_field, strict_pointer, strict_sign.
+Not examined: 26 functions without a signature: bad_after_list, bad_changed, bad_free_always, bad_free_if_taken, bad_loop, bad_other_name, bad_use_after_free, bad_zero, leak_early, leak_ignored, leak_wrong_test, list_append, main, ok_cleanup, ok_free_if_not, ok_later, ok_loop, ok_result, ok_sign, ok_try_again, ok_two, ok_use_after, ok_zero, strict_compare, strict_field, strict_pointer.
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_wrapper returns, everything that a trusted function returned as new has been released.
 This relies on the signatures. It could not be proved from what happens in memory.

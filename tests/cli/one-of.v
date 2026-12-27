@@ -86,6 +86,7 @@ Definition ___stringlit_7 : ident := $"__stringlit_7".
 Definition ___stringlit_8 : ident := $"__stringlit_8".
 Definition ___stringlit_9 : ident := $"__stringlit_9".
 Definition _a : ident := $"a".
+Definition _another_order : ident := $"another_order".
 Definition _asks_again : ident := $"asks_again".
 Definition _b : ident := $"b".
 Definition _before : ident := $"before".
@@ -1209,6 +1210,46 @@ Definition f_three_ways := {|
         (Sreturn (Some (Econst_int (Int.repr 0) tint)))))))
 |}.
 
+Definition f_another_order := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := ((_n, tint) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_a, (tptr tschar)) :: (_c, (tptr tschar)) ::
+               (_t'2, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Econst_int (Int.repr 4) tint) :: nil))
+    (Sset _a (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Sifthenelse (Eunop Onotbool (Etempvar _a (tptr tschar)) tint)
+      (Sreturn (Some (Econst_int (Int.repr 1) tint)))
+      Sskip)
+    (Ssequence
+      (Ssequence
+        (Scall (Some _t'2)
+          (Evar _pick (Tfunction
+                        (tint :: (tptr tschar) :: (tptr tschar) ::
+                         (tptr tschar) :: nil) (tptr tschar) cc_default))
+          ((Etempvar _n tint) :: (Evar ___stringlit_4 (tarray tschar 2)) ::
+           (Etempvar _a (tptr tschar)) ::
+           (Evar ___stringlit_9 (tarray tschar 2)) :: nil))
+        (Sset _c (Etempvar _t'2 (tptr tschar))))
+      (Ssequence
+        (Sifthenelse (Ebinop Oeq (Etempvar _n tint)
+                       (Econst_int (Int.repr 1) tint) tint)
+          (Scall None
+            (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+            ((Etempvar _c (tptr tschar)) :: nil))
+          (Scall None
+            (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+            ((Etempvar _a (tptr tschar)) :: nil)))
+        (Sreturn (Some (Econst_int (Int.repr 0) tint)))))))
+|}.
+
 Definition f_may_be_text := {|
   fn_return := tint;
   fn_callconv := cc_default;
@@ -1771,7 +1812,30 @@ Definition f_main := {|
                                                               cc_default))
                                           ((Econst_int (Int.repr 1) tint) ::
                                            nil))
-                                        (Sreturn (Some (Econst_int (Int.repr 0) tint))))))))))))))))))))))
+                                        (Ssequence
+                                          (Scall None
+                                            (Evar _another_order (Tfunction
+                                                                   (tint ::
+                                                                    nil) tint
+                                                                   cc_default))
+                                            ((Econst_int (Int.repr 0) tint) ::
+                                             nil))
+                                          (Ssequence
+                                            (Scall None
+                                              (Evar _another_order (Tfunction
+                                                                    (tint ::
+                                                                    nil) tint
+                                                                    cc_default))
+                                              ((Econst_int (Int.repr 1) tint) ::
+                                               nil))
+                                            (Ssequence
+                                              (Scall None
+                                                (Evar _another_order 
+                                                (Tfunction (tint :: nil) tint
+                                                  cc_default))
+                                                ((Econst_int (Int.repr 2) tint) ::
+                                                 nil))
+                                              (Sreturn (Some (Econst_int (Int.repr 0) tint)))))))))))))))))))))))))
   (Sreturn (Some (Econst_int (Int.repr 0) tint))))
 |}.
 
@@ -2078,6 +2142,7 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_with_constants, Gfun(Internal f_with_constants)) ::
  (_own_name, Gfun(Internal f_own_name)) ::
  (_three_ways, Gfun(Internal f_three_ways)) ::
+ (_another_order, Gfun(Internal f_another_order)) ::
  (_may_be_text, Gfun(Internal f_may_be_text)) ::
  (_other_question, Gfun(Internal f_other_question)) ::
  (_changed_between, Gfun(Internal f_changed_between)) ::
@@ -2095,12 +2160,12 @@ Definition public_idents : list ident :=
 (_main :: _keeps :: _skipped :: _one_is_lost :: _given_after ::
  _releases_text :: _released_twice :: _other_used_after :: _used_after ::
  _lost_if_not :: _changed_between :: _other_question :: _may_be_text ::
- _three_ways :: _own_name :: _with_constants :: _asks_again :: _first_null ::
- _not_null :: _when :: _in_a_loop :: _unused :: _compared :: _nodes ::
- _or_nothing :: _one_of_three :: _the_same_twice :: _one_is_not_new ::
- _longer_of_two :: _with_default :: _before :: _smaller :: _checked ::
- _pick :: _longer :: _either :: _strlen :: _strcpy :: _free :: _malloc ::
- ___builtin_debug :: ___builtin_write32_reversed ::
+ _another_order :: _three_ways :: _own_name :: _with_constants ::
+ _asks_again :: _first_null :: _not_null :: _when :: _in_a_loop :: _unused ::
+ _compared :: _nodes :: _or_nothing :: _one_of_three :: _the_same_twice ::
+ _one_is_not_new :: _longer_of_two :: _with_default :: _before :: _smaller ::
+ _checked :: _pick :: _longer :: _either :: _strlen :: _strcpy :: _free ::
+ _malloc :: ___builtin_debug :: ___builtin_write32_reversed ::
  ___builtin_write16_reversed :: ___builtin_read32_reversed ::
  ___builtin_read16_reversed :: ___builtin_fnmsub :: ___builtin_fnmadd ::
  ___builtin_fmsub :: ___builtin_fmadd :: ___builtin_fmin ::

@@ -649,7 +649,7 @@ Proof.
   + apply unless_some in W. destruct W as [SP W]. apply map_some in W. destruct W as (x & X & ->). apply G_builtin; eauto.
   + destruct (if scalar (typeof e) then truth F e else None) as [b | ] eqn:K.
     * destruct (scalar (typeof e)) eqn:IT; try discriminate. eapply G_known; eauto.
-    * apply both_some in W. destruct W as (x & y & X & Y & ->). apply G_if; eauto.
+    * apply both_some in W. destruct W as (x & y & X & Y & ->). apply G_if; [exact (IH _ _ _ _ _ X) | exact (IH _ _ _ _ _ Y)].
   + destruct l; try discriminate W. apply both_some in W. destruct W as (x & y & X & Y & ->).
     destruct (frame_right G F (Sloop s1 s2 :: nil)) as [P1 P2]. eapply G_loop; eauto.
   + inv W. constructor.

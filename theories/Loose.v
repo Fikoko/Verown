@@ -9,7 +9,7 @@
   operation gives some number. A run goes on with each of them, and the theorems of Verown
   are about all these runs. So they hold whatever the addresses are.
 
-  But an address does not change while a program runs, so the same operation on the same values always has the same answer. This answer is given by [answer] and [computed], functions
+  But an address does not change while a program runs, so the same operation on the same values always has the same answer. This answer is given by [answer], [number_at] and [computed], functions
   that nothing is known about. The theorems hold for all such functions, so for those that belong to the real addresses, too.
 
   A number that is computed from an address can be an address again, as in [(char * ) (((uintptr_t) p + 15) & ~15)].
@@ -73,12 +73,61 @@ Definition without_sign (t1 t2: type) : bool :=
   | _ => false
   end.
 
+(** *** Addresses and numbers
+
+  Between an address and a number, [==], [<] and [>] do what they do with numbers: the address stands for one, and always for the same one. So [n == 2] and [n == 3] are not both true.
+  Which number this is, nobody knows. It is not [0]. *)
+
+Parameter number_at : block -> ptrofs -> int64.
+
+(** How two integers are compared: with 64 bits or 32, and with a sign or not. *)
+
+Definition measure : Type := (bool * signedness)%type.
+
+Definition kind_of (t1 t2: type) : option measure :=
+  match classify_binarith t1 t2 with bin_case_i sg => Some (false, sg) | bin_case_l sg => Some (true, sg) | _ => None end.
+
+Definition kind_type (k: measure) : type := if fst k then Tlong (snd k) noattr else Tint I32 (snd k) noattr.
+
+Definition read_number (k: measure) (v: val) : Z :=
+  match k, v with
+  | (false, Signed), Vint n => Int.signed n
+  | (false, Unsigned), Vint n => Int.unsigned n
+  | (true, Signed), Vlong n => Int64.signed n
+  | (true, Unsigned), Vlong n => Int64.unsigned n
+  | _, _ => 0
+  end.
+
+Definition placed (k: measure) (b: block) (o: ptrofs) : val :=
+  if fst k then Vlong (if Int64.eq (number_at b o) Int64.zero then Int64.one else number_at b o)
+  else Vint (if Int.eq (Int64.loword (number_at b o)) Int.zero then Int.one else Int64.loword (number_at b o)).
+
+(** The number that [v], of the type [ty], is in such a comparison. *)
+
+Definition plain_number (k: measure) (ty: type) (v: val) : Z :=
+  match sem_cast v ty (kind_type k) Mem.empty with Some w => read_number k w | None => 0 end.
+
+Definition number_of (k: measure) (ty: type) (v: val) : Z :=
+  match v with Vptr b o => read_number k (placed k b o) | _ => plain_number k ty v end.
+
+Definition zcmp (op: binary_operation) (x y: Z) : bool :=
+  match op with Oeq => Z.eqb x y | One => negb (Z.eqb x y) | Olt => Z.ltb x y | Ogt => Z.ltb y x | Ole => negb (Z.ltb y x) | _ => negb (Z.ltb x y) end.
+
+Definition mixed (v1 v2: val) : bool :=
+  match v1, v2 with Vptr _ _, (Vint _ | Vlong _) | (Vint _ | Vlong _), Vptr _ _ => true | _, _ => false end.
+
+Definition answer_to (op: binary_operation) (t1 t2: type) (v1 v2: val) : bool :=
+  match mixed v1 v2, kind_of t1 t2 with
+  | true, Some k => zcmp op (number_of k t1 v1) (number_of k t2 v2)
+  | _, _ => answer op t1 t2 v1 v2
+  end.
+
 (** An address is not [0], and greater than [0]. [!=], [>=] and [<=] are the opposites of the others. *)
 
-Definition equal_answer (t1 t2: type) (v1 v2: val) : bool := answer Oeq t1 t2 v1 v2 && negb (zero_value v1) && negb (zero_value v2).
+Definition equal_answer (t1 t2: type) (v1 v2: val) : bool := answer_to Oeq t1 t2 v1 v2 && negb (zero_value v1) && negb (zero_value v2).
 
 Definition less_answer (op: binary_operation) (t1 t2: type) (v1 v2 low high: val) : bool :=
-  if without_sign t1 t2 && zero_value low then true else if without_sign t1 t2 && zero_value high then false else answer op t1 t2 v1 v2.
+  if without_sign t1 t2 && zero_value low then true else if without_sign t1 t2 && zero_value high then false else answer_to op t1 t2 v1 v2.
 
 Definition decided (op: binary_operation) (t1 t2: type) (v1 v2: val) : val :=
   match op with
@@ -115,7 +164,7 @@ Proof.
   intros * C P. split; auto. split; auto.
   destruct op; try discriminate C; unfold decided, equal_answer; try (destruct (less_answer _ _ _ _ _ _ _); auto; fail);
   destruct (zero_value v1) eqn:N1; destruct (zero_value v2) eqn:N2; rewrite ?andb_false_r; cbn [negb andb]; auto;
-  (destruct (answer _ _ _ _ _); cbn [negb andb Val.of_bool]; auto; right; split; auto; split; intros N; apply zero_value_right in N; congruence).
+  (destruct (answer_to _ _ _ _ _); cbn [negb andb Val.of_bool]; auto; right; split; auto; split; intros N; apply zero_value_right in N; congruence).
 Qed.
 
 (** The pointer [a], moved by [n] bytes. This has no value if [a] is not a pointer. *)

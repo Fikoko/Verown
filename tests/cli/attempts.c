@@ -160,6 +160,17 @@ int ok_wrapper(void) {
   return k;
 }
 
+// If it is neither less nor greater than 0, it is 0.
+int ok_sign(void) {
+  struct list *l = list_new();
+  struct item *n = item_new(1);
+  int rc = list_put(n, l);
+  if (rc < 0 || rc > 0) item_free(n);
+  if (rc >= 0) choice += 0;
+  list_free(l);
+  return 0;
+}
+
 // ---- Wrong ----
 
 int bad_free_always(void) {
@@ -270,17 +281,6 @@ int strict_compare(void) {
   return 0;
 }
 
-// Nor is anything known about signs.
-int strict_sign(void) {
-  struct list *l = list_new();
-  struct item *n = item_new(1);
-  int rc = list_put(n, l);
-  if (rc < 0 || rc > 0) item_free(n);
-  if (rc >= 0) choice += 0;
-  list_free(l);
-  return 0;
-}
-
 // The list has to be a variable: this one could be another after the call.
 struct holder { struct list *l; };
 int strict_field(void) {
@@ -305,6 +305,6 @@ int main(void) {
   int r = 0;
   for (choice = -9; choice < 9; choice += 8)
     r += ok_free_if_not() + ok_use_after() + ok_zero() + ok_later() + ok_result() + ok_loop() + ok_cleanup() + ok_two()
-      + ok_try_again() + strict_sign() + ok_wrapper() + strict_compare() + strict_field() + strict_pointer();
+      + ok_try_again() + ok_sign() + ok_wrapper() + strict_compare() + strict_field() + strict_pointer();
   return r == 0;
 }

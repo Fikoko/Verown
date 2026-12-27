@@ -141,6 +141,14 @@ int three_ways(int n) {
   return 0;
 }
 
+/* The function asks for 0 first. This says something about 1, too. */
+int another_order(int n) {
+  char *a = malloc(4); if (!a) return 1;
+  char *c = pick(n, "x", a, "y");
+  if (n == 1) free(c); else free(a);
+  return 0;
+}
+
 /* ---- Wrong ---- */
 
 /* This is the text if there is no memory. */
@@ -218,5 +226,6 @@ char *keeps(char **slot, char *p, char *q) { *slot = p; return p ? p : q; }
 int main(void) {
   with_default(NULL); longer_of_two(); one_is_not_new(); the_same_twice(); one_of_three(2); or_nothing(0); nodes(); compared(); unused(); in_a_loop();
   not_null(); first_null(); asks_again(0); asks_again(1); with_constants(); own_name(NULL); own_name("me"); three_ways(0); three_ways(1);
+  another_order(0); another_order(1); another_order(2);
   return 0;
 }

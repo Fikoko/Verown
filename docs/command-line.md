@@ -155,7 +155,7 @@ Both ways are always checked. So if the program does not look at the result, the
 - The result may be tested later, and more than once: `ok = list_add(l, n); ...; if (!ok) free(n);`. So may a variable that is computed from it with `!`, `-`, casts and comparisons with 0, or
   that is set to a constant on each way, as in `if (list_add(l, n)) rc = 0; else rc = -1;`. This also works with `goto fail`.
 - What is known about the result is forgotten when a loop or a `switch` sets one of these variables. Of the result itself, only whether something is 0 is known, not its sign: for `list_put`, `if (rc < 0) free(n);` does not
-  cover a result of `1`, and a leak is reported. This is also so for a function that never returns `1`.
+  cover a result of `1`, and a leak is reported. This is also so for a function that never returns `1`. `if (rc < 0 || rc > 0) free(n);` covers all results that are not 0.
 - The function has to return `int`, `bool` or an enumeration, and must be called by its name. The list and the items have to be variables, or `&v` of a local variable. `list_add(w->list, n)` is
   rejected: with `struct list *l = w->list;` before it, it is accepted.
 - If a function has more than one item, it takes all or none.
@@ -186,7 +186,10 @@ The tool follows that both `if`s go the same way. No signature is needed for thi
   not the same if `len + 1` is too large for a `size_t`.
 - For numbers without a sign, `n > 0` is the same as `n != 0`.
 - For pointers, the tool follows whether they are `NULL`, as in `if (s)` or `if (s != NULL)`, and [comparisons of two pointers](#comparing-two-pointers), such as `if (p == q)`.
-- A conclusion from one condition to a different one is not followed, such as from `n > 5` to `n > 4`.
+- Comparisons with constants are followed as numbers: after `if (n == 0)`, the tool knows that `n == 1` is false, and after `if (n > 5)` that `n > 4` and `n != 2` are true. This is for `==`, `!=`, `<`, `>`, `<=` and `>=`, for
+  enumerations, for a field such as `s->state`, and for a variable that was set to a constant, as in `rc = 7;`. The constant can be written in any way, such as `100 + 27`, but it has to be on the right side.
+  `(unsigned) n > 5` says nothing about `n > 5`, because these are two different calculations. [`constants.c`](../tests/cli/constants.c) has examples.
+- Other conclusions from one condition to a different one are not followed, such as from `a < b` and `b < c` to `a < c`. A `switch (n)` says nothing about a later `if (n == 1)`.
 - The code between the two `if`s is checked twice. This goes up to eight levels deep, or less if the function would get very large (20,000 statements), and after that the tool forgets. Then a function may be rejected although it is right, or a leak reported that is not there.
 
 Conditions can also read from memory: `if (s->ready)`, `if (list->len > 0)`, `if (s->name != NULL)`, `if (a[i])`, `if (*flag)`, or `if (on)` for a global variable. Then the question is what may change them in between:
@@ -272,7 +275,6 @@ The claim for such a function is `claim longer(borrow p, borrow q) -> borrow p o
   This works for `if (p)`, `if (!p)`, comparisons with `NULL` or `0`, and comparisons of numbers, such as `n > 1`, if there are at most three of them in a row. Constant arguments count as well: `pick(1, a, b)`.
 - For other conditions, such as `strlen(p) > strlen(q)`, `p->key < q->key` or `a && b`, the tool does not know which argument it is, and looks at all of them. This can cause a wrong report.
 - What the caller learns from comparing the result, as in `if (c == a)`, is not used.
-- The tool does not see that `n == 0` and `n == 1` cannot both be true. The caller has to ask in the same order as the function.
 - The function has to be called by its name. For calls through a pointer, the tool needs another claim. The same goes for a call with an argument such as `!x` or `p == q` in place of one that can be returned.
 - For a function without a body, use `borrow p`, if it is always the same one. `trust f(borrow p, borrow q) -> borrow p or q` is an error.
 

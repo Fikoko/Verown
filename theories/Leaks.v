@@ -1136,7 +1136,7 @@ Proof.
   destruct (AP _ _ A) as [NB AN]; destruct (AN _ _ P1 P2) as [AN1 AN2];
   try (match goal with Z: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => simpl in Z;
          destruct V as [[-> ->] | [-> ->]]; apply compare_apart in Z; auto; destruct Z as (z & -> & Y); apply bool_of_bool in BV; subst z; discriminate end);
-  match goal with X: any_answer _ _ _ _ _ _ |- _ => destruct X as [_ [_ X]]; simpl in X; unfold equal_answer in X end;
+  match goal with X: any_answer _ _ _ _ _ _ |- _ => destruct X as [_ [_ X]]; simpl in X; unfold equal_answer, answer_to in X end;
   destruct V as [[-> ->] | [-> ->]]; rewrite ?AN1, ?AN2 in *; simpl in *; subst v;
   first [apply (bool_of_bool false) in BV | apply (bool_of_bool true) in BV]; discriminate.
 Qed.
