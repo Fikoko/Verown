@@ -104,6 +104,37 @@ Fixpoint null_if (b: bool) (a: expr) : option ident :=
   | _ => if b then None else exact a
   end.
 
+(** *** Addresses of variables
+
+  A buffer is often a variable if it is small, and comes from [malloc] otherwise. Then the program asks [if (p != buf) free(p);]. Memory that a primitive has returned is not a variable,
+  so there is no debt where [p] is equal to [buf]. *)
+
+Definition is_place (ty: type) : bool := match ty with Tpointer _ _ | Tarray _ _ _ => true | _ => false end.
+
+Fixpoint variable_address (a: expr) : option ident :=
+  match a with
+  | Evar y (Tarray _ _ _) => Some y
+  | Eaddrof (Evar y _) _ => Some y
+  | Ecast a (Tpointer _ _) => variable_address a
+  | _ => None
+  end.
+
+Definition variable_side (a1 a2: expr) : option ident :=
+  if is_pointer (typeof a1) && is_place (typeof a2) then match variable_address a2 with Some _ => exact a1 | None => None end else None.
+
+Definition variable_test (a1 a2: expr) : option ident :=
+  match variable_side a1 a2 with Some id => Some id | None => variable_side a2 a1 end.
+
+(** The temporary that holds the address of a variable when the condition [a] is [b]. *)
+
+Fixpoint variable_if (b: bool) (a: expr) : option ident :=
+  match a with
+  | Eunop Onotbool a _ => variable_if (negb b) a
+  | Ebinop Oeq a1 a2 _ => if b then variable_test a1 a2 else None
+  | Ebinop One a1 a2 _ => if b then None else variable_test a1 a2
+  | _ => None
+  end.
+
 (** *** Structures that start with their only pointer *)
 
 (** What the search is told: the layout of structures, and which functions never leave a pointer at
@@ -166,7 +197,8 @@ Fixpoint null_start (ce: composite_env) (b: bool) (a: expr) : option ident :=
 Definition given (w: option insight) (b: bool) (a: expr) (D: debts) : debts :=
   let D := match null_if b a with Some id => settle (PTemp id) D | None => D end in
   match w with
-  | Some w => match null_start (layout w) b a with
+  | Some w => let D := match variable_if b a with Some id => settle (PTemp id) D | None => D end in
+              match null_start (layout w) b a with
               | Some x => filter (fun d => negb (mem_id x (starts d))) D
               | None => D end
   | None => D end.
@@ -1031,6 +1063,84 @@ Proof.
   apply bool_of_bool in BV; subst y; discriminate.
 Qed.
 
+(** The same for the address of a variable. *)
+
+Definition at_variable (y: ident) (c: block) : Prop := (exists ty, e!y = Some (c, ty)) \/ (e!y = None /\ Genv.find_symbol ge y = Some c).
+
+(** [Vptr b o] is not the address of any variable, and has not the same number either. *)
+
+Definition no_variable (b: block) (o: ptrofs) : Prop := forall y c, at_variable y c ->
+  b <> c /\ forall t1 t2, is_place t1 = true -> is_place t2 = true ->
+    Loose.answer Oeq t1 t2 (Vptr b o) (Vptr c Ptrofs.zero) = false /\ Loose.answer Oeq t1 t2 (Vptr c Ptrofs.zero) (Vptr b o) = false.
+
+Lemma variable_value: forall a v y, eval_expr ge e le m a v -> variable_address a = Some y ->
+  exists c, at_variable y c /\ v = Vptr c Ptrofs.zero.
+Proof.
+  assert (LV: forall y t c o bf, eval_lvalue ge e le m (Evar y t) c o bf -> at_variable y c /\ o = Ptrofs.zero).
+  { intros * X. inv X; split; auto; [left; eauto | right; auto]. }
+  induction a; intros v y EV V; try discriminate.
+- simpl in V. destruct t; try discriminate. inv V. inv EV.
+  match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => apply LV in X; destruct X as [X ->] end.
+  match goal with X: deref_loc _ _ _ _ _ _ |- _ => inv X end; try discriminate; [eauto | match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end].
+- simpl in V. destruct a; try discriminate. inv V. inv EV.
+  + match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => apply LV in X; destruct X as [X ->] end. eauto.
+  + match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end.
+- simpl in V. destruct t; try discriminate.
+  inv EV; [ | match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
+  match goal with X: eval_expr _ _ _ _ a _ |- _ => destruct (IHa _ _ X V) as (c & A & ->) end.
+  exists c. split; auto. eapply cast_pointer; eauto.
+Qed.
+
+Lemma compare_apart: forall op b1 o1 t1 b2 o2 t2 v, b1 <> b2 -> is_place t1 = true -> is_place t2 = true ->
+  sem_cmp op (Vptr b1 o1) t1 (Vptr b2 o2) t2 m = Some v ->
+  exists x, v = Val.of_bool x /\ Val.cmp_different_blocks op = Some x.
+Proof.
+  intros * N P1 P2 C. assert (X: cmp_ptr m op (Vptr b1 o1) (Vptr b2 o2) = Some v).
+  { destruct t1; try discriminate P1; destruct t2; try discriminate P2; exact C. }
+  unfold cmp_ptr in X. change Archi.ptr64 with true in X. cbv iota in X. simpl in X.
+  destruct (eq_block b1 b2); [contradiction | ]. destruct (_ && _); [ | discriminate].
+  destruct (Val.cmp_different_blocks op) as [x | ]; inv X. exists x; auto.
+Qed.
+
+Lemma variable_test_sides: forall a1 a2 v1 v2 id b o, variable_test a1 a2 = Some id -> le!id = Some (Vptr b o) ->
+  eval_expr ge e le m a1 v1 -> eval_expr ge e le m a2 v2 ->
+  is_place (typeof a1) = true /\ is_place (typeof a2) = true
+  /\ exists y c, at_variable y c /\ ((v1 = Vptr b o /\ v2 = Vptr c Ptrofs.zero) \/ (v1 = Vptr c Ptrofs.zero /\ v2 = Vptr b o)).
+Proof.
+  assert (SIDE: forall a1 a2 v1 v2 id b o, variable_side a1 a2 = Some id -> le!id = Some (Vptr b o) ->
+    eval_expr ge e le m a1 v1 -> eval_expr ge e le m a2 v2 ->
+    is_place (typeof a1) = true /\ is_place (typeof a2) = true /\ v1 = Vptr b o /\ exists y c, at_variable y c /\ v2 = Vptr c Ptrofs.zero).
+  { unfold variable_side; intros * N LE E1 E2. destruct (is_pointer (typeof a1)) eqn:P1; [ | discriminate].
+    destruct (is_place (typeof a2)) eqn:P2; [ | discriminate]. simpl in N. destruct (variable_address a2) as [y | ] eqn:V; [ | discriminate].
+    destruct (variable_value _ _ _ E2 V) as (c & A & ->). split; [destruct (typeof a1); auto; discriminate | ].
+    split; auto. split; [eapply exact_value; eauto | eauto]. }
+  unfold variable_test; intros * N LE E1 E2. destruct (variable_side a1 a2) eqn:X.
+- inv N. destruct (SIDE _ _ _ _ _ _ _ X LE E1 E2) as (P1 & P2 & -> & y & c & A & ->). eauto 9.
+- destruct (SIDE _ _ _ _ _ _ _ N LE E2 E1) as (P1 & P2 & -> & y & c & A & ->). eauto 9.
+Qed.
+
+Lemma variable_if_absent: forall a x id v b o,
+  eval_expr ge e le m a v -> bool_val v (typeof a) m = Some x -> variable_if x a = Some id ->
+  le!id = Some (Vptr b o) -> ~ no_variable b o.
+Proof.
+  induction a; intros x id v b0 o0 EV BV N LE AP; try discriminate.
+- destruct u; try discriminate. simpl in N.
+  inv EV; [ | match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end].
+  match goal with Z: sem_unary_operation _ _ _ _ = _ |- _ => simpl in Z; unfold sem_notbool in Z;
+    destruct (bool_val v1 (typeof a) m) eqn:BV1; inv Z end.
+  apply bool_of_bool in BV. subst x. rewrite negb_involutive in N. eapply IHa; eauto.
+- destruct b; try discriminate; simpl in N; destruct x; try discriminate;
+  (inv EV; [ | match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end | ]);
+  match goal with E1: eval_expr _ _ _ _ a1 _, E2: eval_expr _ _ _ _ a2 _ |- _ =>
+    destruct (variable_test_sides _ _ _ _ _ _ _ N LE E1 E2) as (P1 & P2 & y & c & A & V) end;
+  destruct (AP _ _ A) as [NB AN]; destruct (AN _ _ P1 P2) as [AN1 AN2];
+  try (match goal with Z: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => simpl in Z;
+         destruct V as [[-> ->] | [-> ->]]; apply compare_apart in Z; auto; destruct Z as (z & -> & Y); apply bool_of_bool in BV; subst z; discriminate end);
+  match goal with X: any_answer _ _ _ _ _ _ |- _ => destruct X as [_ [_ X]]; simpl in X; unfold equal_answer in X end;
+  destruct V as [[-> ->] | [-> ->]]; rewrite ?AN1, ?AN2 in *; simpl in *; subst v;
+  first [apply (bool_of_bool false) in BV | apply (bool_of_bool true) in BV]; discriminate.
+Qed.
+
 (** The same for the pointer at the start of a structure. *)
 
 Section STARTS.
@@ -1119,11 +1229,17 @@ End VALUES.
 
 (** ** Debts and the real state *)
 
-(** The variable [q] has the handle [h], and points to the block [b] if it is a temporary. *)
+Section RETURNED.
+
+(** The pointers that primitives have returned, see [returned_by]. *)
+
+Variable C: block -> ptrofs -> Prop.
+
+(** The variable [q] has the handle [h], and is a pointer to the block [b] as a primitive has returned it if it is a temporary. *)
 
 Definition held_by (E: penv) (le: temp_env) (h: handle) (b: block) (q: place) : Prop :=
   lookup E q = Some h
-  /\ match q with PTemp id => exists o, le!id = Some (Vptr b o) | PVar _ => True end.
+  /\ match q with PTemp id => exists o, le!id = Some (Vptr b o) /\ C b o | PVar _ => True end.
 
 (** [S x b]: the structure [x] starts with a pointer to [b]. *)
 
@@ -1186,14 +1302,20 @@ Qed.
 
 Lemma meets_given: forall ge e m S E le D h b a x v w,
   eval_expr ge e le m a v -> bool_val v (typeof a) m = Some x ->
-  (forall i, w = Some i -> layout i = genv_cenv ge /\ forall y, S y b -> exists b1 ty, e!y = Some (b1, ty) /\ begins m b1 b) ->
+  (forall i, w = Some i -> layout i = genv_cenv ge /\ (forall y, S y b -> exists b1 ty, e!y = Some (b1, ty) /\ begins m b1 b)
+     /\ forall y o, held_by E le h b (PTemp y) -> le!y = Some (Vptr b o) -> C b o -> no_variable ge e b o) ->
   meets S E le D h b -> meets S E le (given w x a D) h b.
 Proof.
   unfold given; intros * EV BV W M.
   assert (M': meets S E le (match null_if x a with Some id => settle (PTemp id) D | None => D end) h b).
   { destruct (null_if x a) eqn:N; auto.
-    apply meets_settle; auto. intros [_ (o & LE)]. eapply null_if_absent; eauto. }
-  destruct w as [i | ]; auto. destruct (W _ eq_refl) as [LA ST]. rewrite LA.
+    apply meets_settle; auto. intros [_ (o & LE & _)]. eapply null_if_absent; eauto. }
+  destruct w as [i | ]; auto. destruct (W _ eq_refl) as (LA & ST & AP). rewrite LA.
+  assert (M2: meets S E le (let D := match null_if x a with Some id => settle (PTemp id) D | None => D end in
+     match variable_if x a with Some id => settle (PTemp id) D | None => D end) h b).
+  { cbv zeta. destruct (variable_if x a) eqn:N; auto.
+    apply meets_settle; auto. intros HB. pose proof HB as [_ (o & LE & CO)]. eapply variable_if_absent; eauto. }
+  clear M'. cbv zeta in M2. rename M2 into M'.
   destruct (null_start _ x a) as [y | ] eqn:N; auto. destruct M' as (d & I & X & Y). exists d; split; auto.
   apply filter_In; split; auto. destruct (mem_id y (starts d)) eqn:MI; auto. exfalso.
   apply mem_id_in, Y, ST in MI. destruct MI as (b1 & ty & VA & BE). eapply null_start_absent; eauto.
@@ -1207,9 +1329,9 @@ Proof.
 - rewrite PTree.gso; auto; congruence.
 Qed.
 
-Lemma held_new: forall E le id v h b o, v = Vptr b o ->
+Lemma held_new: forall E le id v h b o, v = Vptr b o -> C b o ->
   held_by (set_temp id (Some h) E) (PTree.set id v le) h b (PTemp id).
-Proof. intros * ->. split; simpl; rewrite PTree.gss; eauto. Qed.
+Proof. intros * -> CO. split; simpl; rewrite PTree.gss; eauto. Qed.
 
 Lemma meets_set: forall ge e m S E le D h b id a v oh,
   eval_expr ge e le m a v -> (forall h', handle_of E a = Some h' -> oh = Some h') -> meets S E le D h b ->
@@ -1220,8 +1342,8 @@ Proof.
     held_by (set_temp id oh E) (PTree.set id v le) h b q).
   { intros J. apply in_remove in J. destruct J as [J N]. apply held_set; auto. }
   destruct (exact a) as [q0 | ] eqn:XA; auto. destruct (among (PTemp q0) l) eqn:A; auto.
-  destruct I as [<- | I]; auto. apply among_in, X in A. destruct A as [A1 (o & A2)].
-  rewrite (KP _ (exact_handle _ _ _ _ XA A1)). eapply held_new. eapply exact_value; eauto.
+  destruct I as [<- | I]; auto. apply among_in, X in A. destruct A as [A1 (o & A2 & A3)].
+  rewrite (KP _ (exact_handle _ _ _ _ XA A1)). eapply held_new; [eapply exact_value; eauto | auto].
 Qed.
 
 Lemma held_var: forall E le id oh h b q, q <> PVar id -> held_by E le h b q ->
@@ -1309,11 +1431,11 @@ Qed.
 Definition passed (ml: list pmode) (hl: list (option handle)) (vl: list val)
                   (h: handle) (b: block) : Prop :=
   exists i m o, nth_error ml i = Some m /\ hands_over m = true
-    /\ nth_error hl i = Some (Some h) /\ nth_error vl i = Some (Vptr b o).
+    /\ nth_error hl i = Some (Some h) /\ nth_error vl i = Some (Vptr b o) /\ C b o.
 
 Lemma passed_more: forall ml hl hl' vl h b,
   (forall i h, nth_error hl i = Some (Some h) -> nth_error hl' i = Some (Some h)) -> passed ml hl vl h b -> passed ml hl' vl h b.
-Proof. intros * X (i & m & o & A & B & C & D). exists i, m, o. auto. Qed.
+Proof. intros * X (i & m & o & X1 & X2 & X3 & X4). exists i, m, o. auto. Qed.
 
 Lemma meets_pay_exact: forall ge e m S E le h b al tys vl,
   eval_exprlist ge e le m al tys vl -> forall ml D,
@@ -1327,7 +1449,7 @@ Proof.
   apply andb_true_iff in HM. destruct HM as [HM PT].
   destruct (exact a) as [q | ] eqn:XA; auto.
   destruct M' as (d & I & X & Y). destruct (among (PTemp q) (names d)) eqn:A.
-- right. apply among_in, X in A. destruct A as [A1 (o & A2)].
+- right. apply among_in, X in A. destruct A as [A1 (o & A2 & A3)].
   exists 0%nat, md, o. simpl. repeat split; auto.
   + rewrite (exact_handle _ _ _ _ XA A1); auto.
   + rewrite (exact_value _ _ _ _ _ _ _ _ _ H XA A2) in H0. destruct ty; try discriminate.
@@ -1365,10 +1487,10 @@ Proof.
 Qed.
 
 Lemma meets_result: forall S E le D h b optid s o,
-  optid <> None ->
+  optid <> None -> C b o ->
   meets S (set_opt optid (Some h) E) (set_opttemp optid (Vptr b o) le) (received optid true s D) h b.
 Proof.
-  intros * N. destruct optid as [id | ]; [ | congruence]. simpl.
+  intros * N CO. destruct optid as [id | ]; [ | congruence]. simpl.
   exists (owes_by (PTemp id) (From s)); split; [left; auto | split; [ | intros ? []]].
   intros q [<- | []]. eapply held_new; eauto.
 Qed.
@@ -1405,7 +1527,7 @@ Proof.
   { intros NE X. destruct hl as [ | oh hl]; [congruence | ]. simpl.
     eapply IHparams in X; eauto.
     destruct X as (d & I & X & Y). exists d; split; eauto. destruct (hands_over md); simpl; auto. }
-  destruct PS as (i & m & o & X1 & X2 & X3 & X4).
+  destruct PS as (i & m & o & X1 & X2 & X3 & X4 & X5).
   destruct hl as [ | oh hl]; [destruct i; discriminate | ].
   destruct i as [ | i]; [ | apply TAIL; [discriminate | exists i, m, o; auto]].
   simpl in X1, X3, X4. inv X1. inv X3. inv X4. simpl. rewrite X2.
@@ -1413,19 +1535,21 @@ Proof.
   intros q [<- | []]. split.
   + rewrite bind_params_other. simpl. apply PTree.gss.
     intros I. apply in_map_iff in I. destruct I as (x & Y & I). inv Y. contradiction.
-  + exists o. rewrite (bind_values_other _ _ _ _ _ BP) by auto. apply PTree.gss.
+  + exists o. rewrite (bind_values_other _ _ _ _ _ BP) by auto. split; auto. apply PTree.gss.
 Qed.
 
 (** Loops. *)
 
 Lemma meets_covered: forall S E le D I h b, covered D I = true -> meets S E le D h b -> meets S E le I h b.
 Proof.
-  unfold covered; intros * C (d & J & X & Y). rewrite forallb_forall in C. apply C in J.
+  unfold covered; intros * CV (d & J & X & Y). rewrite forallb_forall in CV. apply CV in J.
   apply existsb_exists in J. destruct J as (i & J & W). exists i; split; auto.
   unfold within in W. apply andb_true_iff in W. destruct W as [W1 W2]. rewrite forallb_forall in W1, W2. split.
 - intros q Q. apply W1, among_in in Q. auto.
 - intros x Q. apply W2, mem_id_in in Q. auto.
 Qed.
+
+End RETURNED.
 
 Lemma also_fine: forall a b, also a b = Fine -> a = Fine /\ b = Fine.
 Proof. destruct a; simpl; intros; auto; discriminate. Qed.
@@ -1446,6 +1570,11 @@ Qed.
 
 Definition begins_at (sp: spec) (f: function) (e: env) (m: mem) (x: ident) (c: block) : Prop :=
   hidden_of sp f x = true /\ exists b ty, e!x = Some (b, ty) /\ begins m b c.
+
+(** A primitive returned the pointer [Vptr b o], together with something that the caller owns then. *)
+
+Definition returned_by (sees: mstate -> seen -> Prop) (b: block) (o: ptrofs) : Prop :=
+  exists k m h E fl al rs L B r, sees (Returnstate (Vptr b o) k m, mk_ghost (Primitive (Some h)) (Followed E :: fl) al rs, L) B /\ owner L h r.
 
 (** From [s] on, the call can return with the memory [m]. *)
 
@@ -1476,7 +1605,11 @@ Record informed (sp: spec) (p: program) (sees: mstate -> seen -> Prop) (i: insig
     sees (Returnstate v (Kcall optid f e le k) m, mk_ghost (Primitive r) (Followed E :: fl) al rs, L) B ->
     filling B = Some (x, b, nb) -> (pvars E)!x = Some h -> e!x = Some (b, ty) ->
     one_pointer (layout i) ty = true -> hidden_of sp f x = true ->
-    ptr_in m b c -> relabel m b nb h B c = Some h -> begins_at sp f e m x c
+    ptr_in m b c -> relabel m b nb h B c = Some h -> begins_at sp f e m x c;
+  (* while something is owned, the pointer to it is not the address of a variable *)
+  in_apart: forall f s k e le m E fl al rs L B b r x h o,
+    sees (State f s k e le m, mk_ghost (Followed E) fl al rs, L) B -> B b = Some r ->
+    (ptemps E)!x = Some h -> owner L h r -> le!x = Some (Vptr b o) -> returned_by sees b o -> no_variable (globalenv p) e b o
 }.
 
 (** ** The invariant of the soundness proof *)
@@ -1500,6 +1633,10 @@ Hypothesis IN: forall i, w = Some i -> informed sp p sees i.
 
 Local Notation ge := (globalenv p).
 Local Notation begins_at := (begins_at sp).
+Local Notation returned_by := (returned_by sees).
+Local Notation held_by := (held_by returned_by).
+Local Notation meets := (meets returned_by).
+Local Notation passed := (passed returned_by).
 Local Notation may_return := (may_return ge).
 
 Definition setting_of (f: function) (e: env) (own: bool) : setting :=
@@ -1718,7 +1855,7 @@ Inductive settled (B: seen) (G: resource -> Prop) : mstate -> Prop :=
   | settled_return: forall v k m E fl al rs L own W,
       callers_owe own k fl W ->
       accounted L B G (fun h b => somewhere W h b
-                                  \/ (own = true /\ rs = Some h /\ exists o, v = Vptr b o)) ->
+                                  \/ (own = true /\ rs = Some h /\ exists o, v = Vptr b o /\ returned_by b o)) ->
       settled B G (Returnstate v k m, mk_ghost (Followed E) fl al rs, L)
   | settled_primitive: forall s r fl al rs L,
       in_primitive (may_return s) L B G (call_cont (cont_of s)) (Primitive r :: fl) ->
@@ -1730,6 +1867,12 @@ Lemma accounted_imp: forall L B (G G': resource -> Prop) (X X': handle -> block 
   accounted L B G X -> (forall r, G r -> G' r) -> (forall h b, X h b -> X' h b) -> accounted L B G' X'.
 Proof.
   unfold accounted; intros * A IG IX b r Y. destruct (A _ _ Y) as [Z | [Z | (h & Z1 & Z2)]]; eauto 6.
+Qed.
+
+Lemma accounted_known: forall L B (G: resource -> Prop) (X X': handle -> block -> Prop),
+  accounted L B G X -> (forall h b r, B b = Some r -> owner L h r -> X h b -> X' h b) -> accounted L B G X'.
+Proof.
+  unfold accounted; intros * A IX b r Y. destruct (A _ _ Y) as [Z | [Z | (h & Z1 & Z2)]]; eauto 7.
 Qed.
 
 Lemma accounted_less: forall L (B B': block -> option resource) G X,
@@ -1898,13 +2041,13 @@ Lemma settled_after_call: forall (B: seen) G f e0 e optid le k m E fl al rs L ow
   proceeds (setting_of f e0 own') k K Kb Kc ->
   receive optid own s D K = Fine ->
   accounted L B G (fun h b => here (begins_at f e m) E le D W h b
-                              \/ (own = true /\ oh = Some h /\ exists o, v = Vptr b o)) ->
+                              \/ (own = true /\ oh = Some h /\ exists o, v = Vptr b o /\ returned_by b o)) ->
   settled B G (State f Sskip k e (set_opttemp optid v le) m,
                mk_ghost (Followed (set_opt optid oh E)) fl al rs, L).
 Proof.
   intros * AG CO PR RC AC. apply receive_fine in RC. destruct RC as [RC OK].
   eapply settled_body with (d := O); eauto. eapply accounted_imp; [exact AC | auto | ].
-  intros h b [X | (-> & -> & o & ->)].
+  intros h b [X | (-> & -> & o & -> & CO1)].
 - eapply here_same; [ | exact X]. apply meets_received.
 - left. apply meets_result; auto.
 Unshelve. all: exact true.
@@ -2095,10 +2238,10 @@ Proof.
       { econstructor; eauto. }
       eapply accounted_imp; [eapply accounted_fetches; [eapply accounted_uses; eauto | exact FT] | auto | ].
       intros h b [X | X].
-      { apply (meets_forgotten _ unsure) in X. match goal with C: converted_to (Internal _) _ _ |- _ => apply converted_inside in C; subst end.
+      { apply (meets_forgotten _ _ unsure) in X. match goal with C: converted_to (Internal _) _ _ |- _ => apply converted_inside in C; subst end.
         match goal with Y: classify_fun _ = _ |- _ => rewrite (arg_types_of _ _ _ _ Y) in RC |- * end.
         match goal with Y: eval_exprlist _ _ _ _ _ _ _ |- _ =>
-          destruct (meets_pay_exact _ _ _ _ _ _ _ _ _ _ _ Y (sig_params sg) _ X) end; auto.
+          destruct (meets_pay_exact _ _ _ _ _ _ _ _ _ _ _ _ Y (sig_params sg) _ X) end; auto.
         { left. apply somewhere_head; auto. }
         right. eapply passed_more; [eapply fetched_args; exact FT | eassumption]. }
       { left. apply somewhere_tail; auto. }
@@ -2119,9 +2262,10 @@ Proof.
     apply meet_after_fine in WK. destruct WK as (q' & K' & WK & BR).
     apply also_fine in WK. destruct WK as [WK1 WK2].
     assert (AC': accounted L' B G (here (begins_at f e m) E le (given w b a D) W)).
-    { eapply accounted_imp; [eapply accounted_uses; eauto | auto | ].
-      intros h b0 X. eapply here_same; [ | exact X]. eapply meets_given; eauto.
-      intros i W1. split; [exact (in_layout _ _ _ _ (IN _ W1)) | ]. intros y [_ Y]. exact Y. }
+    { eapply accounted_uses; [ | eauto]. eapply accounted_known; [exact AC | ].
+      intros h b0 r0 Bb OW X. eapply here_same; [ | exact X]. eapply meets_given; eauto.
+      intros i W1. split; [exact (in_layout _ _ _ _ (IN _ W1)) | ]. split; [intros y [_ Y]; exact Y | ].
+      intros y o [HB _] LE CO1. eapply (in_apart _ _ _ _ (IN _ W1)); eauto. }
     assert (PR': proceeds (setting_of f e0 own) k K' Kb Kc) by (eapply proceeds_meet; eauto).
     destruct b; eapply settled_body with (d := d) (K := K'); eauto.
   + (* loop: enter the body from the invariant *)
@@ -2169,11 +2313,11 @@ Proof.
     destruct (is_pointer (fn_return f)) eqn:PT; [ | subst; destruct X as (? & [] & _)].
     destruct (exact a) as [q | ] eqn:XA; [ | subst; destruct X as (? & [] & _)].
     destruct X as (d0 & I & X & _). destruct (among (PTemp q) (names d0)) eqn:A.
-    * apply among_in, X in A. destruct A as [A1 (o & A2)]. split; auto.
+    * apply among_in, X in A. destruct A as [A1 (o & A2 & A3)]. split; auto.
       rewrite (fetched_keeps _ _ _ _ _ _ FT (exact_handle _ _ _ _ XA A1)). split; auto. exists o.
       match goal with Y1: eval_expr _ _ _ _ a _, Y2: sem_cast _ _ _ _ = Some v' |- _ =>
         rewrite (exact_value _ _ _ _ _ _ _ _ _ Y1 XA A2) in Y2 end.
-      destruct (fn_return f); try discriminate. eapply cast_pointer; eauto.
+      split; auto. destruct (fn_return f); try discriminate. eapply cast_pointer; eauto.
     * exfalso. assert (Z: In d0 (settle (PTemp q) D))
         by (apply filter_In; rewrite A; auto). rewrite WK in Z. contradiction.
   + (* end of the function *)
@@ -2253,11 +2397,12 @@ Proof.
         \/ (G r0 \/ handed sp (Returnstate v (Kcall optid f e le k) m,
                        mk_ghost (Primitive r) (Followed E :: fl0) al rs, L) r0)
         \/ exists h, owner L h r0 /\ (here (begins_at f e m) E le D W h b
-             \/ (own = true /\ r = Some h /\ exists o, v = Vptr b o))).
+             \/ (own = true /\ r = Some h /\ exists o, v = Vptr b o /\ returned_by b o))).
       { intros b r0 X. destruct (AC _ _ X) as [Y | [Y | (h & Y1 & [Y2 | ->])]]; eauto 6.
         { right; right. exists h; split; auto. left. eapply here_same; [ | exact Y2]. apply meets_same.
           intros x Z. apply Z. exists v. constructor. }
-        right; right. exists h; split; auto. right. split; eauto. }
+        right; right. exists h; split; auto. right. split; eauto. split; auto.
+        destruct (GB _ _ _ _ _ _ _ _ _ _ _ _ OB Y1 X) as (o & ->). exists o. split; auto. do 10 eexists. split; [exact OB | exact Y1]. }
       match goal with X: arriving _ _ _ _ _ _ _ |- _ => rename X into ARV end.
       destruct (filling B) as [[[id1 b1] nb1] | ] eqn:FB.
       { simpl. destruct ((pvars E)!id1) as [h1 | ] eqn:PV; [ | exact OLD].
@@ -2281,7 +2426,8 @@ Proof.
       destruct (eq_block b b0); [ | apply OLD; exact X]. inv X.
       unfold acquired in AQ. destruct ((handles (ClightMonitor.own L))!r0) as [[r1 | | | ] | ] eqn:H0; try discriminate.
       apply proj_sumbool_true in AQ. subst r1.
-      right; right. exists r0; split; auto. right. split; [ | eauto].
+      right; right. exists r0; split; auto. right.
+      split; [ | split; auto; eexists; split; [reflexivity | do 10 eexists; split; [exact OB | exact H0]]].
       eapply OW; [reflexivity | exact H0].
     * apply settled_primitive; simpl. eapply in_primitive_goes; [eassumption | exact STEP' | | auto].
       intros v0 m0 K0 X. inv X. simpl.
@@ -2312,7 +2458,7 @@ Proof.
   intros * ST KC X. inv ST.
 - match goal with Y: callers_owe _ _ _ _ |- _ => apply callers_deeper in Y; destruct Y as [_ Y]; destruct (Y eq_refl) as (-> & -> & ->) end.
   match goal with Y: accounted _ _ _ _ |- _ =>
-    destruct (Y _ _ X) as [Z | [Z | (h & OW & [(E0 & le & D & [] & _) | (Z & RS & o & V)])]]; auto end.
+    destruct (Y _ _ X) as [Z | [Z | (h & OW & [(E0 & le & D & [] & _) | (Z & RS & o & V & _)])]]; auto end.
   right; right. split; auto. exists h, o. simpl. auto.
 - match goal with Y: in_primitive _ _ _ _ _ _ |- _ => apply primitive_deeper in Y; simpl in Y end.
   rewrite call_cont_id in *; auto. lia.
@@ -2332,7 +2478,7 @@ Variable pk: ident -> bool.
 Hypothesis GB: gives_back pk sp p.
 Hypothesis IN: forall i, w = Some i -> informed sp p (observed pk sp p) i.
 
-Local Notation settled := (settled Kstop false sp cl p w).
+Local Notation settled := (settled Kstop false sp cl p w (observed pk sp p)).
 
 Lemma giving_settled: forall ms B G, observed_giving pk sp p ms B G ->
   good max_iterations sp cl p ms /\ settled B G ms.
@@ -2416,7 +2562,7 @@ Lemma own_settled: forall pk sp cl p f sg k, is_call_cont k ->
   walk_own sp cl (pointed cl p) f sg = Fine ->
   gives_back_in (own_sees pk sp p f k) ->
   forall ms B G, own_giving pk sp p f k ms B G ->
-  good_in k true max_iterations sp cl p ms /\ settled k (may_own sg) sp cl p None B G ms.
+  good_in k true max_iterations sp cl p ms /\ settled k (may_own sg) sp cl p None (own_sees pk sp p f k) B G ms.
 Proof.
   intros * KC CC CF CO WO GB. apply passes_pass in CO. induction 1.
 - split.

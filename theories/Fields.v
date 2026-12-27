@@ -409,15 +409,35 @@ Definition null : expr := Ecast (Econst_int Int.zero flag) (Tpointer Tvoid noatt
 Definition as_number (a: expr) : expr := if whole (typeof a) then a else Ebinop Oeq a null flag.
 Definition number_type (a: expr) : type := if whole (typeof a) then typeof a else flag.
 
-(** For a pointer this is an [if], as the checker learns more from it than from an assignment. *)
+(** The address of a variable. *)
+
+Fixpoint variable_place (a: expr) : bool :=
+  match a with
+  | Evar _ (Tarray _ _ _) | Eaddrof (Evar _ _) _ => true
+  | Ecast a (Tpointer _ _) => variable_place a
+  | _ => false
+  end.
+
+Definition with_variable (a: expr) : bool := match a with Ebinop _ b c _ => variable_place b || variable_place c | _ => false end.
+
+Definition to_variable (a: expr) : bool := compares_two a && with_variable a.
+
+(** For a pointer this is an [if], as [Leaks] learns more from it than from an assignment. The same is so for a comparison with the address of a variable, as in [if (p != buf)]. *)
 
 Definition read_into (t: ident) (a: expr) : statement :=
-  if whole (typeof a) then Sset t a else Sifthenelse (as_number a) (set_flag t Int.one) (set_flag t Int.zero).
+  if whole (typeof a) && negb (to_variable a) then Sset t a else Sifthenelse (as_number a) (set_flag t Int.one) (set_flag t Int.zero).
+
+(** If [t] already says whether [p] is equal to [buf], [Leaks] still has to see it. So this asks again. The answer is the same, so the loops are never reached. *)
+
+Definition forever : statement := Sloop Sskip Sskip.
+
+Definition confirm (t: ident) (a: expr) : statement :=
+  Sifthenelse (Etempvar t flag) (Sifthenelse a Sskip forever) (Sifthenelse a forever Sskip).
 
 (** Reads the memory, if that is needed. *)
 
 Definition fetch (x: slot) : statement :=
-  Sifthenelse (Etempvar (held x) flag) (Sset (seen x) (as_number (source x)))
+  Sifthenelse (Etempvar (held x) flag) (if to_variable (source x) then confirm (value x) (source x) else Sset (seen x) (as_number (source x)))
     (Ssequence (read_into (value x) (source x))
        (if own then Ssequence (Sset (apart x) (Etempvar w flag)) (set_flag (held x) Int.one) else set_flag (held x) Int.one)).
 
@@ -1269,6 +1289,15 @@ Proof.
 - destruct op; try discriminate C; unfold Vtrue, Vfalse in A; intuition; subst; try (exists true; reflexivity); try (exists false; reflexivity).
 Qed.
 
+Lemma still_bool: forall P a v, compares_two a = true -> still ge e le P m a v -> exists r, v = Val.of_bool r.
+Proof.
+  intros * CT S. destruct (compares_two_is _ CT) as (op & b & c & -> & C & _ & T1 & T2 & _).
+  inv S; [ | match goal with X: stands _ _ _ _ _ (Ebinop _ _ _ _) _ _ _ |- _ => inv X end].
+  match goal with X: result _ _ _ _ _ _ _ _ |- _ => destruct X as [R | [_ (_ & A & _)]] end.
+- rewrite compares, address_compare in R by auto. eapply address_bool; eauto.
+- destruct op; try discriminate C; unfold Vtrue, Vfalse in A; intuition; subst; try (exists true; reflexivity); try (exists false; reflexivity).
+Qed.
+
 Lemma compared_opposite: forall op op' a b ty v, opposite op = Some op' -> is_address (typeof a) = true -> is_address (typeof b) = true -> Loose.eval_expr ge e le m (Ebinop op a b ty) v ->
   exists r, Loose.eval_expr ge e le m (Ebinop op' a b ty) (Val.of_bool r) /\ v = Val.of_bool (negb r).
 Proof.
@@ -1770,10 +1799,28 @@ Proof. intros * R E f k. apply star_one. eapply loose_state; [apply in_set; exac
 Lemma finishes_read: forall x a e m le v u, reading a -> Loose.eval_expr tge e le m a v -> shown (typeof a) v u -> finishes tge (read_into x a) e m le (PTree.set x u le).
 Proof.
   unfold read_into. intros * R E SH. destruct (number_value _ _ _ _ _ _ _ R E SH) as (c & R1 & E1 & T1). unfold as_number, number_type, shown in *.
-  destruct (whole (typeof a)) eqn:W; [eapply finishes_loose; eauto | ]. destruct SH as (b & T & ->). intros f k.
+  destruct (whole (typeof a)) eqn:W.
+  { destruct (to_variable a) eqn:CT; [ | cbn [andb negb]; eapply finishes_loose; eauto].
+    apply andb_true_iff in CT. destruct CT as [CT _]. destruct (compares_two_is _ CT) as (op & b & c0 & -> & CO & _ & A1 & A2 & _).
+    destruct (compared_bool _ _ _ _ _ _ _ _ _ CO A1 A2 E) as (z & ->). subst u. cbn [andb negb]. intros f k.
+    eapply star_left with (t1 := E0) (t2 := E0); [eapply loose_state; [apply in_if; exact R1 | apply full_other; [reflexivity | ]] | | reflexivity].
+    - eapply step_ifthenelse with (b := z); [exact E1 | rewrite T1; destruct z; reflexivity].
+    - destruct z; apply finishes_flag. }
+  cbn [andb]. destruct SH as (b & T & ->). intros f k.
   eapply star_left with (t1 := E0) (t2 := E0); [eapply loose_state; [apply in_if; exact R1 | apply full_other; [reflexivity | ]] | | reflexivity].
 - eapply step_ifthenelse with (v1 := Val.of_bool (negb b)) (b := negb b); [exact E1 | rewrite T1; destruct b; reflexivity].
 - destruct b; apply finishes_flag.
+Qed.
+
+Lemma finishes_confirm: forall x a e m le v, reading a -> to_variable a = true -> Loose.eval_expr tge e le m a v -> le!x = Some v -> finishes tge (confirm x a) e m le le.
+Proof.
+  unfold confirm. intros * R CT E X. destruct (number_value _ _ _ _ _ _ v R E) as (c & R1 & E1 & T1).
+  { apply andb_true_iff in CT. unfold shown. rewrite (compares_whole _ (proj1 CT)). reflexivity. }
+  apply andb_true_iff in CT. destruct CT as [CT _]. destruct (compares_two_is _ CT) as (op & b & c0 & -> & CO & _ & A1 & A2 & _).
+  destruct (compared_bool _ _ _ _ _ _ _ _ _ CO A1 A2 E) as (z & ->). intros f k. unfold as_number, number_type in R1, T1. simpl in R1, T1.
+  eapply star_left; [apply step2_loose; eapply step_ifthenelse with (b := z); [constructor; exact X | destruct z; reflexivity] | | reflexivity].
+  destruct z; (apply star_one; eapply loose_state; [apply in_if; exact R1 | apply full_other; [reflexivity | ]]);
+  [eapply step_ifthenelse with (b := true) | eapply step_ifthenelse with (b := false)]; try exact E1; rewrite T1; reflexivity.
 Qed.
 
 Lemma does_fetch: forall e le m x le1 v u, existing ge e le m -> In x L -> agree added le le1 -> holds_all e le le1 m (Mem.nextblock m) -> Loose.eval_expr ge e le m (source x) v ->
@@ -1817,8 +1864,13 @@ Proof.
   + rewrite PTree.gso by auto. unfold la, lv. destruct own; [rewrite PTree.gso by auto | ]; apply PTree.gss.
   + intros y J NE. destruct (value_other _ _ J I NE) as (M1 & M2 & M3). destruct (held_other x y I J) as (K1 & K2 & K3 & K4 & K5 & K6 & K7 & K8 & K9).
     rewrite PTree.gso by auto. unfold la, lv. destruct own; rewrite ?PTree.gso; auto.
-- destruct (number_value _ _ _ _ _ _ _ (LOADS _ I) EV SH) as (c & R1 & E1 & _).
-  exists (PTree.set (seen x) u le1). split; [apply does_one, finishes_if; [right; exact D | intros _; eapply finishes_loose; eauto | rewrite D; discriminate] | ].
+- destruct (to_variable (source x)) eqn:TV.
+  { assert (v = v1) by (eapply still_one; eauto). subst v1. assert (u1 = u) by (eapply shown_one; eauto). subst u1.
+    assert (u = v). { pose proof TV as TV'. apply andb_true_iff in TV'. unfold shown in SH. rewrite (compares_whole _ (proj1 TV')) in SH. exact SH. }
+    subst u. exists le1. split; [ | auto].
+    apply does_one, finishes_if; [right; exact D | intros _; rewrite TV; eapply finishes_confirm; eauto | rewrite D; discriminate]. }
+  destruct (number_value _ _ _ _ _ _ _ (LOADS _ I) EV SH) as (c & R1 & E1 & _).
+  exists (PTree.set (seen x) u le1). split; [apply does_one, finishes_if; [right; exact D | intros _; rewrite TV; eapply finishes_loose; eauto | rewrite D; discriminate] | ].
   split; [apply agree_set; auto using added_seen | ]. split; [apply holds_seen; auto | ].
   split; [ | intros y J NE; destruct (seen_other x y I J) as (? & _); apply PTree.gso; auto].
   rewrite PTree.gso by apply (seen_other x x I I). rewrite V1. f_equal.
@@ -2432,14 +2484,26 @@ Proof.
   intros g s k. rewrite E in ND. assert (ND1: NoDup l1) by (eapply NoDup_app_remove_r; eauto).
   destruct (fetches_right f e le m l1 le1 EX ND1) as (le2 & D & AG2 & H2 & _); auto; [intros y I; apply IN; rewrite E; apply in_or_app; auto | ].
   rewrite E, map_app, before_app. cbn [map].
-  destruct (all_facts _ _ _ _ _ _ _ _ _ _ H2 x K1) as [F | [F _]].
+  destruct (all_facts _ _ _ _ _ _ _ _ _ _ H2 x K1) as [F | [F (P & v1 & (u1 & V1 & SH1) & ST & _)]].
   + do 3 eexists. split; [eapply star_trans; [apply D | | reflexivity] | split; [exact AG2 | ]].
     * eapply star_left; [apply step2_loose; constructor | | reflexivity]. eapply star_left; [apply step2_loose; eapply step_ifthenelse with (b := false); [constructor; exact F | reflexivity] | | reflexivity].
       apply star_one, step2_loose. constructor.
-    * exists (source x). split; auto. split; auto. unfold read_into, as_number. destruct (whole (typeof (source x))); eauto.
-  + do 3 eexists. split; [eapply star_trans; [apply D | | reflexivity] | split; [exact AG2 | ]].
-    * eapply star_left; [apply step2_loose; constructor | | reflexivity]. apply star_one, step2_loose. eapply step_ifthenelse with (b := true); [constructor; exact F | reflexivity].
-    * exists (source x). eauto.
+    * exists (source x). split; auto. split; auto. unfold read_into, as_number. destruct (whole (typeof (source x))); cbn [andb]; [destruct (negb _) | ]; eauto.
+  + destruct (to_variable (source x)) eqn:TV.
+    * pose proof TV as TV'. apply andb_true_iff in TV'. destruct TV' as [CT _].
+      assert (Z: exists z, u1 = Val.of_bool z).
+      { unfold shown in SH1. rewrite (compares_whole _ CT) in SH1. subst u1. eapply still_bool; eauto. }
+      destruct Z as (z & ->).
+      exists (if z then Sifthenelse (source x) Sskip forever else Sifthenelse (source x) forever Sskip). do 2 eexists.
+      split; [eapply star_trans; [apply D | | reflexivity] | split; [exact AG2 | ]].
+      -- eapply star_left; [apply step2_loose; constructor | | reflexivity].
+         eapply star_left; [apply step2_loose; eapply step_ifthenelse with (b := true); [constructor; exact F | reflexivity] | | reflexivity].
+         apply star_one, step2_loose. rewrite TV. unfold confirm. destruct z;
+         [eapply step_ifthenelse with (b := true) | eapply step_ifthenelse with (b := false)]; try (constructor; exact V1); reflexivity.
+      -- exists (source x). split; auto. split; auto. right. unfold as_number. rewrite (compares_whole _ CT). destruct z; eauto.
+    * do 3 eexists. split; [eapply star_trans; [apply D | | reflexivity] | split; [exact AG2 | ]].
+      -- eapply star_left; [apply step2_loose; constructor | | reflexivity]. apply star_one, step2_loose. eapply step_ifthenelse with (b := true); [constructor; exact F | reflexivity].
+      -- rewrite TV. exists (source x). eauto 6.
 Qed.
 
 (** ** Both programs together
@@ -2590,7 +2654,7 @@ Lemma plain_app: forall l l', plain_ones l -> plain_ones l' -> plain_ones (l ++ 
 Proof. intros * H H' s I. apply in_app_or in I. destruct I; auto. Qed.
 
 Lemma plain_fetches: forall f a, plain_ones (fetches w (Lf f) (of f) a).
-Proof. intros. apply plain_map. intros. unfold fetch, read_into. destruct (whole _), (of f); reflexivity. Qed.
+Proof. intros. apply plain_map. intros. unfold fetch, read_into. destruct (whole _ && _), (of f), (to_variable _); reflexivity. Qed.
 
 Lemma plain_lost: forall f a, plain_ones (lost_by ce (Lf f) (vf f) (Af f) (of f) a).
 Proof. intros. unfold lost_by. destruct (_ && _); apply plain_map; reflexivity. Qed.

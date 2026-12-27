@@ -8812,6 +8812,63 @@ The functions fit their claims. This says nothing about a program that uses them
 Leaks: 6 of the functions above may leak.
 exit 0
 
+$ verown --guess --functions-only --verbose tests/cli/stack.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+no claim  used_later
+          `p` is used after it was released or given away
+          at: return p[0];
+guessed   14 claims
+          claim by_a_function(untracked n)
+          claim conditional(untracked n)
+          claim global_buffer(untracked n)
+          claim growing(untracked n)
+          claim main()
+          claim moved_on(untracked n)
+          claim one_node(untracked local)
+          claim one_way_out(untracked n)
+          claim other_buffer(untracked n)
+          claim plain(untracked n)
+          claim release(drop p)
+          claim two_buffers(untracked n, untracked k)
+          claim two_ways_out(untracked n)
+          claim wrong_way(untracked n)
+leak      moved_on
+          the resource from `malloc(n)` may never be released
+          at: return 0;
+leak      one_way_out
+          the resource from `malloc(n)` may never be released
+          at: return 1;
+leak      other_buffer
+          the resource from `malloc(n)` may never be released
+          at: return other[0];
+leak      wrong_way
+          the resource from `malloc(n)` may never be released
+          at: return 1;
+
+Trusted signatures: free, malloc, memcpy, memset, printf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memset, printf.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing that the program can read: printf.
+Not examined: 1 functions without a signature: used_later.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 4 of the functions above may leak.
+exit 0
+
+$ verown --guess tests/cli/stack.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+guessed   9 claims (--verbose lists them)
+ok        main (entry point)
+
+Trusted signatures: free, malloc, memcpy, memset, printf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memset, printf.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing that the program can read: printf.
+Not examined: 5 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when main returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
 $ verown --guess --functions-only --verbose tests/cli/readonly.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/readonly.sig
 guessed   11 claims
           claim copy(borrow s) -> owned

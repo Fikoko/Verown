@@ -575,6 +575,9 @@ two blocks are there. If one of them is not, the comparison has no meaning, and 
 A block that starts to exist could change the answer, too, if `p` pointed there before. That does not happen, but CompCert's semantics does not say so. [`Existing.v`](../theories/Existing.v) proves it: `good_step` says that no step of a run gives the program a pointer
 to a block that is not there yet. For functions without a body, this follows from CompCert's rule that they do the same if all blocks are moved.
 
+If one side is the address of a variable, as in `if (p != buf)`, the check for [leaks](#leaks) learns from the comparison itself. So it is asked again where `h` is 1: `if (t) { if (p == buf) ; else for (;;) ; } else ...`. The answer
+is the same as before, so the loops are never reached (`finishes_confirm`).
+
 `saved_covers` proves that every run of the program is a run of the new one, with the same memory and the same variables, except for the new ones. Most of the proof is about what does *not* set `h` to 0:
 
 - An assignment to another place: another field of the same structure (`misses_right`), or another global variable.
@@ -679,6 +682,10 @@ in the variable belongs to a pointer to the resource's block. So if the test fin
 those bytes. The theorems take an `insight`, a record of facts about the program, and [`Untouched.v`](../theories/Untouched.v) proves
 them (`insight_right`): what an assignment and a call leave as it is, that a filled variable starts with the new pointer, and that some functions leave the variable empty.
 Like `Escape.v`, it assumes `honest` primitives.
+
+The same record says that a pointer with a debt is not the address of a variable (`in_apart`), so `if (p != buf) free(p)` settles the debt on both ways. A debt is about a pointer that a primitive has returned, unchanged (`returned_by`).
+`Escape.v` proves that its block is not a variable's. CompCert's semantics says then that the two pointers differ, if there is a byte at both addresses. After `malloc(0)` there is none, and in the [runs](#addresses) that the theorems are about, the comparison
+has an answer that nothing is known about. So the theorem assumes `addresses_differ`: this answer is "not equal" while the program owns the memory. The real addresses are like this, because C promises that `malloc(0)` returns `NULL` or a pointer that differs from those to other objects.
 
 For the monitor, a call of a [function that gets a container](#functions-that-get-a-container) is one step of a primitive, so `nothing_leaks` does not see what the function
 gets inside. The check goes through its body all the same, and owes nothing for the parameters. `own_nothing_leaks` proves this check for runs that

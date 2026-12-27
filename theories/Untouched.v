@@ -5,7 +5,9 @@
   - an assignment, or a call, that does not get the address of a variable does not change it. For calls, this is from [Reach];
   - the pointer that a primitive leaves in a variable is at its start, if the rest of the structure is numbers. This is
     from [Escape];
-  - a function that [clears] accepts leaves no pointer at the start of the structure that it writes. *)
+  - a function that [clears] accepts leaves no pointer at the start of the structure that it writes;
+  - memory that a primitive returned is not a variable. This is from [Escape]. Where CompCert gives the comparison of their addresses a meaning, it says that they differ. For the rest,
+    this is assumed: [addresses_differ]. *)
 
 From Stdlib Require Import Program.Equality.
 From compcert Require Import Coqlib Maps AST Integers Values Memory Memdata Globalenvs Events.
@@ -622,16 +624,44 @@ Proof using CK HN PK.
   eapply EM; eauto.
 Qed.
 
+(** ** Pointers to variables
+
+  While the program owns something, the pointer that a primitive returned for it is not equal to the address of a variable. In C this is so for all objects
+  that exist at the same time. CompCert's semantics says it, too, if there is a byte at both addresses. There is none after [malloc(0)]. Then the answer
+  is given by [answer], which nothing is known about otherwise. *)
+
+Definition addresses_differ : Prop := forall f s k e le m E fl al rs L B b r x h o y c t1 t2,
+  sees (State f s k e le m, mk_ghost (Followed E) fl al rs, L) B -> B b = Some r ->
+  (ptemps E)!x = Some h -> owner L h r -> le!x = Some (Vptr b o) -> returned_by sees b o ->
+  Leaks.at_variable ge e y c -> b <> c -> is_place t1 = true -> is_place t2 = true ->
+  Loose.answer Oeq t1 t2 (Vptr b o) (Vptr c Ptrofs.zero) = false /\ Loose.answer Oeq t1 t2 (Vptr c Ptrofs.zero) (Vptr b o) = false.
+
+Hypothesis AD: addresses_differ.
+
+Lemma owned_apart: forall f s k e le m E fl al rs L B b r x h o,
+  sees (State f s k e le m, mk_ghost (Followed E) fl al rs, L) B -> B b = Some r ->
+  (ptemps E)!x = Some h -> owner L h r -> le!x = Some (Vptr b o) -> returned_by sees b o -> Leaks.no_variable ge e b o.
+Proof using CK HN PK AD.
+  intros * O BB PT OW LE RB y c V. destruct (body_here _ _ _ _ _ _ _ _ _ _ _ _ O) as (H & W & F).
+  assert (N: b <> c).
+  { intros <-. destruct V as [(ty & V) | [_ V]].
+    - destruct (f_vars _ _ _ _ _ _ _ _ _ _ _ F _ _ _ V) as (X & _).
+      destruct (w_tracked _ _ _ _ _ W b) as [_ Y]; [unfold tracked; rewrite BB; discriminate | rewrite Y in X; discriminate X].
+    - edestruct Frames.w_globals as (X & _); [exact W | exact V | ]. clear - X BB. congruence. }
+  split; auto. intros. eapply AD; eauto.
+Qed.
+
 (** ** The result *)
 
 Theorem insight_right: informed sp p sees (insight_of sp p).
-Proof using CK HN PK.
+Proof using CK HN PK AD.
   constructor.
 - reflexivity.
 - intros. eapply assign_stays; eauto.
 - intros. eapply call_stays; eauto.
 - intros. eapply init_empties; eauto.
 - intros. eapply fill_starts; eauto.
+- intros. eapply owned_apart; eauto.
 Qed.
 
 End INFORMED.

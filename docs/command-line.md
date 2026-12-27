@@ -623,6 +623,7 @@ right. [The design](milestone-1.md) explains what that covers. In particular:
 - A **whole structure** can be copied from the memory of a tracked resource, as in `p = v.items[0]`, if it has no pointers or
   unions in it. That is a use of the resource, so it is rejected after the release, but the copy can be used for longer.
   The same holds for structures that are passed to a function. A structure with a pointer in it is rejected like the pointer.
+- To release something that never came from `malloc`, such as `free(buf)` for an array `buf`, is a mistake that the tool does **not** see.
 - Null pointers and array bounds are not checked. [Leaks](#leaks) are reported, but do not change
   the verdict.
 
@@ -765,6 +766,7 @@ nothing, so `if (p == NULL) return 1;` is not a leak. In detail:
 
 - _Released_ means given to a trusted function as `drop`. The tool says for which of these it could
   prove that they do release what they get.
+- Where `p` is equal to the address of a variable, it is not what `malloc` returned, so nothing is owed for it: see [below](#buffers-on-the-stack).
 - Trusted functions that promise `-> move p` are assumed to return that pointer, not `NULL`, if the
   tool could not prove it. It lists them.
 - Trusted functions are assumed to keep no copies of pointers and to leave new memory only where their signatures say, where the tool
@@ -781,6 +783,26 @@ nothing, so `if (p == NULL) return 1;` is not a leak. In detail:
   function returned to it as new has been released, or given to a trusted function that keeps it, or is what the function returns, if its claim
   has `-> owned`. This holds for any arguments and memory, if no function above it has a leak either, and with the same assumptions. What the function puts into the container belongs to the caller.
 - With `--functions-only`, there is no theorem, as for the verdicts.
+
+#### Buffers on the stack
+
+A buffer is often a local variable, and comes from `malloc` only if it has to be larger:
+
+```c
+char buf[64];
+char *p = buf;
+if (n > sizeof buf) { p = malloc(n); if (!p) return -1; }
+...
+if (p != buf) free(p);      // no leak: where p is equal to buf, there is nothing to release
+```
+
+- The variable can also be global, or a structure, as in `if (x != &here) free(x)`. `if (p == buf)` and `if (buf != p)` say the same.
+- The question can be asked on several ways out of the function, and in loops, as for an array that grows.
+- `p` must be the pointer that the function returned. After `p++` it is not.
+- The tool does not know this for a buffer that is a field of a structure, as in `if (v->data != v->room)`, and not inside [functions that get a container](#functions-that-get-a-container).
+
+`report_no_leaks` proves this. That memory from a trusted function is not one of the program's variables is part of the proof. It assumes that a variable does not have the same address as memory that
+is there at the same time, also if this has no bytes, as after `malloc(0)`. C promises this. [`stack.c`](../tests/cli/stack.c) has examples.
 
 #### Leaks without trusting signatures
 
