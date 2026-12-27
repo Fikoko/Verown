@@ -188,19 +188,20 @@ The tool follows that both `if`s go the same way. No signature is needed for thi
 - A conclusion from one condition to a different one is not followed, such as from `n > 5` to `n > 4`.
 - The code between the two `if`s is checked twice. This goes up to eight levels deep, or less if the function would get very large (20,000 statements), and after that the tool forgets. Then a function may be rejected although it is right, or a leak reported that is not there.
 
-Conditions can also read numbers from memory: `if (s->ready)`, `if (list->len > 0)`, `if (*flag)`, or `if (on)` for a global variable. Then the question is what may change them in between:
+Conditions can also read from memory: `if (s->ready)`, `if (list->len > 0)`, `if (s->name != NULL)`, `if (*flag)`, or `if (on)` for a global variable. Then the question is what may change them in between:
 
 - These change nothing: assignments to other fields of `s` and to other global variables, `malloc`, `free`, and functions of the program that only write to their own variables and to memory that they
   have got from `malloc` themselves.
 - Functions without a body change nothing if their signature ends with [`readonly`](#functions-that-change-nothing), such as `printf` and `strlen`.
 - Writing to memory that the function has got from `malloc` after the first condition is no problem either.
 - Anything else may change the field: an assignment through another pointer, such as `*q = 1`, and a call of any other function.
-- Fields that are pointers are not followed, as in `if (s->next)`, and neither are elements of arrays, as in `if (a[i])`. Bit fields count as changed if others in the same bytes are, and members of a union always do.
+- If the field is a pointer, only whether it is `NULL` is followed, as for local variables: `if (s->name)`, `if (!s->name)` and `if (s->name == NULL)`, but not `if (s->next == t)`.
+- Elements of arrays are not followed, as in `if (a[i])`. Bit fields count as changed if others in the same bytes are, and members of a union always do.
 - If a condition is asked once in a loop and once after it, the tool does not follow that they agree.
 
-If the field may have changed, copy it before the first `if`: `int ready = s->ready;`. A variable is always followed.
+If the field may have changed, copy it before the first `if`: `int ready = s->ready;` or `char *name = s->name;`. A variable is always followed.
 
-[`repeated.c`](../tests/cli/repeated.c) and [`saved.c`](../tests/cli/saved.c) have examples. How this works is [described here](milestone-1.md#conditions-that-are-tested-again).
+[`repeated.c`](../tests/cli/repeated.c), [`saved.c`](../tests/cli/saved.c) and [`nulls.c`](../tests/cli/nulls.c) have examples. How this works is [described here](milestone-1.md#conditions-that-are-tested-again).
 
 ### Functions that change nothing
 

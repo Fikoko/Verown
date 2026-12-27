@@ -559,6 +559,15 @@ Conditions that read a field need one more step, because an assignment or a call
 While `h` is 1, `t` is what the field contains. So `h` is set to 0 before everything that could change it. `h` and `t` are local variables, and what follows from them is found as before: without `*q = 1`, both `if`s ask `t`, and here they do not agree.
 Nothing uses `u`. The field is read again only because the program does so too, and that is a mistake if it has been released.
 
+If the field is a pointer, as in `if (s->name)`, then `t` and `u` only say whether it is `NULL`:
+
+| In C | What is checked |
+|---|---|
+| `if (s->name) p = malloc(10);` | `if (h) u = (s->name == NULL); else { if (s->name == NULL) t = 1; else t = 0; h = 1; }`<br>`if (!t) p = malloc(10);` |
+
+So the rewriting makes no new copies of pointers, which the checker would have to follow. In CompCert's semantics, asking whether a pointer is `NULL` has no meaning after its block has been released, and in the [runs](#addresses) that the theorems are about,
+the answer to `s->name == NULL` is then "no", as it was before. So `t` still agrees with it (`number_value`, `null_test_value`). For `t` there is an `if` instead of `t = (s->name == NULL)`, because other parts of the checker learn from an `if` that nothing is owned where the pointer is `NULL`.
+
 `saved_covers` proves that every run of the program is a run of the new one, with the same memory and the same variables, except for the new ones. Most of the proof is about what does *not* set `h` to 0:
 
 - An assignment to another place: another field of the same structure (`misses_right`), or another global variable.

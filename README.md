@@ -126,7 +126,7 @@ not carry over to compiled code.
 - [x] Appending a container to itself, with a proof if the function copies before it releases the old memory
 - [x] Functions that fail the check, but where a run on CompCert's memory proves that they never allocate or release anything
 - [x] The same for functions that call `malloc` and `free`, with a proof that they use nothing after its release
-- [x] Two `if`s with the same condition, which go the same way, also if they read a field, with calls such as `printf` in between
+- [x] Two `if`s with the same condition, which go the same way, also if they read a field or ask whether it is `NULL`, with calls such as `printf` in between
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs
@@ -143,7 +143,7 @@ This is expected to take years, not months.
 | [`Once.v`](theories/Once.v) | Says what `longjmp` does, and replaces it with returns and loops, with the same proof |
 | [`Ends.v`](theories/Ends.v) | `exit` and `abort` do not return, nor do functions that always call them: a loop after each call, which covers all such runs |
 | [`Outcomes.v`](theories/Outcomes.v) | Functions that take something only if they succeed, and conditions that are tested again: writes both ways into the program, with the proof that this covers its runs |
-| [`Fields.v`](theories/Fields.v) | Conditions that read a field twice: saves the field in a variable as long as nothing can have changed it, with the proof that this covers the runs of the program |
+| [`Fields.v`](theories/Fields.v) | Conditions that read a field twice: saves the field in a variable, or only whether it is `NULL` if it is a pointer, as long as nothing can have changed it, with the proof that this covers the runs of the program |
 | [`Conditions.v`](theories/Conditions.v), [`Typed.v`](theories/Typed.v) | What one condition says about others, and the proof that variables of type `int` never hold an address, so that calculations with them have the same result again |
 | [`Copies.v`](theories/Copies.v) | Replaces `va_copy` with a call, with the same proof |
 | [`Plain.v`](theories/Plain.v) | Rewrites a program before it is checked: accesses to `volatile` variables, and the types of functions that are only called by name. With the proof that this covers the runs of the program |

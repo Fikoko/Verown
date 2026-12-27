@@ -8619,6 +8619,62 @@ The functions fit their claims. This says nothing about a program that uses them
 Leaks: 11 of the functions above may leak.
 exit 0
 
+$ verown --guess --functions-only --verbose tests/cli/nulls.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+no claim  after_free
+          `s` is used after it was released or given away
+          at: s->name == 0 (read for a condition)
+no claim  released_twice
+          a tracked pointer is stored outside a local variable
+          at: s->name = t'2;
+guessed   16 claims
+          claim both(borrow s, untracked n)
+          claim either(borrow s)
+          claim function_pointer(borrow s)
+          claim global_pointer()
+          claim in_a_loop(borrow s)
+          claim in_two_steps(borrow s)
+          claim main()
+          claim moved_on(borrow s)
+          claim opposite(borrow s)
+          claim other_field(borrow s)
+          claim other_item(borrow s, borrow t)
+          claim other_words(borrow s)
+          claim own_field()
+          claim same_name(borrow s)
+          claim same_pointers(borrow s, borrow t)
+          claim set_between(borrow s)
+leak      moved_on
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+leak      opposite
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+leak      other_field
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+leak      other_item
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+leak      same_pointers
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+leak      set_between
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+
+Trusted signatures: free, malloc, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: printf, puts.
+Proved to release, return or store the resource as their signatures say: free.
+Accepted because of what happens in memory when they run, not because of the signatures of what they call: own_field.
+          No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
+          This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, printf, puts).
+Assumed to change nothing that the program can read: printf, puts.
+Not examined: 2 functions without a signature: after_free, released_twice.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 6 of the functions above may leak.
+exit 0
+
 $ verown --guess --functions-only --verbose tests/cli/readonly.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/readonly.sig
 guessed   11 claims
           claim copy(borrow s) -> owned
