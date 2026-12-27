@@ -181,8 +181,8 @@ The tool follows that both `if`s go the same way. No signature is needed for thi
   local variables and constants.
 - A variable may remember the condition: `int have = 0; if (n > 5) { p = malloc(10); have = 1; } ... if (have) free(p);`, or `int saved = on;`.
 - What is known about a variable is forgotten when it is set. A loop or a `switch` in between is no problem, unless something in it sets the variable.
-- For `long` and `size_t`, comparisons are followed, such as `if (len > 5)` or `if (len < cap)`, but not calculations: instead of `if (len + 1 > cap)` twice, write `size_t need = len + 1;` and then
-  `if (need > cap)`.
+- This includes `long` and `size_t`, as in `if (len < cap)` or `if (len + 1 > cap)`. The tool compares what is written: `if (len + 1 > cap)` and `if (len >= cap)` are two conditions to it. They are
+  not the same if `len + 1` is too large for a `size_t`.
 - For numbers without a sign, `n > 0` is the same as `n != 0`.
 - For pointers, only whether they are `NULL` is followed: `if (s)` or `if (s != NULL)`, but not `if (p == q)`.
 - A conclusion from one condition to a different one is not followed, such as from `n > 5` to `n > 4`.

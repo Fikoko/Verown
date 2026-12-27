@@ -111,7 +111,7 @@ Fixpoint can_follow (a: expr) : bool :=
   match a with
   | Etempvar _ _ | Econst_int _ _ | Econst_long _ _ => true
   | Eunop _ a _ | Ecast a _ => can_follow a
-  | Ebinop op a b _ => can_follow a && can_follow b && (comparing op || small (typeof a) && small (typeof b))
+  | Ebinop op a b _ => can_follow a && can_follow b && (comparing op || whole (typeof a) && whole (typeof b))
   | _ => false
   end.
 

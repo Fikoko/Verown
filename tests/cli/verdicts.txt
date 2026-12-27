@@ -8429,23 +8429,25 @@ rejected  changed_in_loop
           at: free(p);
 ok        copy_of_flag
 ok        flag_bits
+ok        large_and_shifted
 ok        large_and_small
+ok        large_bits
 rejected  large_changed
           `p` is released or given away a second time
           at: free(p);
 ok        large_equal
 ok        large_number
 ok        large_opposite
+ok        large_opposite_sum
+ok        large_product
 ok        large_sum
-leak      large_sum
-          the resource from `malloc(10)` may never be released
-          at: the end of the function
 ok        large_sum_kept
 ok        large_zero
 ok        leaks_if_off
 leak      leaks_if_off
           the resource from `malloc(10)` may never be released
           at: the end of the function
+ok        long_difference
 ok        loop_between
 rejected  mixed_signs
           `p` is released or given away a second time
@@ -8459,9 +8461,18 @@ rejected  other_number
           `p` is used after it was released or given away
           at: use(p);
 ok        other_pointer
+rejected  other_sum
+          `p` is used after it was released or given away
+          at: use(p);
 ok        remembers
 ok        same_flag
 ok        same_number
+rejected  sum_changed
+          `p` is released or given away a second time
+          at: free(p);
+rejected  sum_too_large
+          `p` is released or given away a second time
+          at: free(p);
 ok        switch_between
 rejected  twice
           `p` is released or given away a second time
@@ -8500,6 +8511,15 @@ no claim  other_large
 no claim  other_number
           `p` is used after it was released or given away
           at: use(p);
+no claim  other_sum
+          `p` is used after it was released or given away
+          at: use(p);
+no claim  sum_changed
+          `p` is released or given away a second time
+          at: free(p);
+no claim  sum_too_large
+          `p` is released or given away a second time
+          at: free(p);
 no claim  twice
           `p` is released or given away a second time
           at: free(p);
@@ -8509,19 +8529,24 @@ no claim  with_sign
 no claim  wrong_way
           `p` is used after it was released or given away
           at: use(p);
-guessed   21 claims
+guessed   26 claims
           claim below_zero(untracked n)
           claim both(untracked a, untracked b)
           claim copy_of_flag(untracked on)
           claim flag_bits(untracked flags)
+          claim large_and_shifted(untracked n, untracked k)
           claim large_and_small(untracked len, untracked i)
+          claim large_bits(untracked n)
           claim large_equal(untracked len, untracked cap)
           claim large_number(untracked n)
           claim large_opposite(untracked len, untracked cap)
+          claim large_opposite_sum(untracked len, untracked more, untracked cap)
+          claim large_product(untracked n, untracked size)
           claim large_sum(untracked len, untracked cap)
           claim large_sum_kept(untracked len, untracked cap)
           claim large_zero(untracked n)
           claim leaks_if_off(untracked on)
+          claim long_difference(untracked from, untracked to)
           claim loop_between(untracked n, untracked count)
           claim main()
           claim more_than_none(untracked n)
@@ -8531,9 +8556,6 @@ guessed   21 claims
           claim same_flag(untracked on)
           claim same_number(untracked n)
           claim switch_between(untracked n, untracked kind)
-leak      large_sum
-          the resource from `malloc(10)` may never be released
-          at: the end of the function
 leak      leaks_if_off
           the resource from `malloc(10)` may never be released
           at: the end of the function
@@ -8542,19 +8564,21 @@ Trusted signatures: free, malloc, use.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: use.
 Proved to release, return or store the resource as their signatures say: free.
-Not examined: 9 functions without a signature: changed, changed_in_loop, large_changed, mixed_signs, other_large, other_number, twice, with_sign, wrong_way.
+Not examined: 12 functions without a signature: changed, changed_in_loop, large_changed, mixed_signs, other_large, other_number, other_sum, sum_changed, sum_too_large, twice, with_sign, wrong_way.
 The functions fit their claims. This says nothing about a program that uses them.
-Leaks: 2 of the functions above may leak.
+Leaks: 1 of the functions above may leak.
 exit 0
 
 $ verown --guess --functions-only --verbose tests/cli/saved.v signatures/libc.sig tests/cli/saved.sig
 no claim  after_free
           `s` is used after it was released or given away
           at: s->ready (read for a condition)
-guessed   24 claims
+guessed   26 claims
           claim calls_between(borrow s)
           claim change(borrow s)
           claim changed_by_call(borrow s)
+          claim field_sum(borrow s, untracked cap)
+          claim field_sum_changed(borrow s, untracked cap)
           claim look(borrow s)
           claim loop_with_field(borrow s, untracked n)
           claim main()
@@ -8577,6 +8601,9 @@ guessed   24 claims
           claim writes_to_new(borrow s)
           claim writes_to_old(borrow s)
 leak      changed_by_call
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+leak      field_sum_changed
           the resource from `malloc(10)` may never be released
           at: the end of the function
 leak      only_first
@@ -8616,7 +8643,7 @@ Assumed to keep no copies of pointers and release only what their signatures say
 Proved to release, return or store the resource as their signatures say: free.
 Not examined: 1 functions without a signature: after_free.
 The functions fit their claims. This says nothing about a program that uses them.
-Leaks: 11 of the functions above may leak.
+Leaks: 12 of the functions above may leak.
 exit 0
 
 $ verown --guess --functions-only --verbose tests/cli/nulls.v signatures/libc.sig signatures/string.sig signatures/stdio.sig

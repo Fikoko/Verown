@@ -144,7 +144,7 @@ This is expected to take years, not months.
 | [`Ends.v`](theories/Ends.v) | `exit` and `abort` do not return, nor do functions that always call them: a loop after each call, which covers all such runs |
 | [`Outcomes.v`](theories/Outcomes.v) | Functions that take something only if they succeed, and conditions that are tested again: writes both ways into the program, with the proof that this covers its runs |
 | [`Fields.v`](theories/Fields.v) | Conditions that read a field or an element of an array twice: saves it in a variable, or only whether it is `NULL` if it is a pointer, as long as nothing can have changed it, with the proof that this covers the runs of the program |
-| [`Conditions.v`](theories/Conditions.v), [`Typed.v`](theories/Typed.v) | What one condition says about others, and the proof that variables of type `int` never hold an address |
+| [`Conditions.v`](theories/Conditions.v) | What one condition says about others |
 | [`Copies.v`](theories/Copies.v) | Replaces `va_copy` with a call, with the same proof |
 | [`Plain.v`](theories/Plain.v) | Rewrites a program before it is checked: accesses to `volatile` variables, and the types of functions that are only called by name. With the proof that this covers the runs of the program |
 | [`ClightMonitor.v`](theories/ClightMonitor.v) | The monitor attached to Clight executions, proofs that it only observes them, and the statement of the soundness theorem |

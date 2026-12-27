@@ -97,7 +97,20 @@ void loop_with_field(struct item *s, int n) {
   }
 }
 
+void field_sum(struct item *s, size_t cap) {
+  char *p;
+  if (s->len + 1 > cap) p = malloc(10);
+  if (s->len + 1 > cap) free(p);
+}
+
 /* ---- These are wrong. ---- */
+
+void field_sum_changed(struct item *s, size_t cap) {
+  char *p;
+  if (s->len + 1 > cap) p = malloc(10);
+  s->len++;
+  if (s->len + 1 > cap) free(p);
+}
 
 void set_between(struct item *s) {
   char *p;

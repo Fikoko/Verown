@@ -1,5 +1,6 @@
 /* Two `if`s with the same condition go the same way, if nothing changes its variables in between. */
 
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -135,6 +136,53 @@ void large_zero(size_t n) {
   if (n) free(p);
 }
 
+/* Calculations with them are followed, too. */
+void large_sum(size_t len, size_t cap) {
+  char *p;
+  if (len + 1 > cap) p = malloc(10);
+  if (len + 1 > cap) free(p);
+}
+
+void large_sum_kept(size_t len, size_t cap) {
+  char *p;
+  size_t need = len + 1;
+  if (need > cap) p = malloc(10);
+  if (need > cap) free(p);
+}
+
+void large_opposite_sum(size_t len, size_t more, size_t cap) {
+  char *p = malloc(10);
+  if (len + more <= cap) free(p);
+  use("between");
+  if (len + more > cap) free(p);
+}
+
+void large_product(size_t n, size_t size) {
+  char *p;
+  if (size && n > SIZE_MAX / size) return;
+  if (n * size) p = malloc(n * size);
+  if (n * size != 0) free(p);
+}
+
+void large_bits(size_t n) {
+  char *p;
+  if (n & (n - 1)) p = malloc(10);
+  if ((n & (n - 1)) != 0) free(p);
+}
+
+void long_difference(long from, long to) {
+  char *p;
+  if (to - from > 5) p = malloc(10);
+  if (to - from > 5) free(p);
+}
+
+void large_and_shifted(size_t n, int k) {
+  char *p;
+  int big = (n >> 3) + k > 9;
+  if (big) p = malloc(10);
+  if ((n >> 3) + k > 9) free(p);
+}
+
 /* ---- These are not. ---- */
 
 void other_number(int n) {
@@ -192,6 +240,27 @@ void large_changed(size_t n) {
   if (n <= 5) free(p);
 }
 
+void other_sum(size_t len, size_t cap) {
+  char *p = malloc(10);
+  if (len + 1 > cap) free(p);
+  if (len + 2 > cap) use(p);
+  else free(p);
+}
+
+void sum_changed(size_t len, size_t cap) {
+  char *p = malloc(10);
+  if (len + 1 > cap) free(p);
+  len++;
+  if (len + 1 <= cap) free(p);
+}
+
+/* `len + 1` can be 0 if `len` is the largest number. */
+void sum_too_large(size_t len, size_t cap) {
+  char *p = malloc(10);
+  if (len + 1 > cap) free(p);
+  if (len < cap) free(p);
+}
+
 /* With a sign, `n > 0` does not say the same as `n != 0`. */
 void with_sign(long n) {
   char *p = malloc(10);
@@ -207,26 +276,11 @@ void mixed_signs(unsigned n, int limit) {
   if ((int) n <= limit) free(p);
 }
 
-/* ---- Not followed: the result of a calculation with an address could be another one each time. ---- */
-
-void large_sum(size_t len, size_t cap) {
-  char *p;
-  if (len + 1 > cap) p = malloc(10);
-  if (len + 1 > cap) free(p);
-}
-
-/* This is the way to write it. */
-void large_sum_kept(size_t len, size_t cap) {
-  char *p;
-  size_t need = len + 1;
-  if (need > cap) p = malloc(10);
-  if (need > cap) free(p);
-}
-
 int main(void) {
   same_flag(1); same_number(7); opposite(3); both(1, 3); loop_between(1, 3); switch_between(-1, 2);
   remembers(5); copy_of_flag(1); other_pointer("x"); flag_bits(4); large_number(9); large_opposite(1, 2);
   large_and_small(3, 2); large_equal(2, 2); below_zero(-1); more_than_none(3); large_zero(9); leaks_if_off(0);
-  large_sum(1, 1); large_sum_kept(1, 1);
+  large_sum(1, 1); large_sum_kept(1, 1); large_opposite_sum(1, 2, 3);
+  large_product(2, 3); large_bits(6); long_difference(1, 9); large_and_shifted(80, 1);
   return 0;
 }

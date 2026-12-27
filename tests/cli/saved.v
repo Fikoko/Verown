@@ -79,10 +79,13 @@ Definition _after_free : ident := $"after_free".
 Definition _both : ident := $"both".
 Definition _bytes : ident := $"bytes".
 Definition _calls_between : ident := $"calls_between".
+Definition _cap : ident := $"cap".
 Definition _change : ident := $"change".
 Definition _changed_by_call : ident := $"changed_by_call".
 Definition _count : ident := $"count".
 Definition _deep : ident := $"deep".
+Definition _field_sum : ident := $"field_sum".
+Definition _field_sum_changed : ident := $"field_sum_changed".
 Definition _first : ident := $"first".
 Definition _flag : ident := $"flag".
 Definition _free : ident := $"free".
@@ -517,6 +520,84 @@ Definition f_loop_with_field := {|
                 (Econst_int (Int.repr 1) tint) tulong))))))
     (Sset _i
       (Ebinop Oadd (Etempvar _i tint) (Econst_int (Int.repr 1) tint) tint))))
+|}.
+
+Definition f_field_sum := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_s, (tptr (Tstruct _item noattr))) :: (_cap, tulong) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Sifthenelse (Ebinop Ogt
+                 (Ebinop Oadd
+                   (Efield
+                     (Ederef (Etempvar _s (tptr (Tstruct _item noattr)))
+                       (Tstruct _item noattr)) _len tulong)
+                   (Econst_int (Int.repr 1) tint) tulong)
+                 (Etempvar _cap tulong) tint)
+    (Ssequence
+      (Scall (Some _t'1)
+        (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+        ((Econst_int (Int.repr 10) tint) :: nil))
+      (Sset _p (Etempvar _t'1 (tptr tvoid))))
+    Sskip)
+  (Sifthenelse (Ebinop Ogt
+                 (Ebinop Oadd
+                   (Efield
+                     (Ederef (Etempvar _s (tptr (Tstruct _item noattr)))
+                       (Tstruct _item noattr)) _len tulong)
+                   (Econst_int (Int.repr 1) tint) tulong)
+                 (Etempvar _cap tulong) tint)
+    (Scall None
+      (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+      ((Etempvar _p (tptr tschar)) :: nil))
+    Sskip))
+|}.
+
+Definition f_field_sum_changed := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_s, (tptr (Tstruct _item noattr))) :: (_cap, tulong) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Sifthenelse (Ebinop Ogt
+                 (Ebinop Oadd
+                   (Efield
+                     (Ederef (Etempvar _s (tptr (Tstruct _item noattr)))
+                       (Tstruct _item noattr)) _len tulong)
+                   (Econst_int (Int.repr 1) tint) tulong)
+                 (Etempvar _cap tulong) tint)
+    (Ssequence
+      (Scall (Some _t'1)
+        (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+        ((Econst_int (Int.repr 10) tint) :: nil))
+      (Sset _p (Etempvar _t'1 (tptr tvoid))))
+    Sskip)
+  (Ssequence
+    (Sassign
+      (Efield
+        (Ederef (Etempvar _s (tptr (Tstruct _item noattr)))
+          (Tstruct _item noattr)) _len tulong)
+      (Ebinop Oadd
+        (Efield
+          (Ederef (Etempvar _s (tptr (Tstruct _item noattr)))
+            (Tstruct _item noattr)) _len tulong)
+        (Econst_int (Int.repr 1) tint) tulong))
+    (Sifthenelse (Ebinop Ogt
+                   (Ebinop Oadd
+                     (Efield
+                       (Ederef (Etempvar _s (tptr (Tstruct _item noattr)))
+                         (Tstruct _item noattr)) _len tulong)
+                     (Econst_int (Int.repr 1) tint) tulong)
+                   (Etempvar _cap tulong) tint)
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      Sskip)))
 |}.
 
 Definition f_set_between := {|
@@ -1214,6 +1295,8 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_calls_between, Gfun(Internal f_calls_between)) ::
  (_writes_to_new, Gfun(Internal f_writes_to_new)) ::
  (_loop_with_field, Gfun(Internal f_loop_with_field)) ::
+ (_field_sum, Gfun(Internal f_field_sum)) ::
+ (_field_sum_changed, Gfun(Internal f_field_sum_changed)) ::
  (_set_between, Gfun(Internal f_set_between)) ::
  (_changed_by_call, Gfun(Internal f_changed_by_call)) ::
  (_set_by_pointer, Gfun(Internal f_set_by_pointer)) ::
@@ -1232,27 +1315,28 @@ Definition public_idents : list ident :=
 (_main :: _writes_to_old :: _other_bit :: _after_free :: _only_first ::
  _same_bytes :: _opposite_field :: _unknown_call :: _other_next ::
  _other_item :: _set_by_pointer :: _changed_by_call :: _set_between ::
- _loop_with_field :: _writes_to_new :: _calls_between :: _other_global ::
- _through_pointer :: _other_field :: _two_fields :: _same_length ::
- _same_field :: _make :: _change :: _look :: _other :: _count :: _on ::
- _free :: _malloc :: ___builtin_debug :: ___builtin_write32_reversed ::
- ___builtin_write16_reversed :: ___builtin_read32_reversed ::
- ___builtin_read16_reversed :: ___builtin_fnmsub :: ___builtin_fnmadd ::
- ___builtin_fmsub :: ___builtin_fmadd :: ___builtin_fmin ::
- ___builtin_fmax :: ___builtin_expect :: ___builtin_unreachable ::
- ___builtin_va_end :: ___builtin_va_copy :: ___builtin_va_arg ::
- ___builtin_va_start :: ___builtin_membar :: ___builtin_annot_intval ::
- ___builtin_annot :: ___builtin_sel :: ___builtin_memcpy_aligned ::
- ___builtin_sqrt :: ___builtin_fsqrt :: ___builtin_fabsf ::
- ___builtin_fabs :: ___builtin_ctzll :: ___builtin_ctzl :: ___builtin_ctz ::
- ___builtin_clzll :: ___builtin_clzl :: ___builtin_clz ::
- ___builtin_bswap16 :: ___builtin_bswap32 :: ___builtin_bswap ::
- ___builtin_bswap64 :: ___builtin_ais_annot :: ___compcert_i64_umulh ::
- ___compcert_i64_smulh :: ___compcert_i64_sar :: ___compcert_i64_shr ::
- ___compcert_i64_shl :: ___compcert_i64_umod :: ___compcert_i64_smod ::
- ___compcert_i64_udiv :: ___compcert_i64_sdiv :: ___compcert_i64_utof ::
- ___compcert_i64_stof :: ___compcert_i64_utod :: ___compcert_i64_stod ::
- ___compcert_i64_dtou :: ___compcert_i64_dtos :: ___compcert_va_composite ::
+ _field_sum_changed :: _field_sum :: _loop_with_field :: _writes_to_new ::
+ _calls_between :: _other_global :: _through_pointer :: _other_field ::
+ _two_fields :: _same_length :: _same_field :: _make :: _change :: _look ::
+ _other :: _count :: _on :: _free :: _malloc :: ___builtin_debug ::
+ ___builtin_write32_reversed :: ___builtin_write16_reversed ::
+ ___builtin_read32_reversed :: ___builtin_read16_reversed ::
+ ___builtin_fnmsub :: ___builtin_fnmadd :: ___builtin_fmsub ::
+ ___builtin_fmadd :: ___builtin_fmin :: ___builtin_fmax ::
+ ___builtin_expect :: ___builtin_unreachable :: ___builtin_va_end ::
+ ___builtin_va_copy :: ___builtin_va_arg :: ___builtin_va_start ::
+ ___builtin_membar :: ___builtin_annot_intval :: ___builtin_annot ::
+ ___builtin_sel :: ___builtin_memcpy_aligned :: ___builtin_sqrt ::
+ ___builtin_fsqrt :: ___builtin_fabsf :: ___builtin_fabs ::
+ ___builtin_ctzll :: ___builtin_ctzl :: ___builtin_ctz :: ___builtin_clzll ::
+ ___builtin_clzl :: ___builtin_clz :: ___builtin_bswap16 ::
+ ___builtin_bswap32 :: ___builtin_bswap :: ___builtin_bswap64 ::
+ ___builtin_ais_annot :: ___compcert_i64_umulh :: ___compcert_i64_smulh ::
+ ___compcert_i64_sar :: ___compcert_i64_shr :: ___compcert_i64_shl ::
+ ___compcert_i64_umod :: ___compcert_i64_smod :: ___compcert_i64_udiv ::
+ ___compcert_i64_sdiv :: ___compcert_i64_utof :: ___compcert_i64_stof ::
+ ___compcert_i64_utod :: ___compcert_i64_stod :: ___compcert_i64_dtou ::
+ ___compcert_i64_dtos :: ___compcert_va_composite ::
  ___compcert_va_float64 :: ___compcert_va_int64 :: ___compcert_va_int32 ::
  nil).
 

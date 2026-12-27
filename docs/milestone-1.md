@@ -542,9 +542,8 @@ The checker does not know what a condition says. So it would follow four paths t
 What is known in a branch is a list of facts: that an expression is 0 or is not, or that a variable has the value of an expression. [`Conditions.v`](../theories/Conditions.v) says what follows from them
 (`truth_right`, `learned_right`). A fact is dropped when one of its variables is set. Before a loop or a `switch`, those about variables that are set inside are dropped, and the others hold in it and after it.
 
-This needs that an expression gives the same answer again (`steady_one`). In the [runs](#addresses) that the theorems are about, that is so for all comparisons of integers, also if a `size_t` holds an address. A calculation is only
-followed if it cannot be about an address. [`Typed.v`](../theories/Typed.v) proves that a local variable of type `int`, or of a smaller one, never holds an address: there is no way to store one there on a machine with 64-bit addresses
-(`good_step`). With such variables, all calculations are followed. With a `long` or a `size_t`, only comparisons are, and of pointers, only whether they are 0:
+This needs that an expression gives the same answer again (`steady_one`). In the [runs](#addresses) that the theorems are about, that is so for all calculations and comparisons of integers. A `size_t` can hold an address, and
+then CompCert's semantics may give `len + 1 > cap` no meaning, but it has the same unknown answer both times. Of pointers, only whether they are 0 is followed:
 in CompCert's semantics, comparing two pointers may have a meaning while both blocks are there, and none after a release.
 
 How much of the code is written twice is a guess, which needs no proof: up to the last `if` that is decided by the first one. If there is none, the `if` stays as it is.

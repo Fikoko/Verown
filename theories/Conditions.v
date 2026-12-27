@@ -11,9 +11,8 @@
   [Outcomes] uses this. Here is what is known after a condition, and when another one follows from it. This is only about variables
   whose address is not taken: [clightgen] keeps these apart from memory.
 
-  A [long] may hold an address. In the runs of [Loose], a comparison of one has the answer that [answer] gives, always the same one. So
-  [n > 5] says something about the next [n > 5], whatever [n] is. A calculation such as [n + 1 > 5] is only followed if [n] is no address. That is so for a variable of an
-  integer type that is smaller than a pointer, as [Typed] proves. In the runs of [Loose] the others have the same result each time, too, but this is not used here. Of pointers, only whether they are [0] is followed: all comparisons with [0] by [==] and [!=] agree. *)
+  A [long] may hold an address. In the runs of [Loose], an operation on addresses that has no meaning in CompCert's semantics always has the same result for the same values, whatever this result is. So
+  [n + 1 > 5] says something about the next [n + 1 > 5], also if [n] is an address. Of pointers, only whether they are [0] is followed: all comparisons with [0] by [==] and [!=] agree. *)
 
 From compcert Require Import Coqlib Maps AST Integers Floats Values Memory Globalenvs Events.
 From compcert Require Import Ctypes Cop Clight.
@@ -206,38 +205,21 @@ Proof.
   destruct op; try discriminate OP; simpl in *; destruct AN as [-> | (-> & _ & NN)]; auto; contradiction.
 Qed.
 
-(** ** Numbers
-
-  [ints] are the variables that are known to hold no address. *)
-
-Definition typed (ints: ids) (le: temp_env) : Prop := forall x v, mem x ints = true -> le!x = Some v -> ~ a_pointer v.
-
-(** Expressions whose value is never an address. *)
-
-Fixpoint no_address (ints: ids) (a: expr) : bool :=
-  whole (typeof a) &&
-  match a with
-  | Etempvar x _ => mem x ints
-  | Econst_int _ _ | Econst_long _ _ => true
-  | Eunop (Onotbool | Onotint | Oneg) a _ => true
-  | Ebinop op a b _ => whole (typeof a) && whole (typeof b) && (comparing op || no_address ints a && no_address ints b)
-  | Ecast a _ => no_address ints a
-  | _ => false
-  end.
+(** ** Numbers *)
 
 (** Expressions that only compute with variables, so that their value only depends on these. *)
 
-Fixpoint steady (ints: ids) (a: expr) : bool :=
+Fixpoint steady (a: expr) : bool :=
   whole (typeof a) &&
   match a with
   | Etempvar _ _ | Econst_int _ _ | Econst_long _ _ => true
-  | Eunop (Onotbool | Onotint | Oneg) a _ => steady ints a
-  | Ebinop op a b _ => steady ints a && steady ints b && (comparing op || no_address ints a && no_address ints b)
-  | Ecast a _ => steady ints a
+  | Eunop (Onotbool | Onotint | Oneg) a _ => steady a
+  | Ebinop op a b _ => steady a && steady b
+  | Ecast a _ => steady a
   | _ => false
   end.
 
-Lemma steady_whole: forall I a, steady I a = true -> whole (typeof a) = true.
+Lemma steady_whole: forall a, steady a = true -> whole (typeof a) = true.
 Proof. destruct a; simpl; intros; try discriminate; apply andb_true_iff in H; tauto. Qed.
 
 Lemma small_cast: forall ty, small ty = true -> forall sg a v m, sem_cast v ty (Tint I32 sg a) m = match v with Vint n => Some (Vint n) | _ => None end.
@@ -256,29 +238,7 @@ Proof.
   (split; [reflexivity | split; [reflexivity | split; [reflexivity | eexists; reflexivity]]]).
 Qed.
 
-(** Operations on them do not depend on memory, and their result is a number. *)
-
-Lemma small_operation: forall op ty ty', small ty = true -> small ty' = true ->
-  exists f, (forall n n' v, f n n' = Some v -> exists i, v = Vint i)
-    /\ forall ce v v' m, sem_binary_operation ce op v ty v' ty' m = match v, v' with Vint n, Vint n' => f n n' | _, _ => None end.
-Proof.
-  intros * T T'. destruct (small_types _ _ T T') as (A & U & C & sh & H). destruct (small_binary _ _ T T') as (sg & B).
-  destruct op; cbn [sem_binary_operation];
-  unfold sem_add, sem_sub, sem_mul, sem_div, sem_mod, sem_and, sem_or, sem_xor, sem_shl, sem_shr, sem_shift, sem_cmp; rewrite ?A, ?U, ?C, ?H;
-  try (eexists; split; [ | intros ce v v' m; unfold sem_binarith; rewrite B; cbn [binarith_type]; rewrite !(small_cast _ T), !(small_cast _ T');
-         destruct v; [reflexivity | | reflexivity | reflexivity | reflexivity | reflexivity]; destruct v'; try reflexivity;
-         match goal with |- ?l = ?f ?a ?b => pattern a, b in l; match l with ?g _ _ => instantiate (1 := g); reflexivity end end];
-       cbv beta; intros n n' v E; repeat (match type of E with (if ?c then _ else _) = _ => destruct c | match ?c with _ => _ end = _ => destruct c end; try discriminate);
-       inv E; unfold Val.of_bool; repeat match goal with |- context [if ?c then _ else _] => destruct c end; eexists; reflexivity).
-- exists (fun n n' => if Int.ltu n' Int.iwordsize then Some (Vint (Int.shl n n')) else None). split.
-  + intros n n' v E. destruct (Int.ltu _ _); inv E. eauto.
-  + intros ce v v' m. destruct v; [ | destruct sh | destruct sh ..]; reflexivity.
-- exists (fun n n' => if Int.ltu n' Int.iwordsize then Some (Vint (match sh with Signed => Int.shr n n' | Unsigned => Int.shru n n' end)) else None). split.
-  + intros n n' v E. destruct (Int.ltu _ _); inv E. eauto.
-  + intros ce v v' m. destruct v; reflexivity.
-Qed.
-
-(** The same for integers that can be addresses: what an operation does does not depend on memory. Only casts to [bool] and [!] stop at an address in some memories. *)
+(** Integers can be addresses, but what an operation on them does does not depend on memory. Only casts to [bool] and [!] stop at an address in some memories. *)
 
 Lemma whole_cast: forall ty, whole ty = true -> forall sg v m m',
   sem_cast v ty (Tint I32 sg noattr) m = sem_cast v ty (Tint I32 sg noattr) m' /\ sem_cast v ty (Tlong sg noattr) m = sem_cast v ty (Tlong sg noattr) m'.
@@ -302,76 +262,43 @@ Proof.
   destruct op; cbn [sem_binary_operation]; unfold sem_add, sem_sub, sem_mul, sem_div, sem_mod, sem_and, sem_or, sem_xor, sem_cmp; rewrite ?A, ?U, ?C; auto.
 Qed.
 
-Lemma whole_result: forall op ty ty' ce v v' m w, whole ty = true -> whole ty' = true ->
-  sem_binary_operation ce op v ty v' ty' m = Some w -> ~ a_pointer w.
-Proof.
-  intros * T T' E P. destruct (whole_types _ _ T T') as (A & U & C & sg & B). destruct w; try contradiction. clear P.
-  assert (BI: forall fi fl ff fs, sem_binarith fi fl ff fs v ty v' ty' m = Some (Vptr b i) ->
-    (exists n n', fi sg n n' = Some (Vptr b i)) \/ (exists n n', fl sg n n' = Some (Vptr b i))).
-  { intros * X. unfold sem_binarith in X. destruct (sem_cast v _ _ _) as [x | ]; try discriminate. destruct (sem_cast v' _ _ _) as [y | ]; try discriminate.
-    destruct B as [B | B]; rewrite B in X; destruct x; try discriminate; destruct y; try discriminate; eauto. }
-  destruct op; cbn [sem_binary_operation] in E; unfold sem_add, sem_sub, sem_mul, sem_div, sem_mod, sem_and, sem_or, sem_xor, sem_shl, sem_shr, sem_shift, sem_cmp in E; rewrite ?A, ?U, ?C in E;
-  try (apply BI in E; cbv beta in E; destruct E as [(n & n' & E) | (n & n' & E)];
-       repeat (match type of E with (if ?c then _ else _) = _ => destruct c | match ?c with _ => _ end = _ => destruct c end; try discriminate);
-       unfold Val.of_bool in E; repeat (match type of E with context [if ?c then _ else _] => destruct c end); discriminate);
-  (destruct (classify_shift ty ty'); try discriminate; destruct v; try discriminate; destruct v'; try discriminate;
-   match type of E with (if ?c then _ else _) = _ => destruct c end; discriminate).
-Qed.
-
 Lemma whole_unary: forall op v ty m m' w w', whole ty = true -> (op = Onotbool \/ op = Onotint \/ op = Oneg) ->
-  sem_unary_operation op v ty m = Some w -> sem_unary_operation op v ty m' = Some w' -> w' = w /\ ~ a_pointer w.
+  sem_unary_operation op v ty m = Some w -> sem_unary_operation op v ty m' = Some w' -> w' = w.
 Proof.
   intros * T O U U'. destruct ty as [ | [] [] ? | ? ? | | | | | | ]; try discriminate T; destruct O as [-> | [-> | ->]];
   destruct v; try discriminate U; cbn in U, U'; unfold sem_notbool, bool_val in U, U'; cbn [classify_bool typeconv remove_attributes change_attributes] in U, U'; try change Archi.ptr64 with true in U; try change Archi.ptr64 with true in U'; cbn in U, U';
   try (destruct (Mem.weak_valid_pointer m _ _); try discriminate U); try (destruct (Mem.weak_valid_pointer m' _ _); try discriminate U');
-  cbn in U, U'; inv U; inv U'; (split; [reflexivity | ]); unfold Val.of_bool; repeat match goal with |- context [if ?c then _ else _] => destruct c end; simpl; auto.
+  cbn in U, U'; inv U; inv U'; reflexivity.
 Qed.
 
 Lemma whole_casts: forall ty ty', whole ty = true -> whole ty' = true -> forall v m m' w w', sem_cast v ty ty' m = Some w -> sem_cast v ty ty' m' = Some w' ->
-  w' = w /\ (~ a_pointer v -> ~ a_pointer w).
+  w' = w.
 Proof.
   intros * T T' v m m' w w' C C'. destruct ty as [ | [] [] ? | ? ? | | | | | | ]; try discriminate T; destruct ty' as [ | [] [] ? | ? ? | | | | | | ]; try discriminate T';
   destruct v; try discriminate C; unfold sem_cast in C, C'; cbn [classify_cast] in C, C'; try change Archi.ptr64 with true in C; try change Archi.ptr64 with true in C'; cbn in C, C';
   try (destruct (Mem.weak_valid_pointer m _ _); try discriminate C); try (destruct (Mem.weak_valid_pointer m' _ _); try discriminate C');
-  inv C; inv C'; (split; [reflexivity | simpl; auto]).
+  inv C; inv C'; reflexivity.
 Qed.
 
 Lemma decided_bool: forall op, comparing op = true -> forall t1 t2 v1 v2, exists b, decided op t1 t2 v1 v2 = Val.of_bool b.
 Proof. destruct op; intros; try discriminate; eexists; reflexivity. Qed.
 
-Lemma no_address_right: forall I le, typed I le -> forall a, no_address I a = true -> forall ge e m v, Loose.eval_expr ge e le m a v -> ~ a_pointer v.
-Proof.
-  intros I le TY. induction a; intros S ge e m v0 E; simpl in S; try (rewrite andb_false_r in S; discriminate S);
-  apply andb_true_iff in S; destruct S as [W S]; (inv E; try no_place); try (simpl; tauto).
-- eapply TY; eauto.
-- match goal with X: sem_unary_operation _ _ _ _ = _ |- _ => rename X into U end. intros P. destruct v0; try contradiction.
-  destruct u; try discriminate S; cbn in U; unfold sem_notbool, sem_notint, sem_neg in U;
-  [destruct (bool_val _ _ _) as [[] | ]; discriminate U | destruct (classify_notint _); destruct v1; discriminate U | destruct (classify_neg _); destruct v1; discriminate U].
-- apply andb_true_iff in S. destruct S as [T _]. apply andb_true_iff in T. destruct T as [T1 T2]. match goal with X: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => exact (whole_result _ _ _ _ _ _ _ _ T1 T2 X) end.
-- apply andb_true_iff in S. destruct S as [_ S]. match goal with X: any_answer _ _ _ _ _ _ |- _ => destruct X as [PV [_ D]] end.
-  destruct (comparing b) eqn:C.
-  + destruct (decided_bool _ C (typeof a1) (typeof a2) v1 v2) as (r & R). rewrite D, R. destruct r; simpl; auto.
-  + simpl in S. apply andb_true_iff in S. destruct S. exfalso. destruct PV; [eapply IHa1 | eapply IHa2]; eauto.
-- assert (W': whole (typeof a) = true) by (destruct a; simpl in *; apply andb_true_iff in S; tauto).
-  match goal with X: sem_cast _ _ _ _ = _ |- _ => destruct (whole_casts _ _ W' W _ _ _ _ _ X X) as [_ N]; apply N end. eauto.
-Qed.
-
 (** These expressions have one value, in any memory. *)
 
-Lemma steady_one: forall I le, typed I le -> forall a, steady I a = true -> forall ge e m v, Loose.eval_expr ge e le m a v ->
+Lemma steady_one: forall le a, steady a = true -> forall ge e m v, Loose.eval_expr ge e le m a v ->
   forall ge' e' m' v', Loose.eval_expr ge' e' le m' a v' -> v' = v.
 Proof.
-  intros I le TY. induction a; intros S ge e m v0 E ge1 e1 m1 v3 E'; simpl in S; try (rewrite andb_false_r in S; discriminate S);
+  intros le. induction a; intros S ge e m v0 E ge1 e1 m1 v3 E'; simpl in S; try (rewrite andb_false_r in S; discriminate S);
   apply andb_true_iff in S; destruct S as [W S].
 - inv E; [ | no_place]. inv E'; [auto | no_place].
 - inv E; [ | no_place]. inv E'; [auto | no_place].
 - inv E; [ | no_place]. inv E'; [congruence | no_place].
-- assert (S1: steady I a = true) by (destruct u; try discriminate; auto).
+- assert (S1: steady a = true) by (destruct u; try discriminate; auto).
   assert (O: u = Onotbool \/ u = Onotint \/ u = Oneg) by (destruct u; try discriminate; auto).
   inversion E as [ | | | | | | ? ? ? w1 ? E1 U1 | | | | | | | ]; subst; [ | no_place]. inversion E' as [ | | | | | | ? ? ? w2 ? E2 U2 | | | | | | | ]; subst; [ | no_place].
-  rewrite (IHa S1 _ _ _ _ E1 _ _ _ _ E2) in *. exact (proj1 (whole_unary _ _ _ _ _ _ _ (steady_whole _ _ S1) O U1 U2)).
-- apply andb_true_iff in S. destruct S as [S N]. apply andb_true_iff in S. destruct S as [S1 S2].
-  pose proof (steady_whole _ _ S1) as W1. pose proof (steady_whole _ _ S2) as W2.
+  rewrite (IHa S1 _ _ _ _ E1 _ _ _ _ E2) in *. exact (whole_unary _ _ _ _ _ _ _ (steady_whole _ S1) O U1 U2).
+- apply andb_true_iff in S. destruct S as [S1 S2].
+  pose proof (steady_whole _ S1) as W1. pose proof (steady_whole _ S2) as W2.
   assert (X: exists x1 x2, Loose.eval_expr ge e le m a1 x1 /\ Loose.eval_expr ge e le m a2 x2
     /\ (sem_binary_operation ge b x1 (typeof a1) x2 (typeof a2) m = Some v0
         \/ sem_binary_operation ge b x1 (typeof a1) x2 (typeof a2) m = None /\ any_answer b (typeof a1) (typeof a2) x1 x2 v0)) by (inv E; [eauto 6 | no_place | eauto 7]).
@@ -383,7 +310,7 @@ Proof.
   rewrite (whole_operation b _ _ W1 W2 ge1 ge _ _ m1 m) in Y.
   destruct X as [X | [X [XP [_ XD]]]]; destruct Y as [Y | [Y [_ [_ YD]]]]; try congruence.
 - inversion E as [ | | | | | | | | ? ? w1 ? E1 U1 | | | | | ]; subst; [ | no_place]. inversion E' as [ | | | | | | | | ? ? w2 ? E2 U2 | | | | | ]; subst; [ | no_place].
-  rewrite (IHa S _ _ _ _ E1 _ _ _ _ E2) in *. exact (proj1 (whole_casts _ _ (steady_whole _ _ S) W _ _ _ _ _ U1 U2)).
+  rewrite (IHa S _ _ _ _ E1 _ _ _ _ E2) in *. exact (whole_casts _ _ (steady_whole _ S) W _ _ _ _ _ U1 U2).
 Qed.
 
 (** ** Facts
@@ -438,13 +365,12 @@ Definition first_of (a b: option bool) : option bool := match a with Some _ => a
 
 Section TRUTH.
 
-Variable I: ids.
 Variable F: facts.
 
 (** What is known about a comparison. *)
 
 Definition recall (op: binary_operation) (a b: expr) (ty: type) : option bool :=
-  if steady I (Ebinop op a b ty) then
+  if steady (Ebinop op a b ty) then
     match opposite op with
     | Some op' => option_map negb (find F (Ebinop op' a b ty))
     | None => find F (Ebinop op a b ty) end
@@ -494,50 +420,51 @@ End TRUTH.
 
 (** ** What a condition teaches *)
 
-Definition noted (I: ids) (a: expr) (b: bool) : facts :=
-  if steady I a then
+Definition noted (a: expr) (b: bool) : facts :=
+  if steady a then
     match a with
     | Ebinop op a1 a2 ty => match opposite op with Some op' => known (Ebinop op' a1 a2 ty) (negb b) :: nil | None => known a b :: nil end
     | _ => known a b :: nil
     end
   else nil.
 
-Fixpoint derive (I: ids) (a: expr) (b: bool) : facts :=
+Fixpoint derive (a: expr) (b: bool) : facts :=
   match a with
   | Etempvar x _ => known (name x) b :: nil
-  | Eunop Onotbool a1 _ => if scalar (typeof a1) then derive I a1 (negb b) else nil
-  | Ecast a1 ty => if keeps (typeof a1) ty then derive I a1 b else nil
+  | Eunop Onotbool a1 _ => if scalar (typeof a1) then derive a1 (negb b) else nil
+  | Ecast a1 ty => if keeps (typeof a1) ty then derive a1 b else nil
   | Ebinop op a1 a2 _ =>
-      noted I a b ++
+      noted a b ++
       if is_zero a2 && scalar (typeof a1) && scalar (typeof a2) then
-        if is_equality op then derive I a1 (equal_to op b)
+        if is_equality op then derive a1 (equal_to op b)
         else if comparing op && whole (typeof a1) && whole (typeof a2) then
-          if negb (eqb b (ordered op false)) then derive I a1 true
-          else if without_sign (typeof a1) (typeof a2) && negb (eqb b (ordered op true)) then derive I a1 false else nil
+          if negb (eqb b (ordered op false)) then derive a1 true
+          else if without_sign (typeof a1) (typeof a2) && negb (eqb b (ordered op true)) then derive a1 false else nil
         else nil
       else nil
-  | _ => noted I a b
+  | _ => noted a b
   end.
 
 (** If this is about a variable that has the value of another expression, it teaches something about this one, too. *)
 
-Definition passed_on (I: ids) (F l: facts) : facts :=
+Definition passed_on (F l: facts) : facts :=
   flat_map (fun f => match f with
-    | known (Etempvar x _) b => match copied F x with Some a => derive I a b | None => nil end
+    | known (Etempvar x _) b => match copied F x with Some a => derive a b | None => nil end
     | _ => nil end) l.
 
-Definition taught (I: ids) (F: facts) (a: expr) (b: bool) : facts :=
-  let l1 := derive I a b in let l2 := passed_on I F l1 in l1 ++ l2 ++ passed_on I F l2.
+Definition taught (F: facts) (a: expr) (b: bool) : facts :=
+  let l1 := derive a b in let l2 := passed_on F l1 in l1 ++ l2 ++ passed_on F l2.
 
 (** The other way round: variables whose value is known now, as they have that of an expression. *)
 
-Definition settled (I: ids) (F: facts) : facts :=
+Definition settled (F: facts) : facts :=
   flat_map (fun f => match f with
-    | same x a => match find F (name x), truth I F a with None, Some b => known (name x) b :: nil | _, _ => nil end
+    | same x a => match find F (name x), truth F a with None, Some b => known (name x) b :: nil | _, _ => nil end
     | _ => nil end) F.
 
-Definition learned (I: ids) (F: facts) (a: expr) (b: bool) : facts :=
-  let l := taught I F a b in l ++ settled I (l ++ F).
+Definition learned (F: facts) (a: expr) (b: bool) : facts :=
+  let l := taught F a b in l ++ settled (l ++ F).
+
 (** ** They are right *)
 
 Lemma find_in: forall a b F, find F a = Some b -> In (known a b) F.
@@ -585,11 +512,11 @@ Lemma opposite_decided: forall op op' t1 t2 v1 v2, opposite op = Some op' ->
   exists r, decided op' t1 t2 v1 v2 = Val.of_bool r /\ decided op t1 t2 v1 v2 = Val.of_bool (negb r).
 Proof. intros * O. destruct op; inv O; eexists; split; reflexivity. Qed.
 
-Lemma opposite_right: forall I le ge e m op op' a b ty v, steady I (Ebinop op a b ty) = true -> opposite op = Some op' ->
+Lemma opposite_right: forall le ge e m op op' a b ty v, steady (Ebinop op a b ty) = true -> opposite op = Some op' ->
   Loose.eval_expr ge e le m (Ebinop op a b ty) v ->
   exists r, Loose.eval_expr ge e le m (Ebinop op' a b ty) (Val.of_bool r) /\ v = Val.of_bool (negb r).
 Proof.
-  intros * S O E. simpl in S. apply andb_true_iff in S. destruct S as [_ S]. apply andb_true_iff in S. destruct S as [S _]. apply andb_true_iff in S. destruct S as [S1 S2].
+  intros * S O E. simpl in S. apply andb_true_iff in S. destruct S as [_ S]. apply andb_true_iff in S. destruct S as [S1 S2].
   apply steady_whole in S1. apply steady_whole in S2.
   assert (C: comparing op = true) by (destruct op; try discriminate O; reflexivity). assert (C': comparing op' = true) by (destruct op; inv O; reflexivity).
   assert (NC: comparison_of op = negate_comparison (comparison_of op')) by (destruct op; inv O; reflexivity).
@@ -604,18 +531,15 @@ Proof.
   rewrite <- R1. eapply value_answer; eauto using answered. rewrite compares in U |- * by auto. rewrite NC', whole_compare, U by auto. reflexivity.
 Qed.
 
-Lemma steady_opposite: forall I op op' a b ty, comparing op = comparing op' -> steady I (Ebinop op a b ty) = steady I (Ebinop op' a b ty).
-Proof. intros * E. simpl. rewrite E. reflexivity. Qed.
-
 Lemma says_bool: forall b r, says b (Val.of_bool r) -> b = r.
 Proof. intros b [] S; simpl in S; exact S. Qed.
 
-Lemma recall_right: forall I F le op a b ty r, typed I le -> holds F le -> recall I F op a b ty = Some r ->
+Lemma recall_right: forall F le op a b ty r, holds F le -> recall F op a b ty = Some r ->
   forall ge e m v, Loose.eval_expr ge e le m (Ebinop op a b ty) v -> says r v.
 Proof.
-  unfold recall. intros * TY H R ge e m v E. destruct (steady I (Ebinop op a b ty)) eqn:S; try discriminate. destruct (opposite op) as [op' | ] eqn:O.
+  unfold recall. intros * H R ge e m v E. destruct (steady (Ebinop op a b ty)) eqn:S; try discriminate. destruct (opposite op) as [op' | ] eqn:O.
 - destruct (find F _) as [r' | ] eqn:FI; inv R. apply find_in, H in FI.
-  destruct (opposite_right _ _ _ _ _ _ _ _ _ _ _ S O E) as (q & E' & ->). apply FI, says_bool in E'. subst. apply tells_says, tells_bool.
+  destruct (opposite_right _ _ _ _ _ _ _ _ _ _ S O E) as (q & E' & ->). apply FI, says_bool in E'. subst. apply tells_says, tells_bool.
 - apply find_in, H in R. eapply R; eauto.
 Qed.
 
@@ -673,19 +597,18 @@ Qed.
 
 Section RIGHT.
 
-Variables (I: ids) (F: facts) (le: temp_env).
-Hypothesis TY: typed I le.
+Variables (F: facts) (le: temp_env).
 Hypothesis HO: holds F le.
 
 Lemma truth_by_right: forall lk, (forall x b v, lk x = Some b -> le!x = Some v -> says b v) ->
-  forall a b, truth_by I F lk a = Some b -> forall ge e m v, Loose.eval_expr ge e le m a v -> says b v.
+  forall a b, truth_by F lk a = Some b -> forall ge e m v, Loose.eval_expr ge e le m a v -> says b v.
 Proof.
   intros lk L. induction a; intros bb T ge e m v0 E; cbn [truth_by] in T; try discriminate.
 - inv T. inv E; [reflexivity | no_place].
 - inv T. inv E; [reflexivity | no_place].
 - inv E; [eapply L; eauto | no_place].
 - destruct u; try discriminate T.
-  + destruct (scalar (typeof a)) eqn:SC; try discriminate T. destruct (truth_by I F lk a) as [b1 | ]; inv T. inv E; [ | no_place].
+  + destruct (scalar (typeof a)) eqn:SC; try discriminate T. destruct (truth_by F lk a) as [b1 | ]; inv T. inv E; [ | no_place].
     match goal with X: Loose.eval_expr _ _ _ _ a _ |- _ => specialize (IHa _ eq_refl _ _ _ _ X) end.
     match goal with X: sem_unary_operation _ _ _ _ = _ |- _ => simpl in X; unfold sem_notbool in X; destruct (bool_val _ _ _) as [b2 | ] eqn:B; inv X end.
     apply bool_tells in B; auto. rewrite (says_tells _ _ _ IHa B). apply tells_says, tells_bool.
@@ -695,10 +618,10 @@ Proof.
     destruct (typeof a) as [ | [] [] ? | | | | | | | ]; try discriminate SC; destruct v1; try discriminate U; inv U; simpl in *; rewrite neg_zero; auto.
 - destruct (is_zero a2 && scalar (typeof a1) && scalar (typeof a2) && (is_equality b || whole (typeof a1) && whole (typeof a2))) eqn:G;
     [ | simpl in T; eapply recall_right; eauto].
-  destruct (compared b _ (truth_by I F lk a1)) as [r | ] eqn:CO; [ | simpl in T; eapply recall_right; eauto]. inv T.
+  destruct (compared b _ (truth_by F lk a1)) as [r | ] eqn:CO; [ | simpl in T; eapply recall_right; eauto]. inv T.
   repeat (apply andb_true_iff in G; destruct G as [G ?]).
   match goal with X: _ || _ = true |- _ => rename X into G4 end.
-  unfold compared in CO. destruct (truth_by I F lk a1) as [t1 | ]; [ | discriminate].
+  unfold compared in CO. destruct (truth_by F lk a1) as [t1 | ]; [ | discriminate].
   destruct (is_equality b) eqn:EQ.
   + destruct (equal_loose _ _ _ _ _ _ _ _ _ E) as (w & b1 & E1 & T1 & ->); auto.
     rewrite (says_tells _ _ _ (IHa1 _ eq_refl _ _ _ _ E1) T1). inv CO. apply tells_says, tells_bool.
@@ -712,36 +635,36 @@ Proof.
   rewrite <- (says_tells _ _ _ IHa B1). apply tells_says. auto.
 Qed.
 
-Lemma look_right: forall n x b v, look I F n x = Some b -> le!x = Some v -> says b v.
+Lemma look_right: forall n x b v, look F n x = Some b -> le!x = Some v -> says b v.
 Proof.
   assert (DI: forall x b v, find F (name x) = Some b -> le!x = Some v -> says b v).
   { intros * FI E. apply find_in, HO in FI. eapply (FI (Build_genv (Genv.empty_genv fundef type nil) (PTree.empty _)) empty_env Mem.empty). constructor. auto. }
   induction n as [ | n IH]; intros x b v L E; simpl in L; destruct (find F (name x)) as [b1 | ] eqn:FI; try discriminate; try (inv L; eapply DI; eauto; fail).
   destruct (copied F x) as [a | ] eqn:C; try discriminate. apply copied_in, HO in C. destruct (C _ E) as (ge & e & m & EV).
-  match goal with X: truth_by _ _ _ _ = _ |- _ => exact (truth_by_right _ IH _ _ X _ _ _ _ EV) end.
+  match goal with X: truth_by _ _ _ = _ |- _ => exact (truth_by_right _ IH _ _ X _ _ _ _ EV) end.
 Qed.
 
-Theorem truth_right: forall a b, truth I F a = Some b -> forall ge e m v, Loose.eval_expr ge e le m a v -> says b v.
+Theorem truth_right: forall a b, truth F a = Some b -> forall ge e m v, Loose.eval_expr ge e le m a v -> says b v.
 Proof. unfold truth. intros * T. eapply truth_by_right; eauto using look_right. Qed.
 
 Definition sure (f: fact) : Prop :=
   fact_holds le f /\ match f with known (Etempvar x _) b => exists v, le!x = Some v /\ tells v b | _ => True end.
 
 Lemma noted_right: forall a b ge e m v, Loose.eval_expr ge e le m a v -> tells v b -> (forall x ty, a <> Etempvar x ty) ->
-  forall f, In f (noted I a b) -> sure f.
+  forall f, In f (noted a b) -> sure f.
 Proof.
-  unfold noted. intros * E T NT f IN. destruct (steady I a) eqn:S; try contradiction.
+  unfold noted. intros * E T NT f IN. destruct (steady a) eqn:S; try contradiction.
   assert (D: f = known a b -> sure f).
   { intros ->. split; [ | destruct a; auto; exfalso; eapply NT; eauto].
-    intros ge1 e1 m1 v1 E1. pose proof (steady_one _ _ TY _ S _ _ _ _ E) as O. rewrite (O _ _ _ _ E1). apply tells_says; auto. }
+    intros ge1 e1 m1 v1 E1. pose proof (steady_one _ _ S _ _ _ _ E) as O. rewrite (O _ _ _ _ E1). apply tells_says; auto. }
   destruct a; try (simpl in IN; destruct IN as [<- | []]; auto; fail).
   destruct (opposite b0) as [op' | ] eqn:OP; destruct IN as [<- | []]; auto. clear D. split; [ | exact Logic.I].
-  destruct (opposite_right _ _ _ _ _ _ _ _ _ _ _ S OP E) as (r & E' & ->).
+  destruct (opposite_right _ _ _ _ _ _ _ _ _ _ S OP E) as (r & E' & ->).
   assert (b = negb r) by (destruct r; exact T). subst b. rewrite negb_involutive.
-  intros ge1 e1 m1 v1 E1. pose proof (steady_one _ _ TY (Ebinop op' a1 a2 t)) as O. rewrite <- (steady_opposite I b0 op') in O by (destruct b0; inv OP; reflexivity). specialize (O S _ _ _ _ E'). rewrite (O _ _ _ _ E1). apply tells_says, tells_bool.
+  intros ge1 e1 m1 v1 E1. pose proof (steady_one le (Ebinop op' a1 a2 t) S _ _ _ _ E') as O. rewrite (O _ _ _ _ E1). apply tells_says, tells_bool.
 Qed.
 
-Lemma derive_right: forall a b ge e m v, Loose.eval_expr ge e le m a v -> tells v b -> forall f, In f (derive I a b) -> sure f.
+Lemma derive_right: forall a b ge e m v, Loose.eval_expr ge e le m a v -> tells v b -> forall f, In f (derive a b) -> sure f.
 Proof.
   induction a; intros bb ge e m v0 E T fa IN;
   try (cbn [derive] in IN; eapply noted_right in IN; eauto; intros; discriminate); cbn [derive] in IN.
@@ -768,14 +691,14 @@ Proof.
   rewrite (says_tells _ _ _ (tells_says _ _ B2) T) in IN. eauto.
 Qed.
 
-Lemma passed_right: forall l, (forall f, In f l -> sure f) -> forall f, In f (passed_on I F l) -> sure f.
+Lemma passed_right: forall l, (forall f, In f l -> sure f) -> forall f, In f (passed_on F l) -> sure f.
 Proof.
   unfold passed_on. intros l S f IN. apply in_flat_map in IN. destruct IN as (g & J & IN). apply S in J. destruct J as [_ J].
   destruct g as [[] b | ]; try contradiction. destruct (copied F _) as [a | ] eqn:C; try contradiction. destruct J as (v & E & T).
   apply copied_in, HO in C. destruct (C _ E) as (ge & e & m & EV). eapply derive_right; eauto.
 Qed.
 
-Lemma taught_right: forall a b ge e m v, Loose.eval_expr ge e le m a v -> tells v b -> holds (taught I F a b ++ F) le.
+Lemma taught_right: forall a b ge e m v, Loose.eval_expr ge e le m a v -> tells v b -> holds (taught F a b ++ F) le.
 Proof.
   intros * E T f IN. apply in_app_or in IN. destruct IN as [IN | IN]; auto. unfold taught in IN. cbv zeta in IN.
   pose proof (derive_right _ _ _ _ _ _ E T) as D. pose proof (passed_right _ D) as D2. pose proof (passed_right _ D2) as D3.
@@ -784,18 +707,18 @@ Qed.
 
 End RIGHT.
 
-Lemma settled_right: forall I F le, typed I le -> holds F le -> holds (settled I F) le.
+Lemma settled_right: forall F le, holds F le -> holds (settled F) le.
 Proof.
-  unfold settled. intros * TY HO f IN. apply in_flat_map in IN. destruct IN as (g & J & IN). destruct g as [ | x a]; try contradiction.
-  destruct (find F (name x)); try contradiction. destruct (truth I F a) as [b | ] eqn:T; [ | contradiction]. destruct IN as [<- | []].
+  unfold settled. intros * HO f IN. apply in_flat_map in IN. destruct IN as (g & J & IN). destruct g as [ | x a]; try contradiction.
+  destruct (find F (name x)); try contradiction. destruct (truth F a) as [b | ] eqn:T; [ | contradiction]. destruct IN as [<- | []].
   intros ge e m v E. inv E; [ | no_place]. match goal with X: le!x = Some v |- _ => destruct (HO _ J _ X) as (ge1 & e1 & m1 & EV) end.
   eapply truth_right; eauto.
 Qed.
 
-Theorem learned_right: forall I F le, typed I le -> holds F le ->
-  forall a b ge e m v, Loose.eval_expr ge e le m a v -> tells v b -> holds (learned I F a b ++ F) le.
+Theorem learned_right: forall F le, holds F le ->
+  forall a b ge e m v, Loose.eval_expr ge e le m a v -> tells v b -> holds (learned F a b ++ F) le.
 Proof.
-  intros * TY HO a b ge e m v E T. pose proof (taught_right _ _ _ TY HO _ _ _ _ _ _ E T) as H. pose proof (settled_right _ _ _ TY H) as H2.
+  intros * HO a b ge e m v E T. pose proof (taught_right _ _ HO _ _ _ _ _ _ E T) as H. pose proof (settled_right _ _ H) as H2.
   unfold learned. intros f IN. apply in_app_or in IN. destruct IN as [IN | IN]; auto. apply in_app_or in IN. destruct IN as [IN | IN]; auto.
   apply H, in_or_app. auto.
 Qed.
@@ -833,8 +756,8 @@ Fixpoint relates (a: expr) : bool :=
   | _ => false
   end.
 
-Definition after_set (I: ids) (F: facts) (x: ident) (a: expr) : facts :=
-  match truth I F a with
+Definition after_set (F: facts) (x: ident) (a: expr) : facts :=
+  match truth F a with
   | Some b => known (name x) b :: drop x F
   | None => if relates a && negb (listed x (temps_of a)) then same x a :: drop x F else drop x F
   end.
@@ -889,9 +812,9 @@ Qed.
 Lemma holds_learn: forall F o b v le, holds F le -> says b v -> holds (learn o b (forget o F)) (set_opttemp o v le).
 Proof. intros * H S. destruct o as [x | ]; simpl; auto. intros f [<- | IN]; [apply known_name; auto | eapply holds_drop; eauto]. Qed.
 
-Lemma holds_after: forall I F le x a ge e m v, typed I le -> holds F le -> Loose.eval_expr ge e le m a v -> holds (after_set I F x a) (PTree.set x v le).
+Lemma holds_after: forall F le x a ge e m v, holds F le -> Loose.eval_expr ge e le m a v -> holds (after_set F x a) (PTree.set x v le).
 Proof.
-  unfold after_set. intros * TY H E. destruct (truth I F a) as [b | ] eqn:T.
+  unfold after_set. intros * H E. destruct (truth F a) as [b | ] eqn:T.
 - intros f [<- | IN]; [apply known_name; eapply truth_right; eauto | eapply holds_drop; eauto].
 - destruct (relates a && negb (listed x (temps_of a))) eqn:R; [ | apply holds_drop; auto].
   apply andb_true_iff in R. destruct R as [_ R]. apply negb_true_iff in R.
