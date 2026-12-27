@@ -543,8 +543,8 @@ What is known in a branch is a list of facts: that an expression is 0 or is not,
 (`truth_right`, `learned_right`). A fact is dropped when one of its variables is set. Before a loop or a `switch`, those about variables that are set inside are dropped, and the others hold in it and after it.
 
 This needs that an expression gives the same answer again (`steady_one`). In the [runs](#addresses) that the theorems are about, that is so for all calculations and comparisons of integers. A `size_t` can hold an address, and
-then CompCert's semantics may give `len + 1 > cap` no meaning, but it has the same unknown answer both times. Of pointers, only whether they are 0 is followed:
-in CompCert's semantics, comparing two pointers may have a meaning while both blocks are there, and none after a release.
+then CompCert's semantics may give `len + 1 > cap` no meaning, but it has the same unknown answer both times. Of pointers, only whether they are 0 is a fact of this kind:
+in CompCert's semantics, comparing two pointers may have a meaning while both blocks are there, and none after a release. So `p == q` is treated like something that is read from memory, as described next.
 
 How much of the code is written twice is a guess, which needs no proof: up to the last `if` that is decided by the first one. If there is none, the `if` stays as it is.
 So most functions are not changed at all.
@@ -565,10 +565,15 @@ If the field is a pointer, as in `if (s->name)`, then `t` and `u` only say wheth
 | `if (s->name) p = malloc(10);` | `if (h) u = (s->name == NULL); else { if (s->name == NULL) t = 1; else t = 0; h = 1; }`<br>`if (!t) p = malloc(10);` |
 
 So the rewriting makes no new copies of pointers, which the checker would have to follow. In CompCert's semantics, asking whether a pointer is `NULL` has no meaning after its block has been released, and in the [runs](#addresses) that the theorems are about,
-the answer to `s->name == NULL` is then "no", as it was before. So `t` still agrees with it (`number_value`, `null_test_value`). For `t` there is an `if` instead of `t = (s->name == NULL)`, because other parts of the checker learn from an `if` that nothing is owned where the pointer is `NULL`.
+the answer to `s->name == NULL` is then "no", as it was before. So `t` still agrees with it (`number_value`, `question_value`). For `t` there is an `if` instead of `t = (s->name == NULL)`, because other parts of the checker learn from an `if` that nothing is owned where the pointer is `NULL`.
 
 An element of an array is saved in the same way: `if (a[i])` twice, or `if (s->flags[s->n - 1])`. This needs that `a + i` is the same place again. If `i` is a number, that is so in CompCert's semantics, and in all other cases because
 `computed` always gives the same (`loose_one`). Setting `a` or `i` sets `h` to 0, and so does an assignment to any element of an array.
+
+A comparison of two pointers, such as `if (p == q)` or `if (s->next != t)`, is saved like a number: `t = (p == q);`. The opposite comparison uses the same `t` (`compared_opposite`). In CompCert's semantics, `p == q` depends on the memory in one way: whether the
+two blocks are there. If one of them is not, the comparison has no meaning, and in the [runs](#addresses) that the theorems are about, it then has an answer that nothing is known about. So `h` is set to 0 when something may be released (`releases`).
+A block that starts to exist could change the answer, too, if `p` pointed there before. That does not happen, but CompCert's semantics does not say so. [`Existing.v`](../theories/Existing.v) proves it: `good_step` says that no step of a run gives the program a pointer
+to a block that is not there yet. For functions without a body, this follows from CompCert's rule that they do the same if all blocks are moved.
 
 `saved_covers` proves that every run of the program is a run of the new one, with the same memory and the same variables, except for the new ones. Most of the proof is about what does *not* set `h` to 0:
 

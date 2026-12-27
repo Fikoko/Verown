@@ -184,7 +184,7 @@ The tool follows that both `if`s go the same way. No signature is needed for thi
 - This includes `long` and `size_t`, as in `if (len < cap)` or `if (len + 1 > cap)`. The tool compares what is written: `if (len + 1 > cap)` and `if (len >= cap)` are two conditions to it. They are
   not the same if `len + 1` is too large for a `size_t`.
 - For numbers without a sign, `n > 0` is the same as `n != 0`.
-- For pointers, only whether they are `NULL` is followed: `if (s)` or `if (s != NULL)`, but not `if (p == q)`.
+- For pointers, the tool follows whether they are `NULL`, as in `if (s)` or `if (s != NULL)`, and [comparisons of two pointers](#comparing-two-pointers), such as `if (p == q)`.
 - A conclusion from one condition to a different one is not followed, such as from `n > 5` to `n > 4`.
 - The code between the two `if`s is checked twice. This goes up to eight levels deep, or less if the function would get very large (20,000 statements), and after that the tool forgets. Then a function may be rejected although it is right, or a leak reported that is not there.
 
@@ -195,16 +195,30 @@ Conditions can also read from memory: `if (s->ready)`, `if (list->len > 0)`, `if
 - Functions without a body change nothing if their signature ends with [`readonly`](#functions-that-change-nothing), such as `printf` and `strlen`.
 - Writing to memory that the function has got from `malloc` after the first condition is no problem either.
 - Anything else may change the field: an assignment through another pointer, such as `*q = 1`, and a call of any other function.
-- If the field is a pointer, only whether it is `NULL` is followed, as for local variables: `if (s->name)`, `if (!s->name)` and `if (s->name == NULL)`, but not `if (s->next == t)`.
-- For an element of an array, as in `if (a[i])`, the index can be any calculation without comparisons, also with a `size_t` or a field: `a[i + 1]`, `s->flags[s->n - 1]`. Setting `a` or `i` in between makes it a different
+- If the field is a pointer, the tool follows whether it is `NULL`, as for local variables: `if (s->name)`, `if (!s->name)` and `if (s->name == NULL)`. `if (s->next == t)` compares two pointers: see below.
+- For an element of an array, as in `if (a[i])`, the index can be any calculation, also with a `size_t` or a field: `a[i + 1]`, `s->flags[s->n - 1]`. Setting `a` or `i` in between makes it a different
   element, and an assignment to any element, such as `a[j] = 0`, may change this one. For an array of structures, `a[i].name = NULL` does not change `a[i].ready` if `a` is a
   variable. If it is a field, as in `b->items[i].name = NULL`, the tool forgets, because this could change `b->items` itself.
 - Bit fields count as changed if others in the same bytes are, and members of a union always do.
 - If a condition is asked once in a loop and once after it, the tool does not follow that they agree.
 
+#### Comparing two pointers
+
+`if (p == q)` twice is followed, too, and so are `!=`, `<`, `>=`, `>` and `<=`. The pointers can be local variables, arrays, fields or elements: `if (p != buf)`, `if (s->first == s->last)`, `if (at < end)`. `if (p != q)` is the opposite of
+`if (p == q)`, and `if (at >= end)` that of `if (at < end)`.
+
+What such a comparison says could change if memory is released in between. In C, a pointer to released memory has no value that could be compared, and in the [runs](milestone-1.md#addresses) that the proofs are about, the answer can be another one then. So the tool forgets it:
+
+- at each `free`, and at each call of a function of the program, because it does not look whether this function releases something;
+- but not at `malloc`, and not at functions whose signature ends with `readonly`, such as `printf`.
+
+Otherwise the rules are those above. `if (q == p)` is another condition than `if (p == q)`. If something is released in between, save the answer: `int same = p == q;`, and then `if (same)` twice.
+
+#### If something may have changed
+
 If the field may have changed, copy it before the first `if`: `int ready = s->ready;` or `char *name = s->name;`. A variable is always followed.
 
-[`repeated.c`](../tests/cli/repeated.c), [`saved.c`](../tests/cli/saved.c), [`nulls.c`](../tests/cli/nulls.c) and [`elements.c`](../tests/cli/elements.c) have examples. How this works is [described here](milestone-1.md#conditions-that-are-tested-again).
+[`repeated.c`](../tests/cli/repeated.c), [`saved.c`](../tests/cli/saved.c), [`nulls.c`](../tests/cli/nulls.c), [`elements.c`](../tests/cli/elements.c) and [`same.c`](../tests/cli/same.c) have examples. How this works is [described here](milestone-1.md#conditions-that-are-tested-again).
 
 ### Functions that change nothing
 

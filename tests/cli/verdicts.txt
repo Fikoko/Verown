@@ -8682,9 +8682,6 @@ leak      other_field
 leak      other_item
           the resource from `malloc(10)` may never be released
           at: the end of the function
-leak      same_pointers
-          the resource from `malloc(10)` may never be released
-          at: the end of the function
 leak      set_between
           the resource from `malloc(10)` may never be released
           at: the end of the function
@@ -8699,7 +8696,7 @@ Accepted because of what happens in memory when they run, not because of the sig
 Assumed to change nothing that the program can read: printf, puts.
 Not examined: 2 functions without a signature: after_free, released_twice.
 The functions fit their claims. This says nothing about a program that uses them.
-Leaks: 6 of the functions above may leak.
+Leaks: 5 of the functions above may leak.
 exit 0
 
 $ verown --guess --functions-only --verbose tests/cli/elements.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
@@ -8763,6 +8760,56 @@ Assumed to change nothing that the program can read: printf, puts.
 Not examined: 1 functions without a signature: after_free.
 The functions fit their claims. This says nothing about a program that uses them.
 Leaks: 7 of the functions above may leak.
+exit 0
+
+$ verown --guess --functions-only --verbose tests/cli/same.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+no claim  wrong_way
+          `t` is released or given away a second time
+          at: free(t);
+guessed   16 claims
+          claim array(borrow p)
+          claim array_changed(borrow names, untracked i, untracked j, borrow q)
+          claim both(borrow p, borrow q, untracked k)
+          claim buffer(untracked n)
+          claim changed(borrow p, borrow q)
+          claim fields(borrow s)
+          claim function_between(borrow p, borrow q)
+          claim in_array(borrow names, untracked i, borrow q)
+          claim length(borrow s)
+          claim opposite(borrow p, borrow q)
+          claim order(borrow p, borrow q)
+          claim other(borrow s, borrow q)
+          claim position(borrow at, borrow end)
+          claim released(borrow p, borrow q)
+          claim remembered(borrow p, borrow q)
+          claim same_twice(borrow p, borrow q)
+leak      array_changed
+          the resource from `malloc(8)` may never be released
+          at: return 0;
+leak      changed
+          the resource from `malloc(8)` may never be released
+          at: return 0;
+leak      function_between
+          the resource from `malloc(8)` may never be released
+          at: return 0;
+leak      order
+          the resource from `malloc(8)` may never be released
+          at: return 0;
+leak      other
+          the resource from `malloc(8)` may never be released
+          at: return 0;
+leak      released
+          the resource from `malloc(8)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc, printf.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: printf.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing that the program can read: printf.
+Not examined: 1 functions without a signature: wrong_way.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 6 of the functions above may leak.
 exit 0
 
 $ verown --guess --functions-only --verbose tests/cli/readonly.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/readonly.sig

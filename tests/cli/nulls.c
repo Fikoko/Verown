@@ -135,7 +135,7 @@ void released_twice(void) {
   free(s);
 }
 
-/* ---- This is right, but it is reported too: which pointers are equal is not followed. ---- */
+/* ---- Two pointers that are compared: there are more of these in same.c. ---- */
 
 void same_pointers(struct item *s, struct item *t) {
   char *p;

@@ -117,6 +117,7 @@ run --guess --functions-only --verbose tests/cli/repeated.v signatures/libc.sig 
 run --guess --functions-only --verbose tests/cli/saved.v signatures/libc.sig tests/cli/saved.sig
 run --guess --functions-only --verbose tests/cli/nulls.v $std
 run --guess --functions-only --verbose tests/cli/elements.v $std
+run --guess --functions-only --verbose tests/cli/same.v $std
 run --guess --functions-only --verbose tests/cli/readonly.v $std tests/cli/readonly.sig
 run --guess --functions-only tests/cli/counting.v $std
 for line in 'claim length_of(borrow) readonly' 'trust free(drop) readonly' 'trust printf(borrow, ...) read'; do
