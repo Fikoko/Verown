@@ -8675,6 +8675,69 @@ The functions fit their claims. This says nothing about a program that uses them
 Leaks: 6 of the functions above may leak.
 exit 0
 
+$ verown --guess --functions-only --verbose tests/cli/elements.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+no claim  after_free
+          `a` is used after it was released or given away
+          at: a[i] (read for a condition)
+guessed   23 claims
+          claim array_changed(borrow a, borrow b, untracked i)
+          claim array_field(borrow b, untracked i)
+          claim array_in_field(borrow b, untracked i)
+          claim count_changed(borrow b)
+          claim each_element(borrow a, untracked n)
+          claim element_changed(borrow a, untracked i, untracked j)
+          claim field_of_element(borrow a, untracked i)
+          claim global_array(untracked i)
+          claim index_changed(borrow a, untracked i)
+          claim last_element(borrow b)
+          claim letter(borrow s, untracked i)
+          claim local_array(untracked i)
+          claim main()
+          claim next_element(borrow a, untracked i)
+          claim number_index(borrow a)
+          claim opposite(borrow a, untracked i)
+          claim other_index(borrow a, untracked i, untracked j)
+          claim own_elements()
+          claim pointer_element(untracked i)
+          claim same_element(borrow a, untracked i)
+          claim size_index(borrow a, untracked i)
+          claim table(borrow t, borrow s)
+          claim two_indexes(borrow a, untracked i, untracked j)
+leak      array_changed
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+leak      array_in_field
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+leak      count_changed
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+leak      element_changed
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+leak      index_changed
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+leak      opposite
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+leak      other_index
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+
+Trusted signatures: calloc, free, malloc, printf, puts.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: calloc, printf, puts.
+Proved to release, return or store the resource as their signatures say: free.
+Accepted because of what happens in memory when they run, not because of the signatures of what they call: own_elements.
+          No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
+          This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, printf, puts).
+Assumed to change nothing that the program can read: printf, puts.
+Not examined: 1 functions without a signature: after_free.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 7 of the functions above may leak.
+exit 0
+
 $ verown --guess --functions-only --verbose tests/cli/readonly.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/readonly.sig
 guessed   11 claims
           claim copy(borrow s) -> owned

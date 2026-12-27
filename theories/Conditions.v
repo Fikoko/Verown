@@ -11,10 +11,9 @@
   [Outcomes] uses this. Here is what is known after a condition, and when another one follows from it. This is only about variables
   whose address is not taken: [clightgen] keeps these apart from memory.
 
-  There is one difficulty: a [long] may hold an address. In the runs of [Loose], a comparison of one has the answer that [answer] gives, always the same one. So
-  [n > 5] says something about the next [n > 5], whatever [n] is. But calculations with addresses can have another result each time, so [n + 1 > 5] says
-  something about the next one only if [n] is no address. That is so for a variable of an integer type that is smaller than a pointer, as
-  [Typed] proves. Of pointers, only whether they are [0] is followed: all comparisons with [0] by [==] and [!=] agree. *)
+  A [long] may hold an address. In the runs of [Loose], a comparison of one has the answer that [answer] gives, always the same one. So
+  [n > 5] says something about the next [n > 5], whatever [n] is. A calculation such as [n + 1 > 5] is only followed if [n] is no address. That is so for a variable of an
+  integer type that is smaller than a pointer, as [Typed] proves. In the runs of [Loose] the others have the same result each time, too, but this is not used here. Of pointers, only whether they are [0] is followed: all comparisons with [0] by [==] and [!=] agree. *)
 
 From compcert Require Import Coqlib Maps AST Integers Floats Values Memory Globalenvs Events.
 From compcert Require Import Ctypes Cop Clight.
@@ -351,7 +350,7 @@ Proof.
 - apply andb_true_iff in S. destruct S as [T _]. apply andb_true_iff in T. destruct T as [T1 T2]. match goal with X: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => exact (whole_result _ _ _ _ _ _ _ _ T1 T2 X) end.
 - apply andb_true_iff in S. destruct S as [_ S]. match goal with X: any_answer _ _ _ _ _ _ |- _ => destruct X as [PV [_ D]] end.
   destruct (comparing b) eqn:C.
-  + destruct (decided_bool _ C (typeof a1) (typeof a2) v1 v2) as (r & R). rewrite D, R by auto. destruct r; simpl; auto.
+  + destruct (decided_bool _ C (typeof a1) (typeof a2) v1 v2) as (r & R). rewrite D, R. destruct r; simpl; auto.
   + simpl in S. apply andb_true_iff in S. destruct S. exfalso. destruct PV; [eapply IHa1 | eapply IHa2]; eauto.
 - assert (W': whole (typeof a) = true) by (destruct a; simpl in *; apply andb_true_iff in S; tauto).
   match goal with X: sem_cast _ _ _ _ = _ |- _ => destruct (whole_casts _ _ W' W _ _ _ _ _ X X) as [_ N]; apply N end. eauto.
@@ -383,8 +382,6 @@ Proof.
   rewrite (IHa1 S1 _ _ _ _ X1 _ _ _ _ Y1), (IHa2 S2 _ _ _ _ X2 _ _ _ _ Y2) in Y.
   rewrite (whole_operation b _ _ W1 W2 ge1 ge _ _ m1 m) in Y.
   destruct X as [X | [X [XP [_ XD]]]]; destruct Y as [Y | [Y [_ [_ YD]]]]; try congruence.
-  destruct (comparing b); [rewrite XD, YD; auto | ]. simpl in N. apply andb_true_iff in N. destruct N as [N1 N2].
-  exfalso. destruct XP as [XP | XP]; [exact (no_address_right _ _ TY a1 N1 _ _ _ _ X1 XP) | exact (no_address_right _ _ TY a2 N2 _ _ _ _ X2 XP)].
 - inversion E as [ | | | | | | | | ? ? w1 ? E1 U1 | | | | | ]; subst; [ | no_place]. inversion E' as [ | | | | | | | | ? ? w2 ? E2 U2 | | | | | ]; subst; [ | no_place].
   rewrite (IHa S _ _ _ _ E1 _ _ _ _ E2) in *. exact (proj1 (whole_casts _ _ (steady_whole _ _ S) W _ _ _ _ _ U1 U2)).
 Qed.

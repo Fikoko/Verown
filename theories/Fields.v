@@ -26,9 +26,11 @@
     if (!t) p = malloc(n);
 >>
 
+  An element of an array works in the same way, as in [if (a[i])]. If the variable [i] or [a] is set, then [h] is set to [0], too.
+
   What could change the field? Each assignment to memory, except these:
 
-  - to another field of the same structure, or to another global variable;
+  - to another field of the same structure, or to another global variable. An assignment to [a[j]] can change [a[i]];
   - to memory that the function has got from [malloc] after [t] was set. For this there are two more variables: [w] is [1] as long as
     the function has called no [malloc], and [z] is what [w] was when [t] was set.
 
@@ -44,23 +46,32 @@ Local Open Scope list_scope.
 
 (** ** What is saved *)
 
-(** Expressions that only follow pointers. *)
+(** Whether a conversion to this type does the same in every memory. *)
+
+Definition unlimited (ty: type) : bool := match ty with Tint IBool _ _ => false | _ => true end.
+
+(** Expressions that only follow pointers, and calculate where to go on, as in [s->buf[i + 1]]. The answer of a comparison can depend on the memory, so there are none here.
+  What [Plain] writes for a [volatile] variable is read from [0], and it is not one of these, either. *)
 
 Fixpoint followed (a: expr) : bool :=
   match a with
-  | Etempvar _ _ | Evar _ _ => true
+  | Etempvar _ _ | Evar _ _ | Econst_int _ _ | Econst_long _ _ => true
+  | Ederef (Econst_long _ _) _ => false
   | Ederef a _ | Efield a _ _ => followed a
+  | Ebinop op a b _ => followed a && followed b && negb (comparing op)
+  | Ecast a ty => followed a && unlimited ty
   | _ => false
   end.
 
+Definition in_place (a: expr) : bool := match a with Evar _ _ | Ederef _ _ | Efield _ _ _ => true | _ => false end.
+
 (** Those that read a number. *)
 
-Definition loads (a: expr) : bool := match a with Etempvar _ _ => false | _ => followed a && whole (typeof a) end.
+Definition loads (a: expr) : bool := in_place a && followed a && whole (typeof a).
 
 (** Those that read a pointer. *)
 
-Definition points (a: expr) : bool :=
-  match a with Etempvar _ _ => false | _ => followed a && match typeof a with Tpointer _ _ => true | _ => false end end.
+Definition points (a: expr) : bool := in_place a && followed a && match typeof a with Tpointer _ _ => true | _ => false end.
 
 Definition flag : type := Tint I32 Signed noattr.
 Definition is_flag (ty: type) : bool := if type_eq ty flag then true else false.
@@ -332,8 +343,8 @@ Definition misses (ce: composite_env) (vs: list ident) (a b: expr) : bool :=
 Definition in_memory (ty: type) : bool := match access_mode ty with By_value _ => true | _ => false end.
 
 Fixpoint misses_all (ce: composite_env) (vs: list ident) (a b: expr) : bool :=
-  (negb (in_memory (typeof b)) || match b with Etempvar _ _ => true | _ => misses ce vs a b end) &&
-  match b with Ederef b _ | Efield b _ _ => misses_all ce vs a b | _ => true end.
+  (negb (in_memory (typeof b)) || negb (in_place b) || misses ce vs a b) &&
+  match b with Ederef b _ | Efield b _ _ | Ecast b _ => misses_all ce vs a b | Ebinop _ b c _ => misses_all ce vs a b && misses_all ce vs a c | _ => true end.
 
 (** ** The new program *)
 
@@ -555,6 +566,67 @@ Definition saved (readers: list string) (p: program) : program :=
 
 Definition saved_names (readers: list string) (p: program) : list (ident * expr) := flat_map (fun x => (value x, source x) :: (seen x, source x) :: nil) (all_slots (info_of readers p)).
 
+(** ** Calculations
+
+  Apart from comparisons, and conversions to [bool], what an operation says does not depend on the memory. *)
+
+Lemma unlimited_cast: forall ty, unlimited ty = true -> forall v ty1 m m', sem_cast v ty1 ty m = sem_cast v ty1 ty m'.
+Proof.
+  intros * U *. destruct ty as [ | [] ? ? | ? ? | [] ? | ? ? | ? ? ? | ? ? ? | ? ? | ? ? ]; try discriminate U;
+  destruct ty1 as [ | [] ? ? | ? ? | [] ? | ? ? | ? ? ? | ? ? ? | ? ? | ? ? ]; destruct v; reflexivity.
+Qed.
+
+Lemma calculates: forall op, comparing op = false -> forall ce v ty v' ty' m m',
+  sem_binary_operation ce op v ty v' ty' m = sem_binary_operation ce op v ty v' ty' m'.
+Proof.
+  intros op C ce v ty v' ty' m m'.
+  assert (BI: forall fi fl ff fs, sem_binarith fi fl ff fs v ty v' ty' m = sem_binarith fi fl ff fs v ty v' ty' m').
+  { intros. unfold sem_binarith. assert (U: unlimited (binarith_type (classify_binarith ty ty')) = true) by (destruct (classify_binarith ty ty'); reflexivity).
+    rewrite (unlimited_cast _ U v ty m m'), (unlimited_cast _ U v' ty' m m'). reflexivity. }
+  destruct op; try discriminate C; cbn [sem_binary_operation]; auto;
+  [unfold sem_add; destruct (classify_add _ _) | unfold sem_sub; destruct (classify_sub _ _) | ..]; auto; apply BI.
+Qed.
+
+(** [v] is what [op] says about [v1] and [v2]. *)
+
+Definition result (ce: composite_env) (m: Mem.mem) (op: binary_operation) (ty1 ty2: type) (v1 v2 v: val) : Prop :=
+  sem_binary_operation ce op v1 ty1 v2 ty2 m = Some v \/ (sem_binary_operation ce op v1 ty1 v2 ty2 m = None /\ any_answer op ty1 ty2 v1 v2 v).
+
+Lemma result_same: forall op, comparing op = false -> forall ce m m' ty1 ty2 v1 v2 v, result ce m op ty1 ty2 v1 v2 v -> result ce m' op ty1 ty2 v1 v2 v.
+Proof. unfold result. intros op C ce m m' * [H | [H A]]; [left | right]; rewrite (calculates op C ce v1 ty1 v2 ty2 m' m); auto. Qed.
+
+Lemma result_one: forall ce m op ty1 ty2 v1 v2 v w, result ce m op ty1 ty2 v1 v2 v -> result ce m op ty1 ty2 v1 v2 w -> w = v.
+Proof. intros * [H | [H (_ & _ & A)]] [K | [K (_ & _ & B)]]; congruence. Qed.
+
+Lemma answer_or_not: forall op ty1 ty2 v1 v2, comparing op = false -> (exists v, any_answer op ty1 ty2 v1 v2 v) \/ (forall v, ~ any_answer op ty1 ty2 v1 v2 v).
+Proof.
+  intros * C. unfold any_answer.
+  assert (P: (a_pointer v1 \/ a_pointer v2) \/ ~ (a_pointer v1 \/ a_pointer v2)) by (destruct v1, v2; simpl; tauto).
+  destruct P as [P | P]; [ | right; intros v (Q & _); contradiction].
+  set (l := sources op ty1 ty2 v1 v2). set (c := decided op ty1 ty2 v1 v2).
+  assert (Q: ((exists n, c = Vlong n) \/ exists b o o', In (Vptr b o) l /\ c = Vptr b o') \/ ~ ((exists n, c = Vlong n) \/ exists b o o', In (Vptr b o) l /\ c = Vptr b o')).
+  { destruct c as [ | ? | n | ? | ? | b o']; try (right; intros [(? & X) | (? & ? & ? & _ & X)]; discriminate X); [left; eauto | ].
+    assert (D: (exists o, In (Vptr b o) l) \/ ~ exists o, In (Vptr b o) l).
+    { induction l as [ | x l [(o & I) | N]]; [right; intros (o & []) | left; exists o; right; auto | ].
+      destruct x as [ | ? | ? | ? | ? | b1 o1]; try (right; intros (o & [X | X]); [discriminate X | apply N; eauto]).
+      destruct (eq_block b1 b) as [-> | NE]; [left; exists o1; left; auto | right; intros (o & [X | X]); [inv X; contradiction | apply N; eauto]]. }
+    destruct D as [(o & I) | N]; [left; right; eauto 6 | right]. intros [(? & X) | (b1 & o & o1 & I & X)]; [discriminate X | inv X; apply N; eauto]. }
+  destruct Q as [Q | Q]; [left; exists c | right; intros v (_ & X & Y)]; destruct op; try discriminate C; simpl in *; try (split; [exact P | split; [exact Q | reflexivity]]); apply Q; subst v; exact X.
+Qed.
+
+(** The value of an operation is a [result] of the values of its operands, and that of a conversion comes from the value that is converted. *)
+
+Lemma value_result: forall ge e le m op a b ty v1 v2 v, Loose.eval_expr ge e le m a v1 -> Loose.eval_expr ge e le m b v2 -> result ge m op (typeof a) (typeof b) v1 v2 v ->
+  Loose.eval_expr ge e le m (Ebinop op a b ty) v.
+Proof. intros * E1 E2 [R | [N R]]; [eapply value_binop | eapply value_answer]; eauto. Qed.
+
+Lemma result_of_sum: forall ge e le m op a b ty v, Loose.eval_expr ge e le m (Ebinop op a b ty) v ->
+  exists v1 v2, Loose.eval_expr ge e le m a v1 /\ Loose.eval_expr ge e le m b v2 /\ result ge m op (typeof a) (typeof b) v1 v2 v.
+Proof. unfold result. intros * E. inv E; [ | match goal with X: Loose.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end | ]; eauto 7. Qed.
+
+Lemma value_of_cast: forall ge e le m a ty v, Loose.eval_expr ge e le m (Ecast a ty) v -> exists v1, Loose.eval_expr ge e le m a v1 /\ sem_cast v1 (typeof a) ty m = Some v.
+Proof. intros * E. inv E; [eauto | match goal with X: Loose.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end]. Qed.
+
 (** ** What an expression still means
 
   [still e le P m a v]: the value of [a] was [v], and whatever has happened to the memory since then, [a] now has either the same value, or none. [P] are blocks that contain
@@ -568,6 +640,10 @@ Local Notation ce := (genv_cenv ge).
 
 Inductive still (le: temp_env) (P: block -> Prop) (m: Mem.mem) : expr -> val -> Prop :=
   | still_temp: forall x ty v, le!x = Some v -> still le P m (Etempvar x ty) v
+  | still_int: forall n ty, still le P m (Econst_int n ty) (Vint n)
+  | still_long: forall n ty, still le P m (Econst_long n ty) (Vlong n)
+  | still_sum: forall op a b ty v1 v2 v, still le P m a v1 -> still le P m b v2 -> comparing op = false -> result ge m op (typeof a) (typeof b) v1 v2 v -> still le P m (Ebinop op a b ty) v
+  | still_cast: forall a ty v1 v, still le P m a v1 -> unlimited ty = true -> sem_cast v1 (typeof a) ty m = Some v -> still le P m (Ecast a ty) v
   | still_read: forall a b o bf v, stands le P m a b o bf -> (in_memory (typeof a) = true -> P b) ->
       (forall w, deref_loc (typeof a) m b o bf w -> w = v) -> still le P m a v
 with stands (le: temp_env) (P: block -> Prop) (m: Mem.mem) : expr -> block -> ptrofs -> bitfield -> Prop :=
@@ -608,47 +684,48 @@ Lemma still_change: forall le le' P P' m m', kept P m m' -> (forall b, P b -> P'
 Proof.
   intros * K S. apply still_both; intros; simpl in *; try (econstructor; eauto; fail).
 - constructor. rewrite H0; auto.
+- eapply still_sum; [apply H0 | apply H2 | auto | eapply result_same; eauto]; intros; apply H5, in_or_app; auto.
+- eapply still_cast; eauto. rewrite <- H2. apply unlimited_cast. auto.
 - econstructor; eauto. intros. eauto using deref_kept.
 Qed.
 
 (** What it means now, if anything. *)
-
-Lemma struct_place: forall le m a b o, followed a = true -> (forall x ty, a <> Etempvar x ty) -> access_mode (typeof a) = By_copy -> Loose.eval_expr ge e le m a (Vptr b o) ->
-  exists bf, Loose.eval_lvalue ge e le m a b o bf.
-Proof.
-  intros * F N T E. inv E; try discriminate F.
-- edestruct N; reflexivity.
-- match goal with D: deref_loc _ _ _ _ _ _ |- _ => inv D end; try congruence; eauto.
-  match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end.
-Qed.
 
 Lemma still_one: forall le P m a, followed a = true ->
   (forall v v', still le P m a v -> Loose.eval_expr ge e le m a v' -> v' = v)
   /\ (forall b o bf b' o' bf', stands le P m a b o bf -> Loose.eval_lvalue ge e le m a b' o' bf' -> b' = b /\ o' = o /\ bf' = bf).
 Proof.
   intros le P m.
-  assert (UP: forall a, followed a = true -> (forall x ty, a <> Etempvar x ty) ->
+  assert (UP: forall a, followed a = true -> in_place a = true ->
     (forall b o bf b' o' bf', stands le P m a b o bf -> Loose.eval_lvalue ge e le m a b' o' bf' -> b' = b /\ o' = o /\ bf' = bf) ->
     forall v v', still le P m a v -> Loose.eval_expr ge e le m a v' -> v' = v).
-  { intros a F N H v v' S E. inv S; [edestruct N; reflexivity | ]. inv E; try discriminate F; try (edestruct N; reflexivity).
+  { intros a F N H v v' S E. inv S; try discriminate N. inv E; try discriminate F; try discriminate N.
     match goal with X: Loose.eval_lvalue _ _ _ _ _ _ _ _, Y: stands _ _ _ _ _ _ _ |- _ => destruct (H _ _ _ _ _ _ Y X) as (-> & -> & ->) end. auto. }
-  induction a; intros F; simpl in F; try discriminate F.
+  induction a; intros F; simpl in F; try discriminate F;
+  try (split; intros * S E; inv S; [ | match goal with X: stands _ _ _ _ _ _ _ |- _ => inv X end]; inv E; [auto | match goal with X: Loose.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end]; fail).
 - assert (Q: forall b o bf b' o' bf', stands le P m (Evar i t) b o bf -> Loose.eval_lvalue ge e le m (Evar i t) b' o' bf' -> b' = b /\ o' = o /\ bf' = bf).
   { intros * S E. inv S; inv E; try congruence; repeat split; congruence. }
-  split; [apply UP; auto; discriminate | exact Q].
+  split; [apply UP; auto | exact Q].
 - split; [ | intros * S E; inv S]. intros * S E. inv S; [ | match goal with X: stands _ _ _ _ _ _ _ |- _ => inv X end].
   inv E; [congruence | match goal with X: Loose.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
-- destruct (IHa F) as [IH _].
+- assert (F': followed a = true) by (destruct a; auto; discriminate F). destruct (IHa F') as [IH _].
   assert (Q: forall b o bf b' o' bf', stands le P m (Ederef a t) b o bf -> Loose.eval_lvalue ge e le m (Ederef a t) b' o' bf' -> b' = b /\ o' = o /\ bf' = bf).
   { intros * S E. inv S; inv E.
     match goal with X: still _ _ _ _ _, Y: Loose.eval_expr _ _ _ _ _ _ |- _ => specialize (IH _ _ X Y); inv IH end. auto. }
-  split; [ | exact Q]. apply UP; auto; discriminate.
+  split; [ | exact Q]. apply UP; auto.
+- apply andb_true_iff in F. destruct F as [F NC]. apply andb_true_iff in F. destruct F as [F1 F2]. destruct (IHa1 F1) as [IH1 _]. destruct (IHa2 F2) as [IH2 _].
+  split; [ | intros * S E; inv S]. intros * S E. inv S; [ | match goal with X: stands _ _ _ _ _ _ _ |- _ => inv X end].
+  apply result_of_sum in E. destruct E as (w1 & w2 & E1 & E2 & R).
+  match goal with X: still _ _ _ a1 _, Y: still _ _ _ a2 _ |- _ => rewrite (IH1 _ _ X E1), (IH2 _ _ Y E2) in R end. eapply result_one; eauto.
+- apply andb_true_iff in F. destruct F as [F _]. destruct (IHa F) as [IH _]. split; [ | intros * S E; inv S]. intros * S E.
+  inv S; [ | match goal with X: stands _ _ _ _ _ _ _ |- _ => inv X end]. apply value_of_cast in E. destruct E as (w1 & E1 & C).
+  match goal with X: still _ _ _ a _ |- _ => rewrite (IH _ _ X E1) in C end. congruence.
 - destruct (IHa F) as [IH _].
   assert (Q: forall b o bf b' o' bf', stands le P m (Efield a i t) b o bf -> Loose.eval_lvalue ge e le m (Efield a i t) b' o' bf' -> b' = b /\ o' = o /\ bf' = bf).
   { intros * S E. inv S; inv E; try congruence;
     match goal with X: still _ _ _ _ _, Y: Loose.eval_expr _ _ _ _ _ _ |- _ => specialize (IH _ _ X Y); inv IH end;
     repeat (match goal with X: ?t = _, Y: ?t = _ |- _ => rewrite X in Y; inv Y end); auto. }
-  split; [ | exact Q]. apply UP; auto; discriminate.
+  split; [ | exact Q]. apply UP; auto.
 Qed.
 
 (** After an expression has been read, it still has its value. *)
@@ -661,22 +738,36 @@ Proof.
   assert (LV: forall chunk b o v, Mem.load chunk m b o = Some v -> P b).
   { intros * X. apply V. apply Mem.load_valid_access in X. destruct X as [X _].
     apply Mem.perm_valid_block with (ofs := o) (k := Cur) (p := Readable). apply X. pose proof (size_chunk_pos chunk). lia. }
-  assert (UP: forall a, followed a = true -> (forall x ty, a <> Etempvar x ty) ->
+  assert (UP: forall a, followed a = true -> in_place a = true ->
     (forall b o bf, Loose.eval_lvalue ge e le m a b o bf -> stands le P m a b o bf) -> forall v, Loose.eval_expr ge e le m a v -> still le P m a v).
-  { intros a F N H v E. inv E; try discriminate F; try (edestruct N; reflexivity).
+  { intros a F N H v E. inv E; try discriminate F; try discriminate N.
     econstructor; [apply H; eassumption | | intros w D; symmetry; eapply deref_one; eauto].
     unfold in_memory. intros T. destruct (access_mode (typeof a)) eqn:AM; try discriminate T.
     match goal with X: deref_loc _ _ _ _ _ _ |- _ => inv X end; try congruence; [ | match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end];
     match goal with X: Mem.loadv _ _ _ = _ |- _ => simpl in X; destruct (zle _ _); try discriminate X; exact (LV _ _ _ _ X) end. }
-  induction a; intros F; simpl in F; try discriminate F.
+  induction a; intros F; simpl in F; try discriminate F;
+  try (split; intros * E; inv E; [constructor; auto | match goal with X: Loose.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end]; fail).
 - assert (Q: forall b o bf, Loose.eval_lvalue ge e le m (Evar i t) b o bf -> stands le P m (Evar i t) b o bf) by (intros * E; inv E; constructor; auto).
-  split; [apply UP; auto; discriminate | exact Q].
-- split; intros * E; inv E; [constructor; auto | match goal with X: Loose.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
-- destruct (IHa F) as [IH _]. assert (Q: forall b o bf, Loose.eval_lvalue ge e le m (Ederef a t) b o bf -> stands le P m (Ederef a t) b o bf) by (intros * E; inv E; constructor; auto).
-  split; [apply UP; auto; discriminate | exact Q].
+  split; [apply UP; auto | exact Q].
+- assert (F': followed a = true) by (destruct a; auto; discriminate F).
+  destruct (IHa F') as [IH _]. assert (Q: forall b o bf, Loose.eval_lvalue ge e le m (Ederef a t) b o bf -> stands le P m (Ederef a t) b o bf) by (intros * E; inv E; constructor; auto).
+  split; [apply UP; auto | exact Q].
+- apply andb_true_iff in F. destruct F as [F NC]. apply andb_true_iff in F. destruct F as [F1 F2]. apply negb_true_iff in NC. destruct (IHa1 F1) as [IH1 _]. destruct (IHa2 F2) as [IH2 _].
+  split; [ | intros * E; inv E]. intros v E. apply result_of_sum in E. destruct E as (v1 & v2 & E1 & E2 & R). eapply still_sum; eauto.
+- apply andb_true_iff in F. destruct F as [F U]. destruct (IHa F) as [IH _]. split; [ | intros * E; inv E].
+  intros v E. apply value_of_cast in E. destruct E as (v1 & E1 & C). eapply still_cast; eauto.
 - destruct (IHa F) as [IH _]. assert (Q: forall b o bf, Loose.eval_lvalue ge e le m (Efield a i t) b o bf -> stands le P m (Efield a i t) b o bf).
   { intros * E; inv E; [eapply stands_struct | eapply stands_union]; eauto. }
-  split; [apply UP; auto; discriminate | exact Q].
+  split; [apply UP; auto | exact Q].
+Qed.
+
+(** So it only has one. *)
+
+Lemma loose_one: forall le m a, followed a = true ->
+  (forall v w, Loose.eval_expr ge e le m a v -> Loose.eval_expr ge e le m a w -> w = v)
+  /\ (forall b o bf b' o' bf', Loose.eval_lvalue ge e le m a b o bf -> Loose.eval_lvalue ge e le m a b' o' bf' -> b' = b /\ o' = o /\ bf' = bf).
+Proof.
+  intros * F. destruct (still_now le (Mem.valid_block m) m ltac:(auto) a F) as [N1 N2]. destruct (still_one le (Mem.valid_block m) m a F) as [O1 O2]. split; intros; eauto.
 Qed.
 
 (** ** Assignments *)
@@ -756,7 +847,7 @@ Proof.
 - destruct (spot ce a) as [[[[v0 r0] d0] [ | ]] | ] eqn:S0; try discriminate SP. destruct (typeof a) eqn:T; try discriminate SP.
   destruct (ce!i0) as [co | ] eqn:CO; try discriminate SP. destruct (field_offset ce i (co_members co)) as [[d' bf0] | ] eqn:FO; inv SP.
   inv E; try congruence. match goal with X: typeof a = Tstruct _ _ |- _ => rewrite T in X; inv X end.
-  match goal with X: still _ _ _ _ _ |- _ => inversion X as [? ? ? LE | a9 b9 o9 bf9 v9 SD PB D]; subst; [discriminate S0 | ] end.
+  match goal with X: still _ _ _ _ _ |- _ => inversion X as [ | | | | | a9 b9 o9 bf9 v9 SD PB D]; subst; try discriminate S0 end.
   destruct (IHa _ _ _ _ eq_refl _ _ _ SD) as (-> & o2 & R1 & ->). rewrite T in D.
   pose proof (D _ (deref_loc_copy (Tstruct id att) m b9 (Ptrofs.add o2 (Ptrofs.repr d0)) eq_refl)) as Z. inv Z.
   split; [congruence | ]. exists o2. split; auto. rewrite add_twice. congruence.
@@ -792,7 +883,7 @@ Proof.
   { destruct v; simpl in *.
     - destruct r; try contradiction. destruct R1 as [-> R1], R2 as [-> R2]. left. split; auto. destruct R1 as [(ty1 & R1) | [N R1]], R2 as [(ty2 & R2) | [N' R2]]; congruence.
     - assert (Fr: followed r = true).
-      { clear - S2 F. revert r d' bf1' S2. induction a'; intros; simpl in S2, F; try discriminate; [inv S2; auto | ].
+      { clear - S2 F. revert r d' bf1' S2. induction a'; intros; simpl in S2, F; try discriminate; [inv S2; destruct r; auto; discriminate F | ].
         destruct (spot ce a') as [[[[? ?] ?] []] | ]; try discriminate. destruct (typeof a'); try discriminate. destruct (ce!i0); try discriminate.
         destruct (field_offset _ _ _) as [[? ?] | ]; inv S2. eauto. }
       pose proof (proj1 (still_one le P m r Fr) _ _ R2 R1) as Z. inv Z. auto. }
@@ -812,19 +903,24 @@ Lemma still_assigned: forall le P m a b o bf v m', Loose.eval_lvalue ge e le m a
   (forall w, still le P m c w -> still le P m' c w) /\ (forall b' o' bf', stands le P m c b' o' bf' -> stands le P m' c b' o' bf').
 Proof.
   intros * E AS. destruct (assign_other _ _ _ _ _ _ _ AS) as [_ OT].
-  assert (UP: forall c, (negb (in_memory (typeof c)) || match c with Etempvar _ _ => true | _ => misses ce vs a c end) = true -> followed c = true ->
+  assert (UP: forall c, (negb (in_memory (typeof c)) || negb (in_place c) || misses ce vs a c) = true -> followed c = true -> in_place c = true ->
     (forall b' o' bf', stands le P m c b' o' bf' -> stands le P m' c b' o' bf') -> forall w, still le P m c w -> still le P m' c w).
-  { intros c M F H w ST. inv ST; [constructor; auto | ]. econstructor; eauto. intros w1 D. apply H2. eapply deref_same; [exact D | ].
-    intros IM chunk v1 SZ LD. rewrite <- LD. symmetry. apply OT. rewrite IM in M. cbn [negb orb] in M. rewrite SZ.
-    destruct c; try discriminate F; try (match goal with X: stands _ _ _ (Etempvar _ _) _ _ _ |- _ => inv X end);
+  { intros c M F N H w ST. inv ST; try discriminate N. econstructor; eauto. intros w1 D. apply H2. eapply deref_same; [exact D | ].
+    intros IM chunk v1 SZ LD. rewrite <- LD. symmetry. apply OT. rewrite IM, N in M. cbn [negb orb] in M. rewrite SZ.
     match goal with X: stands _ _ _ _ _ _ _ |- _ => pose proof (misses_right _ _ _ _ _ _ _ _ _ _ _ M F E X) as K end;
     apply K; rewrite <- SZ; pose proof (size_chunk_pos chunk); lia. }
-  induction c; intros M F; simpl in F; try discriminate F; cbn [misses_all] in M; apply andb_true_iff in M; destruct M as [M1 M2].
+  induction c; intros M F; simpl in F; try discriminate F; cbn [misses_all] in M; apply andb_true_iff in M; destruct M as [M1 M2];
+  try (split; intros * X; inv X; [constructor; auto | match goal with X: stands _ _ _ _ _ _ _ |- _ => inv X end]; fail).
 - assert (Q: forall b' o' bf', stands le P m (Evar i t) b' o' bf' -> stands le P m' (Evar i t) b' o' bf') by (intros * X; inv X; constructor; auto).
   split; [apply UP; auto | exact Q].
-- split; intros * X; inv X; [constructor; auto | match goal with X: stands _ _ _ _ _ _ _ |- _ => inv X end].
-- destruct (IHc M2 F) as [IH _]. assert (Q: forall b' o' bf', stands le P m (Ederef c t) b' o' bf' -> stands le P m' (Ederef c t) b' o' bf') by (intros * X; inv X; constructor; auto).
+- assert (F': followed c = true) by (destruct c; auto; discriminate F).
+  destruct (IHc M2 F') as [IH _]. assert (Q: forall b' o' bf', stands le P m (Ederef c t) b' o' bf' -> stands le P m' (Ederef c t) b' o' bf') by (intros * X; inv X; constructor; auto).
   split; [apply UP; auto | exact Q].
+- apply andb_true_iff in F. destruct F as [F NC]. apply andb_true_iff in F. destruct F as [F1 F2]. apply andb_true_iff in M2. destruct M2 as [M2 M3].
+  destruct (IHc1 M2 F1) as [IH1 _]. destruct (IHc2 M3 F2) as [IH2 _].
+  split; intros * X; inv X; [eapply still_sum; eauto; eapply result_same; eauto | match goal with X: stands _ _ _ _ _ _ _ |- _ => inv X end].
+- apply andb_true_iff in F. destruct F as [F U]. destruct (IHc M2 F) as [IH _].
+  split; intros * X; inv X; [eapply still_cast; eauto; erewrite unlimited_cast; eauto | match goal with X: stands _ _ _ _ _ _ _ |- _ => inv X end].
 - destruct (IHc M2 F) as [IH _]. assert (Q: forall b' o' bf', stands le P m (Efield c i t) b' o' bf' -> stands le P m' (Efield c i t) b' o' bf').
   { intros * X; inv X; [eapply stands_struct | eapply stands_union]; eauto. }
   split; [apply UP; auto | exact Q].
@@ -937,7 +1033,7 @@ Definition shown (ty: type) (v u: val) : Prop := if whole ty then u = v else exi
 Definition reading (a: expr) : Prop := loads a = true \/ points a = true.
 
 Lemma reading_followed: forall a, reading a -> followed a = true.
-Proof. intros a [H | H]; destruct a; try discriminate H; apply andb_true_iff in H; tauto. Qed.
+Proof. unfold loads, points. intros a [H | H]; apply andb_true_iff in H; destruct H as [H _]; apply andb_true_iff in H; tauto. Qed.
 
 Lemma loads_whole: forall a, loads a = true -> whole (typeof a) = true.
 Proof. intros a H. destruct a; try discriminate H; apply andb_true_iff in H; tauto. Qed.
@@ -968,7 +1064,7 @@ Variables (ge: genv) (e: env) (le: temp_env) (m: Mem.mem).
 
 (** Pointers are not made of 32 bits. *)
 
-Lemma pointer_size: forall a v, points a = true -> Clight.eval_expr ge e le m a v -> forall n, v <> Vint n.
+Lemma pointer_size: forall a v, points a = true -> Loose.eval_expr ge e le m a v -> forall n, v <> Vint n.
 Proof.
   intros a v P E n ->. destruct (points_type _ P) as (ty & att & T). inv E; try discriminate P. rewrite T in *.
   match goal with X: deref_loc _ _ _ _ _ _ |- _ => inv X end; try discriminate.
@@ -977,22 +1073,76 @@ Proof.
 - match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end.
 Qed.
 
+(** The value of an expression that is followed is the value of one without operations that have no meaning. *)
+
+Lemma shifted_to: forall a ty b o o', Clight.eval_expr ge e le m a (Vptr b o) -> Clight.eval_expr ge e le m (shifted a (Ptrofs.to_int64 (Ptrofs.sub o' o)) ty) (Vptr b o').
+Proof.
+  intros. unfold shifted. econstructor; [constructor; constructor; eauto | constructor | ].
+  simpl. unfold sem_add, sem_add_ptr_long. simpl. rewrite Ptrofs.mul_commut, Ptrofs.mul_one, Ptrofs.of_int64_to_int64 by reflexivity.
+  rewrite Ptrofs.sub_add_opp, (Ptrofs.add_commut o'), <- Ptrofs.add_assoc, Ptrofs.add_neg_zero, Ptrofs.add_zero_l. reflexivity.
+Qed.
+
+Lemma source_reads: forall op ty1 ty2 a1 a2 v1 v2 b o, In (Vptr b o) (sources op ty1 ty2 v1 v2) -> Clight.eval_expr ge e le m a1 v1 -> Clight.eval_expr ge e le m a2 v2 ->
+  exists a, In a (sources op ty1 ty2 a1 a2) /\ Clight.eval_expr ge e le m a (Vptr b o).
+Proof.
+  intros * I E1 E2. unfold sources in *. destruct op; try contradiction; [destruct (classify_add _ _) | destruct (classify_sub _ _) | .. ]; simpl in *;
+  repeat match goal with X: _ \/ _ |- _ => destruct X end; try contradiction; subst; eauto.
+Qed.
+
+Lemma loose_reads: forall a, followed a = true ->
+  (forall v, Loose.eval_expr ge e le m a v -> exists a', reads ge e le m a a' /\ Clight.eval_expr ge e le m a' v)
+  /\ (forall b o bf, Loose.eval_lvalue ge e le m a b o bf -> exists a', reads ge e le m a a' /\ Clight.eval_lvalue ge e le m a' b o bf).
+Proof.
+  assert (UP: forall a, followed a = true -> in_place a = true ->
+    (forall b o bf, Loose.eval_lvalue ge e le m a b o bf -> exists a', reads ge e le m a a' /\ Clight.eval_lvalue ge e le m a' b o bf) ->
+    forall v, Loose.eval_expr ge e le m a v -> exists a', reads ge e le m a a' /\ Clight.eval_expr ge e le m a' v).
+  { intros a F N H v E. inv E; try discriminate F; try discriminate N.
+    match goal with X: Loose.eval_lvalue _ _ _ _ _ _ _ _ |- _ => destruct (H _ _ _ X) as (a' & R & L) end. exists a'. split; auto.
+    econstructor; [exact L | rewrite (reads_type _ _ _ _ _ _ R); assumption]. }
+  induction a; intros F; simpl in F; try discriminate F;
+  try (split; intros * E; inv E; [eexists; split; constructor; auto | match goal with X: Loose.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end]; fail).
+- assert (Q: forall b o bf, Loose.eval_lvalue ge e le m (Evar i t) b o bf -> exists a', reads ge e le m (Evar i t) a' /\ Clight.eval_lvalue ge e le m a' b o bf).
+  { intros * E. exists (Evar i t). split; [constructor | ]. inv E; [apply eval_Evar_local | apply eval_Evar_global]; auto. }
+  split; [apply UP; auto | exact Q].
+- assert (F': followed a = true) by (destruct a; auto; discriminate F). destruct (IHa F') as [IH _].
+  assert (Q: forall b o bf, Loose.eval_lvalue ge e le m (Ederef a t) b o bf -> exists a', reads ge e le m (Ederef a t) a' /\ Clight.eval_lvalue ge e le m a' b o bf).
+  { intros * E. inv E. match goal with X: Loose.eval_expr _ _ _ _ _ _ |- _ => destruct (IH _ X) as (a' & R & E') end. exists (Ederef a' t). split; [apply reads_deref; auto | constructor; auto]. }
+  split; [apply UP; auto | exact Q].
+- apply andb_true_iff in F. destruct F as [F NC]. apply andb_true_iff in F. destruct F as [F1 F2]. apply negb_true_iff in NC. destruct (IHa1 F1) as [IH1 _]. destruct (IHa2 F2) as [IH2 _].
+  split; [ | intros * E; inv E]. intros v E. apply result_of_sum in E. destruct E as (v1 & v2 & E1 & E2 & R).
+  destruct (IH1 _ E1) as (a1' & R1 & S1). destruct (IH2 _ E2) as (a2' & R2 & S2). destruct R as [R | [R A]].
+  + exists (Ebinop b a1' a2' t). split; [apply reads_binop; auto | ]. econstructor; eauto. rewrite (reads_type _ _ _ _ _ _ R1), (reads_type _ _ _ _ _ _ R2). exact R.
+  + assert (Q: (exists n, v = Vlong n) \/ exists b1 o o', In (Vptr b1 o) (sources b (typeof a1) (typeof a2) v1 v2) /\ v = Vptr b1 o') by (destruct A as (_ & A & _); destruct b; try discriminate NC; exact A).
+    destruct Q as [(n & ->) | (b1 & o & o' & I & ->)].
+    * exists (Econst_long n t). split; [eapply reads_answer; eauto; reflexivity | constructor].
+    * destruct (source_reads _ _ _ _ _ _ _ _ _ I S1 S2) as (c & J & EC). pose proof (shifted_to c t b1 o o' EC) as SH. eexists. split; [eapply reads_pointer; eauto | exact SH].
+- apply andb_true_iff in F. destruct F as [F U]. destruct (IHa F) as [IH _]. split; [ | intros * E; inv E].
+  intros v E. apply value_of_cast in E. destruct E as (v1 & E1 & C). destruct (IH _ E1) as (a' & R & E').
+  exists (Ecast a' t). split; [apply reads_cast; auto | ]. econstructor; eauto. rewrite (reads_type _ _ _ _ _ _ R). exact C.
+- destruct (IHa F) as [IH _].
+  assert (Q: forall b o bf, Loose.eval_lvalue ge e le m (Efield a i t) b o bf -> exists a', reads ge e le m (Efield a i t) a' /\ Clight.eval_lvalue ge e le m a' b o bf).
+  { intros * E. inv E; match goal with X: Loose.eval_expr _ _ _ _ _ _ |- _ => destruct (IH _ X) as (a' & R & E') end; exists (Efield a' i t); (split; [apply reads_field; auto | ]);
+    pose proof (reads_type _ _ _ _ _ _ R) as TY; [eapply eval_Efield_struct | eapply eval_Efield_union]; eauto; rewrite TY; eassumption. }
+  split; [apply UP; auto | exact Q].
+Qed.
+
 (** What is saved can be computed. *)
 
-Lemma number_value: forall a v u, reading a -> Clight.eval_expr ge e le m a v -> shown (typeof a) v u ->
+Lemma number_value: forall a v u, reading a -> Loose.eval_expr ge e le m a v -> shown (typeof a) v u ->
   exists c, reads ge e le m (as_number a) c /\ Clight.eval_expr ge e le m c u /\ typeof c = number_type a.
 Proof.
-  unfold shown, as_number, number_type. intros a v u R E SH. destruct (whole (typeof a)) eqn:W; [subst; exists a; split; [constructor | auto] | ].
+  unfold shown, as_number, number_type. intros a v u R E SH. destruct (proj1 (loose_reads a (reading_followed _ R)) _ E) as (a' & RA & EA). pose proof (reads_type _ _ _ _ _ _ RA) as TA.
+  destruct (whole (typeof a)) eqn:W; [subst; eauto | ].
   destruct R as [R | R]; [apply loads_whole in R; congruence | ]. destruct SH as (b & T & ->). destruct (points_type _ R) as (ty & att & TY).
   pose proof (pointer_size _ _ R E) as NI.
   destruct (sem_binary_operation ge Oeq v (typeof a) (Vlong Int64.zero) (typeof null) m) as [r | ] eqn:O.
-- exists (Ebinop Oeq a null flag). split; [constructor | ]. split; [ | reflexivity]. econstructor; [exact E | apply null_value | ].
+- exists (Ebinop Oeq a' null flag). split; [apply reads_binop; [exact RA | constructor] | ]. split; [ | reflexivity]. econstructor; [exact EA | apply null_value | ]. rewrite TA.
   destruct (compare_null _ _ _ _ _ _ _ _ O) as (b' & T' & ->); try reflexivity; [rewrite TY; reflexivity | right; reflexivity | ].
   rewrite O. rewrite (says_tells _ _ _ (tells_says _ _ T) T'). reflexivity.
 - rewrite TY in O. destruct v as [ | n | n | x | x | b0 o]; simpl in T; try contradiction; [destruct (NI n); reflexivity | cbn in O; discriminate O | ]. subst b.
   exists (Econst_int Int.zero flag). split; [ | split; [constructor | reflexivity]].
-  eapply reads_answer with (v := Vint Int.zero); [constructor | exact E | constructor | apply null_value | rewrite TY; exact O | | reflexivity].
-  split; [left; exact Logic.I | ]. split; [left; reflexivity | ]. intros _. simpl. unfold equal_answer. simpl. rewrite andb_false_r. reflexivity.
+  eapply reads_answer with (v := Vint Int.zero); [exact RA | exact EA | constructor | apply null_value | rewrite TY; exact O | | reflexivity].
+  split; [left; exact Logic.I | ]. split; [left; reflexivity | ]. simpl. unfold equal_answer. simpl. rewrite andb_false_r. reflexivity.
 Qed.
 
 Lemma number_only: forall a u, reading a -> Loose.eval_expr ge e le m (as_number a) u -> exists v, Loose.eval_expr ge e le m a v /\ shown (typeof a) v u.
@@ -1082,6 +1232,20 @@ Proof.
 - apply Clight.eval_Evar_global; auto. rewrite SYMBOLS; auto.
 Qed.
 
+Lemma low_loose:
+  (forall a v, Loose.eval_expr ge e le m a v -> low (temps_of a) -> Loose.eval_expr tge e le' m a v)
+  /\ (forall a b o bf, Loose.eval_lvalue ge e le m a b o bf -> low (temps_of a) -> Loose.eval_lvalue tge e le' m a b o bf).
+Proof.
+  apply Loose.eval_expr_lvalue_ind; intros; simpl in *;
+    repeat match goal with X: context [genv_cenv ge] |- _ => lazymatch type of X with _ = genv_cenv ge => fail | _ => rewrite <- CENV in X end end;
+    rewrite <- ?CENV;
+    try match goal with X: low (?l ++ ?l') |- _ => assert (low l) by (intros z Z; apply X, in_or_app; auto); assert (low l') by (intros z Z; apply X, in_or_app; auto) end;
+    try (econstructor; eauto; fail).
+- constructor. rewrite AG; auto. apply H0. left; auto.
+- apply value_outside; auto. intros b o ->. destruct (H0 b o eq_refl) as (id & S). exists id. rewrite SYMBOLS. exact S.
+- apply place_global; auto. rewrite SYMBOLS; auto.
+Qed.
+
 Definition low_value := proj1 low_eval.
 Definition low_place := proj2 low_eval.
 
@@ -1106,9 +1270,9 @@ Proof.
   induction 1; intros LO; simpl in LO; try (apply low_app in LO; destruct LO as [LO1 LO2]);
   try (destruct (IHreads LO)); try (destruct (IHreads1 LO1); destruct (IHreads2 LO2)); try (split; [econstructor; eauto; fail | simpl; auto; try (apply low_app; auto); fail]).
 - split; [ | rewrite (constant_low _ _ _ H5); intros z []]. eapply reads_answer; eauto; first [eapply low_value; eassumption | rewrite CENV; exact H3].
-- split; [eapply reads_pointer; eauto; first [eapply low_value; eassumption | rewrite CENV; exact H3] | ].
-  unfold sources in H4. simpl. rewrite app_nil_r.
-  assert (J: a = a1' \/ a = a2') by (destruct op; try contradiction; [destruct (classify_add _ _) | destruct (classify_sub _ _) | .. ]; simpl in H4; intuition). destruct J as [-> | ->]; auto.
+- assert (J: a = a1' \/ a = a2') by (unfold sources in H4; destruct op; try contradiction; [destruct (classify_add _ _) | destruct (classify_sub _ _) | .. ]; simpl in H4; intuition).
+  assert (LA: low (temps_of (shifted a n ty))) by (simpl; rewrite app_nil_r; destruct J as [-> | ->]; auto).
+  split; [ | exact LA]. eapply reads_pointer; eauto; first [eapply low_value; eassumption | rewrite CENV; exact H3].
 - split; [eapply reads_number; eauto | rewrite (literal_low _ _ _ H0); intros z []].
 Qed.
 
@@ -1133,14 +1297,6 @@ Proof.
   assert (X: with_slots L a = match slot_of L b with Some x => tested_by (value x) yes a | None => a end) by (destruct a; cbn [with_slots]; rewrite LD, N; reflexivity).
   rewrite X. destruct (slot_of L b); [eapply tested_type; eauto | reflexivity].
 Qed.
-
-Lemma followed_reads: forall a a', reads ge e le m a a' -> followed a = true -> a' = a.
-Proof.
-  intros a a'. revert a'. induction a; intros a' R F; simpl in F; try discriminate F; inv R; auto; try discriminate F; f_equal; auto.
-Qed.
-
-Lemma loads_followed: forall a, loads a = true -> followed a = true.
-Proof. destruct a; intros H; try discriminate H; apply andb_true_iff in H; tauto. Qed.
 
 (** What is read has a value that can be saved. *)
 
@@ -1226,7 +1382,9 @@ Proof.
     assert (J: exists c w, In c (sources b (typeof (with_slots L a1)) (typeof (with_slots L a2)) b1 b2) /\ Clight.eval_expr ge e le m a w /\ Clight.eval_expr tge e le' m c w).
     { rewrite !with_slots_type. unfold sources in *. destruct b; try contradiction; [destruct (classify_add _ _) | destruct (classify_sub _ _) | .. ]; simpl in *;
       repeat match goal with X: _ \/ _ |- _ => destruct X end; try contradiction; subst; eauto 7. }
-    destruct J as (c & w & J & W1 & W2). exists (shifted c n t). split; [eapply reads_pointer; eauto; rewrite ?SEM; auto | ]. eapply shifted_other; eauto.
+    destruct J as (c & w & J & W1 & W2). assert (Z: Clight.eval_expr tge e le' m (shifted c n t) v) by (eapply shifted_other; eauto).
+    exists (shifted c n t). split; [ | exact Z]. match goal with X: any_answer _ _ _ _ _ ?v0, Y: Clight.eval_expr ge e le m (shifted a n t) ?v0 |- _ => pose proof (eval_one _ _ _ _ _ _ _ Y E); subst v0 end.
+    eapply reads_pointer; eauto; rewrite ?SEM, ?with_slots_type; auto.
 - assert (X: exists a1', reads ge e le m a a1' /\ a' = Ecast a1' t) by (inv R; eauto using reads_same). destruct X as (a1' & R1 & ->).
   inv E; [ | match goal with X: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
   match goal with X: Clight.eval_expr _ _ _ _ a1' _ |- _ => destruct (IHa _ _ R1 X LO RD) as (a2 & R2 & E2) end.
@@ -1443,15 +1601,6 @@ Qed.
 
 (** *** Reading *)
 
-Lemma followed_value: forall e le m a, followed a = true ->
-  (forall v, Loose.eval_expr ge e le m a v -> Clight.eval_expr ge e le m a v) /\ (forall b o bf, Loose.eval_lvalue ge e le m a b o bf -> Clight.eval_lvalue ge e le m a b o bf).
-Proof.
-  intros e le m. induction a; intros F; simpl in F; try discriminate F; try (destruct (IHa F) as [IH1 IH2]);
-  (split; [intros v E | intros * E]; inv E; try discriminate F).
-  all: try (econstructor; eauto; fail).
-  all: try match goal with X: Loose.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end; try (econstructor; eauto; econstructor; eauto; fail).
-Qed.
-
 Lemma holds_seen: forall e le le' m N x v, In x L -> holds_all e le le' m N -> holds_all e le (PTree.set (seen x) v le') m N.
 Proof.
   intros * I [F Z G]. constructor.
@@ -1463,7 +1612,7 @@ Qed.
 Lemma finishes_loose: forall x a a' e m le v, reads tge e le m a a' -> Clight.eval_expr tge e le m a' v -> finishes tge (Sset x a) e m le (PTree.set x v le).
 Proof. intros * R E f k. apply star_one. eapply loose_state; [apply in_set; exact R | ]. apply full_other; [reflexivity | ]. constructor. exact E. Qed.
 
-Lemma finishes_read: forall x a e m le v u, reading a -> Clight.eval_expr tge e le m a v -> shown (typeof a) v u -> finishes tge (read_into x a) e m le (PTree.set x u le).
+Lemma finishes_read: forall x a e m le v u, reading a -> Loose.eval_expr tge e le m a v -> shown (typeof a) v u -> finishes tge (read_into x a) e m le (PTree.set x u le).
 Proof.
   unfold read_into. intros * R E SH. destruct (number_value _ _ _ _ _ _ _ R E SH) as (c & R1 & E1 & T1). unfold as_number, number_type, shown in *.
   destruct (whole (typeof a)) eqn:W; [eapply finishes_loose; eauto | ]. destruct SH as (b & T & ->). intros f k.
@@ -1478,7 +1627,7 @@ Lemma does_fetch: forall e le m x le1 v u, In x L -> agree added le le1 -> holds
     /\ (forall y, In y L -> y <> x -> le2!(value y) = le1!(value y)).
 Proof.
   intros * I AG H E SH. pose proof (reading_followed _ (LOADS _ I)) as FO.
-  assert (EV: Clight.eval_expr tge e le1 m (source x) v) by (eapply low_value; eauto; apply followed_value; auto).
+  assert (EV: Loose.eval_expr tge e le1 m (source x) v) by (eapply low_loose; eauto).
   destruct (all_facts _ _ _ _ _ H _ I) as [D | (D & P & v1 & (u1 & V1 & SH1) & ST & _)].
 - destruct (held_other x x I I) as (N1 & N2 & N3 & N4 & N5 & N6 & N7 & N8 & N9).
   pose (lv := PTree.set (value x) u le1).
@@ -1533,7 +1682,7 @@ Proof.
   destruct (IH le2 ltac:(auto) ltac:(intros y J; apply IN; right; auto) AG2 H2' ltac:(intros; apply E; right; auto)) as (le3 & D' & AG3 & H3' & V' & O').
   exists le3. split; [simpl; eapply does_cons; eauto | ]. split; auto. split; auto. split.
   + intros y v' [<- | J] EV'; [ | auto]. rewrite O' by auto. exists u. split; auto. replace v' with v; auto.
-    pose proof (reading_followed _ (LOADS _ I)) as FO. eapply eval_one; [apply followed_value; [exact FO | exact EV'] | apply followed_value; [exact FO | exact EV]].
+    pose proof (reading_followed _ (LOADS _ I)) as FO. eapply (proj1 (loose_one _ _ _ _ _ FO)); eauto.
   + intros y J N. rewrite O'; auto; [apply O; auto; intros ->; apply N; left; auto | intros K; apply N; right; auto].
 Qed.
 
@@ -1614,42 +1763,58 @@ Proof.
 Qed.
 
 Lemma value_or_not: forall ge e le m a, followed a = true ->
-  ((exists v, Clight.eval_expr ge e le m a v) \/ (forall v, ~ Clight.eval_expr ge e le m a v))
-  /\ ((exists b o bf, Clight.eval_lvalue ge e le m a b o bf) \/ (forall b o bf, ~ Clight.eval_lvalue ge e le m a b o bf)).
+  ((exists v, Loose.eval_expr ge e le m a v) \/ (forall v, ~ Loose.eval_expr ge e le m a v))
+  /\ ((exists b o bf, Loose.eval_lvalue ge e le m a b o bf) \/ (forall b o bf, ~ Loose.eval_lvalue ge e le m a b o bf)).
 Proof.
   intros ge e le m.
-  assert (UP: forall a, (forall x ty, a <> Etempvar x ty) -> followed a = true ->
-    ((exists b o bf, Clight.eval_lvalue ge e le m a b o bf) \/ (forall b o bf, ~ Clight.eval_lvalue ge e le m a b o bf)) ->
-    (exists v, Clight.eval_expr ge e le m a v) \/ (forall v, ~ Clight.eval_expr ge e le m a v)).
+  assert (UP: forall a, in_place a = true -> followed a = true ->
+    ((exists b o bf, Loose.eval_lvalue ge e le m a b o bf) \/ (forall b o bf, ~ Loose.eval_lvalue ge e le m a b o bf)) ->
+    (exists v, Loose.eval_expr ge e le m a v) \/ (forall v, ~ Loose.eval_expr ge e le m a v)).
   { intros a N F [(b & o & bf & L) | L].
-    - destruct (deref_or_not (typeof a) m b o bf) as [(v & D) | D]; [left; exists v; econstructor; eauto | right].
-      intros v E. inv E; try discriminate F; [eapply N; reflexivity | ].
-      match goal with X: Clight.eval_lvalue _ _ _ _ _ ?b1 ?o1 ?bf1, Y: deref_loc _ _ _ _ _ _ |- _ =>
-        destruct (proj2 (eval_both_one ge e le m) _ _ _ _ L _ _ _ X) as (<- & <- & <-); exact (D _ Y) end.
-    - right. intros v E. inv E; try discriminate F; [eapply N; reflexivity | eapply L; eauto]. }
+    - destruct (deref_or_not (typeof a) m b o bf) as [(v & D) | D]; [left; exists v; eapply value_load; eauto | right].
+      intros v E. inv E; try discriminate F; try discriminate N.
+      match goal with X: Loose.eval_lvalue _ _ _ _ _ ?b1 ?o1 ?bf1, Y: deref_loc _ _ _ _ _ _ |- _ =>
+        destruct (proj2 (loose_one _ _ _ _ _ F) _ _ _ _ _ _ L X) as (-> & -> & ->); exact (D _ Y) end.
+    - right. intros v E. inv E; try discriminate F; try discriminate N. eapply L; eauto. }
+  assert (PT: forall a, followed a = true -> (exists v, Loose.eval_expr ge e le m a v) \/ (forall v, ~ Loose.eval_expr ge e le m a v) ->
+    (exists b o, Loose.eval_expr ge e le m a (Vptr b o)) \/ (forall b o, ~ Loose.eval_expr ge e le m a (Vptr b o))).
+  { intros a F [(v & E) | N]; [ | right; auto]. destruct v; [right; intros b o E'; pose proof (proj1 (loose_one _ _ _ _ _ F) _ _ E E'); discriminate .. | left; eauto]. }
   induction a; intros F; simpl in F; try discriminate F.
-- assert (Q: (exists b o bf, Clight.eval_lvalue ge e le m (Evar i t) b o bf) \/ (forall b o bf, ~ Clight.eval_lvalue ge e le m (Evar i t) b o bf)).
+- split; [left; eexists; constructor | right; intros * E; inv E].
+- split; [left; eexists; constructor | right; intros * E; inv E].
+- assert (Q: (exists b o bf, Loose.eval_lvalue ge e le m (Evar i t) b o bf) \/ (forall b o bf, ~ Loose.eval_lvalue ge e le m (Evar i t) b o bf)).
   { destruct (e!i) as [[b ty] | ] eqn:X.
-    - destruct (type_eq ty t) as [-> | NE]; [left; do 3 eexists; apply eval_Evar_local; eauto | right; intros * E; inv E; congruence].
-    - destruct (Genv.find_symbol ge i) as [b | ] eqn:Y; [left; do 3 eexists; apply eval_Evar_global; eauto | right; intros * E; inv E; congruence]. }
-  split; [apply UP; auto; discriminate | exact Q].
+    - destruct (type_eq ty t) as [-> | NE]; [left; do 3 eexists; apply place_local; eauto | right; intros * E; inv E; congruence].
+    - destruct (Genv.find_symbol ge i) as [b | ] eqn:Y; [left; do 3 eexists; apply place_global; eauto | right; intros * E; inv E; congruence]. }
+  split; [apply UP; auto | exact Q].
 - split; [ | right; intros * E; inv E]. destruct (le!i) as [v | ] eqn:X; [left; exists v; constructor; auto | right].
-  intros v E. inv E; [congruence | match goal with X: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
-- destruct (IHa F) as [IH _].
-  assert (Q: (exists b o bf, Clight.eval_lvalue ge e le m (Ederef a t) b o bf) \/ (forall b o bf, ~ Clight.eval_lvalue ge e le m (Ederef a t) b o bf)).
-  { destruct IH as [(v & E) | N]; [ | right; intros * E; inv E; eapply N; eauto].
-    destruct v; try (right; intros * E'; inv E'; match goal with X: Clight.eval_expr _ _ _ _ _ _ |- _ => pose proof (eval_one _ _ _ _ _ _ _ E X); discriminate end).
-    left. do 3 eexists. constructor. exact E. }
-  split; [apply UP; auto; discriminate | exact Q].
-- destruct (IHa F) as [IH _].
-  assert (Q: (exists b o bf, Clight.eval_lvalue ge e le m (Efield a i t) b o bf) \/ (forall b o bf, ~ Clight.eval_lvalue ge e le m (Efield a i t) b o bf)).
-  { destruct IH as [(v & E) | N]; [ | right; intros * E; inv E; eapply N; eauto].
-    destruct v; try (right; intros * E'; inv E'; match goal with X: Clight.eval_expr _ _ _ _ _ _ |- _ => pose proof (eval_one _ _ _ _ _ _ _ E X); discriminate end).
+  intros v E. inv E; [congruence | match goal with X: Loose.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
+- assert (F': followed a = true) by (destruct a; auto; discriminate F). destruct (IHa F') as [IH _]. apply PT in IH; auto.
+  assert (Q: (exists b o bf, Loose.eval_lvalue ge e le m (Ederef a t) b o bf) \/ (forall b o bf, ~ Loose.eval_lvalue ge e le m (Ederef a t) b o bf)).
+  { destruct IH as [(b & o & E) | N]; [left; do 3 eexists; constructor; exact E | right; intros * E; inv E; eapply N; eauto]. }
+  split; [apply UP; auto | exact Q].
+- apply andb_true_iff in F. destruct F as [F NC]. apply andb_true_iff in F. destruct F as [F1 F2]. apply negb_true_iff in NC. destruct (IHa1 F1) as [IH1 _]. destruct (IHa2 F2) as [IH2 _].
+  split; [ | right; intros * E; inv E].
+  destruct IH1 as [(v1 & E1) | N]; [ | right; intros v E; apply result_of_sum in E; destruct E as (v1 & v2 & E1 & _); eapply N; eauto].
+  destruct IH2 as [(v2 & E2) | N]; [ | right; intros v E; apply result_of_sum in E; destruct E as (w1 & v2 & _ & E2 & _); eapply N; eauto].
+  assert (R: (exists v, result ge m b (typeof a1) (typeof a2) v1 v2 v) \/ (forall v, ~ result ge m b (typeof a1) (typeof a2) v1 v2 v)).
+  { unfold result. destruct (sem_binary_operation ge b v1 (typeof a1) v2 (typeof a2) m) as [v | ]; [left; eauto | ].
+    destruct (answer_or_not b (typeof a1) (typeof a2) v1 v2 NC) as [(v & A) | N]; [left; eauto | right]. intros v [X | [_ X]]; [discriminate X | eapply N; eauto]. }
+  destruct R as [(v & R) | N]; [left; exists v; eapply value_result; eauto | right].
+  intros v E. apply result_of_sum in E. destruct E as (w1 & w2 & E1' & E2' & R).
+  rewrite (proj1 (loose_one _ _ _ _ _ F1) _ _ E1 E1'), (proj1 (loose_one _ _ _ _ _ F2) _ _ E2 E2') in R. exact (N _ R).
+- apply andb_true_iff in F. destruct F as [F _]. destruct (IHa F) as [IH _]. split; [ | right; intros * E; inv E].
+  destruct IH as [(v1 & E1) | N]; [ | right; intros v E; apply value_of_cast in E; destruct E as (v1 & E1 & _); eapply N; eauto].
+  destruct (sem_cast v1 (typeof a) t m) as [v | ] eqn:C; [left; exists v; eapply value_cast; eauto | right].
+  intros v E. apply value_of_cast in E. destruct E as (w1 & E1' & C'). rewrite (proj1 (loose_one _ _ _ _ _ F) _ _ E1 E1') in C'. congruence.
+- destruct (IHa F) as [IH _]. apply PT in IH; auto.
+  assert (Q: (exists b o bf, Loose.eval_lvalue ge e le m (Efield a i t) b o bf) \/ (forall b o bf, ~ Loose.eval_lvalue ge e le m (Efield a i t) b o bf)).
+  { destruct IH as [(b & o & E) | N]; [ | right; intros * E; inv E; eapply N; eauto].
     destruct (typeof a) as [ | | | | | | | id att | id att] eqn:T; try (right; intros * E'; inv E'; congruence);
     (destruct ((genv_cenv ge)!id) as [co | ] eqn:CO; [ | right; intros * E'; inv E'; congruence]).
-    - destruct (field_offset (genv_cenv ge) i (co_members co)) as [[d bf] | ] eqn:FO; [left; do 3 eexists; eapply eval_Efield_struct; eauto | right; intros * E'; inv E'; congruence].
-    - destruct (union_field_offset (genv_cenv ge) i (co_members co)) as [[d bf] | ] eqn:FO; [left; do 3 eexists; eapply eval_Efield_union; eauto | right; intros * E'; inv E'; congruence]. }
-  split; [apply UP; auto; discriminate | exact Q].
+    - destruct (field_offset (genv_cenv ge) i (co_members co)) as [[d bf] | ] eqn:FO; [left; do 3 eexists; eapply place_struct; eauto | right; intros * E'; inv E'; congruence].
+    - destruct (union_field_offset (genv_cenv ge) i (co_members co)) as [[d bf] | ] eqn:FO; [left; do 3 eexists; eapply place_union; eauto | right; intros * E'; inv E'; congruence]. }
+  split; [apply UP; auto | exact Q].
 Qed.
 
 (** ** What does not change the memory of others *)
@@ -2026,31 +2191,28 @@ Qed.
 Definition stops (e: env) (le: temp_env) (m: Mem.mem) (l: list expr) (s: statement) : Prop :=
   exists b, In b l /\ ~ valued ge e le m b /\ ((exists t, s = Sset t (as_number b)) \/ exists s1 s2, s = Sifthenelse (as_number b) s1 s2).
 
-Lemma loose_strict: forall e le m a v, reading a -> Loose.eval_expr ge e le m a v -> Clight.eval_expr ge e le m a v.
-Proof. intros * L E. apply (followed_value ge e le m a (reading_followed _ L)). exact E. Qed.
-
-Lemma strict_loose: forall e le m a v, Clight.eval_expr ge e le m a v -> Loose.eval_expr ge e le m a v.
-Proof. intros. apply eval_strict. auto. Qed.
+Lemma one_value: forall e le m a v w, reading a -> Loose.eval_expr ge e le m a v -> Loose.eval_expr ge e le m a w -> w = v.
+Proof. intros * L. apply (proj1 (loose_one ge e le m a (reading_followed _ L))). Qed.
 
 (** The variables of the slots have the values of what they stand for, if that is one of [r]. *)
 
 Definition filled (l: list slot) (e: env) (le le': temp_env) (m: Mem.mem) (r: list expr) : Prop :=
-  forall x, In x l -> In (source x) r -> exists v u, Clight.eval_expr ge e le m (source x) v /\ le'!(value x) = Some u /\ shown (typeof (source x)) v u.
+  forall x, In x l -> In (source x) r -> exists v u, Loose.eval_expr ge e le m (source x) v /\ le'!(value x) = Some u /\ shown (typeof (source x)) v u.
 
 Lemma filled_ready: forall f e le le' m r, filled (Lf f) e le le' m r -> ready_for ge e le le' m (Lf f) r.
 Proof.
   intros * F x v I J E. destruct (F x I J) as (v' & u & E' & V & SH). exists u. split; auto. replace v with v'; auto.
-  eapply eval_one; [exact (loose_strict _ _ _ _ _ (Lf_loads _ _ I) E) | exact E'].
+  eapply one_value; [exact (Lf_loads _ _ I) | exact E | exact E'].
 Qed.
 
 Lemma valued_or_not: forall e le m a, reading a -> valued ge e le m a \/ ~ valued ge e le m a.
 Proof.
   intros * R. destruct (proj1 (value_or_not ge e le m a (reading_followed _ R))) as [(v & E) | N].
-- assert (ONE: forall w, Loose.eval_expr ge e le m a w -> w = v) by (intros w E'; eapply eval_one; [exact E | exact (loose_strict _ _ _ _ _ R E')]).
-  unfold valued, shown. destruct (whole (typeof a)); [left; exists v, v; auto using strict_loose | ]. destruct (tells_or_not v) as [(b & T) | T].
-  + left. exists v, (Val.of_bool (negb b)). split; [apply strict_loose; auto | eauto].
+- assert (ONE: forall w, Loose.eval_expr ge e le m a w -> w = v) by (intros w E'; eapply one_value; eauto).
+  unfold valued, shown. destruct (whole (typeof a)); [left; exists v, v; auto | ]. destruct (tells_or_not v) as [(b & T) | T].
+  + left. exists v, (Val.of_bool (negb b)). split; [auto | eauto].
   + right. intros (w & u & E' & b & T' & _). rewrite (ONE _ E') in T'. exact (T _ T').
-- right. intros (w & u & E & _). exact (N _ (loose_strict _ _ _ _ _ R E)).
+- right. intros (w & u & E & _). exact (N _ E).
 Qed.
 
 Lemma first_without: forall e le m l, (forall x, In x l -> reading (source x)) ->
@@ -2077,8 +2239,7 @@ Proof.
   destruct (first_without e le m l) as [V | (l1 & x & l2 & E & V & N)]; [intros x I; apply (Lf_loads f), IN; auto | left | right].
 - destruct (fetches_right f e le m l le1 ND (fun x I => proj1 (IN x I)) AG H V) as (le2 & D & AG2 & H2 & R & _).
   exists le2. split; [exact D | ]. split; auto. split; auto. intros x I J.
-  assert (K: In x l) by (apply filter_In; split; auto; apply among_in; auto). destruct (V x K) as (v & _ & E & _). destruct (R x v K E) as (u & U & SH). exists v, u. split; [ | auto].
-  apply loose_strict; auto. apply (Lf_loads f); auto.
+  assert (K: In x l) by (apply filter_In; split; auto; apply among_in; auto). destruct (V x K) as (v & _ & E & _). destruct (R x v K E) as (u & U & SH). exists v, u. auto.
 - assert (K: In x l) by (rewrite E; apply in_or_app; right; left; auto). destruct (IN x K) as [K1 K2].
   split; [eauto | ].
   intros g s k. rewrite E in ND. assert (ND1: NoDup l1) by (eapply NoDup_app_remove_r; eauto).

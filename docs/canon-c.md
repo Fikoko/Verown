@@ -87,8 +87,8 @@ tool reports it. It also reports the leak when `fclose` is removed.
   to new memory, either. [More about this](command-line.md#new-memory-in-structures).
 - **Comparing pointers as numbers.** CompCert's semantics gives no meaning to
   `(uintptr_t)a <= (uintptr_t)b`, and its runs end there. Canon-C does this in `mem_regions_overlap`, which
-  `mem_copy` calls to check its arguments, and in `dynvec_int_extend`. The theorems are about runs that go on, with
-  every possible answer: see [_Addresses_](milestone-1.md#addresses). [`CheckLoose.v`](../tests/canon-c/CheckLoose.v) proves
+  `mem_copy` calls to check its arguments, and in `dynvec_int_extend`. The theorems are about runs that go on, whatever
+  the answer is: see [_Addresses_](milestone-1.md#addresses). [`CheckLoose.v`](../tests/canon-c/CheckLoose.v) proves
   that a run gets past the test in `mem_regions_overlap`. A number that is computed from an address can be a pointer again, as in
   `(char *)(((uintptr_t)p + 15) & ~15)`. Only the results of `*`, `/`, `%`, `<<` and `>>` never are.
 - The element types are `int` and `Point`, a structure of two numbers. An element with a pointer in it could not be

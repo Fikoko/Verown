@@ -9,8 +9,8 @@
   operation gives some number. A run goes on with each of them, and the theorems of Verown
   are about all these runs. So they hold whatever the addresses are.
 
-  But an address does not change while a program runs, so the same comparison of the same values always has the same answer. This answer is given by [answer], a function
-  that nothing is known about. The theorems hold for each such function, so for the one that belongs to the real addresses, too.
+  But an address does not change while a program runs, so the same operation on the same values always has the same answer. This answer is given by [answer] and [computed], functions
+  that nothing is known about. The theorems hold for all such functions, so for those that belong to the real addresses, too.
 
   A number that is computed from an address can be an address again, as in [(char * ) (((uintptr_t) p + 15) & ~15)].
   So the answer of an addition, a subtraction, [&], [|] or [^] can also be a pointer to the block that an operand
@@ -59,6 +59,10 @@ Definition a_null (v: val) : Prop := v = Vint Int.zero \/ v = Vlong Int64.zero.
 
 Parameter answer: binary_operation -> type -> type -> val -> val -> bool.
 
+(** The same for the results of the other operations. *)
+
+Parameter computed: binary_operation -> type -> type -> val -> val -> val.
+
 Definition zero_value (v: val) : bool := match v with Vint n => Int.eq n Int.zero | Vlong n => Int64.eq n Int64.zero | _ => false end.
 
 (** Whether two integers of these types are compared without a sign. *)
@@ -84,7 +88,7 @@ Definition decided (op: binary_operation) (t1 t2: type) (v1 v2: val) : val :=
   | Oge => Val.of_bool (negb (less_answer Olt t1 t2 v1 v2 v1 v2))
   | Ogt => Val.of_bool (less_answer Ogt t1 t2 v1 v2 v2 v1)
   | Ole => Val.of_bool (negb (less_answer Ogt t1 t2 v1 v2 v2 v1))
-  | _ => Vundef
+  | _ => computed op t1 t2 v1 v2
   end.
 
 Definition comparing (op: binary_operation) : bool := match op with Oeq | One | Olt | Ogt | Ole | Oge => true | _ => false end.
@@ -101,7 +105,7 @@ Definition any_answer (op: binary_operation) (t1 t2: type) (v1 v2 v: val) : Prop
   | _ => (exists n, v = Vlong n)
          \/ exists b o o', In (Vptr b o) (sources op t1 t2 v1 v2) /\ v = Vptr b o'
   end /\
-  (comparing op = true -> v = decided op t1 t2 v1 v2).
+  v = decided op t1 t2 v1 v2.
 
 Lemma zero_value_right: forall v, a_null v -> zero_value v = true.
 Proof. intros v [-> | ->]; reflexivity. Qed.
@@ -166,11 +170,12 @@ Inductive reads : expr -> expr -> Prop :=
       sem_binary_operation ge op v1 (typeof a1) v2 (typeof a2) m = None ->
       any_answer op (typeof a1) (typeof a2) v1 v2 v -> constant v ty = Some c ->
       reads (Ebinop op a1 a2 ty) c
-  | reads_pointer: forall op a1 a2 ty a1' a2' v1 v2 a n,
+  | reads_pointer: forall op a1 a2 ty a1' a2' v1 v2 v a n,
       reads a1 a1' -> Clight.eval_expr ge e le m a1' v1 ->
       reads a2 a2' -> Clight.eval_expr ge e le m a2' v2 ->
       sem_binary_operation ge op v1 (typeof a1) v2 (typeof a2) m = None ->
       In a (sources op (typeof a1) (typeof a2) a1' a2') ->
+      Clight.eval_expr ge e le m (shifted a n ty) v -> any_answer op (typeof a1) (typeof a2) v1 v2 v ->
       reads (Ebinop op a1 a2 ty) (shifted a n ty)
   | reads_number: forall ty0 ty v c, fits_type ty v -> literal v ty = Some c -> reads (outside ty0 ty) c
   | reads_address: forall ty0 ty id n, access_mode ty = By_value Mptr -> e!id = None ->
@@ -424,17 +429,7 @@ Proof.
   + intros * X. unfold constant in *. destruct v; try discriminate;
     match goal with X: Some _ = Some _ |- _ => inv X end; inv X.
 - destruct IHreads1 as [V1 _], IHreads2 as [V2 _]. split; [ | intros * X; inv X].
-  intros w X. apply shifted_eval in X. destruct X as (b & o & o' & X & ->).
-  eapply value_answer; eauto.
-  assert (Y: In (Vptr b o) (sources op (typeof a1) (typeof a2) v1 v2)).
-  { unfold sources in *; destruct op; try contradiction;
-    [destruct (classify_add _ _) | destruct (classify_sub _ _) | .. ]; simpl in *;
-    intuition (subst; eauto using eval_one). }
-  split.
-  { unfold sources in Y; destruct op; try contradiction;
-    [destruct (classify_add _ _) | destruct (classify_sub _ _) | .. ]; simpl in Y;
-    intuition (subst; simpl; auto). }
-  unfold sources in Y |- *. destruct op; try contradiction; (split; [right; exists b, o, o'; auto | intros; discriminate]).
+  intros w X. rewrite (eval_one _ _ _ H5 X) in *. eapply value_answer; eauto.
 - (* a number from outside *)
   split; [intros w X | intros * X]; (destruct v; inv H0; inv X;
     try (match goal with Z: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end));

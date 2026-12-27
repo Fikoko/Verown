@@ -2,8 +2,8 @@
 
   [overlap] is the test that Canon-C's [mem_copy] does first: do two pieces of memory overlap?
   It compares pointers as numbers. In CompCert's semantics, a run stops at that comparison
-  ([no_value]). In the runs that Verown's theorems are about, it goes on. Whatever [answer] says about the comparison, [overlap] returns
-  0 in some runs and 1 in others ([both_answers]). So the theorems cover the code after such a call. *)
+  ([no_value]). In the runs that Verown's theorems are about, it goes on, whatever [answer] says about the comparison. [overlap] then subtracts the smaller address from the
+  larger one, and what it returns depends on the number that [computed] gives for that ([overlap_goes_on]). So the theorems cover the code after such a call. *)
 
 From compcert Require Import Coqlib Maps AST Integers Values Memory Globalenvs Events Smallstep.
 From compcert Require Import Ctypes Cop Clight Clightdefs.
@@ -31,21 +31,18 @@ Ltac value :=
 Ltac go := eapply star_step with (t1 := E0) (t2 := E0); [ | | reflexivity].
 Ltac plain_step := go; [apply step2_loose; unfold step2 | ].
 
-Theorem both_answers: forall ge b1 o1 b2 o2 n k m (yes: bool),
+Theorem overlap_goes_on: forall ge b1 o1 b2 o2 n k m d1 d2,
   Mem.weak_valid_pointer m b1 (Ptrofs.unsigned o1) = true ->
   Mem.weak_valid_pointer m b2 (Ptrofs.unsigned o2) = true ->
   n <> Int64.zero -> is_call_cont k ->
+  computed Osub tulong tulong (Vptr b2 o2) (Vptr b1 o1) = Vlong d1 -> computed Osub tulong tulong (Vptr b1 o1) (Vptr b2 o2) = Vlong d2 ->
+  exists first_is_less: bool,
   star loose_step ge (Callstate (Internal f_overlap) (Vptr b1 o1 :: Vptr b2 o2 :: Vlong n :: nil) k m) E0
-    (Returnstate (Val.of_bool yes) k m).
+    (Returnstate (Val.of_bool (Int64.ltu (if first_is_less then d1 else d2) n)) k m).
 Proof.
-  intros * V1 V2 NZ KC.
-  assert (LT: exists d, Int64.ltu d n = yes).
-  { exists (if yes then Int64.zero else Int64.mone). unfold Int64.ltu. destruct yes.
-    - rewrite Int64.unsigned_zero. apply zlt_true. pose proof (Int64.unsigned_range n).
-      destruct (Z.eq_dec (Int64.unsigned n) 0) as [E | E]; [ | lia].
-      exfalso. apply NZ. rewrite <- (Int64.repr_unsigned n), E. reflexivity.
-    - rewrite Int64.unsigned_mone. apply zlt_false. pose proof (Int64.unsigned_range n). lia. }
-  destruct LT as (d & LT).
+  intros * V1 V2 NZ KC D1 D2.
+  destruct (decided_bool Ole eq_refl tulong tulong (Vptr b1 o1) (Vptr b2 o2)) as (z & D). exists z.
+  set (yes := Int64.ltu (if z then d1 else d2) n).
   plain_step.
   { eapply step_internal_function. eapply function_entry2_intro.
     - constructor.
@@ -80,8 +77,7 @@ Proof.
   plain_step. { eapply step_set. value. }
   plain_step. { constructor. }
   plain_step. { constructor. }
-  (* the comparison: either answer may be the one *)
-  destruct (decided_bool Ole eq_refl tulong tulong (Vptr b1 o1) (Vptr b2 o2)) as (z & D).
+  (* the comparison *)
   destruct z.
   all: go;
   [ eapply loose_state;
@@ -91,15 +87,15 @@ Proof.
            | rewrite <- D; apply answered; [reflexivity | left; exact I] | reflexivity] end
     | apply step2_full; eapply step_ifthenelse; [value | reflexivity] ]
   | cbv iota ].
-  (* the difference: take the number [d] *)
+  (* the difference *)
   all: go;
   [ eapply loose_state;
     [ eapply in_set, reads_cast, reads_binop; [ | apply reads_same];
-      eapply reads_answer with (v := Vlong d);
+      match type of D with _ = Val.of_bool ?z => eapply reads_answer with (v := Vlong (if z then d1 else d2)) end;
         [apply reads_same | value | apply reads_same | value | reflexivity
-         | split; [left; exact I | split; [eauto | intros; discriminate]] | reflexivity]
+         | split; [left; exact I | split; [eauto | symmetry; assumption]] | reflexivity]
     | apply step2_full; eapply step_set with (v := Val.of_bool yes); eapply Clight.eval_Ecast; [eapply Clight.eval_Ebinop; [value | value | ] | ];
-      [ exact (f_equal (fun x => Some (Val.of_bool x)) LT) | destruct yes; reflexivity ] ]
+      [ exact (eq_refl (Some (Val.of_bool yes))) | destruct yes; reflexivity ] ]
   | go; [apply step2_loose; unfold step2; constructor | ];
     go; [apply step2_loose; unfold step2; eapply step_return_1 with (v' := Val.of_bool yes); [value | destruct yes; reflexivity | reflexivity] | ] ].
   all: destruct k; try contradiction; apply star_refl.
@@ -107,39 +103,41 @@ Qed.
 
 (** *** An aligned pointer
 
-  [q = (char * ) (((uintptr_t) p + 15) & ~15)] can leave any pointer to the block of [p] in [q]. So the right one is among
-  them, and the theorems are about runs that go on and use it. CompCert's semantics stops at the addition. *)
+  After [q = (char * ) (((uintptr_t) p + 15) & ~15)], [q] is what [computed] gives, and that can be any pointer to the block of [p]. So the theorems are about runs that go on and use it.
+  CompCert's semantics stops at the addition. *)
 
 Definition align_16 (p: ident) : expr :=
   Ecast (Ebinop Oand
            (Ebinop Oadd (Ecast (Etempvar p (tptr tschar)) tulong) (Econst_int (Int.repr 15) tint) tulong)
            (Eunop Onotint (Ecast (Econst_int (Int.repr 15) tint) tulong) tulong) tulong) (tptr tschar).
 
-Theorem aligned_goes_on: forall ge f p q k e le m b o o', le!p = Some (Vptr b o) ->
+Theorem aligned_goes_on: forall ge f p q k e le m b o o1 o', le!p = Some (Vptr b o) ->
+  computed Oadd tulong tint (Vptr b o) (Vint (Int.repr 15)) = Vptr b o1 ->
+  computed Oand tulong tulong (Vptr b o1) (Vlong (Int64.not (Int64.repr 15))) = Vptr b o' ->
   loose_step ge (State f (Sset q (align_16 p)) k e le m) E0
     (State f Sskip k e (PTree.set q (Vptr b o') le) m).
 Proof.
-  intros * LP.
-  set (sum := Ebinop Oadd (Ecast (Etempvar p (tptr tschar)) tulong) (Econst_int (Int.repr 15) tint) tulong).
-  set (mask := Eunop Onotint (Ecast (Econst_int (Int.repr 15) tint) tulong) tulong).
-  set (sum' := shifted (Ecast (Etempvar p (tptr tschar)) tulong) Int64.zero tulong).
+  intros * LP C1 C2.
   assert (EP: Clight.eval_expr ge e le m (Ecast (Etempvar p (tptr tschar)) tulong) (Vptr b o))
     by (econstructor; [constructor; exact LP | reflexivity]).
-  assert (SH: forall a n ty b1 o1, Clight.eval_expr ge e le m a (Vptr b1 o1) ->
-    Clight.eval_expr ge e le m (shifted a n ty) (Vptr b1 (Ptrofs.add o1 (Ptrofs.of_int64 n)))).
+  assert (SH: forall a ty b1 o1 o2, Clight.eval_expr ge e le m a (Vptr b1 o1) ->
+    Clight.eval_expr ge e le m (shifted a (Ptrofs.to_int64 (Ptrofs.sub o2 o1)) ty) (Vptr b1 o2)).
   { intros. unfold shifted. econstructor; [constructor; constructor; eauto | constructor | ].
-    simpl. unfold sem_add, sem_add_ptr_long. simpl. rewrite Ptrofs.mul_commut, Ptrofs.mul_one. reflexivity. }
-  eapply loose_state with (s1 := Sset q (Ecast (shifted sum' (Ptrofs.to_int64 (Ptrofs.sub o' (Ptrofs.add o (Ptrofs.of_int64 Int64.zero)))) tulong) (tptr tschar))).
-- constructor. constructor. eapply reads_pointer with (a1' := sum') (a2' := mask).
-  + eapply reads_pointer; [constructor | exact EP | constructor | constructor | reflexivity | simpl; auto].
+    simpl. unfold sem_add, sem_add_ptr_long. simpl. rewrite Ptrofs.mul_commut, Ptrofs.mul_one, Ptrofs.of_int64_to_int64 by reflexivity.
+    rewrite Ptrofs.sub_add_opp, (Ptrofs.add_commut o2), <- Ptrofs.add_assoc, Ptrofs.add_neg_zero, Ptrofs.add_zero_l. reflexivity. }
+  eapply loose_state.
+- apply in_set, reads_cast. eapply reads_pointer with (v := Vptr b o') (n := Ptrofs.to_int64 (Ptrofs.sub o' o1)).
+  + eapply reads_pointer with (v := Vptr b o1) (n := Ptrofs.to_int64 (Ptrofs.sub o1 o));
+      [constructor | exact EP | constructor | constructor | reflexivity | simpl; left; reflexivity | apply SH; exact EP | ].
+    split; [left; exact I | split; [right; exists b, o, o1; split; [left; reflexivity | reflexivity] | symmetry; exact C1]].
   + apply SH. exact EP.
   + constructor.
   + econstructor; [econstructor; [constructor | reflexivity] | reflexivity].
   + reflexivity.
-  + simpl; auto.
-- apply step2_full. constructor. econstructor; [apply SH; apply SH; exact EP | ].
-  simpl. do 3 f_equal. rewrite Ptrofs.of_int64_to_int64 by reflexivity.
-  rewrite Ptrofs.sub_add_opp, (Ptrofs.add_commut o'), <- Ptrofs.add_assoc, Ptrofs.add_neg_zero, Ptrofs.add_zero_l. reflexivity.
+  + simpl; left; reflexivity.
+  + apply SH, SH, EP.
+  + split; [left; exact I | split; [right; exists b, o1, o'; split; [left; reflexivity | reflexivity] | symmetry; exact C2]].
+- apply step2_full. constructor. econstructor; [apply SH, SH, EP | reflexivity].
 Qed.
 
 (** A call with more arguments than the function's type lists, such as [printf("%d", x)]. CompCert's semantics has no step
