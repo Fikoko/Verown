@@ -619,8 +619,8 @@ holds for any claims: a wrong one can only cause a rejection.
 If no claim fits, the reason is printed under `no claim`. That can be a mistake in the function, such as
 a double free. Functions without a claim lead to a rejection only if the entry point needs them.
 
-A search that takes more than a second for one function is given up. So on a slow computer, the tool can
-reject what it accepts elsewhere.
+A search that takes too much work for one function is given up, usually after one or two seconds. The tool counts the memory that the
+search uses for this, and not the time. So the result is the same on a slow or a busy computer.
 
 A structure that is passed as a whole is treated like a pointer here: its parameter is `borrow`, if that fits.
 

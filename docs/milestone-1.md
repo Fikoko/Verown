@@ -688,7 +688,7 @@ A mistake that is on one path only is still found, since then the states differ.
 
 The time can still grow exponentially when many statements in a row leave states that really differ. An
 example is a function with 16 pointers, where each may or may not have been released by a different `if`. When it
-guesses a claim for such a function, the tool gives up after a second and says so. The entry point has no such
+guesses a claim for such a function, the tool gives up after one or two seconds of work and says so. The entry point has no such
 limit, and checking it could take very long.
 
 ### Leaks

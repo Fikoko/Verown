@@ -7,17 +7,24 @@ open Core
 
 exception Too_slow
 
-(* Stops [f] after some time: the number of paths through a function can be exponential. *)
-let within seconds f =
-  let old = Sys.signal Sys.sigalrm (Sys.Signal_handle (fun _ -> raise Too_slow)) in
-  let stop () =
-    ignore (Unix.setitimer Unix.ITIMER_REAL { Unix.it_interval = 0.; it_value = 0. });
-    Sys.set_signal Sys.sigalrm old in
-  ignore (Unix.setitimer Unix.ITIMER_REAL { Unix.it_interval = 0.; it_value = seconds });
+(* Stops [f] when it has done too much work: the number of paths through a function can be exponential. Work is
+   counted in the words of memory that [f] allocates, in millions, and not in time. So the outcome does not
+   depend on how fast or how busy the computer is. The timer only says when to look at this number. If [f]
+   finishes between two looks, it still counts as too slow. *)
+let within millions f =
+  let start = Gc.minor_words () and running = ref true in
+  let too_much () = Gc.minor_words () -. start > millions *. 1e6 in
+  let old = Sys.signal Sys.sigvtalrm (Sys.Signal_handle (fun _ -> if !running && too_much () then raise Too_slow)) in
+  let timer t = ignore (Unix.setitimer Unix.ITIMER_VIRTUAL { Unix.it_interval = t; it_value = t }) in
+  let stop () = running := false; timer 0.; Sys.set_signal Sys.sigvtalrm old in
+  timer 0.02;
   match f () with
-  | x -> stop (); Some x
-  | exception Too_slow -> stop (); None
-  | exception Stack_overflow -> stop (); None
+  | x -> stop (); if too_much () then None else Some x
+  | exception (Too_slow | Stack_overflow) -> stop (); None
+  | exception e -> stop (); raise e
+
+(* The limit for a function. This takes about two seconds. *)
+let work = 500.
 
 let rec nat k = if k = 0 then O else S (nat (k - 1))
 
@@ -110,9 +117,7 @@ let guess_with ~addresses ~containers sp cl p defs ~only_called roots =
               else if not (leaks sg) then Some sg
               else first r (if leaky = None then Some sg else leaky)
           | [] -> leaky in
-        let best = ref None in
-        ignore (within 2.0 (fun () -> best := first (Containers.candidates r !sp defs id f) None));
-        !best
+        Option.join (within (2. *. work) (fun () -> first (Containers.candidates r !sp defs id f) None))
     | _ -> None in
   let try_one id f =
     match try_container id f with
@@ -147,7 +152,7 @@ let guess_with ~addresses ~containers sp cl p defs ~only_called roots =
         | Either.Left g ->
             List.exists (function Some sg -> List.mem PPrune sg.sig_params | None -> false) [PTree.get g sp; PTree.get g !known]
         | Either.Right _ -> false) (calls f.fn_body []) in
-    match within 1.0 (fun () ->
+    match within work (fun () ->
         match best (candidates ~prunes f), judge (weakest f) with
         | Some sg, _ -> Either.Left (if addresses && not (leaks sg) then widen sg else sg)
         | None, Rejected e -> Either.Right (Because (Option.value !mistake ~default:e))

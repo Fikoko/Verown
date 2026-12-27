@@ -8650,6 +8650,20 @@ No leaks: when main returns, everything that a trusted function returned as new 
 Proved without trusting any signature: when main returns, free has taken back everything that malloc returned.
 exit 0
 
+$ verown --guess --functions-only --verbose tests/cli/work.v signatures/libc.sig
+no claim  many_ways
+          it has too many paths, or too many claims are possible
+guessed   1 claim
+          claim next()
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 1 functions without a signature: many_ways.
+The functions fit their claims. This says nothing about a program that uses them.
+No leaks: the functions release, give away or return what they own.
+exit 0
+
 $ verown --guess --functions-only --verbose tests/cli/saved.v signatures/libc.sig tests/cli/saved.sig
 no claim  after_free
           `s` is used after it was released or given away
