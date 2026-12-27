@@ -597,13 +597,25 @@ For a function that changes nothing, it adds a second one with the same body, bu
 |---|---|
 | `r = longer(a, b);` | `longer'(a, b);`<br>`if (?) r = a; else r = b;` |
 
-The checker follows both branches, as after any other condition. If the function may return `NULL`, there is one more. The signature of `longer'` says what `longer` does with its arguments, and it is checked in the usual way.
+The checker follows both branches, as after any other condition. If the function may return `NULL`, there is one more.
+
+If the function starts with a question about its parameters, the caller asks the same. For `char *either(char *p, char *other) { return p ? p : other; }`:
+
+| In C | What is checked |
+|---|---|
+| `r = either(a, b);` | `either'(a, b);`<br>`if (a) r = a; else r = b;` |
+
+`plan_of` finds these questions, up to three in a row, and what can be returned after each answer. `ask` puts the arguments in the place of the parameters. If it cannot do this, there is an `if (?)`. This comes before
+the step that follows [conditions that are tested again](#conditions-that-are-tested-again). So if the caller has asked the same before, or asks it later, only the ways that fit together are checked.
+
+The signature of `longer'` says what `longer` does with its arguments, and it is checked in the usual way.
 
 `fits` decides for which functions this is done. `pure` tests the body: it has no assignments except to variables whose address is not taken, and only calls functions without a body that are `readonly`. It
 also has a list of variables that get no values except from each other and `NULL`. What the function returns is in one of them, so it is what one of the parameters in this list was at the start.
 
 `twinned_covers` proves that every run of the program is a run of the new one, with the same memory and variables. While the function runs, the new program is in the second one, at the same place. The two differ in what they return, and the branch
-that is taken after the call makes up for this. The proof needs that the arguments still have the same value then. That is so because the memory that was there before is the same, except for expressions that compare addresses
+that is taken after the call makes up for this. The
+condition gets the same answer as in the function, because `asks` only allows those that depend on numbers, or on whether a pointer is `NULL` (`answers_kept`). The proof also needs that the arguments still have the same value then. That is so because the memory that was there before is the same, except for expressions that compare addresses
 (`steady`): calls with such an argument stay as they are.
 
 ### `setjmp`

@@ -157,7 +157,7 @@ let () =
       (List.filter_map (fun (_, id, (e : Signature_file.entry)) -> if e.readonly then Some id else None) trusted) in
   let twins = if pairs = [] then [] else twins_of rules (List.map snd readers) pairs file.types file.defs file.public entry in
   let twins = List.filter (fun (id, w) -> List.for_all (fun (_, i, (e : Signature_file.entry)) ->
-      i <> id || List.for_all (fun k -> List.mem (Signature_file.int_of k) e.one_of) w.picks) claims_one) twins in
+      i <> id || List.for_all (fun k -> List.mem (Signature_file.int_of k) e.one_of) (picks w)) claims_one) twins in
   let pairs = List.filter (fun (id, _) -> List.mem_assoc id twins) pairs in
   let made readers = program_of rules readers pairs file.types file.defs file.public entry in
   (* If they make no difference, nothing is assumed about them. *)
@@ -172,7 +172,7 @@ let () =
   let file = { source with defs = with_twins pairs source.defs;
                            names = List.fold_left (fun t (id, id') -> PTree.set id' (name id) t) source.names pairs } in
   let name = Show.ident file.names and definition id = List.assoc_opt id file.defs in
-  Show.one_of := List.map (fun (_, w) -> (w.other, List.map Signature_file.int_of w.picks)) twins;
+  Show.one_of := List.map (fun (_, w) -> (w.other, List.sort compare (List.map Signature_file.int_of (picks w)))) twins;
   let replaced id = List.mem_assoc id pairs && not (Reading.mentions p.prog_defs0 id) in
   let (shown, not_shown) = List.partition (fun (_, id, _) -> replaced id) claims_one in
   let claimed = List.filter (fun (_, id, _) -> not (List.exists (fun (_, i, _) -> i = id) claims_one)) claimed

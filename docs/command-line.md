@@ -260,7 +260,19 @@ The claim for such a function is `claim longer(borrow p, borrow q) -> borrow p o
 
 - The function must change nothing. It may read memory, use loops, and call functions without a body that are [`readonly`](#functions-that-change-nothing), but no functions with a body.
 - It must return the argument itself, or `NULL`: `return p + 1;` does not count. Everything that it returns has to be a parameter, or a variable that is only set to parameters and `NULL`.
-- The tool does not know which argument it is. After `c = either(a, b);`, where `either` returns `a` if this is not `NULL`, it also looks at the case that `c` is `b` and `a` is not `NULL`. This can cause a wrong report.
+- If the function first asks something about its parameters, the tool uses this. `either(char *p, char *other) { return p ? p : other; }` returns `other` only if `p` is `NULL`. So this is accepted:
+
+  ```c
+  char *a = malloc(4);
+  if (!a) return 1;
+  char *c = either(a, "none");
+  free(c);             /* `c` is `a` */
+  ```
+
+  This works for `if (p)`, `if (!p)`, comparisons with `NULL` or `0`, and comparisons of numbers, such as `n > 1`, if there are at most three of them in a row. Constant arguments count as well: `pick(1, a, b)`.
+- For other conditions, such as `strlen(p) > strlen(q)`, `p->key < q->key` or `a && b`, the tool does not know which argument it is, and looks at all of them. This can cause a wrong report.
+- What the caller learns from comparing the result, as in `if (c == a)`, is not used.
+- The tool does not see that `n == 0` and `n == 1` cannot both be true. The caller has to ask in the same order as the function.
 - The function has to be called by its name. For calls through a pointer, the tool needs another claim. The same goes for a call with an argument such as `!x` or `p == q` in place of one that can be returned.
 - For a function without a body, use `borrow p`, if it is always the same one. `trust f(borrow p, borrow q) -> borrow p or q` is an error.
 

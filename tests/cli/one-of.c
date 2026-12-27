@@ -100,7 +100,74 @@ int in_a_loop(void) {
   return 0;
 }
 
+/* ---- Right, because of what the functions ask ---- */
+
+char *when(int n, char *p, char *q) { if (n > 0) return p; return q; }
+
+/* `a` is not NULL here, so it is what the function returns. */
+int not_null(void) { char *a = malloc(4); if (!a) return 1; char *c = either(a, "x"); free(c); return 0; }
+
+int first_null(void) { char *a = malloc(4); if (a == NULL) return 1; char *b = either(NULL, a); free(b); return 0; }
+
+/* The caller asks the same. */
+int asks_again(int n) {
+  char *a = malloc(4); if (!a) return 1;
+  char *c = when(n, a, "x");
+  if (n > 0) free(c); else free(a);
+  return 0;
+}
+
+int with_constants(void) {
+  char *a = malloc(4); if (!a) return 1;
+  char *b = malloc(4); if (!b) { free(a); return 1; }
+  char *c = when(1, a, "x"), *d = when(0, "x", b);
+  free(c); free(d);
+  return 0;
+}
+
+int own_name(char *name) {
+  char *own = NULL;
+  if (!name) { own = malloc(4); if (!own) return 1; own[0] = 0; }
+  char *c = either(name, own);
+  int r = c[0];
+  free(own);
+  return r;
+}
+
+int three_ways(int n) {
+  char *a = malloc(4); if (!a) return 1;
+  char *c = pick(n, "x", a, "y");
+  if (n == 0) free(a); else if (n == 1) free(c); else free(a);
+  return 0;
+}
+
 /* ---- Wrong ---- */
+
+/* This is the text if there is no memory. */
+int may_be_text(void) { char *a = malloc(4); char *c = either(a, "x"); free(c); return 0; }
+
+int other_question(int n) {
+  char *a = malloc(4); if (!a) return 1;
+  char *c = when(n, a, "x");
+  if (n < 0) free(c); else free(a);
+  return 0;
+}
+
+/* `n` is another number when the caller asks. */
+int changed_between(int n) {
+  char *a = malloc(4); if (!a) return 1;
+  char *c = when(n, a, "x");
+  n = n + 1;
+  if (n > 0) free(c); else free(a);
+  return 0;
+}
+
+int lost_if_not(int n) {
+  char *a = malloc(4); if (!a) return 1;
+  char *c = when(n, a, "x");
+  if (n > 0) free(c);
+  return 0;
+}
 
 int used_after(void) {
   char *a = malloc(8); if (!a) return 1;
@@ -150,5 +217,6 @@ char *keeps(char **slot, char *p, char *q) { *slot = p; return p ? p : q; }
 
 int main(void) {
   with_default(NULL); longer_of_two(); one_is_not_new(); the_same_twice(); one_of_three(2); or_nothing(0); nodes(); compared(); unused(); in_a_loop();
+  not_null(); first_null(); asks_again(0); asks_again(1); with_constants(); own_name(NULL); own_name("me"); three_ways(0); three_ways(1);
   return 0;
 }

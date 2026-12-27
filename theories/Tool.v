@@ -779,19 +779,19 @@ Qed.
 
   The tool does not check the program [p] of the file, but another one: with a loop after each call of [exit], as in [Ends.ended],
   without the jumps of [longjmp], as in [Once.once], without [goto]s where [Jumps.jumpless] can replace them, with calls for
-  [va_copy], as in [Copies.copied], written as [Plain.plain] says, with fields in variables, as in [Fields.saved], with both outcomes of the functions that [rules] lists, and with both ways of repeated conditions, as in [Outcomes.tried]. Calls
-  of functions that return one of several arguments, and change nothing, are replaced as in [Twins.twinned].
+  [va_copy], as in [Copies.copied], written as [Plain.plain] says, with fields in variables, as in [Fields.saved], with the results of functions that change nothing and return one of several arguments, as in [Twins.twinned],
+  with both outcomes of the functions that [rules] lists, and with both ways of repeated conditions, as in [Outcomes.tried].
   The functions of [Outcomes.with_taken] and [Twins.with_twins] are added, which [p] never calls. If the functions without a body that [readers] lists change no memory ([Fields.only_reads]), its runs cover those of [p], with their jumps, in which
   [exit] and [abort] do not return, and nothing outside the program gives it a pointer to a function of [left_out]: see
   [Ends.ending_step] and [Plain.usual_step]. This needs that [Once.not_once] finds nothing: the command-line tool stops otherwise.
   The states have the same memory and variables, except for what [Once] does with a variable that has changed since [setjmp]: see
-  [Ends.reaches], [Once.follows], [Jumps.matches], [Copies.copy_state], [Plain.plain_state], [Fields.like], [Outcomes.like] and [Twins.like]. *)
+  [Ends.reaches], [Once.follows], [Jumps.matches], [Copies.copy_state], [Plain.plain_state], [Fields.like], [Twins.like] and [Outcomes.like]. *)
 
 Definition program_of (rules: list (ident * Outcomes.rule)) (readers: list String.string) (pairs: list (ident * ident)) (types: list composite_definition)
     (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident)
     : option program :=
   match make_program types (Outcomes.with_taken rules (Twins.with_twins pairs defs)) public main with
-  | OK p => Some (Twins.twinned readers pairs (Outcomes.tried rules (Fields.saved readers (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p))))))))
+  | OK p => Some (Outcomes.tried rules (Twins.twinned readers pairs (Fields.saved readers (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p))))))))
   | Error _ => None end.
 
 (** What is in the variables that [Fields.saved] adds. *)
@@ -807,7 +807,7 @@ Definition new_names (rules: list (ident * Outcomes.rule)) (readers: list String
 Definition not_tried (rules: list (ident * Outcomes.rule)) (readers: list String.string) (pairs: list (ident * ident)) (types: list composite_definition)
     (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident) : list ident :=
   match make_program types (Outcomes.with_taken rules (Twins.with_twins pairs defs)) public main with
-  | OK p => Outcomes.untried rules (prog_defs (Fields.saved readers (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p))))))) main
+  | OK p => Outcomes.untried rules (prog_defs (Twins.twinned readers pairs (Fields.saved readers (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p)))))))) main
   | Error _ => nil end.
 
 (** The functions of [pairs] whose calls are replaced, as in [Twins], with what they can return. *)
@@ -815,7 +815,7 @@ Definition not_tried (rules: list (ident * Outcomes.rule)) (readers: list String
 Definition twins_of (rules: list (ident * Outcomes.rule)) (readers: list String.string) (pairs: list (ident * ident)) (types: list composite_definition)
     (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident) : list (ident * Twins.twin) :=
   match make_program types (Outcomes.with_taken rules (Twins.with_twins pairs defs)) public main with
-  | OK p => Twins.twins_in readers pairs (Outcomes.tried rules (Fields.saved readers (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p)))))))
+  | OK p => Twins.twins_in readers pairs (Fields.saved readers (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p))))))
   | Error _ => nil end.
 
 Definition left_out (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident) : list ident :=
@@ -836,8 +836,8 @@ Theorem program_of_covers: forall rules readers pairs types defs public main q,
       /\ exists c I s1 s2 t' s3 s4 s5, Ends.reaches (Ends.enders_of (prog_defs p)) s c /\ Ends.same_marks (Ends.enders_of (prog_defs p)) J I
         /\ Once.follows pe (c, I) s1 /\ Jumps.matches s1 s2
         /\ Fields.like readers (Plain.plain p2) (Plain.plain_state p2 (Copies.copy_state (Copies.copier (prog_defs p1)) s2)) s3
-        /\ Outcomes.like rules (Fields.saved readers (Plain.plain p2)) s3 s4
-        /\ Twins.like readers pairs (Outcomes.tried rules (Fields.saved readers (Plain.plain p2))) s4 s5
+        /\ Twins.like readers pairs (Fields.saved readers (Plain.plain p2)) s3 s4
+        /\ Outcomes.like rules (Twins.twinned readers pairs (Fields.saved readers (Plain.plain p2))) s4 s5
         /\ star loose_step (globalenv q) q0 t' s5.
 Proof.
   unfold program_of; intros rules readers pairs types defs public main q RR Q.
@@ -848,8 +848,8 @@ Proof.
   destruct (Copies.copied_covers _ _ _ _ _ I1 R1) as (I2 & R2).
   destruct (Plain.plain_covers _ _ _ _ I2 R2) as (I3 & t' & R3).
   destruct (Fields.saved_covers readers RR _ _ _ _ I3 R3) as (f0 & I4 & f1 & R4 & LF).
-  destruct (Outcomes.tried_covers rules _ _ _ _ I4 R4) as (g0 & I5 & g1 & R5 & LK).
-  destruct (Twins.twinned_covers readers RR pairs _ _ _ _ I5 R5) as (q0 & I6 & q1 & R6 & LT).
+  destruct (Twins.twinned_covers readers RR pairs _ _ _ _ I4 R4) as (g0 & I5 & g1 & R5 & LT).
+  destruct (Outcomes.tried_covers rules _ _ _ _ I5 R5) as (q0 & I6 & q1 & R6 & LK).
   exists q0. split; [exact I6 | ]. do 7 eexists. exists q1.
-  split; [exact RE | split; [exact MK | split; [exact F | split; [exact M | split; [exact LF | split; [exact LK | split; [exact LT | exact R6]]]]]]].
+  split; [exact RE | split; [exact MK | split; [exact F | split; [exact M | split; [exact LF | split; [exact LT | split; [exact LK | exact R6]]]]]]].
 Qed.

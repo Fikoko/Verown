@@ -9025,9 +9025,18 @@ What is proved for these assumes that functions without a body leave string lite
 exit 0
 
 $ verown --guess --functions-only --verbose tests/cli/one-of.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
+no claim  changed_between
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(c);
 no claim  given_after
           `a` is used after it was released or given away
           at: longer(a, __stringlit_4);
+no claim  may_be_text
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(c);
+no claim  other_question
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(c);
 no claim  other_used_after
           `a` or `c` is used after it was released or given away
           at: return c[0];
@@ -9040,27 +9049,38 @@ no claim  releases_text
 no claim  used_after
           `a` or `c` is used after it was released or given away
           at: r = c[0];
-guessed   20 claims
+guessed   28 claims
+          claim asks_again(untracked n)
           claim before(borrow a, borrow b, borrow p, borrow q) -> borrow p or q
           claim checked(untracked n, borrow p, borrow q) -> borrow p or q
           claim compared()
           claim either(borrow p, borrow other) -> borrow p or other
+          claim first_null()
           claim in_a_loop()
           claim keeps(borrow slot, untracked p, borrow q) -> borrow q
           claim longer(borrow p, borrow q) -> borrow p or q
           claim longer_of_two()
+          claim lost_if_not(untracked n)
           claim main()
           claim nodes()
+          claim not_null()
           claim one_is_lost(untracked n)
           claim one_is_not_new()
           claim one_of_three(untracked n)
           claim or_nothing(untracked n)
+          claim own_name(borrow name)
           claim pick(untracked which, borrow a, borrow b, borrow c) -> borrow a or b or c
           claim skipped(drop p, drop q) -> owned
           claim smaller(borrow a, borrow b) -> borrow a or b
           claim the_same_twice()
+          claim three_ways(untracked n)
           claim unused()
+          claim when(untracked n, borrow p, borrow q) -> borrow p or q
+          claim with_constants()
           claim with_default(borrow name)
+leak      lost_if_not
+          the resource from `malloc(4)` may never be released
+          at: return 0;
 leak      one_is_lost
           the resource from `malloc(4)` may never be released
           at: return 0;
@@ -9073,13 +9093,13 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: strcpy, strlen.
 Proved to release, return or store the resource as their signatures say: free.
 Assumed to change nothing that the program can read: strlen.
-Not examined: 5 functions without a signature: given_after, other_used_after, released_twice, releases_text, used_after.
+Not examined: 8 functions without a signature: changed_between, given_after, may_be_text, other_question, other_used_after, released_twice, releases_text, used_after.
 The functions fit their claims. This says nothing about a program that uses them.
-Leaks: 2 of the functions above may leak.
+Leaks: 3 of the functions above may leak.
 exit 0
 
 $ verown --guess tests/cli/one-of.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
-guessed   16 claims (--verbose lists them)
+guessed   23 claims (--verbose lists them)
 ok        main (entry point)
 
 Trusted signatures: free, malloc, strcpy, strlen.
@@ -9087,7 +9107,7 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: strcpy, strlen.
 Proved to release, return or store the resource as their signatures say: free.
 Assumed to change nothing that the program can read: strlen.
-Not examined: 8 functions without a signature (--verbose lists them).
+Not examined: 12 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when main returns, everything that a trusted function returned as new has been released.
 Proved without trusting any signature: when main returns, free has taken back everything that malloc returned.
@@ -9116,7 +9136,7 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: strcpy, strlen.
 Proved to release, return or store the resource as their signatures say: free.
 Assumed to change nothing that the program can read: strlen.
-Not examined: 17 functions without a signature (--verbose lists them).
+Not examined: 28 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
