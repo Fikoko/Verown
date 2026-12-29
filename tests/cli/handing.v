@@ -83,7 +83,6 @@ Definition _count : ident := $"count".
 Definition _free : ident := $"free".
 Definition _i : ident := $"i".
 Definition _late : ident := $"late".
-Definition _late_second : ident := $"late_second".
 Definition _leak_cleared : ident := $"leak_cleared".
 Definition _leak_early : ident := $"leak_early".
 Definition _leak_kept : ident := $"leak_kept".
@@ -106,6 +105,7 @@ Definition _ok_loop : ident := $"ok_loop".
 Definition _ok_passed : ident := $"ok_passed".
 Definition _ok_read : ident := $"ok_read".
 Definition _ok_returned : ident := $"ok_returned".
+Definition _ok_second : ident := $"ok_second".
 Definition _person : ident := $"person".
 Definition _s : ident := $"s".
 Definition _t : ident := $"t".
@@ -374,7 +374,7 @@ Definition f_ok_loop := {|
                      (tptr tschar))))))
 |}.
 
-Definition f_late_second := {|
+Definition f_ok_second := {|
   fn_return := (tptr tschar);
   fn_callconv := cc_default;
   fn_params := ((_n, tint) :: nil);
@@ -881,7 +881,7 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_ok_filled, Gfun(Internal f_ok_filled)) ::
  (_ok_between, Gfun(Internal f_ok_between)) ::
  (_ok_loop, Gfun(Internal f_ok_loop)) ::
- (_late_second, Gfun(Internal f_late_second)) ::
+ (_ok_second, Gfun(Internal f_ok_second)) ::
  (_leak_cleared, Gfun(Internal f_leak_cleared)) ::
  (_leak_replaced, Gfun(Internal f_leak_replaced)) ::
  (_leak_other, Gfun(Internal f_leak_other)) ::
@@ -894,7 +894,7 @@ Definition global_definitions : list (ident * globdef fundef type) :=
 Definition public_idents : list ident :=
 (_leak_twice :: _leak_kept :: _leak_overwritten :: _leak_moved ::
  _leak_early :: _leak_other :: _leak_replaced :: _leak_cleared ::
- _late_second :: _ok_loop :: _ok_between :: _ok_filled :: _ok_copied ::
+ _ok_second :: _ok_loop :: _ok_between :: _ok_filled :: _ok_copied ::
  _ok_passed :: _ok_read :: _ok_returned :: _count :: _make :: _take ::
  _new_text :: _free :: _malloc :: ___builtin_debug ::
  ___builtin_write32_reversed :: ___builtin_write16_reversed ::

@@ -349,8 +349,8 @@ free(b.data);
 - With two pointers, `b.data = t` is rejected if `b` has held a pointer to something else before: the other pointer may still point there.
   The same holds if there is a union, a bit-field or an array of pointers in the structure.
 - The number fields say nothing about ownership. So `b.len` can be used after `free(b.data)`.
-- `if (!b.data) return 1;` after `b.data = malloc(n);` is understood if `data` is the first field. Otherwise the tool reports a leak there. Test
-  the result before you store it: `char *t = malloc(n); if (!t) return 1; b.data = t;`.
+- `if (!b.data) return 1;` after `b.data = malloc(n);` is understood, wherever `data` is in the structure. This needs `b` to be a local variable
+  whose address is only used to read, to write and in calls.
 
 [`buffers.c`](../tests/cli/buffers.c) has examples, right and wrong. A structure that is reached through a pointer needs functions with signatures, as described next. The tool can [check these, too](#functions-that-change-the-container-themselves).
 
@@ -977,8 +977,8 @@ nothing, so `if (p == NULL) return 1;` is not a leak. In detail:
   could not prove it. It lists these, too. The test of a pointer in a structure needs this: see [below](#wrong-reports).
 - Some get a structure with the pointer inside, like Canon-C's wrappers. That the structure still
   holds the pointer that was stored in it is assumed. The tool lists these, too.
-- After `x.name = t;`, or if a function has left a new pointer in `x`, `return x.name;`, `t = x.name;` and `take(x.name);` hand on what `x` holds, if `name` is the first field. [`handing.c`](../tests/cli/handing.c) has examples. The tool forgets this
-  when something may change the field: an assignment to it, or a call that gets the address of `x`. Calls that do not get the address change nothing. A pointer in another field is not followed, so `return x.name;` is reported as a leak there, also if it is right.
+- After `x.name = t;`, or if a function has left a new pointer in `x`, `return x.name;`, `t = x.name;` and `take(x.name);` hand on what `x` holds. `name` can be any field, also one of a structure or a union inside, as in `d.body.data`, and `x` can be a pointer variable that a function got the address of, as in `fill(&s); return s;`. A copy of the structure, or of a part of it, has the pointer, too. [`handing.c`](../tests/cli/handing.c) and [`other_fields.c`](../tests/cli/other_fields.c) have examples. The tool forgets this
+  when something may change the field: an assignment to it, or a call that gets the address of `x`. Calls that do not get the address change nothing. What a function leaves in a structure is only known if the structure has no other pointer, and has this one directly, not in a structure inside. Elements of arrays are not followed.
   It is assumed that a function stores the pointer that it leaves in `x` as a whole, and not byte by byte (`leaves_pointers`).
 - These assumptions are not needed [if the next proof works](#leaks-without-trusting-signatures).
 - A program that stops in another way, such as by calling `exit`, has promised nothing. Nor has one

@@ -9163,10 +9163,6 @@ exit 1
 
 $ verown --functions-only tests/cli/handing.v signatures/libc.sig tests/cli/handing.sig
 ok        count
-ok        late_second
-leak      late_second
-          the resource from `new_text(n)` may never be released
-          at: return x.name;
 ok        leak_cleared
 leak      leak_cleared
           the resource from `new_text(n)` may never be released
@@ -9207,18 +9203,80 @@ ok        ok_loop
 ok        ok_passed
 ok        ok_read
 ok        ok_returned
+ok        ok_second
 ok        take
 ok        make
 
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
 Proved to release, return or store the resource as their signatures say: free.
-Proved: what these functions return is NULL, or was returned or given to them to be released: late_second, leak_cleared, leak_early, leak_other, leak_overwritten, leak_replaced, leak_twice, new_text, ok_between, ok_copied, ok_filled, ok_loop, ok_read, ok_returned.
+Proved: what these functions return is NULL, or was returned or given to them to be released: leak_cleared, leak_early, leak_other, leak_overwritten, leak_replaced, leak_twice, new_text, ok_between, ok_copied, ok_filled, ok_loop, ok_read, ok_returned, ok_second.
 Not proved: that what these functions return can be released.
           leak_moved: return x.name;
 Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: make.
 The functions fit their claims. This says nothing about a program that uses them.
-Leaks: 9 of the functions above may leak.
+Leaks: 8 of the functions above may leak.
+exit 0
+
+$ verown --functions-only tests/cli/other_fields.v signatures/libc.sig tests/cli/other_fields.sig
+ok        count
+ok        leak_inside
+leak      leak_inside
+          the resource from `new_text(n)` may never be released
+          at: return d.body.data;
+ok        leak_made
+leak      leak_made
+          the resource from `make(&_res, n)` may never be released
+          at: return x.name;
+ok        leak_other_field
+leak      leak_other_field
+          the resource from `new_text(n)` may never be released
+          at: return p.left;
+ok        leak_part
+leak      leak_part
+          the resource from `new_text(n)` may never be released
+          at: return d.body.data;
+ok        leak_test
+leak      leak_test
+          the resource from `malloc(n + 1)` may never be released
+          at: return 1;
+ok        leak_union
+leak      leak_union
+          the resource from `new_text(n)` may never be released
+          at: return t.w.text;
+ok        leak_variable
+leak      leak_variable
+          the resource from `fill(&s)` may be lost: the last variable that holds it gets another value
+          at: s = 0;
+ok        new_text
+ok        ok_inside
+ok        ok_made
+ok        ok_part
+ok        ok_passed
+ok        ok_right
+ok        ok_taken_out
+ok        ok_test
+ok        ok_union
+ok        ok_variable
+ok        ok_variable_test
+ok        take
+ok        make
+
+Trusted signatures: fill, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: fill.
+Assumed to leave new memory only where their signatures say: fill.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: leak_inside, leak_made, leak_part, new_text, ok_inside, ok_made, ok_part, ok_right, ok_taken_out.
+Not proved: that what these functions return can be released.
+          leak_other_field: return p.left;
+          leak_union: return t.w.text;
+          leak_variable: return s;
+          ok_union: return t.w.text;
+          ok_variable: return s;
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: make.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 7 of the functions above may leak.
 exit 0
 
 $ verown --guess --functions-only --verbose tests/cli/storing.v signatures/libc.sig signatures/string.sig

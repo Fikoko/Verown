@@ -58,12 +58,12 @@ char *ok_loop(int n) {
   return x.name;
 }
 
-/* Right, but reported: only the first field of a structure is followed. */
-char *late_second(int n) {
+char *ok_second(int n) {
   struct late x;
   x.name = new_text(n);
   return x.name;
 }
+
 char *leak_cleared(int n) {
   struct person x;
   x.name = new_text(n);

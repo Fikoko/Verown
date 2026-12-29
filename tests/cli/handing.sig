@@ -10,7 +10,7 @@ claim ok_copied(untracked) -> owned
 claim ok_filled() -> owned
 claim ok_between(untracked) -> owned
 claim ok_loop(untracked) -> owned
-claim late_second(untracked) -> owned
+claim ok_second(untracked) -> owned
 claim leak_cleared(untracked) -> owned
 claim leak_replaced(untracked) -> owned
 claim leak_other(untracked) -> owned

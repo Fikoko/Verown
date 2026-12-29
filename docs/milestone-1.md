@@ -586,7 +586,7 @@ For the monitor, a structure in a local variable has one handle. That was too co
   [`Numbers.v`](../theories/Numbers.v)), there are no other pointers, and the assignment is like one to a whole variable (`overwrites`). `replaced`, in [`Escape.v`](../theories/Escape.v), proves
   that every tracked pointer in the structure is new afterwards. The monitor needs the types of the structures for this. For the leak check, the variable stops being a name for the old resource.
 
-The leak check also knows more about the start of a structure. After `b.data = t`, `b` starts with what `t` holds (`arrived`), and an assignment to `b.len` does not change that (`beside`). So a test of `b.data` says whether `malloc` failed.
+The leak check also knows places in variables, each with its offset (`slot`). After `b.data = t`, the place of `b.data` has what `t` holds (`arrived`), and an assignment to `b.len` does not change that (`beside`). So a test of `b.data` says whether `malloc` failed.
 
 ### Conditions that are tested again
 
@@ -778,14 +778,14 @@ a primitive whose signature does not say that it comes back. It assumes `gives_b
 that promises to return a resource returns its pointer. `runs_without_leaks` says the same of
 the program's own executions, without the monitor.
 
-A structure may own nothing after a primitive filled it, because the pointer that it starts with is null. The check knows this from a test of that
-pointer. For the proof, each open resource has a list of variables that still start with the pointer to it. In memory, this says that reading the first eight bytes
-of the variable gives the pointer that a primitive returned, or left there. So if the test finds null, the resource cannot be open, and `return x.name` hands on that pointer (`carried_value`). A variable leaves the list when something may change
-those bytes. While a function with a claim runs, its callers wait. What their variables will still start with when it returns is part of the invariant, too (`after`). The theorems take an `insight`, a record of facts about the program, and [`Untouched.v`](../theories/Untouched.v) proves
-them (`insight_right`): what an assignment and a call leave as it is, that a filled variable starts with the new pointer, and that some functions leave the variable empty.
+A structure may own nothing after a primitive filled it, because the pointer in it is null. The check knows this from a test of that
+pointer. For the proof, each open resource has a list of places in variables that still have the pointer to it. In memory, this says that reading the eight bytes
+of the place gives the pointer that a primitive returned, or left there. So if the test finds null, the resource cannot be open, and `return x.name` hands on that pointer (`carried_value`). A place leaves the list when something may change
+those bytes. While a function with a claim runs, its callers wait. What these places will still have when it returns is part of the invariant, too (`after`). The theorems take an `insight`, a record of facts about the program, and [`Untouched.v`](../theories/Untouched.v) proves
+them (`insight_right`): what an assignment and a call leave as it is, that a filled variable has the new pointer where its type says, that a copy takes the pointers along (`copied_slots`), and that some functions leave the variable empty.
 Like `Escape.v`, it assumes `honest` primitives. It also assumes `leaves_pointers`: a primitive stores the new pointer in a variable as a whole, and not byte by byte.
 
-The same record says that a pointer with a debt is not the address of a variable (`in_apart`), so `if (p != buf) free(p)` settles the debt on both ways. A debt is about a pointer that a primitive has returned or left at the start of a variable, unchanged (`provided`).
+The same record says that a pointer with a debt is not the address of a variable (`in_apart`), so `if (p != buf) free(p)` settles the debt on both ways. A debt is about a pointer that a primitive has returned or left in a variable, unchanged (`provided`).
 `Escape.v` proves that its block is not a variable's. CompCert's semantics says then that the two pointers differ, if there is a byte at both addresses. After `malloc(0)` there is none, and in the [runs](#addresses) that the theorems are about, the comparison
 has an answer that nothing is known about. So the theorem assumes `addresses_differ`: this answer is "not equal" while the program owns the memory. The real addresses are like this, because C promises that `malloc(0)` returns `NULL` or a pointer that differs from those to other objects.
 
@@ -845,10 +845,8 @@ What limits it:
 
 - Only `malloc` counts, and `realloc` for what `Heap.v` proves. What other functions without a body allocate does not.
 - As before, it is about runs in which `main` returns, and about CompCert's semantics.
-- The pointer must be in a variable, or at the start of a structure in a local variable. A block that is stored elsewhere in a structure, or
-  on the heap, is not followed.
-- After an assignment to the first field of a structure, the check only knows what is in that structure if a variable was assigned, as in `b.data = t`. If the pointer is not at the start, a
-  test of it says nothing.
+- The pointer must be in a local variable, or in a structure in one. A block that is stored on the heap or in an array is not followed.
+- After an assignment to a field, the check only knows what is in it if a variable was assigned, as in `b.data = t`, or a structure was copied.
 - A function that returns 0 to say that it allocated nothing is not understood, unless the reason is a null argument.
 - `goto`s that are [not replaced](#goto), and the builtins that are [not supported](#volatile-variables), are reasons not to accept.
 

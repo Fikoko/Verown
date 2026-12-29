@@ -216,7 +216,7 @@ Definition stores_stray (sp cl: spec) (p: program) (f: function) (sg: fsig) : op
 
 Definition first_debts (ce: composite_env) (w: place_of_caller) (sg: fsig) : debts :=
   match (pvars (fst (held_at_first w sg)))!(called w) with
-  | Some _ => mk_debt (PVar (called w) :: nil) (match first_of ce (held w) with Some x => x :: nil | None => nil end) (Param (called w)) :: nil
+  | Some _ => mk_debt (PVar (called w) :: nil) (match slot_of ce (held w) with Some x => x :: nil | None => nil end) (Param (called w)) :: nil
   | None => nil end.
 
 (** What may stay in the container. *)
@@ -234,14 +234,14 @@ Definition leaks_in_place (sp cl: spec) (p: program) (f: function) (sg: fsig) : 
 
 (** ** Watching a run in this way *)
 
-(** In the call that returns to [k], the container starts with a pointer to [c]. [le] has the parameters of the call. *)
+(** In the call that returns to [k], the place [y] in the container has a pointer to [c]. [le] has the parameters of the call. *)
 
-Definition still_held (w: place_of_caller) (k: cont) (le: temp_env) : cont -> mem -> ident -> block -> Prop := fun K m y c =>
-  K = k /\ y = called w /\ exists l i o, le!(called w) = Some (Vptr l i) /\ Mem.load AST.Mptr m l (Ptrofs.unsigned i) = Some (Vptr c o).
+Definition still_held (w: place_of_caller) (k: cont) (le: temp_env) : cont -> mem -> slot -> block -> Prop := fun K m y c =>
+  K = k /\ fst y = called w /\ exists l i o, le!(called w) = Some (Vptr l i) /\ Mem.load AST.Mptr m l (Ptrofs.unsigned (Ptrofs.add i (Ptrofs.repr (snd y)))) = Some (Vptr c o).
 
 (** Steps of the monitor, along the control flow, with the few values that [told] is about. *)
 
-Inductive watched (kn: cont -> mem -> ident -> block -> Prop) (sp: spec) (ge: genv) : mstate -> mstate -> Prop :=
+Inductive watched (kn: cont -> mem -> slot -> block -> Prop) (sp: spec) (ge: genv) : mstate -> mstate -> Prop :=
   | watched_refl: forall ms, watched kn sp ge ms ms
   | watched_step: forall s g L s1 g1 L1 ms, told False kn ge s s1 -> ghost_step ge sp g s L = Ok (g1, L1) ->
       watched kn sp ge (s1, g1, L1) ms -> watched kn sp ge (s, g, L) ms.
@@ -608,46 +608,73 @@ Qed.
 
 (** What [b->data] is, in the function itself. *)
 
-Lemma first_kept: forall ge e le m l i c o, le!b = Some (Vptr l i) -> Mem.load AST.Mptr m l (Ptrofs.unsigned i) = Some (Vptr c o) ->
-  forall a v, eval_expr ge e le m a v -> unnamed b a = true -> first_of (genv_cenv ge) (put a) = Some b -> v = Vptr c o.
+Lemma put_variable: forall ce a t d ex, path ce (put a) = Some (Evar b t, d, ex) -> unnamed b a = true ->
+  (exists t1 t2, a = Ederef (Etempvar b t1) t2 /\ d = 0) \/ exists a1 f ty, a = Efield a1 f ty.
 Proof using.
-  intros * LE LO. induction a; simpl; intros v EV U F; try discriminate.
-- destruct (peq i0 b); [destruct t; discriminate | discriminate].
-- destruct a; try discriminate. destruct (peq i0 b); discriminate.
-- destruct t; try discriminate F. inv EV; [ | match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end].
-  match goal with Z: eval_expr _ _ _ _ a _ |- _ => rewrite (IHa _ Z U F) in * end.
-  match goal with Z: sem_cast _ _ _ _ = _ |- _ => eapply cast_pointer; exact Z end.
-- destruct (put a) as [ | | | | y ty1 | | | | | | | | | ] eqn:PA; try discriminate F. destruct t; try discriminate F.
-  assert (A: exists t1, a = Ederef (Etempvar b t1) ty1).
-  { destruct a; simpl in PA; try discriminate PA.
-    - inv PA. simpl in U. apply negb_true_iff, Pos.eqb_neq in U. simpl in F. destruct ty1; try discriminate F.
-      destruct ((genv_cenv ge)!i1); try discriminate F. destruct (field_offset _ _ _) as [[[ | | ] [ | ]] | ]; try discriminate F. congruence.
-    - destruct (peq i1 b); [destruct t0 | ]; discriminate PA.
-    - destruct a; try discriminate PA. destruct (peq i1 b) as [-> | ]; [ | discriminate PA]. inv PA. eauto. }
-  destruct A as (t1 & ->). clear IHa PA. simpl in F. destruct ty1 as [ | | | | | | | id1 a1 | ]; try discriminate F.
-  destruct ((genv_cenv ge)!id1) as [co | ] eqn:CO; [ | discriminate F].
-  destruct (field_offset _ _ _) as [[[ | | ] [ | ]] | ] eqn:FO; try discriminate F. clear F.
-  inv EV. match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end;
-    match goal with Z: typeof _ = _ |- _ => simpl in Z; inv Z end.
-  match goal with Z: _!_ = Some ?co1, Y: _!_ = Some co |- _ => assert (co1 = co) by congruence; subst co1 end.
-  match goal with Z: field_offset _ _ _ = Errors.OK (?d1, ?bf1) |- _ => assert (d1 = 0 /\ bf1 = Full) as [-> ->] by (split; congruence) end.
-  match goal with Z: eval_expr _ _ _ _ (Ederef _ _) _ |- _ => inv Z end.
-  match goal with Z: eval_lvalue _ _ _ _ (Ederef _ _) _ _ _ |- _ => inv Z end.
-  match goal with Z: eval_expr _ _ _ _ (Etempvar _ _) _ |- _ => inv Z; [ | match goal with Q: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Q end] end.
-  match goal with Z: le!b = Some (Vptr ?l1 ?o1) |- _ => rewrite LE in Z; injection Z as <- <- end.
-  simpl typeof in *.
-  match goal with Z: deref_loc (Tstruct _ _) _ _ _ _ _ |- _ => inv Z; try discriminate end.
-  match goal with Z: deref_loc _ _ _ _ _ _ |- _ => inv Z; try discriminate end.
-  match goal with Z: access_mode _ = _ |- _ => inv Z end.
-  match goal with Z: Mem.loadv _ _ _ = _ |- _ => unfold Mem.loadv in Z; destruct (zle _ _); [ | discriminate Z];
-    rewrite Ptrofs.add_zero in Z; congruence end.
+  intros * P U. destruct a; try discriminate P; [ | | | eauto].
+- simpl in P, U. destruct (root_ok _ _); inv P. rewrite Pos.eqb_refl in U. discriminate U.
+- simpl in P. destruct (peq i b); [destruct t0 | ]; discriminate P.
+- assert (X: put (Ederef a t0) = Ederef (put a) t0 \/ exists t1, a = Etempvar b t1 /\ put (Ederef a t0) = Evar b t0).
+  { destruct a; simpl; auto. destruct (peq i b) as [-> | ]; eauto. }
+  destruct X as [X | (t1 & -> & X)]; rewrite X in P; simpl in P; destruct (root_ok _ _); inv P. left. eauto.
 Qed.
 
-Lemma null_start_placed: forall first a x y, null_start first x (put a) = Some y -> null_start (fun a => first (put a)) x a = Some y.
+Lemma placed_evaluated: forall ge e le m l i, le!b = Some (Vptr l i) ->
+  forall a loc ofs bf, eval_lvalue ge e le m a loc ofs bf ->
+  forall t d ex, path (genv_cenv ge) (put a) = Some (Evar b t, d, ex) -> unnamed b a = true ->
+  loc = l /\ bf = Full /\ ofs = Ptrofs.add i (Ptrofs.repr d).
 Proof using.
-  assert (TEST: forall first a1 a2, start_test first (put a1) (put a2) = start_test (fun a => first (put a)) a1 a2).
-  { intros. unfold start_test. rewrite !typeof_placed, !null_placed. reflexivity. }
-  assert (PLAIN: forall (first: expr -> option ident) a (x: bool) y, (if x then None else first (put a)) = Some y -> (if x then None else (fun a => first (put a)) a) = Some y) by auto.
+  intros * LE. induction a; intros loc ofs bf LV tb d ex P U; try (destruct (put_variable _ _ _ _ _ P U) as [(t1 & t2 & X & _) | (z1 & f1 & ty1 & X)]; discriminate X).
+- destruct (put_variable _ _ _ _ _ P U) as [(t1 & t2 & X & ->) | (z1 & f1 & ty1 & X)]; [ | discriminate X]. inv X.
+  inv LV. match goal with Z: eval_expr _ _ _ _ (Etempvar _ _) _ |- _ => inv Z; [ | match goal with Q: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Q end] end.
+  match goal with Z: le!b = Some (Vptr ?l1 ?o1) |- _ => rewrite LE in Z; injection Z as <- <- end.
+  split; [reflexivity | ]. split; [reflexivity | ]. symmetry. apply Ptrofs.add_zero.
+- simpl put in P. simpl in P, U. rewrite typeof_placed in P.
+  destruct (path (genv_cenv ge) (put a)) as [[[r1 d1] ex1] | ] eqn:PA; [ | discriminate P].
+  assert (AM: access_mode (typeof a) = By_copy) by (inv LV; match goal with Z: typeof a = _ |- _ => rewrite Z end; reflexivity).
+  assert (ADD: forall d', Ptrofs.add (Ptrofs.add i (Ptrofs.repr d1)) (Ptrofs.repr d') = Ptrofs.add i (Ptrofs.repr (d1 + d'))).
+  { intros. rewrite Ptrofs.add_assoc. f_equal. unfold Ptrofs.add. apply Ptrofs.eqm_samerepr. apply Ptrofs.eqm_add; apply Ptrofs.eqm_sym, Ptrofs.eqm_unsigned_repr. }
+  assert (IN: forall l1 o1, eval_expr ge e le m a (Vptr l1 o1) -> r1 = Evar b tb -> l1 = l /\ o1 = Ptrofs.add i (Ptrofs.repr d1)).
+  { intros l1 o1 EV ->. assert (NT: exists bf1, eval_lvalue ge e le m a l1 o1 bf1).
+    { inv EV; try (destruct (put_variable _ _ _ _ _ PA U) as [(t1 & t2 & X & _) | (z1 & f1 & ty1 & X)]; discriminate X);
+        try (match goal with Z: deref_loc _ _ _ _ _ _ |- _ => inv Z end; try congruence; try (match goal with Z: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv Z; simpl in *; congruence end); eauto). }
+    destruct NT as (bf1 & LV1). destruct (IHa _ _ _ LV1 _ _ _ eq_refl U) as (-> & _ & ->). auto. }
+  inv LV; match goal with Z: typeof a = _ |- _ => rewrite Z in P end;
+    match goal with Z: _ ! _ = Some _ |- _ => rewrite Z in P end;
+    match goal with Z: _ = Errors.OK _ |- _ => rewrite Z in P end; destruct bf; try discriminate P;
+    [destruct (field_type _ _); try discriminate P | ]; destruct (_ && _); inv P;
+    match goal with Z: eval_expr _ _ _ _ a _ |- _ => destruct (IN _ _ Z eq_refl) as (-> & ->) end; rewrite ADD; auto.
+Qed.
+
+Lemma first_kept: forall ge e le m l i c o d, le!b = Some (Vptr l i) -> Mem.load AST.Mptr m l (Ptrofs.unsigned (Ptrofs.add i (Ptrofs.repr d))) = Some (Vptr c o) ->
+  forall a v, eval_expr ge e le m a v -> unnamed b a = true -> slot_of (genv_cenv ge) (put a) = Some (b, d) -> v = Vptr c o.
+Proof using.
+  intros * LE LO.
+  assert (PLAIN: forall a v, eval_expr ge e le m a v -> unnamed b a = true ->
+    (if is_pointer (typeof (put a)) then place_in_variable (genv_cenv ge) (put a) else None) = Some (b, d) -> v = Vptr c o).
+  { intros a v EV U F. rewrite typeof_placed in F. destruct (is_pointer (typeof a)) eqn:PT; [ | discriminate F]. unfold place_in_variable in F.
+    destruct (path (genv_cenv ge) (put a)) as [[[r d1] ex] | ] eqn:PA; [ | discriminate F]. destruct r; try discriminate F. inv F.
+    assert (X: exists loc ofs bf, eval_lvalue ge e le m a loc ofs bf /\ deref_loc (typeof a) m loc ofs bf v).
+    { destruct (put_variable _ _ _ _ _ PA U) as [(t1 & t2 & -> & _) | (a1 & f1 & ty1 & ->)]; inv EV; try (do 3 eexists; split; eassumption). }
+    destruct X as (loc & ofs & bf & LV & DL). destruct (placed_evaluated _ _ _ _ _ _ LE _ _ _ _ LV _ _ _ PA U) as (-> & -> & ->).
+    destruct (typeof a); try discriminate PT. inv DL; try discriminate.
+    match goal with Z: access_mode _ = _ |- _ => inv Z end.
+    match goal with Z: Mem.loadv _ _ _ = _ |- _ => apply Provenance.loadv_load in Z; congruence end. }
+  induction a; intros v EV U F; try (eapply PLAIN; [exact EV | exact U | exact F]).
+- simpl in F. destruct (peq i0 b) as [-> | ]; [ | eapply (PLAIN (Etempvar i0 t)); [exact EV | exact U | simpl; destruct (peq i0 b); [contradiction | exact F]]].
+  destruct t; simpl in F; try discriminate F; unfold place_in_variable in F; discriminate F.
+- eapply PLAIN; [exact EV | exact U | ]. simpl in F |- *. destruct a; try exact F. destruct (peq i0 b); exact F.
+- destruct t; try (eapply PLAIN; [exact EV | exact U | exact F]).
+  simpl in F, U. inv EV; [ | match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end].
+  match goal with Z: eval_expr _ _ _ _ a _ |- _ => rewrite (IHa _ Z U F) in * end.
+  match goal with Z: sem_cast _ _ _ _ = _ |- _ => eapply cast_pointer; exact Z end.
+Qed.
+
+Lemma null_slot_placed: forall first a x y, null_slot first x (put a) = Some y -> null_slot (fun a => first (put a)) x a = Some y.
+Proof using.
+  assert (TEST: forall first a1 a2, slot_test first (put a1) (put a2) = slot_test (fun a => first (put a)) a1 a2).
+  { intros. unfold slot_test. rewrite !typeof_placed, !null_placed. reflexivity. }
+  assert (PLAIN: forall (first: expr -> option slot) a (x: bool) y, (if x then None else first (put a)) = Some y -> (if x then None else (fun a => first (put a)) a) = Some y) by auto.
   intros first. induction a; intros x y X; try (apply (PLAIN first _ x y); exact X).
 - simpl in X |- *. destruct (peq i b); [destruct t | ]; exact X.
 - simpl in X |- *. destruct a; try exact X. destruct (peq i b); exact X.
@@ -658,21 +685,21 @@ Qed.
 Lemma way_kept: forall ge g a s1 s2 k e le m t s0, kept (State g (Sifthenelse a s1 s2) k e le m) -> call_cont k = Base ->
   loose_step ge (State g (Sifthenelse a s1 s2) k e le m) t s0 ->
   exists x: bool, s0 = State g (if x then s1 else s2) k e le m /\ (forall id b0 o, null_if x a = Some id -> le!id <> Some (Vptr b0 o))
-    /\ (forall y c, null_start (first_of (genv_cenv ge)) x (put a) = Some y -> ~ kn Base m y c).
+    /\ (forall y c, null_slot (slot_of (genv_cenv ge)) x (put a) = Some y -> ~ kn Base m y c).
 Proof using BASE UN.
   intros * KE CC ST.
   assert (K: unchanged b (Sifthenelse a s1 s2) = true /\ le!b = le1!b).
   { inv KE; auto. match goal with X: own_above _ |- _ => apply own_above_end in X; tauto end. }
   destruct K as [U LB]. simpl in U. rewrite !andb_true_iff in U. destruct U as ((U & _) & _).
   inv_loose ST; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end). eexists. split; [reflexivity | ]. split; [intros; eapply null_if_absent; eauto | ].
-  intros y c N (_ & -> & l & i & o & LE & LO). apply null_start_placed in N. rewrite <- LB in LE.
-  assert (UA: forall a0 x, null_start (fun a => first_of (genv_cenv ge) (put a)) x a0 = Some (called w) -> unnamed (called w) a0 = true ->
-    null_start (fun a => if unnamed (called w) a then first_of (genv_cenv ge) (put a) else None) x a0 = Some (called w)).
+  intros [y d] c N (_ & YB & l & i & o & LE & LO). simpl in YB, LO. subst y. apply null_slot_placed in N. rewrite <- LB in LE.
+  assert (UA: forall a0 x, null_slot (fun a => slot_of (genv_cenv ge) (put a)) x a0 = Some (called w, d) -> unnamed (called w) a0 = true ->
+    null_slot (fun a => if unnamed (called w) a then slot_of (genv_cenv ge) (put a) else None) x a0 = Some (called w, d)).
   { induction a0; simpl; intros x0 X Y; rewrite ?Y; auto.
     - match goal with op: unary_operation |- _ => destruct op end; rewrite ?Y; auto.
     - match goal with op: binary_operation |- _ => destruct op end; rewrite ?Y; auto; destruct x0; auto; rewrite andb_true_iff in Y; destruct Y as [Y1 Y2];
-      unfold start_test in *; rewrite Y1, Y2; exact X. }
-  eapply (null_start_absent ge e le m (called w) (fun a => if unnamed (called w) a then first_of (genv_cenv ge) (put a) else None)); [ | eassumption | eassumption | apply UA; eassumption].
+      unfold slot_test in *; rewrite Y1, Y2; exact X. }
+  eapply (null_slot_absent ge e le m (called w, d) (fun a => if unnamed (called w) a then slot_of (genv_cenv ge) (put a) else None)); [ | eassumption | eassumption | apply UA; eassumption].
   intros a0 v0 EV F. destruct (unnamed (called w) a0) eqn:UN0; [ | discriminate]. right. do 2 eexists. eapply first_kept; eauto.
 Qed.
 
@@ -745,14 +772,14 @@ End SEEN.
 
   As [Leaks.own_giving]: [B] maps the blocks that primitives returned as new resources, and [G] collects what was given to a trusted function that keeps it. *)
 
-Inductive seen_giving (kn: cont -> mem -> ident -> block -> Prop) (pk: ident -> bool) (sp: spec) (ge: genv) (k: cont) (start: mstate) : mstate -> seen -> (resource -> Prop) -> Prop :=
+Inductive seen_giving (kn: cont -> mem -> slot -> block -> Prop) (pk: ident -> bool) (sp: spec) (ge: genv) (k: cont) (start: mstate) : mstate -> seen -> (resource -> Prop) -> Prop :=
   | seen_giving_start: seen_giving kn pk sp ge k start start unseen (fun _ => False)
   | seen_giving_step: forall s g L B G s1 g1 L1,
       seen_giving kn pk sp ge k start (s, g, L) B G -> (forall v m, s <> Returnstate v k m) ->
       told False kn ge s s1 -> ghost_step ge sp g s L = Ok (g1, L1) ->
       seen_giving kn pk sp ge k start (s1, g1, L1) (learn pk sp (s, g, L) B) (fun r => G r \/ Leaks.handed sp (s, g, L) r).
 
-Definition seen_with (kn: cont -> mem -> ident -> block -> Prop) (pk: ident -> bool) (sp: spec) (ge: genv) (k: cont) (start: mstate) (ms: mstate) (B: seen) : Prop :=
+Definition seen_with (kn: cont -> mem -> slot -> block -> Prop) (pk: ident -> bool) (sp: spec) (ge: genv) (k: cont) (start: mstate) (ms: mstate) (B: seen) : Prop :=
   exists G, seen_giving kn pk sp ge k start ms B G.
 
 Lemma seen_watched: forall kn pk sp ge k start ms B G, seen_giving kn pk sp ge k start ms B G -> watched kn sp ge start ms.
@@ -908,28 +935,30 @@ Definition asked (w: place_of_caller) : expr :=
   match held w with Efield _ x tx => Efield (Ederef (Etempvar (called w) (Tpointer (struct w) noattr)) (struct w)) x tx | a => a end.
 
 Lemma first_held: forall p f sg w e le m c o k x, place_in (prog_comp_env p) f sg = Some w ->
-  eval_expr (globalenv p) e le m (asked w) (Vptr c o) -> first_of (prog_comp_env p) (held w) = Some x -> still_held w k le k m x c.
+  eval_expr (globalenv p) e le m (asked w) (Vptr c o) -> slot_of (prog_comp_env p) (held w) = Some x -> still_held w k le k m x c.
 Proof.
   unfold place_in; intros * PL EV F. destruct (sig_out sg); [ | discriminate]. destruct (nth_error _ _) as [[b [ | | | | ty a | | | | ]] | ]; try discriminate PL.
-  destruct (pointer_in _ ty) as [[y ty1] | ]; [ | discriminate PL]. destruct (_ && _); inv PL. unfold asked in EV. simpl in EV, F.
-  destruct ty1 as [ | | | | ty1 a1 | | | | ]; try discriminate F. destruct ty as [ | | | | | | | id1 a2 | ]; try discriminate F.
-  destruct ((prog_comp_env p)!id1) as [co | ] eqn:CO; [ | discriminate F].
-  destruct (field_offset _ _ _) as [[[ | | ] [ | ]] | ] eqn:FO; try discriminate F. inv F.
-  split; [reflexivity | ]. split; [reflexivity | ]. simpl.
-  inv EV. match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end;
-    match goal with Z: typeof _ = _ |- _ => simpl in Z; inv Z end.
-  match goal with Z: _!_ = Some ?co1, Y: _!_ = Some co |- _ => assert (co1 = co) by (simpl in Z; congruence); subst co1 end.
-  match goal with Z: field_offset _ _ _ = Errors.OK (?d1, ?bf1) |- _ => assert (d1 = 0 /\ bf1 = Full) as [-> ->] by (simpl in Z; split; congruence) end.
-  match goal with Z: eval_expr _ _ _ _ (Ederef _ _) _ |- _ => inv Z end.
-  match goal with Z: eval_lvalue _ _ _ _ (Ederef _ _) _ _ _ |- _ => inv Z end.
-  match goal with Z: eval_expr _ _ _ _ (Etempvar _ _) _ |- _ => inv Z; [ | match goal with Q: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Q end] end.
-  simpl typeof in *.
-  match goal with Z: deref_loc (Tstruct _ _) _ _ _ _ _ |- _ => inv Z; try discriminate end.
-  match goal with Z: deref_loc _ _ _ _ _ _ |- _ => inv Z; try discriminate end.
+  destruct (pointer_in _ ty) as [[y ty1] | ]; [ | discriminate PL]. destruct (_ && _); inv PL. unfold asked in EV. simpl in EV, F |- *.
+  assert (LE: exists l i, le!b = Some (Vptr l i)).
+  { inv EV. match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end;
+    match goal with Z: eval_expr _ _ _ _ (Ederef _ _) _ |- _ => inv Z end;
+    match goal with Z: eval_lvalue _ _ _ _ (Ederef _ _) _ _ _ |- _ => inv Z end;
+    match goal with Z: eval_expr _ _ _ _ (Etempvar _ _) _ |- _ => inv Z; [eauto | match goal with Q: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Q end] end. }
+  destruct LE as (l & i & LE).
+  assert (PV: place_in_variable (prog_comp_env p) (Efield (Evar b ty) y ty1) = Some x /\ is_pointer ty1 = true) by (destruct (is_pointer ty1); [auto | discriminate F]).
+  destruct PV as [PV PT]. unfold place_in_variable in PV.
+  destruct (path (prog_comp_env p) (Efield (Evar b ty) y ty1)) as [[[r d] ex] | ] eqn:PA; [ | discriminate PV].
+  destruct (path_root _ _ _ _ _ PA) as [[_ (x1 & t1 & ->)] | [_ (p1 & t1 & ->)]]; [ | discriminate PV]. inv PV.
+  assert (X: x1 = b). { clear - PA. simpl in PA. destruct (root_ok _ _); [ | discriminate PA]. destruct ty; try discriminate PA; destruct ((prog_comp_env p)!_); try discriminate PA;
+    [destruct (field_offset _ _ _) as [[d' [ | ]] | ]; try discriminate PA; destruct (field_type _ _); try discriminate PA | destruct (union_field_offset _ _ _) as [[d' [ | ]] | ]; try discriminate PA]; destruct (_ && _); inv PA; reflexivity. }
+  subst x1. split; [reflexivity | ]. split; [reflexivity | ]. simpl. exists l, i, o. split; [exact LE | ].
+  inv EV. match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => rename Z into LV end.
+  set (a0 := Efield (Ederef (Etempvar b (Tpointer ty noattr)) ty) y ty1) in *.
+  assert (PU: Inplace.placed b a0 = Efield (Evar b ty) y ty1) by (unfold a0; simpl; destruct (peq b b); [reflexivity | contradiction]).
+  destruct (placed_evaluated (mk_place b ty a0) (globalenv p) e le m l i LE a0 _ _ _ LV t1 d ex) as (-> & -> & ->); [change (path (prog_comp_env p) (placed b a0) = Some (Evar b t1, d, ex)); rewrite PU; exact PA | reflexivity | ].
+  destruct ty1; try discriminate PT. match goal with Z: deref_loc _ _ _ _ _ _ |- _ => inv Z; try discriminate end.
   match goal with Z: access_mode _ = _ |- _ => inv Z end.
-  match goal with Z: Mem.loadv _ _ _ = _ |- _ => unfold Mem.loadv in Z; destruct (zle _ _); [ | discriminate Z];
-    rewrite Ptrofs.add_zero in Z end.
-  do 3 eexists. eauto.
+  match goal with Z: Mem.loadv _ _ _ = _ |- _ => apply Provenance.loadv_load in Z; exact Z end.
 Qed.
 
 (** [r] is released, or given to a trusted function that keeps it. Or it is left in the container, and the claim says that this can be. *)
@@ -983,7 +1012,7 @@ Proof.
       + exact LK.
       + intros b r [Z | Z]; [discriminate Z | ]. right; right. destruct (OB _ _ Z) as (c & o & (E9 & h & LH & OW) & EV). subst c. exists h. split; [exact OW | ].
         left. unfold first_debts. simpl in LH. rewrite LH. eexists. split; [left; reflexivity | ]. simpl. split; [intros q [<- | []]; split; [exact LH | exact I] | ].
-        intros x X0. destruct (first_of _ _) as [y | ] eqn:FO; [ | contradiction]. destruct X0 as [<- | []]. unfold begun. rewrite call_cont_id by auto. eapply first_held; eauto.
+        intros x X0. destruct (slot_of _ _) as [y | ] eqn:FO; [ | contradiction]. destruct X0 as [<- | []]. unfold begun. rewrite call_cont_id by auto. eapply first_held; eauto.
     - destruct IH as [GD [(v0 & m0 & E) | IH]]; [exfalso; eapply NBx; exact E | ]. split.
       + destruct TOx as [TOx _]. eapply good_outline; eauto.
       + assert (D: (exists v m, sy = Returnstate v k m) \/ (forall v m, sy <> Returnstate v k m)).
