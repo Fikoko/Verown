@@ -626,6 +626,7 @@ Qed.
   resource of every block that a trusted function returned as a new resource, or that one of [followed_in]
   left in a variable, has been released, or given to a trusted function whose signature does not say that it comes back.
 
+  [Untouched.leaves_pointers] is about what these functions leave in a variable: a pointer is stored there as a whole, and not byte by byte.
   [Untouched.addresses_differ] is about [if (p != buf) free(p)]: memory that is owned does not have the address of a variable, also if it has no bytes. *)
 
 Theorem report_no_leaks: forall sp cl p,
@@ -634,13 +635,13 @@ Theorem report_no_leaks: forall sp cl p,
      honest_function (globalenv p) fd sg) ->
   (forall id fd x, In id (fill_assumptions sp cl p) -> In (id, Gfun fd) (prog_defs p) ->
      trust_table sp cl p id = Some x -> filling_function (globalenv p) fd x) ->
-  gives_back (followed_in sp cl p) sp p -> Untouched.addresses_differ sp p (followed_in sp cl p) ->
+  gives_back (followed_in sp cl p) sp p -> Untouched.leaves_pointers sp p (followed_in sp cl p) -> Untouched.addresses_differ sp p (followed_in sp cl p) ->
   forall s0 t v m, initial_state p s0 -> star loose_step (globalenv p) s0 t (Returnstate v Kstop m) ->
   exists g L B G, observed_giving (followed_in sp cl p) sp p (Returnstate v Kstop m, g, L) B G
     /\ (forall b r, B b = Some r -> released L r \/ G r)
     /\ (keepers sp = nil -> forall b r, B b = Some r -> released L r).
 Proof.
-  intros * A F HF FF GB AD * I ST. eapply runs_without_leaks; eauto using report_checks, report_leak_free.
+  intros * A F HF FF GB LP AD * I ST. eapply runs_without_leaks; eauto using report_checks, report_leak_free.
   intros i E. inv E. eapply Untouched.insight_right; eauto using report_checks, followed_packs, trust_sound.
 Qed.
 

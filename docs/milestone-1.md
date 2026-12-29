@@ -779,13 +779,13 @@ that promises to return a resource returns its pointer. `runs_without_leaks` say
 the program's own executions, without the monitor.
 
 A structure may own nothing after a primitive filled it, because the pointer that it starts with is null. The check knows this from a test of that
-pointer. For the proof, each open resource has a list of variables that still start with the pointer to it. In memory, this says that some byte of the first eight
-in the variable belongs to a pointer to the resource's block. So if the test finds null, the resource cannot be open. A variable leaves the list when something may change
-those bytes. The theorems take an `insight`, a record of facts about the program, and [`Untouched.v`](../theories/Untouched.v) proves
+pointer. For the proof, each open resource has a list of variables that still start with the pointer to it. In memory, this says that reading the first eight bytes
+of the variable gives the pointer that a primitive returned, or left there. So if the test finds null, the resource cannot be open, and `return x.name` hands on that pointer (`carried_value`). A variable leaves the list when something may change
+those bytes. While a function with a claim runs, its callers wait. What their variables will still start with when it returns is part of the invariant, too (`after`). The theorems take an `insight`, a record of facts about the program, and [`Untouched.v`](../theories/Untouched.v) proves
 them (`insight_right`): what an assignment and a call leave as it is, that a filled variable starts with the new pointer, and that some functions leave the variable empty.
-Like `Escape.v`, it assumes `honest` primitives.
+Like `Escape.v`, it assumes `honest` primitives. It also assumes `leaves_pointers`: a primitive stores the new pointer in a variable as a whole, and not byte by byte.
 
-The same record says that a pointer with a debt is not the address of a variable (`in_apart`), so `if (p != buf) free(p)` settles the debt on both ways. A debt is about a pointer that a primitive has returned, unchanged (`returned_by`).
+The same record says that a pointer with a debt is not the address of a variable (`in_apart`), so `if (p != buf) free(p)` settles the debt on both ways. A debt is about a pointer that a primitive has returned or left at the start of a variable, unchanged (`provided`).
 `Escape.v` proves that its block is not a variable's. CompCert's semantics says then that the two pointers differ, if there is a byte at both addresses. After `malloc(0)` there is none, and in the [runs](#addresses) that the theorems are about, the comparison
 has an answer that nothing is known about. So the theorem assumes `addresses_differ`: this answer is "not equal" while the program owns the memory. The real addresses are like this, because C promises that `malloc(0)` returns `NULL` or a pointer that differs from those to other objects.
 

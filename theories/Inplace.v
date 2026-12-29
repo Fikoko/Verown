@@ -448,7 +448,7 @@ Qed.
 Lemma copies_placed: forall le a v, copies le a v -> copies le (put a) v.
 Proof using. intros le a v C q x o X. apply C, exact_placed; exact X. Qed.
 
-Lemma takes_placed: forall le al tys vl, takes le al tys vl -> takes le (map put al) tys vl.
+Lemma takes_placed: forall le al tys vl, takes (copies le) al tys vl -> takes (copies le) (map put al) tys vl.
 Proof using. induction 1; simpl; constructor; auto using copies_placed. Qed.
 
 

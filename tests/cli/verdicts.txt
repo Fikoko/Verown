@@ -9125,21 +9125,12 @@ leak      late_new
           the resource from `malloc(n + 16)` may never be released
           at: return p + 16;
 ok        ok_copied
-leak      ok_copied
-          the resource from `ok_copy(__stringlit_2)` may never be released
-          at: return y.text;
 ok        ok_copy
 ok        ok_last
 ok        ok_longer
 ok        ok_or_new
 ok        ok_renewed
-leak      ok_renewed
-          the resource from `renew(&x)` may never be released
-          at: return x.name;
 ok        ok_through
-leak      ok_through
-          the resource from `ok_copy(__stringlit_2)` may never be released
-          at: return x.name;
 ok        ok_unwrapped
 rejected  skip
           a pointer is read from the memory of a tracked resource, and may not outlive it
@@ -9169,6 +9160,66 @@ Proved: every pointer that these functions store in a container themselves is NU
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Rejected.
 exit 1
+
+$ verown --functions-only tests/cli/handing.v signatures/libc.sig tests/cli/handing.sig
+ok        count
+ok        late_second
+leak      late_second
+          the resource from `new_text(n)` may never be released
+          at: return x.name;
+ok        leak_cleared
+leak      leak_cleared
+          the resource from `new_text(n)` may never be released
+          at: return x.name;
+ok        leak_early
+leak      leak_early
+          the resource from `new_text(n)` may never be released
+          at: return 0;
+ok        leak_kept
+leak      leak_kept
+          the resource from `new_text(n)` may never be released
+          at: return t != 0;
+ok        leak_moved
+leak      leak_moved
+          the resource from `new_text(n)` may never be released
+          at: return x.name;
+ok        leak_other
+leak      leak_other
+          the resource from `new_text(n)` may never be released
+          at: return y.name;
+ok        leak_overwritten
+leak      leak_overwritten
+          the resource from `new_text(n)` may never be released
+          at: return x.name;
+ok        leak_replaced
+leak      leak_replaced
+          the resource from `new_text(n)` may never be released
+          at: return x.name;
+ok        leak_twice
+leak      leak_twice
+          the resource from `make(&_res__1)` may never be released
+          at: return x.name;
+ok        new_text
+ok        ok_between
+ok        ok_copied
+ok        ok_filled
+ok        ok_loop
+ok        ok_passed
+ok        ok_read
+ok        ok_returned
+ok        take
+ok        make
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: late_second, leak_cleared, leak_early, leak_other, leak_overwritten, leak_replaced, leak_twice, new_text, ok_between, ok_copied, ok_filled, ok_loop, ok_read, ok_returned.
+Not proved: that what these functions return can be released.
+          leak_moved: return x.name;
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: make.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 9 of the functions above may leak.
+exit 0
 
 $ verown --guess --functions-only --verbose tests/cli/storing.v signatures/libc.sig signatures/string.sig
 no claim  bad_borrowed
