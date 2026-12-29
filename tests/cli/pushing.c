@@ -80,6 +80,22 @@ int ok_through_new(struct buffer *b) {
   return 1;
 }
 
+/* Only if there is nothing yet. */
+int ok_lazy(struct buffer *b) {
+  if (!b->data) {
+    b->data = malloc(8);
+    if (!b->data) return 0;
+  }
+  return 1;
+}
+
+int ok_early(struct buffer *b, int n) {
+  if (n > 3) return 0;
+  if (b->data != NULL) return 1;
+  b->data = malloc(8);
+  return 1;
+}
+
 int ok_free_new(struct buffer *b) {
   char *t = malloc(8);
   if (!t) return 0;
@@ -210,13 +226,17 @@ int leak_replaced(struct buffer *b) {
 
 int leak_cleared(struct buffer *b) { free(b->data); b->data = malloc(8); return 0; }
 
-/* ---- Right, but reported as a leak ----
-   The search does not know that b->data is null here. */
+/* Not only once. */
+int leak_lazy(struct buffer *b) {
+  if (!b->data) { b->data = malloc(8); b->data = malloc(9); }
+  return 1;
+}
 
-int ok_lazy(struct buffer *b) {
-  if (!b->data) {
-    b->data = malloc(8);
-    if (!b->data) return 0;
-  }
+/* ---- Right, but reported as a leak ----
+   After the first assignment, the search does not know that b->data is null here. */
+
+int ok_late(struct buffer *b) {
+  b->len = 0;
+  if (!b->data) b->data = malloc(8);
   return 1;
 }

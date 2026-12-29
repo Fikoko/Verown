@@ -211,10 +211,13 @@ Definition stores_stray (sp cl: spec) (p: program) (f: function) (sg: fsig) : op
 (** ** Leaks
 
   What the function allocates, and does not release or leave in the container, is a leak. The same for what the container holds at first, if the function gets it.
-  If the claim does not give it back, then nothing may stay in the container. [leaks_in_place_sound] says that this misses nothing. *)
+  If the claim does not give it back, then nothing may stay in the container.
+  Before the first assignment and the first call, the container still has the pointer that its caller left there. So [if (!b->data)] says that it held nothing then. [leaks_in_place_sound] says that this misses nothing. *)
 
-Definition first_debts (w: place_of_caller) (sg: fsig) : debts :=
-  match (pvars (fst (held_at_first w sg)))!(called w) with Some _ => owes_by (PVar (called w)) (Param (called w)) :: nil | None => nil end.
+Definition first_debts (ce: composite_env) (w: place_of_caller) (sg: fsig) : debts :=
+  match (pvars (fst (held_at_first w sg)))!(called w) with
+  | Some _ => mk_debt (PVar (called w) :: nil) (match first_of ce (held w) with Some x => x :: nil | None => nil end) (Param (called w)) :: nil
+  | None => nil end.
 
 (** What may stay in the container. *)
 
@@ -226,19 +229,24 @@ Definition leaks_in_place (sp cl: spec) (p: program) (f: function) (sg: fsig) : 
   | Some w =>
       let f' := seen_function w f in
       walk (setting_of sp cl p None f' (locals (fn_vars f') empty_env) (false, may_stay w sg))
-           O true (fn_body f') (nothing_owed None) stray stray (first_debts w sg)
+           O true (fn_body f') (nothing_owed None) stray stray (first_debts (prog_comp_env p) w sg)
   end.
 
 (** ** Watching a run in this way *)
 
+(** In the call that returns to [k], the container starts with a pointer to [c]. [le] has the parameters of the call. *)
+
+Definition still_held (w: place_of_caller) (k: cont) (le: temp_env) : cont -> mem -> ident -> block -> Prop := fun K m y c =>
+  K = k /\ y = called w /\ exists l i o, le!(called w) = Some (Vptr l i) /\ Mem.load AST.Mptr m l (Ptrofs.unsigned i) = Some (Vptr c o).
+
 (** Steps of the monitor, along the control flow, with the few values that [told] is about. *)
 
-Inductive watched (sp: spec) (ge: genv) : mstate -> mstate -> Prop :=
-  | watched_refl: forall ms, watched sp ge ms ms
-  | watched_step: forall s g L s1 g1 L1 ms, told False ge s s1 -> ghost_step ge sp g s L = Ok (g1, L1) ->
-      watched sp ge (s1, g1, L1) ms -> watched sp ge (s, g, L) ms.
+Inductive watched (kn: cont -> mem -> ident -> block -> Prop) (sp: spec) (ge: genv) : mstate -> mstate -> Prop :=
+  | watched_refl: forall ms, watched kn sp ge ms ms
+  | watched_step: forall s g L s1 g1 L1 ms, told False kn ge s s1 -> ghost_step ge sp g s L = Ok (g1, L1) ->
+      watched kn sp ge (s1, g1, L1) ms -> watched kn sp ge (s, g, L) ms.
 
-Lemma watched_trans: forall sp ge a b c, watched sp ge a b -> watched sp ge b c -> watched sp ge a c.
+Lemma watched_trans: forall kn sp ge a b c, watched kn sp ge a b -> watched kn sp ge b c -> watched kn sp ge a c.
 Proof. induction 1; auto. intros. econstructor; eauto. Qed.
 
 Section SEEN.
@@ -247,12 +255,15 @@ Variable Base: cont.             (**r what comes after the call *)
 Hypothesis BASE: is_call_cont Base.
 Variable w: place_of_caller.
 Variable f: function.
+Variable le1: temp_env.          (**r the parameters *)
 
 Local Notation b := (called w).
 Local Notation f' := (seen_function w f).
 Local Notation put := (placed b).
 Local Notation re := (rewritten b (still_there w)).
 Local Notation last := (finish b (still_there w) None).
+
+Local Notation kn := (still_held w Base le1).
 
 Definition with_place (e: env) : env := PTree.set b (1%positive, struct w) e.
 
@@ -446,19 +457,19 @@ Proof using. induction 1; simpl; constructor; auto using copies_placed. Qed.
 (** One or more steps of the other run. *)
 
 Inductive more (ge: genv) : state -> state -> Prop :=
-  | more_one: forall s s1, told False ge s s1 -> more ge s s1
-  | more_then: forall s s1 s2, told False ge s s1 -> (forall v m, s1 <> Returnstate v Base m) -> more ge s1 s2 -> more ge s s2.
+  | more_one: forall s s1, told False kn ge s s1 -> more ge s s1
+  | more_then: forall s s1 s2, told False kn ge s s1 -> (forall v m, s1 <> Returnstate v Base m) -> more ge s1 s2 -> more ge s s2.
 
 Lemma ending_steps: forall ge oa k' e le m v m', call_cont k' = Base ->
   match oa with None => v = Vundef | Some a => is_pointer (fn_return f) = true -> copies le a v end ->
   more ge (State f' (finish b (still_there w) oa) k' e le m) (Returnstate v Base m').
 Proof using.
   intros * CC V. unfold finish, still_there.
-  assert (T: forall s1 s2, outline ge s1 s2 -> told_values s1 s2 -> told_way False ge s1 s2 -> told False ge s1 s2)
+  assert (T: forall s1 s2, outline ge s1 s2 -> told_values s1 s2 -> told_way False kn ge s1 s2 -> told False kn ge s1 s2)
     by (intros; split; [assumption | split; [assumption | split; [assumption | contradiction]]]).
   eapply more_then; [apply T; [apply out_seq | exact I | exact I] | discriminate | ].
   eapply more_then; [apply T; [apply (out_if ge f' _ Sskip Sskip _ e le m false) | exact I | ] | discriminate | ].
-  { exists false. split; auto. split; [ | contradiction]. intros id b1 o X. discriminate X. }
+  { exists false. split; auto. split; [intros id b1 o X; discriminate X | split; [contradiction | intros y c X; discriminate X]]. }
   eapply more_then; [apply T; [apply out_skip_seq | exact I | exact I] | discriminate | ].
   apply more_one. rewrite <- CC. destruct oa; simpl.
 - apply T; [constructor | | exact I]. simpl. intros PT. apply copies_placed. auto.
@@ -468,22 +479,209 @@ Qed.
 Ltac left_of RS := inv RS;
   try (exfalso; pose proof BASE as NC; match goal with E: Base = _ |- _ => rewrite E in NC end; contradiction).
 
-Ltac facts := solve [exact I | match goal with VAL: _ |- told_values _ _ => exact VAL | WAY: _ |- told_way _ _ _ _ => exact WAY end
+Ltac facts := solve [exact I | match goal with VAL: _ |- told_values _ _ => exact VAL end
   | match goal with X: _ \/ _ |- _ => destruct X; subst; exact I end
   | match goal with VAL: exists v, _ /\ copies _ _ _ |- _ => destruct VAL as (? & ? & ?); eexists; split; [eassumption | apply copies_placed; assumption] end
   | match goal with VAL: exists tys ty cc tl, _ |- _ =>
       destruct VAL as (? & ? & ? & ? & CF & CT & TK); simpl; rewrite ?typeof_placed; do 4 eexists; split; [exact CF | split; [exact CT | first [exact TK | apply takes_placed; exact TK]]] end
   | match goal with VAL: _ -> copies _ _ _ |- _ => simpl; intros; apply copies_placed; auto end
-  | match goal with WAY: exists x, _ /\ _ /\ _ |- _ =>
-      destruct WAY as (y & ? & NN & ?); exists y; split; [ | split; [ | contradiction]];
-      [ | intros ? ? ? Z; apply null_if_placed in Z; eapply NN; eassumption] end ].
+  ].
 
-Lemma seen_step: forall ge s s1 s', seen_as s s' -> told False ge s s1 -> (forall v m, s <> Returnstate v Base m) ->
+(** *** What the function does not change *)
+
+(** The parameter stays the same during the call, see [unchanged]. *)
+
+Inductive own_rest : cont -> Prop :=
+  | own_end: own_rest Base
+  | own_seq: forall s k, unchanged b s = true -> own_rest k -> own_rest (Kseq s k)
+  | own_loop1: forall s1 s2 k, unchanged b s1 = true -> unchanged b s2 = true -> own_rest k -> own_rest (Kloop1 s1 s2 k)
+  | own_loop2: forall s1 s2 k, unchanged b s1 = true -> unchanged b s2 = true -> own_rest k -> own_rest (Kloop2 s1 s2 k)
+  | own_switch: forall k, own_rest k -> own_rest (Kswitch k).
+
+Inductive own_above : cont -> Prop :=
+  | own_first: forall o e le k, other b o = true -> le!b = le1!b -> own_rest k -> own_above (Kcall o f e le k)
+  | own_call: forall o g e le k, own_above k -> own_above (Kcall o g e le k)
+  | own_above_seq: forall s k, own_above k -> own_above (Kseq s k)
+  | own_above_loop1: forall s1 s2 k, own_above k -> own_above (Kloop1 s1 s2 k)
+  | own_above_loop2: forall s1 s2 k, own_above k -> own_above (Kloop2 s1 s2 k)
+  | own_above_switch: forall k, own_above k -> own_above (Kswitch k).
+
+Inductive kept : state -> Prop :=
+  | kept_here: forall s k e le m, unchanged b s = true -> le!b = le1!b -> own_rest k -> kept (State f s k e le m)
+  | kept_above: forall g s k e le m, own_above k -> kept (State g s k e le m)
+  | kept_call: forall fd vl k m, own_above k -> kept (Callstate fd vl k m)
+  | kept_return: forall v k m, own_above k -> kept (Returnstate v k m)
+  | kept_done: forall v m, kept (Returnstate v Base m).
+
+Lemma own_rest_end: forall k, own_rest k -> call_cont k = Base.
+Proof using BASE. induction 1; simpl; auto using call_cont_id. Qed.
+
+Lemma own_above_end: forall k, own_above k -> own_above (call_cont k) /\ call_cont k <> Base.
+Proof using.
+  assert (R: forall k, own_rest k -> (depth Base <= depth k)%nat) by (induction 1; simpl; lia).
+  assert (A: forall k, own_above k -> (depth Base < depth k)%nat).
+  { induction 1; simpl; try lia. match goal with X: own_rest _ |- _ => apply R in X end. lia. }
+  assert (C: forall k, own_above k -> own_above (call_cont k)) by (induction 1; simpl; auto; constructor; auto).
+  intros k X. split; auto. intros E. apply C, A in X. rewrite E in X. lia.
+Qed.
+
+Lemma unchanged_seq: forall sl, unchanged_cases b sl = true -> unchanged b (seq_of_labeled_statement sl) = true.
+Proof using. induction sl; simpl; intros U; auto. apply andb_true_iff in U. destruct U as [U1 U2]. rewrite U1. simpl. auto. Qed.
+
+Lemma unchanged_select: forall z sl, unchanged_cases b sl = true -> unchanged_cases b (select_switch z sl) = true.
+Proof using.
+  intros z sl U. unfold select_switch.
+  assert (C: forall sl sl', unchanged_cases b sl = true -> select_switch_case z sl = Some sl' -> unchanged_cases b sl' = true).
+  { induction sl0 as [ | [ | ] ? ? IH]; simpl; intros sl' U0 E; try discriminate; pose proof U0 as U1; apply andb_true_iff in U1; destruct U1 as [_ U1]; eauto.
+    destruct (zeq _ _); [inv E; exact U0 | eauto]. }
+  destruct (select_switch_case z sl) eqn:E; [eauto | ]. clear C E.
+  induction sl as [ | [ | ] ? ? IH]; simpl in *; auto. apply andb_true_iff in U. tauto.
+Qed.
+
+Lemma find_label_own: forall lbl s k s' k', own_rest k -> unchanged b s = true -> find_label lbl s k = Some (s', k') -> unchanged b s' = true /\ own_rest k'
+with find_label_own_cases: forall lbl sl k s' k', own_rest k -> unchanged_cases b sl = true -> find_label_ls lbl sl k = Some (s', k') -> unchanged b s' = true /\ own_rest k'.
+Proof using.
+- destruct s; intros k s' k' O U E; simpl in U, E; try discriminate.
+  + apply andb_true_iff in U. destruct U as [U1 U2].
+    destruct (find_label lbl s1 (Kseq s2 k)) as [[? ?] | ] eqn:F1; [inv E; eapply find_label_own; [ | exact U1 | exact F1]; constructor; auto | eauto].
+  + apply andb_true_iff in U. destruct U as [_ U]. apply andb_true_iff in U. destruct U as [U1 U2].
+    destruct (find_label lbl s1 k) as [[? ?] | ] eqn:F1; [inv E; eapply find_label_own; [exact O | exact U1 | exact F1] | eauto].
+  + apply andb_true_iff in U. destruct U as [U1 U2].
+    destruct (find_label lbl s1 (Kloop1 s1 s2 k)) as [[? ?] | ] eqn:F1; [inv E; eapply find_label_own; [ | exact U1 | exact F1]; constructor; auto | ].
+    eapply find_label_own; [ | exact U2 | exact E]; constructor; auto.
+  + apply andb_true_iff in U. destruct U as [_ U]. eapply find_label_own_cases; [ | exact U | exact E]. constructor; auto.
+  + destruct (ident_eq lbl l); [inv E; auto | eauto].
+- destruct sl as [ | o s sl]; intros k s' k' O U E; simpl in U, E; try discriminate.
+  apply andb_true_iff in U. destruct U as [U1 U2].
+  destruct (find_label lbl s (Kseq (seq_of_labeled_statement sl) k)) as [[? ?] | ] eqn:F1;
+    [inv E; eapply find_label_own; [ | exact U1 | exact F1]; constructor; auto using unchanged_seq | eauto].
+Qed.
+
+Lemma find_label_over: forall lbl s k s' k', own_above k -> find_label lbl s k = Some (s', k') -> own_above k'
+with find_label_over_cases: forall lbl sl k s' k', own_above k -> find_label_ls lbl sl k = Some (s', k') -> own_above k'.
+Proof using.
+- destruct s; intros k s' k' O E; simpl in E; try discriminate.
+  + destruct (find_label lbl s1 (Kseq s2 k)) as [[? ?] | ] eqn:F1; [inv E; eapply find_label_over; [ | exact F1]; constructor; auto | eauto].
+  + destruct (find_label lbl s1 k) as [[? ?] | ] eqn:F1; [inv E; eapply find_label_over; [exact O | exact F1] | eauto].
+  + destruct (find_label lbl s1 (Kloop1 s1 s2 k)) as [[? ?] | ] eqn:F1; [inv E; eapply find_label_over; [ | exact F1]; constructor; auto | ].
+    eapply find_label_over; [ | exact E]; constructor; auto.
+  + eapply find_label_over_cases; [ | exact E]. constructor; auto.
+  + destruct (ident_eq lbl l); [inv E; auto | eauto].
+- destruct sl as [ | o s sl]; intros k s' k' O E; simpl in E; try discriminate.
+  destruct (find_label lbl s (Kseq (seq_of_labeled_statement sl) k)) as [[? ?] | ] eqn:F1;
+    [inv E; eapply find_label_over; [ | exact F1]; constructor; auto | eauto].
+Qed.
+
+Lemma set_other: forall o v le, other b o = true -> (set_opttemp o v le)!b = le!b.
+Proof using. intros [x | ] v le O; simpl in *; auto. apply negb_true_iff, Pos.eqb_neq in O. apply PTree.gso. congruence. Qed.
+
+Hypothesis UN: unchanged b (fn_body f) = true.
+
+Lemma kept_step: forall ge s t s1, kept s -> loose_step ge s t s1 -> (forall v m, s <> Returnstate v Base m) -> kept s1.
+Proof using BASE UN.
+  intros * KE ST NB. inv KE.
+- match goal with X: own_rest _ |- _ => rename X into OW end. match goal with X: unchanged _ _ = true |- _ => rename X into U end.
+  inv_loose ST; simpl in U; rewrite ?andb_true_iff in U; repeat match goal with X: _ /\ _ |- _ => destruct X end;
+  try (left_of OW; constructor; simpl; auto; constructor; auto; fail).
+  + constructor; auto. change (PTree.set id v le) with (set_opttemp (Some id) v le). rewrite set_other; auto.
+  + constructor. constructor; auto.
+  + constructor; simpl; auto. rewrite set_other; auto.
+  + constructor; auto. constructor; auto.
+  + constructor; auto. match goal with |- context [if ?x then _ else _] => destruct x; auto end.
+  + constructor; auto. constructor; auto.
+  + left_of OW. constructor; auto. simpl. apply andb_true_iff. auto.
+  + rewrite (own_rest_end _ OW). apply kept_done.
+  + rewrite (own_rest_end _ OW). apply kept_done.
+  + assert (k = Base) as -> by (inv OW; try contradiction; auto). apply kept_done.
+  + constructor; auto; [ | constructor; auto]. apply unchanged_seq, unchanged_select. assumption.
+  + rewrite (own_rest_end _ OW) in *. match goal with X: find_label _ _ _ = _ |- _ => apply find_label_own in X; [ | constructor | exact UN]; destruct X end. constructor; auto.
+- match goal with X: own_above _ |- _ => rename X into OW end.
+  inv_loose ST; try (constructor; auto; constructor; auto; fail); try (inv OW; constructor; auto; constructor; auto; fail).
+  + constructor. apply own_above_end. exact OW.
+  + constructor. apply own_above_end. exact OW.
+  + match goal with X: find_label _ _ _ = _ |- _ => rename X into FL end. destruct (own_above_end _ OW) as [O1 _].
+    apply kept_above. clear - FL O1. revert FL. generalize (fn_body g). intros s0 FL. eapply find_label_over; eauto.
+- inv_loose ST; constructor; auto.
+- match goal with X: own_above _ |- _ => rename X into OW end. inv_loose ST. inv OW; [constructor; auto; rewrite set_other; auto | apply kept_above; auto].
+- exfalso. eapply NB; reflexivity.
+Qed.
+
+(** What [b->data] is, in the function itself. *)
+
+Lemma first_kept: forall ge e le m l i c o, le!b = Some (Vptr l i) -> Mem.load AST.Mptr m l (Ptrofs.unsigned i) = Some (Vptr c o) ->
+  forall a v, eval_expr ge e le m a v -> unnamed b a = true -> first_of (genv_cenv ge) (put a) = Some b -> v = Vptr c o.
+Proof using.
+  intros * LE LO. induction a; simpl; intros v EV U F; try discriminate.
+- destruct (peq i0 b); [destruct t; discriminate | discriminate].
+- destruct a; try discriminate. destruct (peq i0 b); discriminate.
+- destruct t; try discriminate F. inv EV; [ | match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end].
+  match goal with Z: eval_expr _ _ _ _ a _ |- _ => rewrite (IHa _ Z U F) in * end.
+  match goal with Z: sem_cast _ _ _ _ = _ |- _ => eapply cast_pointer; exact Z end.
+- destruct (put a) as [ | | | | y ty1 | | | | | | | | | ] eqn:PA; try discriminate F. destruct t; try discriminate F.
+  assert (A: exists t1, a = Ederef (Etempvar b t1) ty1).
+  { destruct a; simpl in PA; try discriminate PA.
+    - inv PA. simpl in U. apply negb_true_iff, Pos.eqb_neq in U. simpl in F. destruct ty1; try discriminate F.
+      destruct ((genv_cenv ge)!i1); try discriminate F. destruct (field_offset _ _ _) as [[[ | | ] [ | ]] | ]; try discriminate F. congruence.
+    - destruct (peq i1 b); [destruct t0 | ]; discriminate PA.
+    - destruct a; try discriminate PA. destruct (peq i1 b) as [-> | ]; [ | discriminate PA]. inv PA. eauto. }
+  destruct A as (t1 & ->). clear IHa PA. simpl in F. destruct ty1 as [ | | | | | | | id1 a1 | ]; try discriminate F.
+  destruct ((genv_cenv ge)!id1) as [co | ] eqn:CO; [ | discriminate F].
+  destruct (field_offset _ _ _) as [[[ | | ] [ | ]] | ] eqn:FO; try discriminate F. clear F.
+  inv EV. match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end;
+    match goal with Z: typeof _ = _ |- _ => simpl in Z; inv Z end.
+  match goal with Z: _!_ = Some ?co1, Y: _!_ = Some co |- _ => assert (co1 = co) by congruence; subst co1 end.
+  match goal with Z: field_offset _ _ _ = Errors.OK (?d1, ?bf1) |- _ => assert (d1 = 0 /\ bf1 = Full) as [-> ->] by (split; congruence) end.
+  match goal with Z: eval_expr _ _ _ _ (Ederef _ _) _ |- _ => inv Z end.
+  match goal with Z: eval_lvalue _ _ _ _ (Ederef _ _) _ _ _ |- _ => inv Z end.
+  match goal with Z: eval_expr _ _ _ _ (Etempvar _ _) _ |- _ => inv Z; [ | match goal with Q: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Q end] end.
+  match goal with Z: le!b = Some (Vptr ?l1 ?o1) |- _ => rewrite LE in Z; injection Z as <- <- end.
+  simpl typeof in *.
+  match goal with Z: deref_loc (Tstruct _ _) _ _ _ _ _ |- _ => inv Z; try discriminate end.
+  match goal with Z: deref_loc _ _ _ _ _ _ |- _ => inv Z; try discriminate end.
+  match goal with Z: access_mode _ = _ |- _ => inv Z end.
+  match goal with Z: Mem.loadv _ _ _ = _ |- _ => unfold Mem.loadv in Z; destruct (zle _ _); [ | discriminate Z];
+    rewrite Ptrofs.add_zero in Z; congruence end.
+Qed.
+
+Lemma null_start_placed: forall first a x y, null_start first x (put a) = Some y -> null_start (fun a => first (put a)) x a = Some y.
+Proof using.
+  assert (TEST: forall first a1 a2, start_test first (put a1) (put a2) = start_test (fun a => first (put a)) a1 a2).
+  { intros. unfold start_test. rewrite !typeof_placed, !null_placed. reflexivity. }
+  assert (PLAIN: forall (first: expr -> option ident) a (x: bool) y, (if x then None else first (put a)) = Some y -> (if x then None else (fun a => first (put a)) a) = Some y) by auto.
+  intros first. induction a; intros x y X; try (apply (PLAIN first _ x y); exact X).
+- simpl in X |- *. destruct (peq i b); [destruct t | ]; exact X.
+- simpl in X |- *. destruct a; try exact X. destruct (peq i b); exact X.
+- destruct u; try (apply (PLAIN first _ x y); exact X). simpl in *. auto.
+- match goal with op: binary_operation |- _ => destruct op end; try (apply (PLAIN first _ x y); exact X); simpl in *; destruct x; try discriminate; rewrite TEST in X; exact X.
+Qed.
+
+Lemma way_kept: forall ge g a s1 s2 k e le m t s0, kept (State g (Sifthenelse a s1 s2) k e le m) -> call_cont k = Base ->
+  loose_step ge (State g (Sifthenelse a s1 s2) k e le m) t s0 ->
+  exists x: bool, s0 = State g (if x then s1 else s2) k e le m /\ (forall id b0 o, null_if x a = Some id -> le!id <> Some (Vptr b0 o))
+    /\ (forall y c, null_start (first_of (genv_cenv ge)) x (put a) = Some y -> ~ kn Base m y c).
+Proof using BASE UN.
+  intros * KE CC ST.
+  assert (K: unchanged b (Sifthenelse a s1 s2) = true /\ le!b = le1!b).
+  { inv KE; auto. match goal with X: own_above _ |- _ => apply own_above_end in X; tauto end. }
+  destruct K as [U LB]. simpl in U. rewrite !andb_true_iff in U. destruct U as ((U & _) & _).
+  inv_loose ST; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end). eexists. split; [reflexivity | ]. split; [intros; eapply null_if_absent; eauto | ].
+  intros y c N (_ & -> & l & i & o & LE & LO). apply null_start_placed in N. rewrite <- LB in LE.
+  assert (UA: forall a0 x, null_start (fun a => first_of (genv_cenv ge) (put a)) x a0 = Some (called w) -> unnamed (called w) a0 = true ->
+    null_start (fun a => if unnamed (called w) a then first_of (genv_cenv ge) (put a) else None) x a0 = Some (called w)).
+  { induction a0; simpl; intros x0 X Y; rewrite ?Y; auto.
+    - match goal with op: unary_operation |- _ => destruct op end; rewrite ?Y; auto.
+    - match goal with op: binary_operation |- _ => destruct op end; rewrite ?Y; auto; destruct x0; auto; rewrite andb_true_iff in Y; destruct Y as [Y1 Y2];
+      unfold start_test in *; rewrite Y1, Y2; exact X. }
+  eapply (null_start_absent ge e le m (called w) (fun a => if unnamed (called w) a then first_of (genv_cenv ge) (put a) else None)); [ | eassumption | eassumption | apply UA; eassumption].
+  intros a0 v0 EV F. destruct (unnamed (called w) a0) eqn:UN0; [ | discriminate]. right. do 2 eexists. eapply first_kept; eauto.
+Qed.
+
+Lemma seen_step: forall ge s t s1 s', seen_as s s' -> kept s -> loose_step ge s t s1 -> (forall v m, s <> Returnstate v Base m) ->
   exists s1', more ge s' s1' /\ seen_as s1 s1'.
-Proof using BASE.
-  assert (ONE: forall ge s s1 s1', outline ge s s1' -> told_values s s1' -> told_way False ge s s1' -> seen_as s1 s1' -> exists s1', more ge s s1' /\ seen_as s1 s1').
+Proof using BASE UN.
+  assert (ONE: forall ge s s1 s1', outline ge s s1' -> told_values s s1' -> told_way False kn ge s s1' -> seen_as s1 s1' -> exists s1', more ge s s1' /\ seen_as s1 s1').
   { intros. eexists. split; [apply more_one; split; [eassumption | split; [assumption | split; [assumption | contradiction]]] | assumption]. }
-  intros * SA ST NB. destruct ST as (ST & VAL & WAY & _). inv SA.
+  intros * SA KE LS NB. pose proof (loose_told False _ _ _ _ LS) as ST. destruct ST as (ST & VAL & WAY & _). inv SA.
 - match goal with X: rest _ _ |- _ => rename X into RS end.
   inv ST; simpl in VAL, WAY; simpl; try (eapply ONE; [solve [econstructor; eauto] | solve [facts] | solve [facts] | solve [repeat constructor; auto]]; fail).
   + eapply ONE; [eapply out_call; eauto using names_placed; rewrite typeof_placed; eassumption | solve [facts] | solve [facts] | ].
@@ -491,9 +689,10 @@ Proof using BASE.
   + left_of RS. eapply ONE; [apply out_skip_seq | solve [facts] | solve [facts] | constructor; auto].
   + left_of RS. eapply ONE; [apply out_continue_seq | solve [facts] | solve [facts] | apply (seen_here Scontinue); auto].
   + left_of RS. eapply ONE; [apply out_break_seq | solve [facts] | solve [facts] | apply (seen_here Sbreak); auto].
-  + destruct WAY as (y & -> & NN & _). eexists. split.
+  + destruct (way_kept _ _ _ _ _ _ _ _ _ _ _ KE (proj1 (rest_call_cont _ _ RS)) LS) as (y & EQ & NN & KP). injection EQ as EQ. rewrite EQ. eexists. split.
     * apply more_one. split; [apply (out_if ge f' _ _ _ _ _ _ _ y) | split; [exact I | split; [ | contradiction]]].
-      exists y. split; [reflexivity | split; [ | contradiction]]. intros id b1 o X. apply null_if_placed in X. eapply NN; eassumption.
+      exists y. split; [reflexivity | split; [ | split; [contradiction | ]]]; [intros id b1 o X; apply null_if_placed in X; eapply NN; eassumption | ].
+      rewrite (proj2 (rest_call_cont _ _ RS)). exact KP.
     * destruct y; constructor; exact RS.
   + left_of RS. eapply ONE; [ | solve [facts] | solve [facts] | apply seen_here; constructor; eassumption].
     match goal with X: _ \/ _ |- _ => destruct X; subst end; simpl; apply out_skip_or_continue_loop1; auto.
@@ -521,6 +720,9 @@ Proof using BASE.
   inv ST; simpl in VAL, WAY; try (eapply ONE; [solve [econstructor; eauto] | solve [facts] | solve [facts] | solve [apply seen_above; repeat constructor; auto]]; fail);
     try (inv AB; eapply ONE; [solve [econstructor; eauto] | solve [facts] | solve [facts] | solve [apply seen_above; repeat constructor; auto]]; fail).
   + eapply ONE; [eapply out_call; eauto | solve [facts] | solve [facts] | ]. constructor. constructor. exact AB.
+  + destruct WAY as (y & -> & NN & _). eapply ONE; [apply out_if | exact I | | apply seen_above; exact AB].
+    exists y. split; [reflexivity | split; [exact NN | split; [contradiction | ]]]. intros z c _ (E & _).
+    exact (above_not_base _ _ (above_call_cont _ _ AB) E).
   + eapply ONE; [apply out_return_0 | solve [facts] | solve [facts] | ]. constructor. apply above_call_cont. exact AB.
   + eapply ONE; [apply out_return_1 | solve [facts] | solve [facts] | ]. constructor. apply above_call_cont. exact AB.
   + eapply ONE; [apply out_skip_call; eapply above_is_call; eauto | solve [facts] | solve [facts] | constructor; exact AB].
@@ -543,17 +745,17 @@ End SEEN.
 
   As [Leaks.own_giving]: [B] maps the blocks that primitives returned as new resources, and [G] collects what was given to a trusted function that keeps it. *)
 
-Inductive seen_giving (pk: ident -> bool) (sp: spec) (ge: genv) (k: cont) (start: mstate) : mstate -> seen -> (resource -> Prop) -> Prop :=
-  | seen_giving_start: seen_giving pk sp ge k start start unseen (fun _ => False)
+Inductive seen_giving (kn: cont -> mem -> ident -> block -> Prop) (pk: ident -> bool) (sp: spec) (ge: genv) (k: cont) (start: mstate) : mstate -> seen -> (resource -> Prop) -> Prop :=
+  | seen_giving_start: seen_giving kn pk sp ge k start start unseen (fun _ => False)
   | seen_giving_step: forall s g L B G s1 g1 L1,
-      seen_giving pk sp ge k start (s, g, L) B G -> (forall v m, s <> Returnstate v k m) ->
-      told False ge s s1 -> ghost_step ge sp g s L = Ok (g1, L1) ->
-      seen_giving pk sp ge k start (s1, g1, L1) (learn pk sp (s, g, L) B) (fun r => G r \/ Leaks.handed sp (s, g, L) r).
+      seen_giving kn pk sp ge k start (s, g, L) B G -> (forall v m, s <> Returnstate v k m) ->
+      told False kn ge s s1 -> ghost_step ge sp g s L = Ok (g1, L1) ->
+      seen_giving kn pk sp ge k start (s1, g1, L1) (learn pk sp (s, g, L) B) (fun r => G r \/ Leaks.handed sp (s, g, L) r).
 
-Definition seen_with (pk: ident -> bool) (sp: spec) (ge: genv) (k: cont) (start: mstate) (ms: mstate) (B: seen) : Prop :=
-  exists G, seen_giving pk sp ge k start ms B G.
+Definition seen_with (kn: cont -> mem -> ident -> block -> Prop) (pk: ident -> bool) (sp: spec) (ge: genv) (k: cont) (start: mstate) (ms: mstate) (B: seen) : Prop :=
+  exists G, seen_giving kn pk sp ge k start ms B G.
 
-Lemma seen_watched: forall pk sp ge k start ms B G, seen_giving pk sp ge k start ms B G -> watched sp ge start ms.
+Lemma seen_watched: forall kn pk sp ge k start ms B G, seen_giving kn pk sp ge k start ms B G -> watched kn sp ge start ms.
 Proof. induction 1; [constructor | ]. eapply watched_trans; [eassumption | ]. eapply watched_step; eauto. constructor. Qed.
 
 (** ** No run is seen to go wrong *)
@@ -567,7 +769,7 @@ Definition watched_in_place (sp: spec) (p: program) (f: function) (sg: fsig) : P
   forall k vargs m s, is_call_cont k -> run_to (globalenv p) k (Callstate (Internal f) vargs k m) s ->
     s = Callstate (Internal f) vargs k m \/
     exists e le m1 s' g L, function_entry2 (globalenv p) f vargs m e le m1
-      /\ watched sp (globalenv p)
+      /\ watched (still_held w k le) sp (globalenv p)
            (State (seen_function w f) (fn_body (seen_function w f)) k (with_place w e) le m1, first_ghost sg w, snd (held_at_first w sg))
            (s', g, L)
       /\ seen_as k w f s s'
@@ -602,16 +804,17 @@ Hypothesis CLAIMS: check_claims n sp cl p = true.
 Local Notation good := (good_in Base true n sp cl p).
 Local Notation ge := (globalenv p).
 
-Lemma more_seen: forall pk start s s1, more Base ge s s1 -> forall g L B G, good (s, g, L) -> (forall v m, s <> Returnstate v Base m) ->
-  seen_giving pk sp ge Base start (s, g, L) B G ->
-  exists g1 L1 B1 G1, seen_giving pk sp ge Base start (s1, g1, L1) B1 G1 /\ good (s1, g1, L1).
+Lemma more_seen: forall w le pk start s s1, more Base w le ge s s1 -> let kn := still_held w Base le in forall g L B G, good (s, g, L) -> (forall v m, s <> Returnstate v Base m) ->
+  seen_giving kn pk sp ge Base start (s, g, L) B G ->
+  exists g1 L1 B1 G1, seen_giving kn pk sp ge Base start (s1, g1, L1) B1 G1 /\ good (s1, g1, L1).
 Proof using CLAIMS.
-  assert (ONE: forall s s1 g L, told False ge s s1 -> good (s, g, L) -> (forall v m, s <> Returnstate v Base m) ->
+  intros w le. set (kn := still_held w Base le).
+  assert (ONE: forall s s1 g L, told False kn ge s s1 -> good (s, g, L) -> (forall v m, s <> Returnstate v Base m) ->
             exists g1 L1, ghost_step ge sp g s L = Ok (g1, L1) /\ good (s1, g1, L1)).
   { intros * ST GD NB. destruct (ghost_step ge sp g s L) as [[g1 L1] | v] eqn:GS.
     - do 2 eexists. split; eauto. destruct ST as [ST _]. eapply good_outline; eauto.
     - exfalso. eapply good_no_violation; eauto. }
-  induction 1; intros * GD NB SG.
+  induction 1; intros kn0 * GD NB SG; subst kn0.
 - destruct (ONE _ _ _ _ H GD NB) as (g1 & L1 & GS & G1). do 4 eexists. split; [eapply seen_giving_step; eauto | exact G1].
 - destruct (ONE _ _ _ _ H GD NB) as (g1 & L1 & GS & G1). eapply IHmore; [exact G1 | exact H0 | ]. eapply seen_giving_step; eauto.
 Qed.
@@ -637,22 +840,29 @@ Proof.
   intros * EN. simpl. rewrite locals_app. simpl. apply agree_set. inv EN. eapply agree_alloc; eauto. intro; tauto.
 Qed.
 
+Lemma place_unchanged: forall ce f sg w, place_in ce f sg = Some w -> unchanged (called w) (fn_body f) = true.
+Proof.
+  unfold place_in; intros * PL. destruct (sig_out sg); [ | discriminate]. destruct (nth_error _ _) as [[b [ | | | | ty a | | | | ]] | ]; try discriminate PL.
+  destruct (pointer_in ce ty) as [[x tx] | ]; [ | discriminate PL]. destruct (_ && _) eqn:U; inv PL. apply andb_true_iff in U. simpl. tauto.
+Qed.
+
 Lemma run_seen: forall n sp cl p f sg w, check_claims n sp cl p = true ->
   place_in (prog_comp_env p) f sg = Some w -> passes (check_in_place n sp cl (pointed cl p) f sg) = true ->
   forall k vargs m s, is_call_cont k -> run_to (globalenv p) k (Callstate (Internal f) vargs k m) s ->
   s = Callstate (Internal f) vargs k m \/
   exists e le m1, function_entry2 (globalenv p) f vargs m e le m1
     /\ good_in k true n sp cl p (start_of w f sg k e le m1)
-    /\ forall pk, exists s' g L B G, seen_giving pk sp (globalenv p) k (start_of w f sg k e le m1) (s', g, L) B G
-         /\ seen_as k w f s s' /\ good_in k true n sp cl p (s', g, L).
+    /\ forall pk, exists s' g L B G, seen_giving (still_held w k le) pk sp (globalenv p) k (start_of w f sg k e le m1) (s', g, L) B G
+         /\ seen_as k w f s s' /\ kept k w f le s /\ good_in k true n sp cl p (s', g, L).
 Proof.
   intros * CC PL CK * KC R. apply passes_pass in CK. unfold check_in_place in CK.
   change (structures (pointed cl p)) with (prog_comp_env p) in CK. rewrite PL in CK.
+  pose proof (place_unchanged _ _ _ _ PL) as UN.
   remember (Callstate (Internal f) vargs k m) as s0 eqn:S0. induction R as [ | s1 s2 t s3 R IH NR ST]; auto.
-  right. apply (loose_told False) in ST.
+  right.
   assert (NB: forall v m, s2 <> Returnstate v k m) by (intros v m0 E; apply NR; do 2 eexists; exact E).
   destruct (IH S0) as [-> | (e & le & m1 & EN & G0 & X)].
-- subst s1. destruct ST as [ST _]. inv ST. exists e, le, m1. split; [assumption | ].
+- subst s1. apply loose_outline in ST. inv ST. exists e, le, m1. split; [assumption | ].
   assert (G0: good_in k true n sp cl p (start_of w f sg k e le m1)).
   { destruct (held_at_first_ok w sg) as (rh & rr & RL & EL).
     eapply good_body with (i := true) (C := no_context) (R := returns RNone None) (d := O) (q := true)
@@ -662,16 +872,16 @@ Proof.
     - apply follows_end. auto.
     - exists rh, rr. split; auto. }
   split; [exact G0 | ]. intros pk.
-  assert (M: more k (globalenv p)
+  assert (M: more k w le (globalenv p)
     (State (seen_function w f) (fn_body (seen_function w f)) k (with_place w e) le m1)
     (State (seen_function w f) (rewritten (called w) (still_there w) (fn_body f)) (Kseq (finish (called w) (still_there w) None) k) (with_place w e) le m1)).
   { apply more_one. split; [apply out_seq | split; [exact I | split; [exact I | contradiction]]]. }
-  destruct (more_seen k n sp cl p CC pk (start_of w f sg k e le m1) _ _ M _ _ _ _ G0 ltac:(discriminate) (seen_giving_start _ _ _ _ _)) as (g1 & L1 & B1 & G1 & W1 & GD1).
-  do 5 eexists. split; [exact W1 | ]. split; auto. constructor. constructor.
-- exists e, le, m1. split; [exact EN | ]. split; [exact G0 | ]. intros pk. destruct (X pk) as (s' & g & L & B & G & W & SA & GD).
-  destruct (seen_step k KC w f _ _ _ _ SA ST NB) as (s1' & M & SA').
-  destruct (more_seen k n sp cl p CC pk _ _ _ M _ _ _ _ GD (seen_not_done _ _ _ _ _ SA NB) W) as (g1 & L1 & B1 & G1 & W1 & GD1).
-  exists s1', g1, L1, B1, G1. auto.
+  destruct (more_seen k n sp cl p CC w le pk (start_of w f sg k e le m1) _ _ M _ _ _ _ G0 ltac:(discriminate) (seen_giving_start _ _ _ _ _ _)) as (g1 & L1 & B1 & G1 & W1 & GD1).
+  do 5 eexists. split; [exact W1 | ]. split; [constructor; constructor | ]. split; [apply kept_here; auto; constructor | exact GD1].
+- exists e, le, m1. split; [exact EN | ]. split; [exact G0 | ]. intros pk. destruct (X pk) as (s' & g & L & B & G & W & SA & KE & GD).
+  destruct (seen_step k KC w f le UN _ _ _ _ _ SA KE ST NB) as (s1' & M & SA').
+  destruct (more_seen k n sp cl p CC w le pk _ _ _ M _ _ _ _ GD (seen_not_done _ _ _ _ _ SA NB) W) as (g1 & L1 & B1 & G1 & W1 & GD1).
+  exists s1', g1, L1, B1, G1. split; [exact W1 | ]. split; [exact SA' | ]. split; [eapply kept_step; eauto | exact GD1].
 Qed.
 
 Theorem check_in_place_sound: forall n sp cl p f sg, check_claims n sp cl p = true ->
@@ -680,8 +890,8 @@ Proof.
   intros n sp cl p f sg CC CK. destruct (place_in (prog_comp_env p) f sg) as [w | ] eqn:PL.
 - exists w. split; auto. intros k vargs m s KC R.
   destruct (run_seen _ _ _ _ _ _ _ CC PL CK _ _ _ _ KC R) as [X | (e & le & m1 & EN & _ & X)]; [left; exact X | right].
-  destruct (X (fun _ => false)) as (s' & g & L & B & G & W & SA & GD). exists e, le, m1, s', g, L.
-  split; [exact EN | ]. split; [exact (seen_watched _ _ _ _ _ _ _ _ W) | ]. split; [exact SA | ]. intros v. eapply good_no_violation; eauto.
+  destruct (X (fun _ => false)) as (s' & g & L & B & G & W & SA & _ & GD). exists e, le, m1, s', g, L.
+  split; [exact EN | ]. split; [exact (seen_watched _ _ _ _ _ _ _ _ _ W) | ]. split; [exact SA | ]. intros v. eapply good_no_violation; eauto.
 - apply passes_pass in CK. unfold check_in_place in CK. change (structures (pointed cl p)) with (prog_comp_env p) in CK. rewrite PL in CK. discriminate.
 Qed.
 
@@ -692,6 +902,36 @@ Qed.
 Definition held_before (w: place_of_caller) (sg: fsig) (c: block) (b: block) (r: resource) : Prop :=
   b = c /\ exists h, lookup (fst (held_at_first w sg)) (PVar (called w)) = Some h /\ owner (snd (held_at_first w sg)) h r.
 
+(** The pointer in the container, as the function has it. *)
+
+Definition asked (w: place_of_caller) : expr :=
+  match held w with Efield _ x tx => Efield (Ederef (Etempvar (called w) (Tpointer (struct w) noattr)) (struct w)) x tx | a => a end.
+
+Lemma first_held: forall p f sg w e le m c o k x, place_in (prog_comp_env p) f sg = Some w ->
+  eval_expr (globalenv p) e le m (asked w) (Vptr c o) -> first_of (prog_comp_env p) (held w) = Some x -> still_held w k le k m x c.
+Proof.
+  unfold place_in; intros * PL EV F. destruct (sig_out sg); [ | discriminate]. destruct (nth_error _ _) as [[b [ | | | | ty a | | | | ]] | ]; try discriminate PL.
+  destruct (pointer_in _ ty) as [[y ty1] | ]; [ | discriminate PL]. destruct (_ && _); inv PL. unfold asked in EV. simpl in EV, F.
+  destruct ty1 as [ | | | | ty1 a1 | | | | ]; try discriminate F. destruct ty as [ | | | | | | | id1 a2 | ]; try discriminate F.
+  destruct ((prog_comp_env p)!id1) as [co | ] eqn:CO; [ | discriminate F].
+  destruct (field_offset _ _ _) as [[[ | | ] [ | ]] | ] eqn:FO; try discriminate F. inv F.
+  split; [reflexivity | ]. split; [reflexivity | ]. simpl.
+  inv EV. match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end;
+    match goal with Z: typeof _ = _ |- _ => simpl in Z; inv Z end.
+  match goal with Z: _!_ = Some ?co1, Y: _!_ = Some co |- _ => assert (co1 = co) by (simpl in Z; congruence); subst co1 end.
+  match goal with Z: field_offset _ _ _ = Errors.OK (?d1, ?bf1) |- _ => assert (d1 = 0 /\ bf1 = Full) as [-> ->] by (simpl in Z; split; congruence) end.
+  match goal with Z: eval_expr _ _ _ _ (Ederef _ _) _ |- _ => inv Z end.
+  match goal with Z: eval_lvalue _ _ _ _ (Ederef _ _) _ _ _ |- _ => inv Z end.
+  match goal with Z: eval_expr _ _ _ _ (Etempvar _ _) _ |- _ => inv Z; [ | match goal with Q: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Q end] end.
+  simpl typeof in *.
+  match goal with Z: deref_loc (Tstruct _ _) _ _ _ _ _ |- _ => inv Z; try discriminate end.
+  match goal with Z: deref_loc _ _ _ _ _ _ |- _ => inv Z; try discriminate end.
+  match goal with Z: access_mode _ = _ |- _ => inv Z end.
+  match goal with Z: Mem.loadv _ _ _ = _ |- _ => unfold Mem.loadv in Z; destruct (zle _ _); [ | discriminate Z];
+    rewrite Ptrofs.add_zero in Z end.
+  do 3 eexists. eauto.
+Qed.
+
 (** [r] is released, or given to a trusted function that keeps it. Or it is left in the container, and the claim says that this can be. *)
 
 Definition accounted_for (w: place_of_caller) (sg: fsig) (g: ghost) (L: ledger) (G: resource -> Prop) (r: resource) : Prop :=
@@ -699,22 +939,22 @@ Definition accounted_for (w: place_of_caller) (sg: fsig) (g: ghost) (L: ledger) 
   \/ (gives_new sg = true /\ exists E h, current g = Followed E /\ lookup E (PVar (called w)) = Some h /\ owner L h r).
 
 (** Every call of [f] that returns can be watched up to the end, and when it is about to return, everything is accounted for: the resource of every block that a primitive
-  returned as a new one during the call, and what the container held. *)
+  returned as a new one during the call, and what the container held, if it held a pointer. *)
 
 Definition nothing_lost (sp: spec) (p: program) (f: function) (sg: fsig) : Prop :=
   exists w, place_in (prog_comp_env p) f sg = Some w /\
   forall pk k vargs m v m', is_call_cont k -> run_to (globalenv p) k (Callstate (Internal f) vargs k m) (Returnstate v k m') ->
     exists e le m1, function_entry2 (globalenv p) f vargs m e le m1 /\
     let start := start_of w f sg k e le m1 in
-    exists s g L B G v1 m2, seen_giving pk sp (globalenv p) k start (s, g, L) B G
-      /\ told False (globalenv p) s (Returnstate v1 k m2)
+    exists s g L B G v1 m2, seen_giving (still_held w k le) pk sp (globalenv p) k start (s, g, L) B G
+      /\ told False (still_held w k le) (globalenv p) s (Returnstate v1 k m2)
       /\ (keepers sp = nil -> forall r, ~ G r)
-      /\ (gives_back_in (seen_with pk sp (globalenv p) k start) ->
+      /\ (gives_back_in (seen_with (still_held w k le) pk sp (globalenv p) k start) ->
           (forall b r, B b = Some r -> accounted_for w sg g L G r)
-          /\ (forall c r, held_before w sg c c r -> gives_back_old (seen_with pk sp (globalenv p) k start) (held_before w sg c) ->
+          /\ (forall c o r, held_before w sg c c r -> eval_expr (globalenv p) e le m1 (asked w) (Vptr c o) -> gives_back_old (seen_with (still_held w k le) pk sp (globalenv p) k start) (held_before w sg c) ->
                 accounted_for w sg g L G r)).
 
-Lemma nothing_kept: forall pk sp ge k start ms B G, seen_giving pk sp ge k start ms B G -> keepers sp = nil -> forall r, ~ G r.
+Lemma nothing_kept: forall kn pk sp ge k start ms B G, seen_giving kn pk sp ge k start ms B G -> keepers sp = nil -> forall r, ~ G r.
 Proof. induction 1; intros K r; auto. intros [X | X]; [eapply IHseen_giving; eauto | eapply handed_keeper; eauto]. Qed.
 
 Theorem leaks_in_place_sound: forall sp cl p f sg, check_claims max_iterations sp cl p = true -> claims_fine None sp cl p = true ->
@@ -725,43 +965,43 @@ Proof.
   destruct (place_in (prog_comp_env p) f sg) as [w | ] eqn:PL; [ | discriminate]. exists w. split; auto.
   intros * KC R. destruct (run_seen _ _ _ _ _ _ _ CC PL CK _ _ _ _ KC R) as [X | (e & le & m1 & EN & G0 & X)]; [discriminate | ].
   exists e, le, m1. split; [exact EN | ]. cbv zeta. set (start := start_of w f sg k e le m1) in *.
-  destruct (X pk) as (s' & g1 & L1 & B1 & G1 & W & SA & _). clear X.
+  destruct (X pk) as (s' & g1 & L1 & B1 & G1 & W & SA & _ & _). clear X.
   assert (Y: exists v1 m2, s' = Returnstate v1 k m2).
   { inversion SA; subst; [ | eauto]. exfalso. eapply above_real; [eassumption | reflexivity]. }
   destruct Y as (v1 & m2 & ->). inversion W as [E0 | s0 g0 L0 B0 G2 s2 g2 L2 W0 NB0 TO0 GS0]; subst; try discriminate E0. clear W; rename W0 into W.
   exists s0, g0, L0, B0, G2, v1, m2.
   split; [exact W | ]. split; [assumption | ]. split; [eapply nothing_kept; exact W | ]. intros GB.
-  assert (ST: forall Old, gives_back_old (seen_with pk sp (globalenv p) k start) Old -> (forall b r, Old b r -> exists c, held_before w sg c b r) ->
-    forall ms B G, seen_giving pk sp (globalenv p) k start ms B G ->
+  assert (ST: forall Old, gives_back_old (seen_with (still_held w k le) pk sp (globalenv p) k start) Old -> (forall b r, Old b r -> exists c o, held_before w sg c b r /\ eval_expr (globalenv p) e le m1 (asked w) (Vptr c o)) ->
+    forall ms B G, seen_giving (still_held w k le) pk sp (globalenv p) k start ms B G ->
     good_in k true max_iterations sp cl p ms
-    /\ ((exists v m, fst (fst ms) = Returnstate v k m) \/ settled k (false, may_stay w sg) sp cl p None (seen_with pk sp (globalenv p) k start) Old B G ms)).
+    /\ ((exists v m, fst (fst ms) = Returnstate v k m) \/ settled k (false, may_stay w sg) sp cl p None (seen_with (still_held w k le) pk sp (globalenv p) k start) Old (still_held w k le) B G ms)).
   { intros Old GO OB. induction 1 as [ | sx gx Lx Bx Gx sy gy Ly Wx IH NBx TOx GSx].
     - split; [exact G0 | right]. eapply settled_body with (own := (false, may_stay w sg)) (W := nil).
       + eapply start_agrees; eauto.
       + rewrite call_cont_id by auto. constructor.
       + apply proceeds_end. auto.
       + exact LK.
-      + intros b r [Z | Z]; [discriminate Z | ]. right; right. destruct (OB _ _ Z) as (c & _ & h & LH & OW). exists h. split; [exact OW | ].
-        left. unfold first_debts. simpl in LH. rewrite LH. eexists. split; [left; reflexivity | ]. split; [ | intros ? []].
-        intros q [<- | []]. split; [exact LH | exact I].
+      + intros b r [Z | Z]; [discriminate Z | ]. right; right. destruct (OB _ _ Z) as (c & o & (E9 & h & LH & OW) & EV). subst c. exists h. split; [exact OW | ].
+        left. unfold first_debts. simpl in LH. rewrite LH. eexists. split; [left; reflexivity | ]. simpl. split; [intros q [<- | []]; split; [exact LH | exact I] | ].
+        intros x X0. destruct (first_of _ _) as [y | ] eqn:FO; [ | contradiction]. destruct X0 as [<- | []]. unfold begun. rewrite call_cont_id by auto. eapply first_held; eauto.
     - destruct IH as [GD [(v0 & m0 & E) | IH]]; [exfalso; eapply NBx; exact E | ]. split.
       + destruct TOx as [TOx _]. eapply good_outline; eauto.
       + assert (D: (exists v m, sy = Returnstate v k m) \/ (forall v m, sy <> Returnstate v k m)).
         { destruct sy as [ | | v0 k0 m0]; [right; discriminate | right; discriminate | ].
           destruct (Classical_Prop.classic (k0 = k)) as [-> | N]; [left; eauto | right; congruence]. }
         destruct D as [D | D]; [left; exact D | right].
-        eapply settled_step with (sees := seen_with pk sp (globalenv p) k start); eauto; [discriminate | exists Gx; exact Wx | ].
+        eapply settled_step with (sees := seen_with (still_held w k le) pk sp (globalenv p) k start); eauto; [discriminate | exists Gx; exact Wx | ].
         destruct TOx as (T1 & T2 & T3 & _). split; [exact T1 | split; [exact T2 | split; [ | congruence]]].
-        clear - T3. destruct sx, sy; auto. destruct s; auto. destruct T3 as (x & Y1 & Y2 & _). exists x. split; [exact Y1 | split; [exact Y2 | congruence]]. }
-  assert (END: forall Old b r, gives_back_old (seen_with pk sp (globalenv p) k start) Old -> (forall b r, Old b r -> exists c, held_before w sg c b r) ->
+        clear - T3. destruct sx, sy; auto. destruct s; auto. destruct T3 as (x & Y1 & Y2 & _ & Y3). exists x. split; [exact Y1 | split; [exact Y2 | split; [congruence | exact Y3]]]. }
+  assert (END: forall Old b r, gives_back_old (seen_with (still_held w k le) pk sp (globalenv p) k start) Old -> (forall b r, Old b r -> exists c o, held_before w sg c b r /\ eval_expr (globalenv p) e le m1 (asked w) (Vptr c o)) ->
     B0 b = Some r \/ Old b r -> accounted_for w sg g0 L0 G2 r).
   { intros * GO OB Z. destruct (ST Old GO OB _ _ _ W) as [_ [(v0 & m0 & E) | SE]].
     - exfalso. eapply NB0; exact E.
     - destruct TO0 as [TO0 _].
-      destruct (settled_last _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ SE TO0 KC NB0 eq_refl Z) as [Y | [Y | (x & E & h & Y1 & Y2 & Y3 & Y4)]];
+      destruct (settled_last _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ SE TO0 KC NB0 eq_refl Z) as [Y | [Y | (x & E & h & Y1 & Y2 & Y3 & Y4)]];
         [left; exact Y | right; left; exact Y | right; right].
       simpl in Y1. unfold may_stay in Y1. destruct (gives_new sg); [ | discriminate]. inv Y1. split; auto. exists E, h. auto. }
   split.
 - intros b r Z. eapply (END (fun _ _ => False)); [apply no_old | contradiction | left; exact Z].
-- intros c r Z GO. eapply (END (held_before w sg c) c); [exact GO | intros b0 r0 Y; exists c; exact Y | right; exact Z].
+- intros c o r Z EV GO. eapply (END (held_before w sg c) c); [exact GO | intros b0 r0 Y; exists c, o; split; [exact Y | exact EV] | right; exact Z].
 Qed.

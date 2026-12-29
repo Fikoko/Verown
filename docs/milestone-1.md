@@ -369,7 +369,8 @@ function can be watched through the statements of the other body. [`Outline.v`](
 Leaks need a little about values: a copy of a temporary has the same value, a tested temporary is not null, and what is passed or returned is what the temporary holds. `told`, in [`Leaks.v`](../theories/Leaks.v), is a step with
 only that, and it is all that the invariant for leaks needs (`settled_step`). These facts are the same for both bodies, because `b` itself is never one of these temporaries (`seen_step`). So the search for leaks goes
 through the other body. It owes what the container holds at first, if the function gets that, and the variable may still hold something at a `return` if the claim has `-> owned`. `leaks_in_place_sound` says that this misses nothing: `nothing_lost` is
-about the moment when the call is about to return. `place_no_leaks` is the same for the tool.
+about the moment when the call is about to return. For `if (!b->data)`, memory matters after all: `still_held` says that the container still has the pointer that the caller left there. This is so until the first assignment or call, because the function does not change `b`
+(`kept_step`), so the test cannot find null then (`way_kept`). `place_no_leaks` is the same for the tool.
 
 If `check_own` fails for a function without parameters, there is one more way. `stays_inside`, in [`Exact.v`](../theories/Exact.v), runs it from an empty memory. If this run gets to its end, then
 `run_stays_inside` says that no call of the function, in any run of the program, gets to a function without a body or to a compiler builtin. So nothing is allocated or released during the call, except variables. It does not say that the call never gets stuck,

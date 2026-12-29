@@ -506,9 +506,9 @@ With `--guess`, the tool finds these claims itself. If it finds none, write one 
   At each `return`, what `b.data` holds must not have been released. `check_in_place_sound` says that a monitor that watches any call of the function in this way finds no violation.
 - With `update` or `out`, what is stored must be something that the caller can release. A string literal or `t + 1` is rejected. **Nothing is proved about this search**, so it can miss a mistake.
 - Leaks inside the function are found, too, also if it loses what the container held before. `place_no_leaks` says that none is missed: when a call returns, everything that a trusted function returned to it as new,
-  and what the container held if the function gets that, has been released, or given to a trusted function that keeps it, or is in the container. The last is only allowed if the claim has `-> owned`. This has the same assumptions as
+  and what the container held, if the function gets that and it was a pointer, has been released, or given to a trusted function that keeps it, or is in the container. The last is only allowed if the claim has `-> owned`. This has the same assumptions as
   [for other functions](#leaks), for example that a trusted function which promises to return its argument does not return `NULL` instead.
-- A test of the container's pointer does not count here. So `if (!b->data) b->data = malloc(8);` is reported as a leak of what the container held, though it held nothing. `ok_lazy` in the example below is such a function.
+- In `if (!b->data) b->data = malloc(8);`, nothing is lost, because the container held nothing. The tool knows this only before the function's first assignment to memory and its first call: after `b->len = 0;`, the same line is reported as a leak.
 - The structure must have one pointer, at its start, and otherwise only numbers. The function may not change `b` itself, and may not store or release anything through a copy of `b`, as in `c = b; free(c->data);`.
 - For `realloc`, this assumes that it returns `NULL` or its argument, or has released it. `b->data = realloc(b->data, n);` is rejected: if `realloc` fails, the old memory is lost.
 
