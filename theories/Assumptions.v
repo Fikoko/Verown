@@ -35,6 +35,7 @@ Print Assumptions nothing_leaks.
 Print Assumptions report_no_leaks.
 Print Assumptions container_no_leaks.
 Print Assumptions place_no_leaks.
+Print Assumptions containers_no_strays.
 Print Assumptions promises_kept.
 Print Assumptions delivery_sound.
 Print Assumptions call_reach.

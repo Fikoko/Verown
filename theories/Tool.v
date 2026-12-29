@@ -7,7 +7,7 @@
 From compcert Require Import Coqlib Maps Errors AST Values Globalenvs Smallstep Ctypes Cop Clight.
 From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Contract Checker Frames Escape Bodies Filling Inside Trust Leaks Pools.
-From Verown Require Frames Promises Untouched Exact Texts Heap Alive Freed Renewals Plain Switches Resized Jumps Copies Once Ends Fields Outcomes Twins Strays Inplace.
+From Verown Require Frames Promises Untouched Exact Texts Heap Alive Freed Renewals Plain Switches Resized Jumps Copies Once Ends Fields Outcomes Twins Strays Inplace Stores.
 
 Inductive verdict : Type :=
   | Good
@@ -360,9 +360,20 @@ Definition keeps_word (sp cl: spec) (p: program) (id: ident) (sg: fsig) : bool :
        || forallb (fun d => match snd d with Some pr => match Promises.needs pr with nil => true | _ => false end
                                         | None => false end) (snd x)) (Promises.delivery sp p).
 
+(** If its claim gives back what is in a container, then the caller releases that. So the function may only store what can be released. The first two searches have a better message,
+  and [stores_right] is the one that misses nothing: see [containers_no_strays]. *)
+
+Definition gives_back_new (sg: fsig) : bool := match sig_out sg with Some _ => Inplace.gives_new sg | None => false end.
+
+Definition stores_right (sp cl: spec) (p: program) (f: function) (sg: fsig) : bool :=
+  negb (gives_back_new sg)
+  || (if list_norepet_dec peq (var_names (fn_params f)) then true else false) && Stores.all_released sp cl (prog_comp_env p) f sg.
+
 Definition stray_in (sp cl: spec) (p: program) (f: function) (sg: fsig) : option error :=
   match match Strays.releases_stray sp cl p f sg with Some x => Some x | None => Inplace.stores_stray sp cl p f sg end with
-  | Some (r, s) => Some (mk_error r (Some s) penv_empty ledger_init) | None => None end.
+  | Some (r, s) => Some (mk_error r (Some s) penv_empty ledger_init)
+  | None => if stores_right sp cl p f sg then None
+            else Some (mk_error UnsureStore (Stores.not_released sp cl (prog_comp_env p) f sg) penv_empty ledger_init) end.
 
 Definition judge_containers (sp cl: spec) (p: program) (l: list ident) : list (ident * container_verdict) :=
   match l with nil => nil | _ =>
@@ -389,7 +400,7 @@ Definition judge_containers (sp cl: spec) (p: program) (l: list ident) : list (i
              | Fail e =>
                  if passes (Inplace.check_in_place max_iterations sp cl (pointed cl p) f sg)
                  then match stray_in sp cl p f sg with Some e => OwnFault e | None => ProvedInPlace end
-                 else if runs_inside sp p id then ProvedByRun else if runs_by_memory sp p id then ProvedByMemory
+                 else if runs_inside sp p id then match stray_in sp cl p f sg with Some e => OwnFault e | None => ProvedByRun end else if runs_by_memory sp p id then ProvedByMemory
                  else match Inplace.place_in (prog_comp_env p) f sg, Inplace.check_in_place max_iterations sp cl (pointed cl p) f sg with
                       | Some _, Fail e' => OwnFault e' | _, _ => OwnFault e end
              | _ => OwnFault (mk_error NoInvariant None penv_empty ledger_init)
@@ -652,7 +663,7 @@ Proof.
   repeat match type of G with (if ?x then _ else _) = _ => destruct x; try discriminate G end.
   destruct (check_own max_iterations sp cl (pointed cl p) f sg); try discriminate G; [reflexivity | ].
   destruct (passes _); [destruct (stray_in _ _ _ _ _); discriminate G | ].
-  destruct (runs_inside sp p id); [ | destruct (runs_by_memory sp p id)]; try discriminate G.
+  destruct (runs_inside sp p id); [destruct (stray_in _ _ _ _ _); discriminate G | destruct (runs_by_memory sp p id)]; try discriminate G.
   destruct (Inplace.place_in _ _ _); [destruct (Inplace.check_in_place _ _ _ _ _ _) | ]; discriminate G.
 Qed.
 
@@ -678,8 +689,34 @@ Proof.
   destruct (check_own max_iterations sp cl (pointed cl p) f sg); try discriminate G.
   - destruct (stray_in _ _ _ _ _); discriminate G.
   - destruct (passes (Inplace.check_in_place _ _ _ _ _ _)) eqn:IP; [reflexivity | ].
-    destruct (runs_inside sp p id); [ | destruct (runs_by_memory sp p id)]; try discriminate G.
+    destruct (runs_inside sp p id); [destruct (stray_in _ _ _ _ _); discriminate G | destruct (runs_by_memory sp p id)]; try discriminate G.
     destruct (Inplace.place_in _ _ _); [destruct (Inplace.check_in_place _ _ _ _ _ _) | ]; discriminate G.
+Qed.
+
+(** *** What stays in a container
+
+  If the claim of a function gives back what is in a container, then the caller releases that. In each call of such a function, whatever its arguments and the memory are, every pointer that it
+  assigns to memory, and not to its own variables, is [NULL], or was given to it to be released, or was in the container already, or was returned by a function whose signature or claim
+  says that it returns something to release. *)
+
+Theorem containers_no_strays: forall sp cl p l id v, In (id, v) (judge_containers sp cl p l) -> In v (Proved :: ProvedInPlace :: ProvedByRun :: nil) ->
+  exists sg f, sp!id = Some sg /\ (prog_defmap p)!id = Some (Gfun (Internal f))
+  /\ (sig_result sg = ROwned -> sig_out sg <> None -> Stores.stores_released sp cl p f sg).
+Proof.
+  intros sp cl p l id v I V. unfold judge_containers in I. destruct l as [ | i0 l0]; [contradiction | ]. cbv zeta in I.
+  apply in_map_iff in I. destruct I as (id1 & G & _). injection G as -> G.
+  destruct (sp!id) as [sg | ] eqn:SP; [ | rewrite <- G in V; simpl in V; clear - V; repeat destruct V as [V | V]; first [discriminate V | contradiction]].
+  destruct ((prog_defmap p)!id) as [[[f | ] | ] | ] eqn:D; try (rewrite <- G in V; simpl in V; clear - V; repeat destruct V as [V | V]; first [discriminate V | contradiction]).
+  exists sg, f. split; auto. split; auto. intros RO OUT.
+  assert (N: stray_in sp cl p f sg = None).
+  { destruct (stray_in sp cl p f sg) eqn:E; auto. exfalso.
+    repeat match type of G with (match ?x with _ => _ end) = _ => destruct x end; rewrite <- G in V; simpl in V; clear - V; repeat destruct V as [V | V]; first [discriminate V | contradiction]. }
+  assert (R: stores_right sp cl p f sg = true).
+  { unfold stray_in in N. destruct (stores_right sp cl p f sg); [reflexivity | ].
+    repeat match type of N with (match ?x with _ => _ end) = _ => destruct x end; discriminate N. }
+  unfold stores_right, gives_back_new, Inplace.gives_new in R. rewrite RO in R. destruct (sig_out sg); [ | congruence]. simpl in R.
+  apply andb_true_iff in R. destruct R as [R1 R2]. destruct (list_norepet_dec _ _) as [NR | ]; [ | discriminate R1].
+  apply Stores.stores_sound; auto.
 Qed.
 
 (** *** Reports that are wrong

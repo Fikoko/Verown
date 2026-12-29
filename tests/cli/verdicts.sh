@@ -124,6 +124,8 @@ run --functions-only tests/cli/resizing.v signatures/libc.sig tests/cli/resizing
 run --guess --functions-only tests/cli/buffers.v signatures/libc.sig signatures/string.sig
 run --functions-only tests/cli/pushing.v signatures/libc.sig signatures/string.sig tests/cli/pushing.sig
 run --guess --functions-only --verbose tests/cli/pushing.v signatures/libc.sig signatures/string.sig
+run --functions-only tests/cli/storing.v signatures/libc.sig signatures/string.sig tests/cli/storing.sig
+run --guess --functions-only --verbose tests/cli/storing.v signatures/libc.sig signatures/string.sig
 run --guess --functions-only --verbose tests/cli/work.v signatures/libc.sig
 run --guess --functions-only --verbose tests/cli/saved.v signatures/libc.sig tests/cli/saved.sig
 run --guess --functions-only --verbose tests/cli/nulls.v $std

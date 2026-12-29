@@ -567,6 +567,11 @@ let () =
                    No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back \
                    everything that malloc and realloc returned during the call.\n          \
                    This assumes that functions without a body leave string literals readable%s.\n" (list in_memory) (as_in_c ());
+  let storing = List.filter_map (fun (i, v) -> match v, PTree.get i sp, List.assoc_opt i p.prog_defs0 with
+      | (Proved | ProvedInPlace | ProvedByRun), Some sg, Some (Gfun (Internal f)) when gives_back_new sg && stores_pointer p.prog_comp_env f -> Some (name i)
+      | _ -> None) on_containers in
+  if storing <> [] then
+    Printf.printf "Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: %s.\n" (list storing);
   let on_containers = List.filter (fun (_, v) -> v <> ProvedByRun && v <> ProvedByMemory) on_containers in
   let left_out = left_out defs file.public entry in
   if left_out <> [] then

@@ -504,7 +504,10 @@ With `--guess`, the tool finds these claims itself. If it finds none, write one 
 - What the function does with its caller's memory is proved as above: it uses only live memory, keeps no other copy, and releases what it replaces.
 - To check what it does with its own memory, the tool reads the function as if `*b` was a local variable `b`, so that `b->data = t` is `b.data = t`, as in [buffers](#buffers-in-a-local-structure).
   At each `return`, what `b.data` holds must not have been released. `check_in_place_sound` says that a monitor that watches any call of the function in this way finds no violation.
-- With `update` or `out`, what is stored must be something that the caller can release. A string literal or `t + 1` is rejected. **Nothing is proved about this search**, so it can miss a mistake.
+- If the claim gives something back, as `update` or `out … -> owned` do, what is stored must be something that the caller can release. `containers_no_strays` says that no other pointer is missed: every pointer that the function assigns to memory
+  is `NULL`, or was given to it to be released, or was in the container before, or was returned by a function whose signature or claim says that the result is to be released. A string literal, `t + n`, `strchr(t, c)` or `p->name` is rejected.
+  So is a right pointer if this cannot be proved, for example if it went through another structure. The theorem is about assignments, also through other pointers, but not about what a function like `memcpy` copies, or what is assigned as a number.
+  It relies on what the claims of your other functions say. That these do not return a wrong pointer as `owned` is still [only searched for](#releasing-what-was-never-allocated).
 - Leaks inside the function are found, too, also if it loses what the container held before. `place_no_leaks` says that none is missed: when a call returns, everything that a trusted function returned to it as new,
   and what the container held, if the function gets that and it was a pointer, has been released, or given to a trusted function that keeps it, or is in the container. The last is only allowed if the claim has `-> owned`. This has the same assumptions as
   [for other functions](#leaks), for example that a trusted function which promises to return its argument does not return `NULL` instead.
@@ -512,7 +515,7 @@ With `--guess`, the tool finds these claims itself. If it finds none, write one 
 - The structure must have one pointer, at its start, and otherwise only numbers. The function may not change `b` itself, and may not store or release anything through a copy of `b`, as in `c = b; free(c->data);`.
 - For `realloc`, this assumes that it returns `NULL` or its argument, or has released it. `b->data = realloc(b->data, n);` is rejected: if `realloc` fails, the old memory is lost.
 
-[`pushing.c`](../tests/cli/pushing.c) has examples, right and wrong.
+[`pushing.c`](../tests/cli/pushing.c) and [`storing.c`](../tests/cli/storing.c) have examples, right and wrong.
 
 `realloc` itself returns either new memory or the old, so its signature is `trust realloc(drop p, untracked) -> move p`, in
 `libc.sig`. This form, with `drop` and `move` for the same parameter, means **released or given back**.
@@ -828,7 +831,7 @@ char *q = p + 16; free(q - 16);         // accepted: this is the start again
 This is about functions without a body, such as `free` and `realloc`. A function of the program may get a pointer that was moved, and may return one as `owned`: it may keep something before it, such as the size, and move
 back before it calls `free`. So the tool does not know if `p - 16` is right for a pointer that such a function gets or returns, and accepts it. `p + 16` is rejected.
 
-This is a search for mistakes, and **not proved** to find all of them. It says nothing if
+This is a search for mistakes, and **not proved** to find all of them. Only for what is stored in a container, there is [a proof](#functions-that-change-the-container-themselves). It says nothing if
 
 - the address went through memory, as in `v.data = buf; free(v.data);`, or through a variable whose own address is taken;
 - a pointer into memory from `malloc` was moved by a number that is not a constant, as in `free(p + n)`, or comes from a function like `strchr`;

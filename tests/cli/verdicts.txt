@@ -8767,6 +8767,7 @@ Trusted signatures: abort, free, malloc, memcpy, realloc, strlen, use.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, realloc, strlen, use.
 Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: grow.
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Assumed never to return: abort.
 Not examined: 5 functions without a signature: bad_after_free, bad_free_both, bad_inside, bad_use_old, no_result.
@@ -8927,6 +8928,7 @@ Trusted signatures: free, malloc, memcpy, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: leak_early, leak_lazy, leak_other, leak_replaced, ok_early, ok_free_new, ok_goto, ok_init, ok_init_with, ok_late, ok_lazy, ok_loop, ok_push, ok_push_copy, ok_through_new.
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 1 functions without a signature (--verbose lists them).
 Rejected.
@@ -9001,10 +9003,85 @@ Trusted signatures: free, malloc, memcpy, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: leak_cleared, leak_early, leak_lazy, leak_other, leak_replaced, ok_early, ok_free_new, ok_goto, ok_init, ok_init_with, ok_late, ok_lazy, ok_loop, ok_push, ok_push_copy, ok_through_new.
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 9 functions without a signature: bad_after_push, bad_dangling, bad_not_set, bad_old_new, bad_part, bad_realloc, bad_same_again, bad_twice, bad_use_new.
 The functions fit their claims. This says nothing about a program that uses them.
 Leaks: 5 of the functions above may leak.
+exit 0
+
+$ verown --functions-only tests/cli/storing.v signatures/libc.sig signatures/string.sig tests/cli/storing.sig
+ok        copy
+rejected  bad_borrowed
+          it could not be proved to keep no copies of pointers and release only what its claim says, because of: b->data = p;
+rejected  bad_found
+          whoever has the container releases what is stored here. It could not be proved that this can be released
+          at: b->data = t'2;
+rejected  bad_inside
+          whoever has the container releases what is stored here. It could not be proved that this can be released
+          at: b->data = t + n;
+rejected  bad_one_way
+          it could not be proved to keep no copies of pointers and release only what its claim says, because of: b->data = t;
+rejected  bad_other
+          it could not be proved to keep no copies of pointers and release only what its claim says, because of: b->data = p->name;
+rejected  late_given
+          it could not be proved to keep no copies of pointers and release only what its claim says, because of: b->data = p;
+rejected  late_through
+          whoever has the container releases what is stored here. It could not be proved that this can be released
+          at: b->data = x.name;
+ok        ok_back
+ok        ok_grow
+ok        ok_round
+ok        ok_ways
+
+Trusted signatures: free, malloc, realloc, strchr, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc, strchr, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: ok_back, ok_grow, ok_round, ok_ways.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
+Rejected.
+exit 1
+
+$ verown --guess --functions-only --verbose tests/cli/storing.v signatures/libc.sig signatures/string.sig
+no claim  bad_borrowed
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(b->data);
+no claim  bad_found
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(b->data);
+no claim  bad_inside
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(b->data);
+no claim  bad_one_way
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(b->data);
+no claim  bad_other
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(b->data);
+no claim  late_given
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(b->data);
+no claim  late_through
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(b->data);
+guessed   5 claims
+          claim copy(borrow s) -> owned
+          claim ok_back(update b)
+          claim ok_grow(update b, untracked n)
+          claim ok_round(update b, untracked n)
+          claim ok_ways(update b, untracked n)
+
+Trusted signatures: free, malloc, realloc, strchr, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc, strchr, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: ok_back, ok_grow, ok_round, ok_ways.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
+Not examined: 7 functions without a signature: bad_borrowed, bad_found, bad_inside, bad_one_way, bad_other, late_given, late_through.
+The functions fit their claims. This says nothing about a program that uses them.
+No leaks: the functions release, give away or return what they own.
+There is no proof that this misses no leak in these functions, which change a container themselves: ok_grow, ok_round, ok_ways.
 exit 0
 
 $ verown --guess --functions-only --verbose tests/cli/work.v signatures/libc.sig
@@ -14018,6 +14095,7 @@ Trusted signatures: free, malloc, puts, read_kind, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: clear, t_grow, t_init, t_init2.
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 9 functions without a signature: bad_after, bad_fall, bad_inner, bad_last, bad_loop, bad_trusted, bad_use, w_after, w_clear.
 The functions fit their claims. This says nothing about a program that uses them.

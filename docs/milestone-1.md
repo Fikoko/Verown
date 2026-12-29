@@ -364,7 +364,11 @@ start at any call instead of at `main`. `containers_proved` puts both together.
 The function itself is not changed. It is not proved that both bodies do the same with memory. That is not needed for what the theorem says, because the monitor decides what to do from the statements only, never from memory. So a run of the
 function can be watched through the statements of the other body. [`Outline.v`](../theories/Outline.v) has the steps that a run can take if one only looks at the control flow, and `good_outline` in
 [`Checker.v`](../theories/Checker.v) says that the first checker's invariant holds along all of them. `seen_step` matches each step of the real run with one or more of the other, and
-`check_in_place_sound` puts this together: `watched_in_place` holds, in every call. `containers_proved` has it as another case of its second part. `stores_stray`, for wrong pointers, is only a search.
+`check_in_place_sound` puts this together: `watched_in_place` holds, in every call. `containers_proved` has it as another case of its second part. 
+
+**Wrong pointers in a container.** `stores_stray` is only a search: it says nothing about a pointer that it does not know. [`Stores.v`](../theories/Stores.v) has a check in the other direction, which passes only if every pointer that the function assigns to
+memory is one to release. It looks for a set of temporaries that only ever get such pointers. This does not depend on the order of the statements, so the proof needs no paths: the invariant is that each temporary in the set holds nothing yet, or such a pointer.
+`to_release` lists what these are, and `stores_sound` says it for each assignment in each call. `containers_no_strays` has it for the functions that the tool accepts, together with the case that such a function calls itself.
 
 Leaks need a little about values: a copy of a temporary has the same value, a tested temporary is not null, and what is passed or returned is what the temporary holds. `told`, in [`Leaks.v`](../theories/Leaks.v), is a step with
 only that, and it is all that the invariant for leaks needs (`settled_step`). These facts are the same for both bodies, because `b` itself is never one of these temporaries (`seen_step`). So the search for leaks goes

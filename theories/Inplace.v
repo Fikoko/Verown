@@ -148,7 +148,7 @@ Definition check_in_place (n: nat) (sp cl: spec) (pt: outlook) (f: function) (sg
 
 (** ** Another search
 
-  Nothing is proved about this. It looks for one more mistake in the functions that [check_in_place] accepts. *)
+  Nothing is proved about this. It looks for one more mistake in the functions that [check_in_place] accepts, and has a good message for it. [Stores] has the check that misses nothing. *)
 
 (** The only field that is a pointer, if all others are numbers. *)
 
