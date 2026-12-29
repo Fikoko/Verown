@@ -505,7 +505,10 @@ With `--guess`, the tool finds these claims itself. If it finds none, write one 
 - To check what it does with its own memory, the tool reads the function as if `*b` was a local variable `b`, so that `b->data = t` is `b.data = t`, as in [buffers](#buffers-in-a-local-structure).
   At each `return`, what `b.data` holds must not have been released. `check_in_place_sound` says that a monitor that watches any call of the function in this way finds no violation.
 - With `update` or `out`, what is stored must be something that the caller can release. A string literal or `t + 1` is rejected. **Nothing is proved about this search**, so it can miss a mistake.
-- Leaks inside the function are looked for, but there is **no proof that none are missed**, unlike for other functions that get a container. The output says so.
+- Leaks inside the function are found, too, also if it loses what the container held before. `place_no_leaks` says that none is missed: when a call returns, everything that a trusted function returned to it as new,
+  and what the container held if the function gets that, has been released, or given to a trusted function that keeps it, or is in the container. The last is only allowed if the claim has `-> owned`. This has the same assumptions as
+  [for other functions](#leaks), for example that a trusted function which promises to return its argument does not return `NULL` instead.
+- A test of the container's pointer does not count here. So `if (!b->data) b->data = malloc(8);` is reported as a leak of what the container held, though it held nothing. `ok_lazy` in the example below is such a function.
 - The structure must have one pointer, at its start, and otherwise only numbers. The function may not change `b` itself, and may not store or release anything through a copy of `b`, as in `c = b; free(c->data);`.
 - For `realloc`, this assumes that it returns `NULL` or its argument, or has released it. `b->data = realloc(b->data, n);` is rejected: if `realloc` fails, the old memory is lost.
 
@@ -959,7 +962,7 @@ nothing, so `if (p == NULL) return 1;` is not a leak. In detail:
 - `report_no_leaks` treats [functions that get a container](#functions-that-get-a-container) like trusted ones, and says nothing about what they
   get inside, such as a buffer from `malloc`. `container_no_leaks` does: when any call of such a function returns, the resource of every pointer that a trusted
   function returned to it as new has been released, or given to a trusted function that keeps it, or is what the function returns, if its claim
-  has `-> owned`. This holds for any arguments and memory, if no function above it has a leak either, and with the same assumptions. What the function puts into the container belongs to the caller.
+  has `-> owned`. This holds for any arguments and memory, if no function above it has a leak either, and with the same assumptions. What the function puts into the container belongs to the caller. `place_no_leaks` is the same for [functions that change the container themselves](#functions-that-change-the-container-themselves).
 - With `--functions-only`, there is no theorem, as for the verdicts.
 
 #### Buffers on the stack

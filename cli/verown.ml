@@ -210,7 +210,8 @@ let () =
   let sp = echoing sp cl p in
   let either f = match PTree.get f sp with Some sg -> not (fits_result sg) | None -> false in
   (* How to print a statement of the function [id]. *)
-  let show_stmt id s = match PTree.get id sp, definition id with
+  let signatures = ref sp in   (* with the guessed claims, once they are known *)
+  let show_stmt id s = match PTree.get id !signatures, definition id with
     | Some { sig_out = Some n; _ }, Some (Gfun (Internal f)) ->
         (match List.nth_opt f.fn_params (Signature_file.int_of n) with
          | Some (b, _) when not (List.mem_assoc b f.fn_vars) -> Show.placed_stmt file.names b s
@@ -294,6 +295,7 @@ let () =
       let l = judge_claims sp cl p in (l, None, all_good l)
     else
       let r = report sp cl p in (r.on_claims, Some r.on_entry, accepted r) in
+  signatures := sp;
   let on_containers = judge_containers sp cl p containers in
   let all = all && all_proved on_containers && not_shown = []
             && not (List.exists (fun id -> List.exists (fun (_, i, _) -> i = id) attempts || List.mem_assoc id claims
@@ -303,7 +305,7 @@ let () =
   (* What follows memory instead of signatures shows that some reports are wrong. *)
   let proof = lazy (from_memory sp cl p) in
   let leaking = ref 0 and dropped = ref [] and by_text = ref [] and by_numbers = ref [] in
-  let print_leak what id v finding = match v, finding with
+  let print_leak ?container what id v finding = match v, finding with
     | Good, Leaky _ when main <> None && (Lazy.force proof).everything -> dropped := what :: !dropped
     | Good, Leaky _ when main <> None && List.mem id (Lazy.force proof).cleared ->
         dropped := what :: !dropped;
@@ -311,7 +313,7 @@ let () =
         if List.mem id (Lazy.force proof).by_numbers then by_numbers := name id :: !by_numbers
     | Good, Leaky l ->
         incr leaking;
-        Printf.printf "leak      %s\n          %s\n          at: %s\n" what (Show.leak file.names l)
+        Printf.printf "leak      %s\n          %s\n          at: %s\n" what (Show.leak ?container file.names l)
           (match l.lost_at with
            | Some s -> show_stmt id s
            | None -> if l.kind = StillOwned then "the end of the function" else "a loop")
@@ -337,7 +339,7 @@ let () =
           print_leak x i Good (leaks_of_container sp cl p i)
       | ProvedInPlace ->
           if not (is_guessed i) then Printf.printf "ok        %s\n" x;
-          print_leak x i Good (leaks_of_place sp cl p i)
+          print_leak ~container:true x i Good (leaks_of_place sp cl p i)
       | ProvedByRun | ProvedByMemory -> if not (is_guessed i) then Printf.printf "ok        %s\n" x
       | NoBody -> print_verdict x i NotDefined
       | OtherCount -> print_verdict x i WrongCount
@@ -619,7 +621,7 @@ let () =
              (list (List.map (fun (i, _) -> name i) on_containers));
          let (in_place, on_containers) = List.partition (fun (_, v) -> v = ProvedInPlace) on_containers in
          if in_place <> [] && plain then
-           Printf.printf "Looked for leaks inside these functions, which change a container themselves, but without a proof that none is missed: %s.\n"
+           Printf.printf "The same holds inside these functions, whenever one of them returns, except for what it leaves in a container for its caller: %s.\n"
              (list (List.map (fun (i, _) -> name i) in_place));
          if on_containers <> [] && plain then
            Printf.printf "The same holds inside these functions, whenever one of them returns%s: %s.\n"

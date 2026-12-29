@@ -192,6 +192,15 @@ int leak_other(struct buffer *b) {
   return 1;
 }
 
+int leak_early(struct buffer *b, int n) {
+  char *t = malloc(8);
+  if (!t) return 0;
+  if (n) return 0;
+  free(b->data);
+  b->data = t;
+  return 1;
+}
+
 int leak_replaced(struct buffer *b) {
   b->data = malloc(8);
   if (!b->data) return 0;
@@ -200,3 +209,14 @@ int leak_replaced(struct buffer *b) {
 }
 
 int leak_cleared(struct buffer *b) { free(b->data); b->data = malloc(8); return 0; }
+
+/* ---- Right, but reported as a leak ----
+   The search does not know that b->data is null here. */
+
+int ok_lazy(struct buffer *b) {
+  if (!b->data) {
+    b->data = malloc(8);
+    if (!b->data) return 0;
+  }
+  return 1;
+}

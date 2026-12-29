@@ -8890,6 +8890,10 @@ ok        leak_cleared
 leak      leak_cleared
           the resource from `malloc(8)` may never be released
           at: return 0;
+ok        leak_early
+leak      leak_early
+          the resource from `malloc(8)` may never be released
+          at: return 0;
 ok        leak_other
 leak      leak_other
           the resource from `malloc(8)` may never be released
@@ -8904,6 +8908,10 @@ ok        ok_free_new
 ok        ok_goto
 ok        ok_init
 ok        ok_init_with
+ok        ok_lazy
+leak      ok_lazy
+          what `b` holds when the function is called may be lost: the last variable that holds it gets another value
+          at: b->data = t'1;
 ok        ok_loop
 ok        ok_push
 ok        ok_push_copy
@@ -8946,9 +8954,10 @@ no claim  bad_twice
 no claim  bad_use_new
           a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
           at: free(b->data);
-guessed   15 claims
+guessed   17 claims
           claim bad_literal(clear b)
           claim leak_cleared(update b)
+          claim leak_early(update b, untracked n)
           claim leak_other(update b)
           claim leak_replaced(out b) -> owned
           claim ok_append(update b, borrow s)
@@ -8957,17 +8966,24 @@ guessed   15 claims
           claim ok_goto(update b)
           claim ok_init(out b) -> owned
           claim ok_init_with(out b, untracked n) -> owned
+          claim ok_lazy(update b)
           claim ok_loop(update b, untracked n)
           claim ok_push(update b, untracked c)
           claim ok_push_copy(update b, untracked c)
           claim ok_through_new(update b)
           claim ok_use(untracked n)
+leak      leak_early
+          the resource from `malloc(8)` may never be released
+          at: return 0;
 leak      leak_other
           the resource from `malloc(8)` may never be released
           at: return 1;
 leak      leak_replaced
           the resource from `malloc(8)` may never be released
           at: return 1;
+leak      ok_lazy
+          what `b` holds when the function is called may be lost: the last variable that holds it gets another value
+          at: b->data = t'1;
 
 Trusted signatures: free, malloc, memcpy, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
@@ -8976,7 +8992,7 @@ Proved to release, return or store the resource as their signatures say: free.
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 9 functions without a signature: bad_after_push, bad_dangling, bad_not_set, bad_old_new, bad_part, bad_realloc, bad_same_again, bad_twice, bad_use_new.
 The functions fit their claims. This says nothing about a program that uses them.
-Leaks: 2 of the functions above may leak.
+Leaks: 4 of the functions above may leak.
 exit 0
 
 $ verown --guess --functions-only --verbose tests/cli/work.v signatures/libc.sig

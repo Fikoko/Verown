@@ -656,6 +656,32 @@ Proof.
   destruct (Inplace.place_in _ _ _); [destruct (Inplace.check_in_place _ _ _ _ _ _) | ]; discriminate G.
 Qed.
 
+(** The same for the functions that store in a container themselves, and are read as if it was a variable. What they do not release may also stay in the container, if the
+  claim gives it back. *)
+
+Theorem place_no_leaks: forall sp cl p l,
+  accepted (report sp cl p) = true ->
+  forallb (fun x => is_fine (snd x)) (leaks_of_claims None sp cl p) = true ->
+  forall id, In (id, ProvedInPlace) (judge_containers sp cl p l) -> leaks_of_place sp cl p id = Fine ->
+  exists sg f, sp!id = Some sg /\ (prog_defmap p)!id = Some (Gfun (Internal f)) /\ Inplace.nothing_lost sp p f sg.
+Proof.
+  intros sp cl p l A F id I LK.
+  assert (CC: check_claims max_iterations sp cl p = true).
+  { apply report_checks in A. unfold check in A. apply andb_true_iff in A. tauto. }
+  pose proof (report_claims_fine _ _ _ _ A F) as CF.
+  unfold leaks_of_place in LK. destruct (sp!id) as [sg | ] eqn:SP; [ | discriminate].
+  destruct ((prog_defmap p)!id) as [[[f | ] | ] | ] eqn:D; try discriminate.
+  exists sg, f. split; auto. split; auto. apply Inplace.leaks_in_place_sound with (cl := cl); auto.
+  unfold judge_containers in I. destruct l as [ | i0 l0]; [contradiction | ]. cbv zeta in I.
+  apply in_map_iff in I. destruct I as (id1 & G & _). injection G as -> G. rewrite SP, D in G.
+  repeat match type of G with (if ?x then _ else _) = _ => destruct x eqn:?; try discriminate G end.
+  destruct (check_own max_iterations sp cl (pointed cl p) f sg); try discriminate G.
+  - destruct (stray_in _ _ _ _ _); discriminate G.
+  - destruct (passes (Inplace.check_in_place _ _ _ _ _ _)) eqn:IP; [reflexivity | ].
+    destruct (runs_inside sp p id); [ | destruct (runs_by_memory sp p id)]; try discriminate G.
+    destruct (Inplace.place_in _ _ _); [destruct (Inplace.check_in_place _ _ _ _ _ _) | ]; discriminate G.
+Qed.
+
 (** *** Reports that are wrong
 
   The search for leaks follows the ledger, so it does not know that a function returned [NULL], or left nothing in a structure. [Freed]

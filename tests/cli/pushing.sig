@@ -20,5 +20,7 @@ claim bad_part(update b)
 claim bad_literal(update b)
 claim bad_realloc(update b)
 claim leak_other(update b)
+claim leak_early(update b, untracked)
+claim ok_lazy(update b)
 claim leak_replaced(out b) -> owned
 claim leak_cleared(clear b)

@@ -364,7 +364,12 @@ start at any call instead of at `main`. `containers_proved` puts both together.
 The function itself is not changed. It is not proved that both bodies do the same with memory. That is not needed for what the theorem says, because the monitor decides what to do from the statements only, never from memory. So a run of the
 function can be watched through the statements of the other body. [`Outline.v`](../theories/Outline.v) has the steps that a run can take if one only looks at the control flow, and `good_outline` in
 [`Checker.v`](../theories/Checker.v) says that the first checker's invariant holds along all of them. `seen_step` matches each step of the real run with one or more of the other, and
-`check_in_place_sound` puts this together: `watched_in_place` holds, in every call. `containers_proved` has it as another case of its second part. `stores_stray` and `leaks_in_place`, for wrong pointers and leaks, are only searches.
+`check_in_place_sound` puts this together: `watched_in_place` holds, in every call. `containers_proved` has it as another case of its second part. `stores_stray`, for wrong pointers, is only a search.
+
+Leaks need a little about values: a copy of a temporary has the same value, a tested temporary is not null, and what is passed or returned is what the temporary holds. `told`, in [`Leaks.v`](../theories/Leaks.v), is a step with
+only that, and it is all that the invariant for leaks needs (`settled_step`). These facts are the same for both bodies, because `b` itself is never one of these temporaries (`seen_step`). So the search for leaks goes
+through the other body. It owes what the container holds at first, if the function gets that, and the variable may still hold something at a `return` if the claim has `-> owned`. `leaks_in_place_sound` says that this misses nothing: `nothing_lost` is
+about the moment when the call is about to return. `place_no_leaks` is the same for the tool.
 
 If `check_own` fails for a function without parameters, there is one more way. `stays_inside`, in [`Exact.v`](../theories/Exact.v), runs it from an empty memory. If this run gets to its end, then
 `run_stays_inside` says that no call of the function, in any run of the program, gets to a function without a body or to a compiler builtin. So nothing is allocated or released during the call, except variables. It does not say that the call never gets stuck,

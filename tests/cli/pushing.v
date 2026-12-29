@@ -95,6 +95,7 @@ Definition _fail : ident := $"fail".
 Definition _free : ident := $"free".
 Definition _i : ident := $"i".
 Definition _leak_cleared : ident := $"leak_cleared".
+Definition _leak_early : ident := $"leak_early".
 Definition _leak_other : ident := $"leak_other".
 Definition _leak_replaced : ident := $"leak_replaced".
 Definition _len : ident := $"len".
@@ -109,6 +110,7 @@ Definition _ok_free_new : ident := $"ok_free_new".
 Definition _ok_goto : ident := $"ok_goto".
 Definition _ok_init : ident := $"ok_init".
 Definition _ok_init_with : ident := $"ok_init_with".
+Definition _ok_lazy : ident := $"ok_lazy".
 Definition _ok_loop : ident := $"ok_loop".
 Definition _ok_push : ident := $"ok_push".
 Definition _ok_push_copy : ident := $"ok_push_copy".
@@ -1146,6 +1148,42 @@ Definition f_leak_other := {|
         (Sreturn (Some (Econst_int (Int.repr 1) tint)))))))
 |}.
 
+Definition f_leak_early := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := ((_b, (tptr (Tstruct _buffer noattr))) :: (_n, tint) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_t, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+      ((Econst_int (Int.repr 8) tint) :: nil))
+    (Sset _t (Etempvar _t'1 (tptr tvoid))))
+  (Ssequence
+    (Sifthenelse (Eunop Onotbool (Etempvar _t (tptr tschar)) tint)
+      (Sreturn (Some (Econst_int (Int.repr 0) tint)))
+      Sskip)
+    (Ssequence
+      (Sifthenelse (Etempvar _n tint)
+        (Sreturn (Some (Econst_int (Int.repr 0) tint)))
+        Sskip)
+      (Ssequence
+        (Scall None
+          (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+          ((Efield
+             (Ederef (Etempvar _b (tptr (Tstruct _buffer noattr)))
+               (Tstruct _buffer noattr)) _data (tptr tschar)) :: nil))
+        (Ssequence
+          (Sassign
+            (Efield
+              (Ederef (Etempvar _b (tptr (Tstruct _buffer noattr)))
+                (Tstruct _buffer noattr)) _data (tptr tschar))
+            (Etempvar _t (tptr tschar)))
+          (Sreturn (Some (Econst_int (Int.repr 1) tint))))))))
+|}.
+
 Definition f_leak_replaced := {|
   fn_return := tint;
   fn_callconv := cc_default;
@@ -1206,6 +1244,38 @@ Definition f_leak_cleared := {|
             (Tstruct _buffer noattr)) _data (tptr tschar))
         (Etempvar _t'1 (tptr tvoid))))
     (Sreturn (Some (Econst_int (Int.repr 0) tint)))))
+|}.
+
+Definition f_ok_lazy := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := ((_b, (tptr (Tstruct _buffer noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Sifthenelse (Eunop Onotbool
+                 (Efield
+                   (Ederef (Etempvar _b (tptr (Tstruct _buffer noattr)))
+                     (Tstruct _buffer noattr)) _data (tptr tschar)) tint)
+    (Ssequence
+      (Ssequence
+        (Scall (Some _t'1)
+          (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+          ((Econst_int (Int.repr 8) tint) :: nil))
+        (Sassign
+          (Efield
+            (Ederef (Etempvar _b (tptr (Tstruct _buffer noattr)))
+              (Tstruct _buffer noattr)) _data (tptr tschar))
+          (Etempvar _t'1 (tptr tvoid))))
+      (Sifthenelse (Eunop Onotbool
+                     (Efield
+                       (Ederef (Etempvar _b (tptr (Tstruct _buffer noattr)))
+                         (Tstruct _buffer noattr)) _data (tptr tschar)) tint)
+        (Sreturn (Some (Econst_int (Int.repr 0) tint)))
+        Sskip))
+    Sskip)
+  (Sreturn (Some (Econst_int (Int.repr 1) tint))))
 |}.
 
 Definition composites : list composite_definition :=
@@ -1505,17 +1575,19 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_bad_literal, Gfun(Internal f_bad_literal)) ::
  (_bad_realloc, Gfun(Internal f_bad_realloc)) ::
  (_leak_other, Gfun(Internal f_leak_other)) ::
+ (_leak_early, Gfun(Internal f_leak_early)) ::
  (_leak_replaced, Gfun(Internal f_leak_replaced)) ::
- (_leak_cleared, Gfun(Internal f_leak_cleared)) :: nil).
+ (_leak_cleared, Gfun(Internal f_leak_cleared)) ::
+ (_ok_lazy, Gfun(Internal f_ok_lazy)) :: nil).
 
 Definition public_idents : list ident :=
-(_leak_cleared :: _leak_replaced :: _leak_other :: _bad_realloc ::
- _bad_literal :: _bad_part :: _bad_same_again :: _bad_after_push ::
- _bad_old_new :: _bad_twice :: _bad_not_set :: _bad_dangling ::
- _bad_use_new :: _ok_use :: _ok_free_new :: _ok_through_new :: _ok_goto ::
- _ok_loop :: _ok_append :: _ok_push_copy :: _ok_push :: _ok_free ::
- _ok_init_with :: _ok_init :: _memcpy :: _free :: _realloc :: _malloc ::
- ___builtin_debug :: ___builtin_write32_reversed ::
+(_ok_lazy :: _leak_cleared :: _leak_replaced :: _leak_early :: _leak_other ::
+ _bad_realloc :: _bad_literal :: _bad_part :: _bad_same_again ::
+ _bad_after_push :: _bad_old_new :: _bad_twice :: _bad_not_set ::
+ _bad_dangling :: _bad_use_new :: _ok_use :: _ok_free_new ::
+ _ok_through_new :: _ok_goto :: _ok_loop :: _ok_append :: _ok_push_copy ::
+ _ok_push :: _ok_free :: _ok_init_with :: _ok_init :: _memcpy :: _free ::
+ _realloc :: _malloc :: ___builtin_debug :: ___builtin_write32_reversed ::
  ___builtin_write16_reversed :: ___builtin_read32_reversed ::
  ___builtin_read16_reversed :: ___builtin_fnmsub :: ___builtin_fnmadd ::
  ___builtin_fmsub :: ___builtin_fmadd :: ___builtin_fmin ::

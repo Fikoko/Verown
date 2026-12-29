@@ -238,11 +238,14 @@ let claim names id (f : function0) sg =
 
 (* ---- Leaks ---- *)
 
-let leak names l =
+(* [container]: the function stores in a container itself, and is read as if this was a variable. *)
+
+let leak ?(container = false) names l =
   let what = match l.source_of with
     | Some (From (Scall (_, f, al))) ->
         "the resource from `" ^ expr names f ^ "(" ^ String.concat ", " (List.map (expr names) al) ^ ")`"
     | Some (From s) -> "the resource from `" ^ stmt names s ^ "`"
+    | Some (Param i) when container -> "what `" ^ ident names i ^ "` holds when the function is called"
     | Some (Param i) -> "`" ^ ident names i ^ "`, which the function owns,"
     | None -> "a resource" in
   match l.kind with

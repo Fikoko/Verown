@@ -162,7 +162,7 @@ This is expected to take years, not months.
 | [`Strays.v`](theories/Strays.v) | Looks for `free` of what was never allocated, such as an array, or of a pointer that was moved. Nothing is proved about this: it only rejects more |
 | [`Checker.v`](theories/Checker.v) | The checker, and the proof that it is sound |
 | [`Outline.v`](theories/Outline.v) | The steps of a run, looking only at the control flow |
-| [`Inplace.v`](theories/Inplace.v) | Functions that store in a structure of their caller: checks them as if it was a local variable, and the proof that this misses no violation |
+| [`Inplace.v`](theories/Inplace.v) | Functions that store in a structure of their caller: checks them as if it was a local variable, and the proofs that this misses no violation and no leak |
 | [`Numbers.v`](theories/Numbers.v) | Which bytes of a structure cannot belong to a pointer, and which expressions refer to them |
 | [`Provenance.v`](theories/Provenance.v), [`Frames.v`](theories/Frames.v) | Where pointer values come from, and what is known about them in memory and in the running functions |
 | [`Escape.v`](theories/Escape.v) | Proof that no pointer to a tracked resource escapes, so that no accepted program accesses the memory of a released one |
