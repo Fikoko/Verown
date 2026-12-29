@@ -719,6 +719,34 @@ Proof.
   apply Stores.stores_sound; auto.
 Qed.
 
+(** *** What a function returns
+
+  If the claim or signature of a function of the program says that its result is to be released, then this looks for a proof that no call returns a wrong pointer. [Some false] means that there is none.
+  This is not a reason to reject the function: it may return a pointer that is not at the start of the memory that it got, because it has something before it, and another function
+  of the program that moves back before it calls [free]. *)
+
+Definition owned_result (sp cl: spec) (p: program) (id: ident) : option bool :=
+  match match cl!id with Some sg => Some sg | None => sp!id end, (prog_defmap p)!id with
+  | Some sg, Some (Gfun (Internal f)) =>
+      if Strays.only_passes sg
+      then Some ((if list_norepet_dec peq (var_names (fn_params f)) then true else false) && Stores.result_released sp cl (prog_comp_env p) f sg)
+      else None
+  | _, _ => None end.
+
+(** In each call, whatever its arguments and the memory are: what it returns is [NULL], or was given to it to be released, or was returned to it by a function whose
+  signature or claim says that this is to be released. *)
+
+Theorem results_right: forall sp cl p id, owned_result sp cl p id = Some true ->
+  exists sg f, (cl!id = Some sg \/ sp!id = Some sg) /\ (prog_defmap p)!id = Some (Gfun (Internal f)) /\ Stores.returns_released sp cl p f sg.
+Proof.
+  unfold owned_result; intros sp cl p id E.
+  assert (X: exists sg, match cl!id with Some sg => Some sg | None => sp!id end = Some sg /\ (cl!id = Some sg \/ sp!id = Some sg)).
+  { destruct (cl!id) as [sg | ]; [eauto | ]. destruct (sp!id) as [sg | ]; [eauto | discriminate E]. }
+  destruct X as (sg & X & Y). rewrite X in E. destruct ((prog_defmap p)!id) as [[[f | ] | ] | ]; try discriminate E.
+  destruct (Strays.only_passes sg); [ | discriminate E]. injection E as E. apply andb_true_iff in E. destruct E as [E1 E2].
+  destruct (list_norepet_dec _ _) as [N | ]; [ | discriminate E1]. exists sg, f. split; auto. split; auto. apply Stores.returns_sound; auto.
+Qed.
+
 (** *** Reports that are wrong
 
   The search for leaks follows the ledger, so it does not know that a function returned [NULL], or left nothing in a structure. [Freed]

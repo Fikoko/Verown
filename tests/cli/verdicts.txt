@@ -19,6 +19,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -47,6 +48,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 25 functions without a signature: bad_claim_peek, bad_claim_stale, bad_dead_borrow_from_function, bad_dead_borrowed_wrapper, bad_drop_in_loop, bad_drop_twice, bad_free_after_wrap_and_drop, bad_free_through_borrow, bad_give_and_lend, bad_read_dead_borrow, bad_unwrap_twice, bad_use_after_consume, bad_write_after_wrap, contract_default_handler, contract_fail_, main, ok_borrowed_wrapper, ok_functions, ok_replace, ok_wrap_and_drop_in_loop, ok_wrap_borrow_drop, ok_wrap_unwrap_free, ok_write_in_loop, widget_peek, widget_stale.
@@ -76,6 +78,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -105,6 +108,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -134,6 +138,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -163,6 +168,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -192,6 +198,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -223,6 +230,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -252,6 +260,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -281,6 +290,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -310,6 +320,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -339,6 +350,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -368,6 +380,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -397,6 +410,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -426,6 +440,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -453,6 +468,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -485,6 +501,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -515,6 +532,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -544,6 +562,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -573,6 +592,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 24 functions without a signature (--verbose lists them).
@@ -606,6 +626,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 22 functions without a signature (--verbose lists them).
@@ -639,6 +660,7 @@ Proved to access a resource only if it is given to them to use, and not after re
 Assumed to leave only valid pointers behind: abort, fflush, fprintf.
 Proved to release, return or store the resource as their signatures say: free, owned_Widget_drop, owned_Widget_unwrap, owned_Widget_wrap.
           owned_Widget_drop, if the function that it is given releases its argument. Proved for widget_free
+Proved: what these functions return is NULL, or was returned or given to them to be released: mem_alloc, widget_make, widget_new.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 22 functions without a signature (--verbose lists them).
@@ -923,6 +945,7 @@ Could not be proved to release, return or store the resource as their signatures
           discard, to release argument 1
           unwrap, to return argument 1
           wrap, to store argument 2 in its result
+Proved: what these functions return is NULL, or was returned or given to them to be released: box_new.
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_null_test returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
@@ -943,6 +966,7 @@ Could not be proved to release, return or store the resource as their signatures
           discard, to release argument 1
           unwrap, to return argument 1
           wrap, to store argument 2 in its result
+Proved: what these functions return is NULL, or was returned or given to them to be released: box_new.
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_other_tests returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
@@ -963,6 +987,7 @@ Could not be proved to release, return or store the resource as their signatures
           discard, to release argument 1
           unwrap, to return argument 1
           wrap, to store argument 2 in its result
+Proved: what these functions return is NULL, or was returned or given to them to be released: box_new.
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_two returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
@@ -983,6 +1008,7 @@ Could not be proved to release, return or store the resource as their signatures
           discard, to release argument 1
           unwrap, to return argument 1
           wrap, to store argument 2 in its result
+Proved: what these functions return is NULL, or was returned or given to them to be released: box_new.
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_loop returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
@@ -1003,6 +1029,7 @@ Could not be proved to release, return or store the resource as their signatures
           discard, to release argument 1
           unwrap, to return argument 1
           wrap, to store argument 2 in its result
+Proved: what these functions return is NULL, or was returned or given to them to be released: box_new.
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_held_across_loop returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
@@ -1023,6 +1050,7 @@ Could not be proved to release, return or store the resource as their signatures
           discard, to release argument 1
           unwrap, to return argument 1
           wrap, to store argument 2 in its result
+Proved: what these functions return is NULL, or was returned or given to them to be released: box_new.
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_structure returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
@@ -1044,6 +1072,7 @@ Could not be proved to release, return or store the resource as their signatures
           discard, to release argument 1
           unwrap, to return argument 1
           wrap, to store argument 2 in its result
+Proved: what these functions return is NULL, or was returned or given to them to be released: box_new.
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_kept returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
@@ -1068,6 +1097,7 @@ Could not be proved to release, return or store the resource as their signatures
           discard, to release argument 1
           unwrap, to return argument 1
           wrap, to store argument 2 in its result
+Proved: what these functions return is NULL, or was returned or given to them to be released: box_new.
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -1090,6 +1120,7 @@ Could not be proved to release, return or store the resource as their signatures
           discard, to release argument 1
           unwrap, to return argument 1
           wrap, to store argument 2 in its result
+Proved: what these functions return is NULL, or was returned or given to them to be released: box_new.
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -1112,6 +1143,7 @@ Could not be proved to release, return or store the resource as their signatures
           discard, to release argument 1
           unwrap, to return argument 1
           wrap, to store argument 2 in its result
+Proved: what these functions return is NULL, or was returned or given to them to be released: box_new.
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -1134,6 +1166,7 @@ Could not be proved to release, return or store the resource as their signatures
           discard, to release argument 1
           unwrap, to return argument 1
           wrap, to store argument 2 in its result
+Proved: what these functions return is NULL, or was returned or given to them to be released: box_new.
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -1156,6 +1189,7 @@ Could not be proved to release, return or store the resource as their signatures
           discard, to release argument 1
           unwrap, to return argument 1
           wrap, to store argument 2 in its result
+Proved: what these functions return is NULL, or was returned or given to them to be released: box_new.
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -1178,6 +1212,7 @@ Could not be proved to release, return or store the resource as their signatures
           discard, to release argument 1
           unwrap, to return argument 1
           wrap, to store argument 2 in its result
+Proved: what these functions return is NULL, or was returned or given to them to be released: box_new.
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -1200,6 +1235,7 @@ Could not be proved to release, return or store the resource as their signatures
           discard, to release argument 1
           unwrap, to return argument 1
           wrap, to store argument 2 in its result
+Proved: what these functions return is NULL, or was returned or given to them to be released: box_new.
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -1222,6 +1258,7 @@ Could not be proved to release, return or store the resource as their signatures
           discard, to release argument 1
           unwrap, to return argument 1
           wrap, to store argument 2 in its result
+Proved: what these functions return is NULL, or was returned or given to them to be released: box_new.
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -1244,6 +1281,7 @@ Could not be proved to release, return or store the resource as their signatures
           discard, to release argument 1
           unwrap, to return argument 1
           wrap, to store argument 2 in its result
+Proved: what these functions return is NULL, or was returned or given to them to be released: box_new.
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -1270,6 +1308,7 @@ Could not be proved to release, return or store the resource as their signatures
           discard, to release argument 1
           unwrap, to return argument 1
           wrap, to store argument 2 in its result
+Proved: what these functions return is NULL, or was returned or given to them to be released: box_new.
 Not examined: 17 functions without a signature (--verbose lists them).
 The functions fit their claims. This says nothing about a program that uses them.
 Leaks: 2 of the functions above may leak.
@@ -1289,6 +1328,7 @@ Could not be proved to release, return or store the resource as their signatures
           discard, to release argument 1
           unwrap, to return argument 1
           wrap, to store argument 2 in its result
+Proved: what these functions return is NULL, or was returned or given to them to be released: box_new.
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_loop returns, everything that a trusted function returned as new has been released, except what is given to keep for good.
@@ -1312,6 +1352,7 @@ Could not be proved to release, return or store the resource as their signatures
           discard, to release argument 1
           unwrap, to return argument 1
           wrap, to store argument 2 in its result
+Proved: what these functions return is NULL, or was returned or given to them to be released: box_new.
 Not examined: 18 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -8767,6 +8808,7 @@ Trusted signatures: abort, free, malloc, memcpy, realloc, strlen, use.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, realloc, strlen, use.
 Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: doubled, must_resize, resize_or_free.
 Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: grow.
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Assumed never to return: abort.
@@ -8783,6 +8825,7 @@ Trusted signatures: abort, free, malloc, memcpy, realloc, strlen, use.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, realloc, strlen, use.
 Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: doubled, must_resize, resize_or_free.
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Assumed never to return: abort.
 Not examined: 9 functions without a signature (--verbose lists them).
@@ -9038,7 +9081,54 @@ Trusted signatures: free, malloc, realloc, strchr, strcpy, strlen.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc, strchr, strcpy, strlen.
 Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: copy.
 Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: ok_back, ok_grow, ok_round, ok_ways.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
+Rejected.
+exit 1
+
+$ verown --functions-only tests/cli/returning.v signatures/libc.sig signatures/string.sig tests/cli/returning.sig
+rejected  bad_borrowed
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: return p->name;
+rejected  bad_found
+          what is returned does not fit the claim
+          at: return t'2;
+ok        bad_inside
+leak      bad_inside
+          the resource from `malloc(8)` may never be released
+          at: return t + n;
+rejected  bad_literal
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: return __stringlit_2;
+ok        bad_one_way
+leak      bad_one_way
+          the resource from `ok_copy(__stringlit_2)` may never be released
+          at: return t;
+ok        late_free
+ok        late_new
+leak      late_new
+          the resource from `malloc(n + 16)` may never be released
+          at: return p + 16;
+ok        late_through
+leak      late_through
+          the resource from `ok_copy(__stringlit_2)` may never be released
+          at: return x.name;
+ok        ok_copy
+ok        ok_last
+ok        ok_longer
+ok        ok_or_new
+
+Trusted signatures: free, malloc, realloc, strchr, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc, strchr, strcpy, strlen.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: ok_copy, ok_last, ok_longer, ok_or_new.
+Not proved: that what these functions return can be released.
+          bad_inside: return t + n;
+          bad_one_way: return t;
+          late_new: return p + 16;
+          late_through: return x.name;
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Rejected.
 exit 1
@@ -9076,6 +9166,7 @@ Trusted signatures: free, malloc, realloc, strchr, strcpy, strlen.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc, strchr, strcpy, strlen.
 Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: copy.
 Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: ok_back, ok_grow, ok_round, ok_ways.
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 7 functions without a signature: bad_borrowed, bad_found, bad_inside, bad_one_way, bad_other, late_given, late_through.
@@ -9159,6 +9250,7 @@ Trusted signatures: free, malloc, other.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: other.
 Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: make.
 Not examined: 12 functions without a signature: after_free, changed_by_call, field_sum_changed, opposite_field, other_bit, other_item, other_next, same_bytes, set_between, set_by_pointer, unknown_call, writes_to_old.
 The functions fit their claims. This says nothing about a program that uses them.
 Leaks: 1 of the functions above may leak.
@@ -9530,6 +9622,9 @@ Trusted signatures: free, malloc, printf, realloc, strcpy.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: printf, realloc, strcpy.
 Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: make.
+Not proved: that what these functions return can be released.
+          sized_new: return p + 1;
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 12 functions without a signature: array_field, as_number, drops_next, element, field, grown, next_one, not_back, one_before, skipped, sometimes, stepped.
 The functions fit their claims. This says nothing about a program that uses them.
@@ -9547,6 +9642,8 @@ Trusted signatures: free, malloc, printf, realloc, strcpy.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: printf, realloc, strcpy.
 Proved to release, return or store the resource as their signatures say: free.
+Not proved: that what these functions return can be released.
+          sized_new: return p + 1;
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 14 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
@@ -9624,6 +9721,8 @@ Trusted signatures: free, malloc, strcpy, strlen.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: strcpy, strlen.
 Proved to release, return or store the resource as their signatures say: free.
+Not proved: that what these functions return can be released.
+          skipped: return p + 1;
 Assumed to change nothing that the program can read: strlen.
 Not examined: 8 functions without a signature: changed_between, given_after, may_be_text, other_question, other_used_after, released_twice, releases_text, used_after.
 The functions fit their claims. This says nothing about a program that uses them.
@@ -9712,6 +9811,7 @@ Trusted signatures: fprintf, free, malloc, printf, putchar, puts, show, snprintf
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: fprintf, printf, putchar, puts, show, snprintf, strchr, strcmp, strdup, strlen, update.
 Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: copy.
 Assumed to change nothing that the program can read: fprintf, printf, putchar, puts, show, strchr, strcmp, strdup, strlen.
 Not examined: 3 functions without a signature: set_and_print, with_update, writes_text.
 The functions fit their claims. This says nothing about a program that uses them.
@@ -12733,6 +12833,7 @@ Assumed to return NULL or their argument, or to release it: realloc.
 Proved to leave new memory only where their signatures say, if the next ones do: empty, push.
 Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: copy_of.
 Not examined: 21 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -12814,6 +12915,7 @@ Assumed to return NULL or their argument, or to release it: realloc.
 Proved to leave new memory only where their signatures say, if the next ones do: empty, push.
 Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: copy_of.
 Not examined: 35 functions without a signature: append, append_all, append_both, append_by, append_walk, bad_after_append, bad_after_done, bad_after_fill, bad_append, bad_append_all, bad_append_free, bad_append_self, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_no_done, bad_stale, bad_sum, bad_twice, between, done, leaky, leaky_early, leaky_ignored, leaky_loop, leaky_sum, ok_append, ok_leaky, ok_main, sum, through_copy, twice.
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_copies returns, everything that a trusted function returned as new has been released.
@@ -13314,6 +13416,7 @@ ok        ok_table (entry point)
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
 Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: make.
 Assumed not to be called through a pointer, because the program never takes their address: __builtin_va_end, __builtin_va_start.
 Not examined: 21 functions without a signature: apply, ask, bad_ask_after_free, bad_different, bad_discard_global, bad_discard_twice, bad_forgotten, bad_free_by_pointer, bad_use_after_discard, finish, is_big, look, main, never, next, ok_apply, ok_borrow, ok_never, twice, use_twice, value.
 Accepted: the program respects ownership, if the trusted signatures are right.
@@ -13332,6 +13435,7 @@ rejected  bad_discard_twice (entry point)
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
 Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: make.
 Assumed not to be called through a pointer, because the program never takes their address: __builtin_va_end, __builtin_va_start.
 Not examined: 21 functions without a signature: apply, ask, bad_ask_after_free, bad_different, bad_discard_global, bad_forgotten, bad_free_by_pointer, bad_use_after_discard, finish, is_big, look, main, never, next, ok_apply, ok_borrow, ok_never, ok_table, twice, use_twice, value.
 Rejected.
@@ -13348,6 +13452,7 @@ rejected  bad_use_after_discard (entry point)
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
 Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: make.
 Assumed not to be called through a pointer, because the program never takes their address: __builtin_va_end, __builtin_va_start.
 Not examined: 21 functions without a signature: apply, ask, bad_ask_after_free, bad_different, bad_discard_global, bad_discard_twice, bad_forgotten, bad_free_by_pointer, finish, is_big, look, main, never, next, ok_apply, ok_borrow, ok_never, ok_table, twice, use_twice, value.
 Rejected.
@@ -13364,6 +13469,7 @@ leak      bad_forgotten (entry point)
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
 Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: make.
 Assumed not to be called through a pointer, because the program never takes their address: __builtin_va_end, __builtin_va_start.
 Not examined: 22 functions without a signature: apply, ask, bad_ask_after_free, bad_different, bad_discard_global, bad_discard_twice, bad_free_by_pointer, bad_use_after_discard, discard, finish, is_big, look, main, never, next, ok_apply, ok_borrow, ok_never, ok_table, twice, use_twice, value.
 Accepted: the program respects ownership, if the trusted signatures are right.
@@ -13400,6 +13506,7 @@ rejected  bad_different (entry point)
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
 Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: make.
 Assumed not to be called through a pointer, because the program never takes their address: __builtin_va_end, __builtin_va_start.
 Not examined: 20 functions without a signature: apply, ask, bad_ask_after_free, bad_discard_global, bad_discard_twice, bad_forgotten, bad_free_by_pointer, bad_use_after_discard, discard, is_big, main, never, next, ok_apply, ok_borrow, ok_never, ok_table, twice, use_twice, value.
 Rejected.
@@ -13482,6 +13589,7 @@ Could not be proved to release, return or store the resource as their signatures
           discard, to release argument 1
           unwrap, to return argument 1
           wrap, to store argument 2 in its result
+Proved: what these functions return is NULL, or was returned or given to them to be released: box_new.
 The functions fit their claims. This says nothing about a program that uses them.
 Leaks: 10 of the functions above may leak.
 exit 0
@@ -13513,6 +13621,8 @@ Proved to release, return or store the resource as their signatures say: free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           option_charp_some, to store argument 2 in its result
           option_charp_unwrap, to return argument 1
+Not proved: that what these functions return can be released.
+          greeting: return t'2;
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 14 functions without a signature: bad_count_after_free, bad_forgotten, bad_free_twice, bad_unwrap_twice, cstr_compare, cstr_equal, cstr_join, cstr_len, main, mem_alloc, mem_copy, mem_regions_overlap, ok_copies_in_loop, ok_join.
@@ -13614,6 +13724,8 @@ Proved to release, return or store the resource as their signatures say: free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           option_charp_some, to store argument 2 in its result
           option_charp_unwrap, to return argument 1
+Not proved: that what these functions return can be released.
+          greeting: return t'2;
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 15 functions without a signature: bad_count_after_free, bad_forgotten, bad_unwrap_twice, count, cstr_compare, cstr_equal, cstr_join, cstr_len, main, mem_alloc, mem_copy, mem_regions_overlap, ok_copies_in_loop, ok_greeting, ok_join.
@@ -13649,6 +13761,8 @@ Proved to release, return or store the resource as their signatures say: free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           option_charp_some, to store argument 2 in its result
           option_charp_unwrap, to return argument 1
+Not proved: that what these functions return can be released.
+          greeting: return t'2;
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 14 functions without a signature: bad_forgotten, bad_free_twice, bad_unwrap_twice, cstr_compare, cstr_equal, cstr_join, cstr_len, main, mem_alloc, mem_copy, mem_regions_overlap, ok_copies_in_loop, ok_greeting, ok_join.
@@ -13710,6 +13824,8 @@ Proved to release, return or store the resource as their signatures say: free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           option_charp_some, to store argument 2 in its result
           option_charp_unwrap, to return argument 1
+Not proved: that what these functions return can be released.
+          greeting: return t'2;
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 18 functions without a signature: bad_count_after_free, bad_free_twice, bad_unwrap_twice, count, cstr_compare, cstr_equal, cstr_free, cstr_join, cstr_len, discard, main, mem_alloc, mem_copy, mem_free, mem_regions_overlap, ok_copies_in_loop, ok_greeting, ok_join.
@@ -13815,6 +13931,7 @@ Trusted signatures: free, malloc, puts, read_kind, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: make.
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 31 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
@@ -14095,6 +14212,7 @@ Trusted signatures: free, malloc, puts, read_kind, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: make, t_make.
 Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: clear, t_grow, t_init, t_init2.
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 9 functions without a signature: bad_after, bad_fall, bad_inner, bad_last, bad_loop, bad_trusted, bad_use, w_after, w_clear.
@@ -14590,6 +14708,7 @@ Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composi
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
 Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: print_new.
 Not examined: 14 functions without a signature: area, bad_after_free, bad_argument, bad_extra, bad_free_twice, bad_leak, free_and_report, free_argument, longest, main, ok_arguments, ok_release, ok_sum, sum.
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_print returns, everything that a trusted function returned as new has been released.
@@ -14654,6 +14773,7 @@ Trusted signatures: __builtin_va_copy, __builtin_va_start, __compcert_va_composi
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: __builtin_va_copy, __builtin_va_start, __compcert_va_composite, __compcert_va_float64, __compcert_va_int32, __compcert_va_int64, printf, puts, strlen, vfprintf, vprintf, vsnprintf.
 Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: print_new.
 Not examined: 15 functions without a signature: area, bad_after_free, bad_argument, bad_extra, bad_free_twice, free_and_report, free_argument, longest, main, ok_arguments, ok_print, ok_release, ok_sum, report, sum.
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.

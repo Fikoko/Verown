@@ -507,7 +507,7 @@ With `--guess`, the tool finds these claims itself. If it finds none, write one 
 - If the claim gives something back, as `update` or `out … -> owned` do, what is stored must be something that the caller can release. `containers_no_strays` says that no other pointer is missed: every pointer that the function assigns to memory
   is `NULL`, or was given to it to be released, or was in the container before, or was returned by a function whose signature or claim says that the result is to be released. A string literal, `t + n`, `strchr(t, c)` or `p->name` is rejected.
   So is a right pointer if this cannot be proved, for example if it went through another structure. The theorem is about assignments, also through other pointers, but not about what a function like `memcpy` copies, or what is assigned as a number.
-  It relies on what the claims of your other functions say. That these do not return a wrong pointer as `owned` is still [only searched for](#releasing-what-was-never-allocated).
+  It relies on what the claims of your other functions say. The tool also says for which of these it is [proved](#releasing-what-was-never-allocated) that they return no wrong pointer as `owned`.
 - Leaks inside the function are found, too, also if it loses what the container held before. `place_no_leaks` says that none is missed: when a call returns, everything that a trusted function returned to it as new,
   and what the container held, if the function gets that and it was a pointer, has been released, or given to a trusted function that keeps it, or is in the container. The last is only allowed if the claim has `-> owned`. This has the same assumptions as
   [for other functions](#leaks), for example that a trusted function which promises to return its argument does not return `NULL` instead.
@@ -831,7 +831,7 @@ char *q = p + 16; free(q - 16);         // accepted: this is the start again
 This is about functions without a body, such as `free` and `realloc`. A function of the program may get a pointer that was moved, and may return one as `owned`: it may keep something before it, such as the size, and move
 back before it calls `free`. So the tool does not know if `p - 16` is right for a pointer that such a function gets or returns, and accepts it. `p + 16` is rejected.
 
-This is a search for mistakes, and **not proved** to find all of them. Only for what is stored in a container, there is [a proof](#functions-that-change-the-container-themselves). It says nothing if
+This is a search for mistakes, and **not proved** to find all of them. There are proofs for what is [stored in a container](#functions-that-change-the-container-themselves), and for what functions return: see below. The search says nothing if
 
 - the address went through memory, as in `v.data = buf; free(v.data);`, or through a variable whose own address is taken;
 - a pointer into memory from `malloc` was moved by a number that is not a constant, as in `free(p + n)`, or comes from a function like `strchr`;
@@ -840,7 +840,20 @@ This is a search for mistakes, and **not proved** to find all of them. Only for 
 - the parameter is `move`: a list may keep an element that is a variable;
 - there are more than 24 different ways to the same place, and they do not agree on what the variable holds.
 
-It can only reject more, so all theorems hold as before. It is in [`Strays.v`](../theories/Strays.v), and [`strays.c`](../tests/cli/strays.c) and [`moved.c`](../tests/cli/moved.c) have examples.
+**What functions return.** If a claim says `-> owned`, the tool also looks for a proof that no call returns a wrong pointer: what is returned must be `NULL`, or a pointer that was given to the function to be released, or that it got from another function
+as `owned`. `results_right` says that this holds in every call. The tool lists the functions with such a proof, and those without:
+
+```
+Proved: what these functions return is NULL, or was returned or given to them to be released: ok_copy, ok_last, ok_longer, ok_or_new.
+Not proved: that what these functions return can be released.
+          bad_inside: return t + n;
+          late_new: return p + 16;
+```
+
+A function without a proof is not rejected. It can be right: `late_new` keeps the size in front of the memory that it returns, and only `late_free`, which moves back, may release that. A pointer that went through a structure is not followed, either.
+So look at the ones in this list. If there are none, then every function of your program that hands such a pointer on is proved to hand on the right one. [`returning.c`](../tests/cli/returning.c) has examples.
+
+The search can only reject more, so all theorems hold as before. It is in [`Strays.v`](../theories/Strays.v), and [`strays.c`](../tests/cli/strays.c) and [`moved.c`](../tests/cli/moved.c) have examples.
 
 #### New memory in structures
 

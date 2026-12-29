@@ -1,10 +1,12 @@
-(** * What a function stores in a container can be released
+(** * What a function stores in a container, or returns, can be released
 
   [Strays] looks for mistakes such as [b->data = "abc"], and says nothing where it does not know what is stored. This is a check in the other direction: it passes only if every pointer that a function
   assigns to memory is surely one that the caller can release, and [stores_sound] proves this.
 
   It does not follow the ways through the function. It looks for a set of temporaries that only ever get such pointers: [NULL], the result of a function that returns something to release,
   a parameter that the caller gives to release, what is in the container already, or what another of these temporaries holds. So it does not matter in which order the statements are executed, also with [goto].
+
+  The same check is for what a function returns, if its claim says that this is to be released: see [returns_sound].
 
   What was assigned as a number, or copied by a function like [memcpy], is not part of this. *)
 
@@ -32,6 +34,7 @@ Section CHECK.
 
 Variables (sp cl: spec) (e: env).
 Variable plain: type -> bool.    (**r nothing of this type is a pointer *)
+Variable gives: bool.    (**r what it returns is to be released *)
 Variable home: option (ident * ident * type).    (**r the parameter that points to the container, and its pointer *)
 
 (** The function that is called returns something to release, as its signature or its claim says. *)
@@ -61,6 +64,7 @@ Definition fits (G: ident -> bool) (s: statement) : bool :=
   | Scall (Some x) a _ => spares x && (negb (G x) || promises_owned a)
   | Sbuiltin (Some x) _ _ _ => spares x && negb (G x)
   | Sassign a1 a2 => plain (typeof a1) || own_place e a1 || certain G a2
+  | Sreturn (Some a) => negb gives || certain G a
   | _ => true
   end.
 
@@ -127,19 +131,26 @@ Definition surely (ce: composite_env) (sp cl: spec) (f: function) (sg: fsig) : P
 
 (** The parameters in [G] must be among those that are given. *)
 
-Definition all_released_but (ce: composite_env) (plain: type -> bool) (sp cl: spec) (f: function) (sg: fsig) : bool :=
+Definition all_released_but (ce: composite_env) (plain: type -> bool) (gives: bool) (sp cl: spec) (f: function) (sg: fsig) : bool :=
   let G := surely ce sp cl f sg in
   let given := given_ones (sig_out sg) 0 (fn_params f) (sig_params sg) in
   forallb (fun x => negb (member G (fst x)) || existsb (Pos.eqb (fst x)) given) (fn_params f)
-  && every (fits sp cl (locals (fn_vars f) empty_env) plain (home_of ce f sg) (member G)) (fn_body f).
+  && every (fits sp cl (locals (fn_vars f) empty_env) plain gives (home_of ce f sg) (member G)) (fn_body f).
 
-Definition all_released (sp cl: spec) (ce: composite_env) : function -> fsig -> bool := all_released_but ce (numbers_only ce 20) sp cl.
+Definition all_released (sp cl: spec) (ce: composite_env) : function -> fsig -> bool := all_released_but ce (numbers_only ce 20) false sp cl.
 
-(** The first assignment that does not pass, to show it. *)
+(** The same for what the function returns. Here, it does not matter what it assigns to memory. *)
+
+Definition returns_pointer (f: function) : bool := match fn_return f with Tpointer _ _ => true | _ => false end.
+
+Definition result_released (sp cl: spec) (ce: composite_env) (f: function) (sg: fsig) : bool :=
+  returns_pointer f && all_released_but ce (fun _ => true) true sp cl f sg.
+
+(** The first assignment or [return] that does not pass, to show it. *)
 
 Fixpoint first_not (q: statement -> bool) (s: statement) : option statement :=
   match s with
-  | Sassign _ _ => if q s then None else Some s
+  | Sassign _ _ | Sreturn _ => if q s then None else Some s
   | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 => first_of (first_not q s1) (first_not q s2)
   | Sswitch _ sl => first_case q sl
   | Slabel _ s => first_not q s
@@ -149,7 +160,10 @@ with first_case (q: statement -> bool) (sl: labeled_statements) : option stateme
   match sl with LSnil => None | LScons _ s sl => first_of (first_not q s) (first_case q sl) end.
 
 Definition not_released (sp cl: spec) (ce: composite_env) (f: function) (sg: fsig) : option statement :=
-  first_not (fits sp cl (locals (fn_vars f) empty_env) (numbers_only ce 20) (home_of ce f sg) (member (surely ce sp cl f sg))) (fn_body f).
+  first_not (fits sp cl (locals (fn_vars f) empty_env) (numbers_only ce 20) false (home_of ce f sg) (member (surely ce sp cl f sg))) (fn_body f).
+
+Definition not_returned (sp cl: spec) (ce: composite_env) (f: function) (sg: fsig) : option statement :=
+  first_not (fits sp cl (locals (fn_vars f) empty_env) (fun _ => true) true (home_of ce f sg) (member (surely ce sp cl f sg))) (fn_body f).
 
 (** It assigns a pointer itself, or something that may have one. *)
 
@@ -186,13 +200,15 @@ Inductive to_release : val -> Prop :=
 (** ** The proof *)
 
 Variable plain: type -> bool.
+Variable gives: bool.
 Notation home := (home_of (prog_comp_env p) f sg).
 Variable G: ident -> bool.
 Local Notation e0 := (locals (fn_vars f) empty_env).
-Local Notation q := (fits sp cl e0 plain home G).
+Local Notation q := (fits sp cl e0 plain gives home G).
 Local Notation ok := (every q).
 
 Hypothesis BODY: ok (fn_body f) = true.
+Hypothesis POINTER: gives = true -> returns_pointer f = true.
 
 Definition sure (le: temp_env) : Prop :=
   (forall x v, G x = true -> le!x = Some v -> v = Vundef \/ to_release v)
@@ -213,7 +229,7 @@ Inductive inside_run : state -> Prop :=
   | in_call: forall o a al k e le m t s1 s, q (Scall o a al) = true -> sure le -> ours k -> agree e0 e ->
       run_to ge K start (State f (Scall o a al) k e le m) -> loose_step ge (State f (Scall o a al) k e le m) t s1 ->
       run_to ge (Kcall o f e le k) s1 s -> over (Kcall o f e le k) (cont_in s) -> inside_run s
-  | at_end: forall v m, inside_run (Returnstate v K m).
+  | at_end: forall v m, (gives = true -> v = Vundef \/ to_release v) -> inside_run (Returnstate v K m).
 
 Lemma every_itself: forall s, ok s = true -> q s = true.
 Proof using. intros s X. destruct s; exact (proj1 (andb_prop (q _) _ X)). Qed.
@@ -277,6 +293,26 @@ Proof using BODY.
     right. eapply was_there; [exact SO | exact NP | exact OP | exact R | exact CK | eapply HO; [reflexivity | exact NP | discriminate] | exact E].
 Qed.
 
+Lemma null_cast: forall v ty t at1 m v', a_null v -> sem_cast v ty (Tpointer t at1) m = Some v' -> a_null v'.
+Proof using.
+  intros * N C. unfold sem_cast in C. destruct N as [-> | ->]; destruct ty as [ | [] [] | [] | [] | | | | | ]; simpl in C; try discriminate C; inv C; unfold a_null; auto.
+Qed.
+
+(** What is returned is converted to the type of the function. *)
+
+Lemma certain_result: forall s k e le m a v v', run_to ge K start (State f s k e le m) -> call_cont k = K ->
+  eval_expr ge e le m a v -> sem_cast v (typeof a) (fn_return f) m = Some v' -> gives = true -> certain home G a = true -> sure le -> v' = Vundef \/ to_release v'.
+Proof using BODY POINTER.
+  intros * R CK EV CA GI C SU. specialize (POINTER GI). unfold returns_pointer in POINTER. destruct (fn_return f) as [ | | | | t at1 | | | | ]; try discriminate POINTER.
+  destruct (is_null a) eqn:N.
+- right. apply is_nothing. eapply null_cast; eauto. eapply null_value; eauto.
+- assert (T: exists t at1, typeof a = Tpointer t at1).
+  { unfold certain in C. rewrite N in C. simpl in C. eapply proj2, bare_value; [exact EV | ].
+    destruct (bare a); try discriminate C; simpl; repeat match type of C with match ?x with _ => _ end = _ => destruct x; try discriminate C end; eauto. }
+  destruct T as (t1 & at2 & T). rewrite T in CA. assert (v' = v) as -> by (unfold sem_cast in CA; simpl in CA; destruct v; try discriminate CA; inv CA; auto).
+  eapply certain_value; eauto.
+Qed.
+
 Lemma sure_set: forall le x v, sure le -> spares home x = true -> (G x = true -> v = Vundef \/ to_release v) -> sure (PTree.set x v le).
 Proof using BODY.
   intros * [SU HO] SP N. split.
@@ -299,7 +335,7 @@ Ltac no_end :=
   match goal with X: K = _ |- _ => rewrite X in KC1; exact KC1 | X: _ = K |- _ => rewrite <- X in KC1; exact KC1 end.
 
 Lemma inside_step: forall s t s', run_to ge K start s -> inside_run s -> ~ Frames.returned K s -> loose_step ge s t s' -> inside_run s'.
-Proof using KC BODY.
+Proof using KC BODY POINTER.
   intros * R IR NR ST. inv IR.
 - match goal with X: ours _ |- _ => rename X into OW end. match goal with X: ok _ = true |- _ => rename X into U end.
   match goal with X: sure _ |- _ => rename X into SU end. match goal with X: agree _ _ |- _ => rename X into AG end.
@@ -313,9 +349,9 @@ Proof using KC BODY.
   + apply in_itself; auto. unfold fits in Q. destruct optid as [x | ]; simpl; auto.
     apply andb_true_iff in Q. destruct Q as [Q1 Q]. apply sure_set; auto. intros GX. rewrite GX in Q. discriminate.
   + apply in_itself; auto. destruct b; auto.
-  + rewrite (ours_call_cont _ OW). apply at_end.
-  + rewrite (ours_call_cont _ OW). apply at_end.
-  + match goal with X: is_call_cont _ |- _ => apply call_cont_id in X; rewrite <- X end. rewrite (ours_call_cont _ OW). apply at_end.
+  + rewrite (ours_call_cont _ OW). apply at_end; auto.
+  + rewrite (ours_call_cont _ OW). apply at_end. intros GI. unfold fits in Q. rewrite GI in Q. simpl in Q. eapply certain_result; eauto using ours_call_cont.
+  + match goal with X: is_call_cont _ |- _ => apply call_cont_id in X; rewrite <- X end. rewrite (ours_call_cont _ OW). apply at_end; auto.
   + apply in_itself; auto using every_seq, every_select. constructor; auto.
   + match goal with X: find_label _ _ _ = _ |- _ => rewrite (ours_call_cont _ OW) in X; destruct (find_label_ours _ _ _ _ _ ours_end BODY X) end.
     apply in_itself; auto.
@@ -333,7 +369,7 @@ Hypothesis PARAMS: forall x ty, In (x, ty) (fn_params f) -> G x = true ->
   exists n, nth_error (fn_params f) n = Some (x, ty) /\ nth_error (sig_params sg) n = Some PDrop /\ sig_out sg <> Some n.
 
 Lemma inside_all: forall s, run_to ge K start s -> s = start \/ inside_run s.
-Proof using KC BODY PARAMS.
+Proof using KC BODY POINTER PARAMS.
   intros s R. remember start as s0 eqn:E in R. induction R; [left; auto | ]. right. specialize (IHR E). subst s1.
   destruct IHR as [-> | IR]; [ | eapply inside_step; eauto].
   match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end.
@@ -353,11 +389,19 @@ Qed.
 (** An assignment of this call, and not of another call of [f] that it makes. *)
 
 Lemma at_itself: forall s k e le m, run_to ge K start (State f s k e le m) -> call_cont k = K -> ok s = true /\ sure le /\ agree e0 e.
-Proof using KC BODY PARAMS.
+Proof using KC BODY POINTER PARAMS.
   intros * R CK. destruct (inside_all _ R) as [E | IR]; [discriminate E | ]. inv IR; [auto | ].
   exfalso. match goal with X: over _ (cont_in _) |- _ => simpl in X; apply over_call_cont in X; [ | exact I]; rename X into OV end.
   match goal with X: ours _ |- _ => apply ours_over, over_height in X; rename X into OW end.
   apply over_height in OV. rewrite CK in OV. simpl in OV. lia.
+Qed.
+
+Lemma at_return: forall v m, gives = true -> run_to ge K start (Returnstate v K m) -> v = Vundef \/ to_release v.
+Proof using KC BODY POINTER PARAMS.
+  intros * GI R. destruct (inside_all _ R) as [E | IR]; [discriminate E | ]. inv IR; [ | auto].
+  exfalso. match goal with X: over _ (cont_in _) |- _ => simpl in X; rename X into OV end.
+  match goal with X: ours _ |- _ => apply ours_over, over_height in X; rename X into OW end.
+  apply over_height in OV. simpl in OV. lia.
 Qed.
 
 End MEANING.
@@ -389,18 +433,25 @@ Proof.
   induction a; simpl; intros A; auto. unfold is_local. specialize (A i). destruct (e!i), (e'!i); auto; exfalso; intuition discriminate.
 Qed.
 
-Lemma stores_sound_but: forall plain sp cl p f sg, list_norepet (var_names (fn_params f)) ->
-  all_released_but (prog_comp_env p) plain sp cl f sg = true -> stores_released_but plain sp cl p f sg.
+Lemma given_right: forall ce plain gives sp cl f sg, list_norepet (var_names (fn_params f)) -> all_released_but ce plain gives sp cl f sg = true ->
+  forall x ty, In (x, ty) (fn_params f) -> member (surely ce sp cl f sg) x = true ->
+  exists n, nth_error (fn_params f) n = Some (x, ty) /\ nth_error (sig_params sg) n = Some PDrop /\ sig_out sg <> Some n.
 Proof.
-  intros * NR C K vargs m0 KC * R CK NU OP EV. unfold all_released_but in C. apply andb_true_iff in C. destruct C as [C1 C2]. rewrite forallb_forall in C1.
-  assert (PA: forall x ty, In (x, ty) (fn_params f) -> member (surely (prog_comp_env p) sp cl f sg) x = true ->
-    exists n, nth_error (fn_params f) n = Some (x, ty) /\ nth_error (sig_params sg) n = Some PDrop /\ sig_out sg <> Some n).
-  { intros x ty I M. specialize (C1 _ I). simpl in C1. rewrite M in C1. simpl in C1. apply existsb_exists in C1. destruct C1 as (y & J & E).
-    apply Pos.eqb_eq in E. subst y. destruct (given_params _ _ _ _ _ J) as (i & t & A & B & D). exists i. split; auto. rewrite A. pose proof (nth_error_In _ _ A) as A1. clear A. rename A1 into A.
-    f_equal. f_equal. clear - NR I A. revert NR I A. generalize (fn_params f). induction l as [ | [z u] l IH]; simpl; [tauto | ].
-    intros N [E | I] [E1 | I1]; inv N; try congruence; auto; exfalso; match goal with X: ~ In _ _ |- _ => apply X end.
-    - inv E. apply (in_map fst) in I1. exact I1. - inv E1. apply (in_map fst) in I. exact I. }
-  destruct (at_itself sp cl p f sg K vargs m0 KC _ _ C2 PA _ _ _ _ _ R CK) as (Q & SU & AG).
+  intros * NR C x ty I M. unfold all_released_but in C. apply andb_true_iff in C. destruct C as [C1 C2]. rewrite forallb_forall in C1.
+  specialize (C1 _ I). simpl in C1. rewrite M in C1. simpl in C1. apply existsb_exists in C1. destruct C1 as (y & J & E).
+  apply Pos.eqb_eq in E. subst y. destruct (given_params _ _ _ _ _ J) as (i & t & A & B & D). exists i. split; auto. rewrite A.
+  apply nth_error_In in A. f_equal. f_equal. clear - NR I A. revert NR I A. generalize (fn_params f). induction l as [ | [z u] l IH]; simpl; [tauto | ].
+  intros N [E | I] [E1 | I1]; inv N; try congruence; auto; exfalso; match goal with X: ~ In _ _ |- _ => apply X end.
+- inv E. apply (in_map fst) in I1. exact I1.
+- inv E1. apply (in_map fst) in I. exact I.
+Qed.
+
+Lemma stores_sound_but: forall plain sp cl p f sg, list_norepet (var_names (fn_params f)) ->
+  all_released_but (prog_comp_env p) plain false sp cl f sg = true -> stores_released_but plain sp cl p f sg.
+Proof.
+  intros * NR C K vargs m0 KC * R CK NU OP EV. pose proof (given_right _ _ _ _ _ _ _ NR C) as PA.
+  unfold all_released_but in C. apply andb_true_iff in C. destruct C as [_ C2].
+  destruct (at_itself sp cl p f sg K vargs m0 KC _ false _ C2 ltac:(discriminate) PA _ _ _ _ _ R CK) as (Q & SU & AG).
   apply every_itself in Q. unfold fits in Q. rewrite NU in Q. rewrite (own_place_same _ _ _ AG), OP in Q. simpl in Q.
   eapply certain_value; eauto.
 Qed.
@@ -408,3 +459,17 @@ Qed.
 Theorem stores_sound: forall sp cl p f sg, list_norepet (var_names (fn_params f)) ->
   all_released sp cl (prog_comp_env p) f sg = true -> stores_released sp cl p f sg.
 Proof. intros sp cl p f sg NR C. exact (stores_sound_but _ _ _ _ _ _ NR C). Qed.
+
+(** What the function returns is to be released. *)
+
+Definition returns_released (sp cl: spec) (p: program) (f: function) (sg: fsig) : Prop :=
+  forall K vargs m0 v m, is_call_cont K ->
+  run_to (globalenv p) K (Callstate (Internal f) vargs K m0) (Returnstate v K m) -> v = Vundef \/ to_release sp cl p f sg K vargs m0 v.
+
+Theorem returns_sound: forall sp cl p f sg, list_norepet (var_names (fn_params f)) ->
+  result_released sp cl (prog_comp_env p) f sg = true -> returns_released sp cl p f sg.
+Proof.
+  intros * NR C K vargs m0 v m KC R. unfold result_released in C. apply andb_true_iff in C. destruct C as [RP C]. pose proof (given_right _ _ _ _ _ _ _ NR C) as PA.
+  unfold all_released_but in C. apply andb_true_iff in C. destruct C as [_ C2].
+  exact (at_return sp cl p f sg K vargs m0 KC _ true _ C2 (fun _ => RP) PA _ _ eq_refl R).
+Qed.

@@ -125,6 +125,7 @@ run --guess --functions-only tests/cli/buffers.v signatures/libc.sig signatures/
 run --functions-only tests/cli/pushing.v signatures/libc.sig signatures/string.sig tests/cli/pushing.sig
 run --guess --functions-only --verbose tests/cli/pushing.v signatures/libc.sig signatures/string.sig
 run --functions-only tests/cli/storing.v signatures/libc.sig signatures/string.sig tests/cli/storing.sig
+run --functions-only tests/cli/returning.v signatures/libc.sig signatures/string.sig tests/cli/returning.sig
 run --guess --functions-only --verbose tests/cli/storing.v signatures/libc.sig signatures/string.sig
 run --guess --functions-only --verbose tests/cli/work.v signatures/libc.sig
 run --guess --functions-only --verbose tests/cli/saved.v signatures/libc.sig tests/cli/saved.sig

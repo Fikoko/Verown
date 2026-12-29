@@ -37,7 +37,7 @@ code that states its ownership rules.
 | Use after move | Using a resource through a pointer that has given it away |
 | Double drop | Releasing the same resource twice |
 | Dead borrow | Using a borrowed pointer after its owner is gone |
-| Wrong free | Releasing an array, a string literal or anything else that was never allocated, or a pointer that is not at the start of what was. Proved to find all of them only for what a function stores in a container |
+| Wrong free | Releasing an array, a string literal or anything else that was never allocated, or a pointer that is not at the start of what was. Proved to find all of them for what a function stores in a container. For what functions return, the tool says for which ones this is proved |
 | Leak | Never releasing a resource. This is reported, but not a reason to reject |
 
 It will not check array bounds, null pointers, arithmetic or data races.
@@ -162,7 +162,7 @@ This is expected to take years, not months.
 | [`Strays.v`](theories/Strays.v) | Looks for `free` of what was never allocated, such as an array, or of a pointer that was moved. Nothing is proved about this: it only rejects more |
 | [`Checker.v`](theories/Checker.v) | The checker, and the proof that it is sound |
 | [`Outline.v`](theories/Outline.v) | The steps of a run, looking only at the control flow |
-| [`Stores.v`](theories/Stores.v) | What a function stores in a container can be released: a check, and the proof that it misses nothing |
+| [`Stores.v`](theories/Stores.v) | What a function stores in a container, or returns as `owned`, can be released: a check, and the proof that it misses nothing |
 | [`Inplace.v`](theories/Inplace.v) | Functions that store in a structure of their caller: checks them as if it was a local variable, and the proofs that this misses no violation and no leak |
 | [`Numbers.v`](theories/Numbers.v) | Which bytes of a structure cannot belong to a pointer, and which expressions refer to them |
 | [`Provenance.v`](theories/Provenance.v), [`Frames.v`](theories/Frames.v) | Where pointer values come from, and what is known about them in memory and in the running functions |

@@ -368,7 +368,8 @@ function can be watched through the statements of the other body. [`Outline.v`](
 
 **Wrong pointers in a container.** `stores_stray` is only a search: it says nothing about a pointer that it does not know. [`Stores.v`](../theories/Stores.v) has a check in the other direction, which passes only if every pointer that the function assigns to
 memory is one to release. It looks for a set of temporaries that only ever get such pointers. This does not depend on the order of the statements, so the proof needs no paths: the invariant is that each temporary in the set holds nothing yet, or such a pointer.
-`to_release` lists what these are, and `stores_sound` says it for each assignment in each call. `containers_no_strays` has it for the functions that the tool accepts, together with the case that such a function calls itself.
+`to_release` lists what these are, and `stores_sound` says it for each assignment in each call. `containers_no_strays` has it for the functions that the tool accepts, together with the case that such a function calls itself. The same check, with `return a` in place of assignments, is for functions with
+`-> owned`: `returns_sound` is about the value that the call returns, and `results_right` has it for the tool. It is only reported, because a function may return a pointer that another function of the program moves back.
 
 Leaks need a little about values: a copy of a temporary has the same value, a tested temporary is not null, and what is passed or returned is what the temporary holds. `told`, in [`Leaks.v`](../theories/Leaks.v), is a step with
 only that, and it is all that the invariant for leaks needs (`settled_step`). These facts are the same for both bodies, because `b` itself is never one of these temporaries (`seen_step`). So the search for leaks goes

@@ -567,6 +567,20 @@ let () =
                    No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back \
                    everything that malloc and realloc returned during the call.\n          \
                    This assumes that functions without a body leave string literals readable%s.\n" (list in_memory) (as_in_c ());
+  let returning = List.filter_map (fun (i, v) -> if v = Good then Some i else None) claims
+    @ List.filter_map (fun (i, v) -> match v with Proved | ProvedInPlace | ProvedByRun | ProvedByMemory -> Some i | _ -> None) on_containers in
+  let returning b = List.sort_uniq compare (List.filter (fun i -> owned_result sp cl p i = Some b) returning) in
+  if returning true <> [] then
+    Printf.printf "Proved: what these functions return is NULL, or was returned or given to them to be released: %s.\n" (list (List.map name (returning true)));
+  if returning false <> [] then begin
+    print_endline "Not proved: that what these functions return can be released.";
+    List.iter (fun x -> Printf.printf "          %s\n" x) (List.sort compare (List.map (fun i ->
+      let sg = match PTree.get i cl with Some sg -> Some sg | None -> PTree.get i sp in
+      name i ^ (match List.assoc_opt i p.prog_defs0, sg with
+        | Some (Gfun (Internal f)), Some sg ->
+            (match not_returned sp cl p.prog_comp_env f sg with Some s -> ": " ^ show_stmt i s | None -> "")
+        | _ -> "")) (returning false)))
+  end;
   let storing = List.filter_map (fun (i, v) -> match v, PTree.get i sp, List.assoc_opt i p.prog_defs0 with
       | (Proved | ProvedInPlace | ProvedByRun), Some sg, Some (Gfun (Internal f)) when gives_back_new sg && stores_pointer p.prog_comp_env f -> Some (name i)
       | _ -> None) on_containers in
