@@ -314,15 +314,39 @@ Fixpoint reach (p: facts * facts) (l: list statement) : list statement * list st
       end
   end.
 
-(** What may be known after an [if]. *)
+(** What may be known after an [if], with every [if] in it, and what is still known if what follows is not written together with
+  the [if]: only what was known before it. *)
 
-Definition ways (F: facts) (a: expr) (s1 s2: statement) : paths :=
-  let alone b s := match scan (let F1 := knowing F a b in (F1, F1)) s with (_, Some (F1, _)) => Some (F1, F1) | _ => None end in
-  match alone true s1, alone false s2 with
-  | Some (F1, _), Some (F2, _) => Some (union F1 F2, filter (in_facts F2) F1)
-  | Some (F1, _), None | None, Some (F1, _) => Some (F1, staying (set_in s1 ++ set_in s2) F)
-  | None, None => None
+Fixpoint outcomes (p: facts * facts) (s: statement) : paths :=
+  let (F, B) := p in
+  match s with
+  | Ssequence s1 s2 => match outcomes p s1 with Some q => outcomes q s2 | None => None end
+  | Sifthenelse a s1 s2 =>
+      match (if scalar (typeof a) then truth B a else None) with
+      | Some true => outcomes p s1
+      | Some false => outcomes p s2
+      | None =>
+          match outcomes (knowing F a true, knowing B a true) s1, outcomes (knowing F a false, knowing B a false) s2 with
+          | Some (F1, _), Some (F2, _) => Some (union F1 F2, staying (set_in s1 ++ set_in s2) B)
+          | Some (F1, _), None | None, Some (F1, _) => Some (F1, staying (set_in s1 ++ set_in s2) B)
+          | None, None => None
+          end
+      end
+  | _ => snd (scan p s)
   end.
+
+Definition ways (F: facts) (a: expr) (s1 s2: statement) : paths := outcomes (F, F) (Sifthenelse a s1 s2).
+
+(** How many [if]s of a chain [if (a == 1) .. else if (a == 2) .. else if (a == 3) ..] follow the first one. *)
+
+Definition same_test (a b: expr) : bool :=
+  match a, b with
+  | Ebinop Oeq a1 c1 _, Ebinop Oeq a2 c2 _ =>
+      match literal_of c1, literal_of c2 with Some _, Some _ => if expr_eq a1 a2 then true else false | _, _ => false end
+  | _, _ => false end.
+
+Fixpoint links (a: expr) (s: statement) : nat :=
+  match s with Sifthenelse b _ s2 => if same_test a b then S (links a s2) else O | _ => O end.
 
 (** Parts are not written more often than [2 ^ d] times. *)
 
@@ -352,7 +376,7 @@ Fixpoint repeats (n: nat) (F: facts) (l: list statement) : bool :=
   | S n, s :: l =>
       match s with
       | Sifthenelse a s1 s2 =>
-          match ways F a s1 s2 with Some p => match reach p l with (_ :: _, _) => true | _ => false end | None => false end
+          match l with nil => false | _ => match ways F a s1 s2 with Some p => match reach p l with (_ :: _, _) => true | _ => false end | None => false end end
           || match reach (knowing F a true, F) (flat s1 nil) with (_ :: _, _) => true | _ => false end
           || match reach (knowing F a false, F) (flat s2 nil) with (_ :: _, _) => true | _ => false end
           || repeats n (knowing F a true) (flat s1 nil) || repeats n (knowing F a false) (flat s2 nil)
@@ -379,16 +403,18 @@ Definition both_ways (f: statement -> statement -> statement) (a b: option state
 
 Definition unless (b: bool) (s: option statement) : option statement := if b then s else None.
 
-Fixpoint write (n d: nat) (G F: facts) (l: list statement) : option statement :=
+(** [c] is for a chain: for so many more [if]s, [d] has been made smaller already. What follows a chain of [n] [if]s is written at most [n + 1] times, and not [2 ^ n] times. *)
+
+Fixpoint write (n c d: nat) (G F: facts) (l: list statement) : option statement :=
   match n with
   | O => None
   | S n =>
   match l with
   | nil => Some Sskip
   | s :: l =>
-      match together d F s l with
+      match (match c with O => together d F s l | S _ => (l, nil) end) with
       | (l1, (_ :: _) as l2) =>
-          let G1 := frame G F (s :: l1) in both_ways Ssequence (write n d G1 F (s :: l1)) (write n d G G1 l2)
+          let G1 := frame G F (s :: l1) in both_ways Ssequence (write n O d G1 F (s :: l1)) (write n O d G G1 l2)
       | (_, nil) =>
           let d' := match l with nil => d | _ => pred d end in
           match s with
@@ -399,20 +425,23 @@ Fixpoint write (n d: nat) (G F: facts) (l: list statement) : option statement :=
                   both_ways (fun yes no => Ssequence s
                       (Sifthenelse any_outcome (if when r then Ssequence (call_taken r l') yes else yes)
                                                (if when r then no else Ssequence (call_taken r l') no)))
-                    (write n d' G (learn o true (forget o F)) l) (write n d' G (learn o false (forget o F)) l)
-              | None => if asks a then None else option_map (Ssequence s) (write n d G (forget o F) l)
+                    (write n O d' G (learn o true (forget o F)) l) (write n O d' G (learn o false (forget o F)) l)
+              | None => if asks a then None else option_map (Ssequence s) (write n O d G (forget o F) l)
               end
-          | Sassign _ _ => option_map (Ssequence s) (write n d G F l)
-          | Sset x a => unless (spares (Some x) G) (option_map (Ssequence s) (write n d G (after_set F x a) l))
-          | Sbuiltin o _ _ _ => unless (spares o G) (option_map (Ssequence s) (write n d G (forget o F) l))
+          | Sassign _ _ => option_map (Ssequence s) (write n O d G F l)
+          | Sset x a => unless (spares (Some x) G) (option_map (Ssequence s) (write n O d G (after_set F x a) l))
+          | Sbuiltin o _ _ _ => unless (spares o G) (option_map (Ssequence s) (write n O d G (forget o F) l))
           | Sifthenelse a s1 s2 =>
               match (if scalar (typeof a) then truth F a else None) with
-              | Some b => write n d G F (flat (if b then s1 else s2) l)
-              | None => both_ways (Sifthenelse a) (write n d' G (knowing F a true) (flat s1 l)) (write n d' G (knowing F a false) (flat s2 l))
+              | Some b => write n (if b then O else pred c) d G F (flat (if b then s1 else s2) l)
+              | None =>
+                  let more := match c with O => links a s2 | S c => c end in
+                  let d1 := match c, l with O, _ :: _ => (d - Nat.log2_up (S (S more)))%nat | _, _ => d end in
+                  both_ways (Sifthenelse a) (write n O d1 G (knowing F a true) (flat s1 l)) (write n more d1 G (knowing F a false) (flat s2 l))
               end
           | Sloop s1 s2 =>
               match l with
-              | nil => let G1 := frame G F (s :: nil) in both_ways Sloop (write n d G1 G1 (flat s1 nil)) (write n d G1 G1 (flat s2 nil))
+              | nil => let G1 := frame G F (s :: nil) in both_ways Sloop (write n O d G1 G1 (flat s1 nil)) (write n O d G1 G1 (flat s2 nil))
               | _ => None
               end
           | Sswitch a sl =>
@@ -433,7 +462,7 @@ with write_cases (n d: nat) (G: facts) (sl: labeled_statements) : option labeled
   match sl with
   | LSnil => Some LSnil
   | LScons c s sl =>
-      match write n d G G (flat s nil), write_cases n d G sl with
+      match write n O d G G (flat s nil), write_cases n d G sl with
       | Some s', Some sl' => Some (LScons c s' sl')
       | _, _ => None end
   end
@@ -473,7 +502,7 @@ Definition most_statements : Z := 20000.
 
 Fixpoint write_within (d: nat) (f: function) : option statement :=
   let n := size (fn_body f) in
-  let s := write rules (4 * n + 8) d nil nil (flat (fn_body f) nil) in
+  let s := write rules (4 * n + 8) O d nil nil (flat (fn_body f) nil) in
   match d, s with
   | S d, Some x => if weight x <=? most_statements then s else write_within d f
   | _, _ => s
@@ -623,17 +652,17 @@ Proof.
 Qed.
 
 Lemma write_cons: forall n d G c s sl, write_cases rules (S n) d G (LScons c s sl) =
-  match write rules n d G G (flat s nil), write_cases rules n d G sl with Some s', Some sl' => Some (LScons c s' sl') | _, _ => None end.
+  match write rules n O d G G (flat s nil), write_cases rules n d G sl with Some s', Some sl' => Some (LScons c s' sl') | _, _ => None end.
 Proof. reflexivity. Qed.
 
 Lemma write_covers: forall n,
-  (forall d G F l s', write rules n d G F l = Some s' -> covers rules G F l s')
+  (forall c d G F l s', write rules n c d G F l = Some s' -> covers rules G F l s')
   /\ (forall d G sl sl', write_cases rules n d G sl = Some sl' -> cover_cases rules G sl sl').
 Proof.
   induction n as [ | n [IH IHc]]; [split; intros; discriminate | ]. split.
-- intros d G F l s' W. cbn [write] in W. destruct l as [ | s l]; [inv W; constructor | ].
-  destruct (together rules d F s l) as [lx [ | ax ly]] eqn:T.
-  2: { apply together_app in T. subst l. apply both_some in W. destruct W as (x & y & X & Y & ->).
+- intros c d G F l s' W. cbn [write] in W. destruct l as [ | s l]; [inv W; constructor | ].
+  destruct (match c with O => _ | S _ => _ end) as [lx [ | ax ly]] eqn:T.
+  2: { destruct c; [ | discriminate T]. apply together_app in T. subst l. apply both_some in W. destruct W as (x & y & X & Y & ->).
     destruct (frame_right G F (s :: lx)) as [P1 P2]. apply (G_cut _ _ _ _ (s :: lx) (ax :: ly) _ _ P1 P2); eauto. }
   clear T. cbv zeta in W. set (d' := match l with nil => d | _ => pred d end) in *. clearbody d'. apply G_one.
   destruct s; try discriminate W.
@@ -649,7 +678,7 @@ Proof.
   + apply unless_some in W. destruct W as [SP W]. apply map_some in W. destruct W as (x & X & ->). apply G_builtin; eauto.
   + destruct (if scalar (typeof e) then truth F e else None) as [b | ] eqn:K.
     * destruct (scalar (typeof e)) eqn:IT; try discriminate. eapply G_known; eauto.
-    * apply both_some in W. destruct W as (x & y & X & Y & ->). apply G_if; [exact (IH _ _ _ _ _ X) | exact (IH _ _ _ _ _ Y)].
+    * apply both_some in W. destruct W as (x & y & X & Y & ->). apply G_if; [exact (IH _ _ _ _ _ _ X) | exact (IH _ _ _ _ _ _ Y)].
   + destruct l; try discriminate W. apply both_some in W. destruct W as (x & y & X & Y & ->).
     destruct (frame_right G F (Sloop s1 s2 :: nil)) as [P1 P2]. eapply G_loop; eauto.
   + inv W. constructor.
@@ -658,7 +687,7 @@ Proof.
   + destruct l; try discriminate W. apply map_some in W. destruct W as (x & X & ->).
     destruct (frame_right G F (Sswitch e l0 :: nil)) as [P1 P2]. eapply G_switch; eauto.
 - intros d G sl sl' W. destruct sl as [ | c s sl]; [inv W; constructor | rewrite write_cons in W].
-  destruct (write rules n d G G (flat s nil)) eqn:X; try discriminate.
+  destruct (write rules n O d G G (flat s nil)) eqn:X; try discriminate.
   destruct (write_cases rules n d G sl) eqn:Y; inv W. constructor; eauto.
 Qed.
 
@@ -735,7 +764,7 @@ Lemma body_covers: forall f, new f = f \/ covers nil nil (flat (fn_body f) nil) 
 Proof.
   intros f. unfold try_function. destruct (changes _ _); auto. destruct (written _ f) as [s | ] eqn:W; auto.
   right. unfold written in W. revert W. generalize most_deep as d. induction d as [ | d IH]; cbn [write_within]; cbv zeta; intros W; [apply write_covers in W; exact W | ].
-  destruct (write _ _ _ _ _ _) as [x | ] eqn:X; [ | discriminate W]. destruct (weight x <=? most_statements); [inv W; apply write_covers in X; exact X | auto].
+  destruct (write _ _ _ _ _ _ _) as [x | ] eqn:X; [ | discriminate W]. destruct (weight x <=? most_statements); [inv W; apply write_covers in X; exact X | auto].
 Qed.
 
 Lemma reads_to: forall e le m a a', reads ge e le m a a' -> reads tge e le m a a'.
@@ -1422,6 +1451,7 @@ Definition begins (le: temp_env) (s s': statement) : Prop :=
   match s with
   | Sassign _ _ | Sset _ _ | Scall _ _ _ | Sbuiltin _ _ _ _ | Sreturn _ | Sbreak | Scontinue => s' = s
   | Sifthenelse a _ _ => (exists s1 s2, s' = Sifthenelse a s1 s2) \/ exists F b, holds F le /\ truth F a = Some b
+  | Sswitch a _ => exists sl, s' = Sswitch a sl
   | _ => True
   end.
 

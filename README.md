@@ -143,6 +143,7 @@ This is expected to take years, not months.
 | [`Jumps.v`](theories/Jumps.v) | Replaces `goto`s before a program is checked, with the proof that this covers the runs of the program |
 | [`Once.v`](theories/Once.v) | Says what `longjmp` does, and replaces it with returns and loops, with the same proof |
 | [`Ends.v`](theories/Ends.v) | `exit` and `abort` do not return, nor do functions that always call them: a loop after each call, which covers all such runs |
+| [`Switches.v`](theories/Switches.v) | Writes a `switch` as a chain of `if`s if a later condition can learn from it, with the same proof |
 | [`Outcomes.v`](theories/Outcomes.v) | Functions that take something only if they succeed, and conditions that are tested again: writes both ways into the program, with the proof that this covers its runs |
 | [`Twins.v`](theories/Twins.v) | Functions that return one of several arguments: writes each possible result into the program where they are called, with the proof that this covers its runs |
 | [`Fields.v`](theories/Fields.v) | Conditions that read a field or an element of an array twice: saves it in a variable, or only whether it is `NULL` if it is a pointer, and comparisons of two pointers, as long as nothing can have changed it, with the proof that this covers the runs of the program |

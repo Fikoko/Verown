@@ -411,6 +411,7 @@ The checker does not look at the value that a `switch` tests, so any of its case
 `case` on, through the ones after it until a `break`, as C does. If there is no `default`, it also checks what
 happens when no case is chosen. Then it goes on after the `switch` from each state in which it can end,
 [joined](#many-paths) where possible. A `continue` in a `switch` goes to the loop around it.
+This is for a `switch` that is not [written as `if`s](#conditions-that-are-tested-again) before.
 
 The other checks do the same: for [leaks](#leaks), and those for trusted functions. `exec_entries_pass` in
 [`Checker.v`](../theories/Checker.v) proves that no case is missed, and all theorems cover `switch`.
@@ -543,6 +544,16 @@ The checker does not know what a condition says. So it would follow four paths t
 
 What is known in a branch is a list of facts: that an expression is 0 or is not, or that a variable has the value of an expression. [`Conditions.v`](../theories/Conditions.v) says what follows from them
 (`truth_right`, `learned_right`). A fact is dropped when one of its variables is set. Before a loop or a `switch`, those about variables that are set inside are dropped, and the others hold in it and after it.
+
+For a `switch`, [`Switches.v`](../theories/Switches.v) comes first. It writes a chain of `if`s, and the rewriting above does the rest:
+
+| In C | What is checked |
+|---|---|
+| `switch (n) {`<br>`  case 1: p = malloc(10); break;`<br>`  case 2: f();`<br>`  default: g();`<br>`}` | `if (n == 1) p = malloc(10);`<br>`else if (n == 2) { f(); g(); }`<br>`else g();` |
+
+A case that goes on with the next one gets a copy of its code, and what comes after a `break` in an `if` is only written on the ways that get there. `chained_covers` proves that every run of the original is a run of the new program, with
+the same variables and the same memory. It also says that a run that is about to test `n` for the `switch` is about to test it for the first `if`: reading `n` can be a mistake, if it is in released memory. So a `switch` with nothing but a `default` stays as it is.
+Which ones are rewritten is a guess again: those with another condition in the function about the same variables, or about one that is set in the `switch`.
 
 Comparisons with constants, such as `state == 2`, are different conditions, but about one number. `impossible` keeps a lower and an upper limit for it, and makes the range smaller with each comparison
 that is known: `n > 1` and `n < 4` leave 2 and 3, and `n != 2` then leaves 3. If no number is left when `n == 5` is assumed, too, `n == 5` is false (`in_range_right`). If only 2 is excluded between 1 and 3, the range stays the same: then the tool knows less than

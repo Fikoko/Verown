@@ -8650,6 +8650,75 @@ No leaks: when main returns, everything that a trusted function returned as new 
 Proved without trusting any signature: when main returns, free has taken back everything that malloc returned.
 exit 0
 
+$ verown --guess --functions-only --verbose tests/cli/cases.v signatures/libc.sig build/bad-input/use.sig
+no claim  bad_changed
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(p);
+no claim  bad_forgotten
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(p);
+no claim  bad_goes_on
+          `p` is used after it was released or given away
+          at: use(p);
+no claim  bad_many
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(p);
+no claim  bad_other
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(p);
+no claim  bad_read
+          `p` is used after it was released or given away
+          at: p[0] (read for a condition)
+no claim  bad_twice
+          `p` is released or given away a second time
+          at: free(p);
+guessed   19 claims
+          claim after_if(untracked n)
+          claim bad_leak(untracked n)
+          claim early(untracked n, untracked m)
+          claim field(borrow j)
+          claim goes_on(untracked n)
+          claim in_loop(untracked n, untracked m)
+          claim inside(untracked state)
+          claim letter(untracked c)
+          claim loop_inside(untracked n)
+          claim main()
+          claim many(untracked n)
+          claim mode(untracked m)
+          claim negative(untracked result)
+          claim nested(untracked n, untracked m)
+          claim range(untracked n)
+          claim remembered(untracked kind)
+          claim size(untracked n)
+          claim then_if(untracked state)
+          claim twice(untracked state)
+leak      bad_leak
+          the resource from `malloc(10)` may never be released
+          at: the end of the function
+
+Trusted signatures: free, malloc, use.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: use.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 7 functions without a signature: bad_changed, bad_forgotten, bad_goes_on, bad_many, bad_other, bad_read, bad_twice.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown --guess tests/cli/cases.v signatures/libc.sig build/bad-input/use.sig
+guessed   0 claims
+ok        main (entry point)
+
+Trusted signatures: free, malloc, use.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: use.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 25 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when main returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when main returns, free has taken back everything that malloc returned.
+exit 0
+
 $ verown --guess --functions-only --verbose tests/cli/work.v signatures/libc.sig
 no claim  many_ways
           it has too many paths, or too many claims are possible
@@ -10829,7 +10898,7 @@ exit 0
 $ verown --entry bad_borrow_of_released tests/cli/paths.v signatures/libc.sig signatures/stdio.sig
 rejected  bad_borrow_of_released (entry point)
           `a` or `p` is used after it was released or given away
-          at: if (p == 0) ...
+          at: t'4 = *p;
 
 Trusted signatures: abort, free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.

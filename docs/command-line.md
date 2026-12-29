@@ -189,8 +189,22 @@ The tool follows that both `if`s go the same way. No signature is needed for thi
 - Comparisons with constants are followed as numbers: after `if (n == 0)`, the tool knows that `n == 1` is false, and after `if (n > 5)` that `n > 4` and `n != 2` are true. This is for `==`, `!=`, `<`, `>`, `<=` and `>=`, for
   enumerations, for a field such as `s->state`, and for a variable that was set to a constant, as in `rc = 7;`. The constant can be written in any way, such as `100 + 27`, but it has to be on the right side.
   `(unsigned) n > 5` says nothing about `n > 5`, because these are two different calculations. [`constants.c`](../tests/cli/constants.c) has examples.
-- Other conclusions from one condition to a different one are not followed, such as from `a < b` and `b < c` to `a < c`. A `switch (n)` says nothing about a later `if (n == 1)`.
-- The code between the two `if`s is checked twice. This goes up to eight levels deep, or less if the function would get very large (20,000 statements), and after that the tool forgets. Then a function may be rejected although it is right, or a leak reported that is not there.
+- A `switch` counts as conditions, too. In `case 2:` of `switch (state)`, the tool knows that `state == 2`, and in `default:` that it is none of the others. So this is right:
+
+  ```c
+  switch (state) {
+    case 1: p = malloc(10); break;
+    case 2: work(); break;
+    default: return;
+  }
+  ...
+  if (state == 1) free(p);      /* or another `switch (state)` */
+  ```
+
+  This also works if each case sets a variable that is tested later, as `owned = 1;`, and if a case goes on with the next one. It does not work if there is a label in the `switch`, if so many cases go on with the next one that the
+  code would get more than about four times as large, or for a case with more than eight `if`s in a row that have a `break` in only some ways. Then a later `if` learns nothing from this `switch`. [`cases.c`](../tests/cli/cases.c) has examples.
+- Other conclusions from one condition to a different one are not followed, such as from `a < b` and `b < c` to `a < c`.
+- The code between the two `if`s is checked twice. This goes up to eight levels deep, or less if the function would get very large (20,000 statements), and after that the tool forgets. A `switch` with 3 cases counts as two levels, and one with 15 as four. Then a function may be rejected although it is right, or a leak reported that is not there.
 
 Conditions can also read from memory: `if (s->ready)`, `if (list->len > 0)`, `if (s->name != NULL)`, `if (a[i])`, `if (*flag)`, or `if (on)` for a global variable. Then the question is what may change them in between:
 
