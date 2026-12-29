@@ -466,11 +466,16 @@ Definition callee (sp: spec) (e: env) (a: expr) : option fsig :=
   end.
 
 (** Where the result of a primitive goes: the caller's variables, updated if the
-  result is written to one of them, and the handle of the returned value. *)
+  result is written to one of them, and the handle of the returned value. As in [fill(&d.body)], it can be written to a
+  structure in the variable. [Checker] asks then that there are no pointers in the rest of the variable. *)
 
 Definition out_var (e: env) (al: list expr) (n: nat) : option ident :=
   match nth_error al n with
-  | Some (Eaddrof (Evar id _) _) => match e!id with Some _ => Some id | None => None end
+  | Some (Eaddrof q _) =>
+      match var_base q with
+      | Some (PVar id) => match e!id with Some _ => Some id | None => None end
+      | _ => None
+      end
   | _ => None
   end.
 

@@ -450,3 +450,29 @@ Proof.
   intros * O R BE. split; [ | eapply pointer_within_rest; eauto].
   destruct ty; try discriminate O; [ | reflexivity]. inv O. change (sizeof ce (Tpointer _ _)) with 8 in R. lia.
 Qed.
+
+(** *** A part of a variable that a call fills
+
+  [n] bytes at the offset [d] of a structure contain all of its pointers. *)
+
+Definition only_in (ce: composite_env) (ty: type) (d n: Z) : bool :=
+  numbers_only ce 20 ty
+  || match pointer_slot ce ty with Some d' => (d <=? d') && (d' + 8 <=? d + n) | None => false end.
+
+Lemma only_in_ok: forall ce ty d n x, only_in ce ty d n = true -> 0 <= x < sizeof ce ty -> number ce ty x \/ d <= x < d + n.
+Proof.
+  unfold only_in; intros * O R. apply orb_true_iff in O. destruct O as [O | O]; [left; eapply numbers_only_ok; eauto | ].
+  destruct (pointer_slot ce ty) as [d' | ] eqn:PS; [ | discriminate]. rewrite andb_true_iff, !Z.leb_le in O.
+  destruct (zlt x d'); [left; eapply pointer_within_rest; eauto | ].
+  destruct (zlt x (d' + 8)); [right; lia | left; eapply pointer_within_rest; eauto; lia].
+Qed.
+
+(** What a call fills is a whole variable, or a structure in one that has numbers everywhere else. *)
+
+Definition fills_all (ce: composite_env) (q: expr) : bool :=
+  match q with
+  | Evar _ _ => true
+  | _ => match path ce q with
+         | Some (Evar _ ty, d, _) => is_struct ty && is_struct (typeof q) && only_in ce ty d (sizeof ce (typeof q))
+         | _ => false end
+  end.

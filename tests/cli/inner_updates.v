@@ -92,7 +92,6 @@ Definition _doc : ident := $"doc".
 Definition _free : ident := $"free".
 Definition _id : ident := $"id".
 Definition _late_again : ident := $"late_again".
-Definition _late_direct : ident := $"late_direct".
 Definition _late_pair : ident := $"late_pair".
 Definition _leak_clear : ident := $"leak_clear".
 Definition _leak_lost : ident := $"leak_lost".
@@ -106,6 +105,7 @@ Definition _n : ident := $"n".
 Definition _number : ident := $"number".
 Definition _ok_clear : ident := $"ok_clear".
 Definition _ok_deep : ident := $"ok_deep".
+Definition _ok_direct : ident := $"ok_direct".
 Definition _ok_if : ident := $"ok_if".
 Definition _ok_set : ident := $"ok_set".
 Definition _ok_shelf : ident := $"ok_shelf".
@@ -406,33 +406,7 @@ Definition f_ok_use := {|
                   (Sreturn (Some (Etempvar _n tint))))))))))))
 |}.
 
-Definition f_late_again := {|
-  fn_return := tvoid;
-  fn_callconv := cc_default;
-  fn_params := ((_d, (tptr (Tstruct _doc noattr))) :: (_n, tint) :: nil);
-  fn_vars := nil;
-  fn_temps := nil;
-  fn_body :=
-(Ssequence
-  (Scall None
-    (Evar _buf_clear (Tfunction ((tptr (Tstruct _buf noattr)) :: nil) tvoid
-                       cc_default))
-    ((Eaddrof
-       (Efield
-         (Ederef (Etempvar _d (tptr (Tstruct _doc noattr)))
-           (Tstruct _doc noattr)) _body (Tstruct _buf noattr))
-       (tptr (Tstruct _buf noattr))) :: nil))
-  (Scall None
-    (Evar _buf_set (Tfunction ((tptr (Tstruct _buf noattr)) :: tint :: nil)
-                     tvoid cc_default))
-    ((Eaddrof
-       (Efield
-         (Ederef (Etempvar _d (tptr (Tstruct _doc noattr)))
-           (Tstruct _doc noattr)) _body (Tstruct _buf noattr))
-       (tptr (Tstruct _buf noattr))) :: (Etempvar _n tint) :: nil)))
-|}.
-
-Definition f_late_direct := {|
+Definition f_ok_direct := {|
   fn_return := tint;
   fn_callconv := cc_default;
   fn_params := ((_n, tint) :: nil);
@@ -466,6 +440,32 @@ Definition f_late_direct := {|
              (Efield (Evar _d (Tstruct _doc noattr)) _body
                (Tstruct _buf noattr)) (tptr (Tstruct _buf noattr))) :: nil))
         (Sreturn (Some (Etempvar _n tint)))))))
+|}.
+
+Definition f_late_again := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_d, (tptr (Tstruct _doc noattr))) :: (_n, tint) :: nil);
+  fn_vars := nil;
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Scall None
+    (Evar _buf_clear (Tfunction ((tptr (Tstruct _buf noattr)) :: nil) tvoid
+                       cc_default))
+    ((Eaddrof
+       (Efield
+         (Ederef (Etempvar _d (tptr (Tstruct _doc noattr)))
+           (Tstruct _doc noattr)) _body (Tstruct _buf noattr))
+       (tptr (Tstruct _buf noattr))) :: nil))
+  (Scall None
+    (Evar _buf_set (Tfunction ((tptr (Tstruct _buf noattr)) :: tint :: nil)
+                     tvoid cc_default))
+    ((Eaddrof
+       (Efield
+         (Ederef (Etempvar _d (tptr (Tstruct _doc noattr)))
+           (Tstruct _doc noattr)) _body (Tstruct _buf noattr))
+       (tptr (Tstruct _buf noattr))) :: (Etempvar _n tint) :: nil)))
 |}.
 
 Definition f_late_pair := {|
@@ -1027,8 +1027,8 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_ok_shelf, Gfun(Internal f_ok_shelf)) ::
  (_ok_deep, Gfun(Internal f_ok_deep)) ::
  (_ok_use, Gfun(Internal f_ok_use)) ::
+ (_ok_direct, Gfun(Internal f_ok_direct)) ::
  (_late_again, Gfun(Internal f_late_again)) ::
- (_late_direct, Gfun(Internal f_late_direct)) ::
  (_late_pair, Gfun(Internal f_late_pair)) ::
  (_leak_lost, Gfun(Internal f_leak_lost)) ::
  (_leak_clear, Gfun(Internal f_leak_clear)) ::
@@ -1044,7 +1044,7 @@ Definition global_definitions : list (ident * globdef fundef type) :=
 Definition public_idents : list ident :=
 (_bad_look :: _bad_shift :: _bad_use :: _bad_after :: _bad_copy ::
  _bad_before :: _leak_use :: _leak_some :: _leak_clear :: _leak_lost ::
- _late_pair :: _late_direct :: _late_again :: _ok_use :: _ok_deep ::
+ _late_pair :: _late_again :: _ok_direct :: _ok_use :: _ok_deep ::
  _ok_shelf :: _ok_shelf_clear :: _ok_then_free :: _ok_if :: _ok_set ::
  _ok_clear :: _buf_set :: _buf_clear :: _free :: _malloc ::
  ___builtin_debug :: ___builtin_write32_reversed ::

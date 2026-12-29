@@ -100,7 +100,7 @@ Definition filled (G: ident -> bool) (P: list place) (a: expr) (al: list expr) :
   match signature a with
   | Some sg => match sig_out sg with
       | Some n => match nth_error al n with
-          | Some (Eaddrof (Evar y ty) _) => if expects a n && releasable G P sg al then match inner (Evar y ty) with Some a' => place_of a' | None => None end else None
+          | Some (Eaddrof q _) => if expects a n && releasable G P sg al && match var_base q with Some _ => true | None => false end then match inner q with Some a' => place_of a' | None => None end else None
           | _ => None end
       | None => None end
   | None => None end.
@@ -400,13 +400,13 @@ Inductive to_release : val -> Prop :=
       signature sp cl e a = Some sg1 -> sig_out sg1 = None ->
       (sig_result sg1 = ROwned \/ exists i a1 a', sig_result sg1 = RMoveOf i /\ nth_error al i = Some a1 /\ inner (prog_comp_env p) a1 = Some a'
         /\ forall w, eval_expr ge e le m a' w -> w = Vundef \/ to_release w) -> to_release v
-  | was_left: forall o a al k e le m t s v0 m1 sg1 n y ty ty1 a2 v, let k1 := Kcall o f e le k in
+  | was_left: forall o a al k e le m t s v0 m1 sg1 n y q ty1 a2 v, let k1 := Kcall o f e le k in
       run_to ge K start (State f (Scall o a al) k e le m) -> call_cont k = K ->
       loose_step ge (State f (Scall o a al) k e le m) t s -> run_to ge k1 s (Returnstate v0 k1 m1) ->
-      signature sp cl e a = Some sg1 -> sig_out sg1 = Some n -> nth_error al n = Some (Eaddrof (Evar y ty) ty1) -> e!y <> None ->
+      signature sp cl e a = Some sg1 -> sig_out sg1 = Some n -> nth_error al n = Some (Eaddrof q ty1) -> var_base q = Some (PVar y) -> e!y <> None ->
       (sig_result sg1 = ROwned \/ exists i a1 a', sig_result sg1 = RMoveOf i /\ nth_error al i = Some a1 /\ inner (prog_comp_env p) a1 = Some a'
         /\ forall w, eval_expr ge e le m a' w -> w = Vundef \/ to_release w) ->
-      inner (prog_comp_env p) (Evar y ty) = Some a2 -> eval_expr ge e le m1 a2 v -> to_release v.
+      inner (prog_comp_env p) q = Some a2 -> eval_expr ge e le m1 a2 v -> to_release v.
 
 (** In a run of a program, no pointer in memory is to a block that does not exist yet, except perhaps in blocks that nothing points to: see [Tool.calls_calm]. *)
 
@@ -736,6 +736,35 @@ Proof using.
   destruct (is_local e0 y) eqn:LO; inv PL. eauto.
 Qed.
 
+Lemma inside_base: forall a a' y, Inplace.inside a a' -> var_base a = Some (PVar y) -> var_base a' = Some (PVar y) /\ whole_type a' = whole_type a.
+Proof using. induction 1; auto. Qed.
+
+Lemma base_inside: forall a y, var_base a = Some (PVar y) -> Inplace.inside (Evar y (whole_type a)) a.
+Proof using. induction a; simpl; intros y V; try discriminate; [inv V; constructor | constructor; auto]. Qed.
+
+Lemma part_place: forall q y a' y1 d, inner ce q = Some a' -> var_base q = Some (PVar y) -> place_of e0 ce a' = Some (y1, d) ->
+  y1 = y /\ is_local e0 y = true.
+Proof using.
+  intros * IN VB PL. unfold inner in IN; apply inner_inside in IN. destruct IN as [IN _].
+  destruct (inside_base _ _ _ IN VB) as [VB' _]. pose proof (base_inside _ _ VB') as IN'.
+  unfold place_of in PL. destruct (path ce a') as [[[r d1] ex] | ] eqn:PA; [ | discriminate PL].
+  pose proof (Inplace.inside_root _ _ _ _ IN' _ _ _ PA) as ->. destruct (is_local e0 y) eqn:LO; inv PL. auto.
+Qed.
+
+(** The same in a part of a variable. *)
+
+Lemma part_eval: forall e le m q y a' y1 d b v, inner ce q = Some a' -> var_base q = Some (PVar y) -> agree e0 e -> place_of e0 ce a' = Some (y1, d) ->
+  e!y = Some (b, whole_type q) -> y1 = y /\ is_local e0 y = true /\ (Mem.load Mptr m b d = Some v -> eval_expr ge e le m a' v).
+Proof using.
+  intros * IN VB AG PL V. unfold inner in IN; apply inner_inside in IN. destruct IN as [IN (t & at1 & PT)].
+  destruct (inside_base _ _ _ IN VB) as [VB' WT]. pose proof (base_inside _ _ VB') as IN'. rewrite WT in IN'.
+  pose proof PL as PL0. unfold place_of in PL0. destruct (path ce a') as [[[r d1] ex] | ] eqn:PA; [ | discriminate PL0].
+  pose proof (Inplace.inside_root _ _ _ _ IN' _ _ _ PA) as ->. destruct (is_local e0 y) eqn:LO; inv PL0. split; auto. split; auto.
+  destruct (inside_lvalue _ le m _ _ _ _ IN' V _ _ _ PA) as (o & LV). destruct (place_lvalue _ _ _ _ _ _ _ _ _ AG PL LV) as (_ & _ & OF & RG1 & RG2).
+  intros LD. eapply value_load; [exact LV | ]. rewrite PT in RG2 |- *. eapply deref_loc_value; [reflexivity | ].
+  unfold Mem.loadv. rewrite OF. change (sizeof ce (Tpointer t at1)) with (size_chunk Mptr) in RG2. destruct (zle _ _); [exact LD | unfold Ptrofs.max_unsigned in RG2; lia].
+Qed.
+
 Lemma inner_eval: forall e le m y ty a' y1 d b v, inner ce (Evar y ty) = Some a' -> agree e0 e -> place_of e0 ce a' = Some (y1, d) -> e!y = Some (b, ty) ->
   y1 = y /\ (Mem.load Mptr m b d = Some v -> eval_expr ge e le m a' v).
 Proof using.
@@ -773,18 +802,20 @@ Proof using BODY QUIET READING.
   destruct (filled _ _ _ _ _ _ _ _ _) as [q1 | ] eqn:FL; [ | discriminate FI]. apply same_place_true in FI. subst q1.
   unfold filled in FL. rewrite (signature_same e) in FL by auto. destruct (signature sp cl e a) as [sg1 | ] eqn:SG; [ | discriminate FL].
   destruct (sig_out sg1) as [i | ] eqn:SO; [ | discriminate FL]. destruct (nth_error al i) as [a1 | ] eqn:N; [ | discriminate FL].
-  destruct a1 as [ | | | | | | | a1 ty1 | | | | | | ]; try discriminate FL. destruct a1 as [ | | | | y1 ty2 | | | | | | | | | ]; try discriminate FL.
-  destruct (_ && releasable _ _ _ _ _ _ _) eqn:RL; [ | discriminate FL]. apply andb_true_iff in RL. destruct RL as [XP RL]. destruct (inner ce (Evar y1 ty2)) as [a' | ] eqn:IN; [ | discriminate FL].
-  assert (LO: is_local e0 y1 = true) by (destruct (inner_place _ _ _ _ _ IN FL) as (_ & X & _); exact X).
+  destruct a1 as [ | | | | | | | a1 ty1 | | | | | | ]; try discriminate FL. 
+  destruct (_ && _) eqn:RL; [ | discriminate FL]. rewrite !andb_true_iff in RL. destruct RL as [[XP RL] VB0]. destruct (inner ce a1) as [a' | ] eqn:IN; [ | discriminate FL].
+  destruct (var_base a1) as [[y1 | y1] | ] eqn:VB; [exfalso; clear - VB; induction a1; simpl in VB; try discriminate; auto | | discriminate VB0].
+  assert (LO: is_local e0 y1 = true) by (destruct (part_place _ _ _ _ _ IN VB FL); auto).
   assert (LV: e!y1 <> None).
   { intros X. apply AG in X. unfold is_local in LO. rewrite X in LO. discriminate LO. }
-  assert (V1: exists b1, e!y1 = Some (b1, ty2)).
+  assert (V1: exists b1, e!y1 = Some (b1, whole_type a1)).
   { unfold expects in XP. rewrite CF in XP. destruct (nth_error tys i) as [ty3 | ] eqn:NT; [ | discriminate XP]. apply (converted_extends _ _ _ CV) in NT.
-    clear - EL N LV NT. revert i N NT. induction EL; intros [ | i] N NT; simpl in N, NT; try discriminate; [ | eauto]. inv N.
+    clear - EL N VB LV NT. revert i N NT. induction EL; intros [ | i] N NT; simpl in N, NT; try discriminate; [ | eauto]. inv N.
     match goal with X: eval_expr _ _ _ _ (Eaddrof _ _) _ |- _ => inv X; [ | match goal with Y: eval_lvalue _ _ _ _ (Eaddrof _ _) _ _ _ |- _ => inv Y end] end.
-    match goal with X: eval_lvalue _ _ _ _ (Evar _ _) _ _ _ |- _ => inv X end; [eauto | congruence]. }
-  destruct V1 as (b1 & V1). destruct (inner_eval e le m1 _ _ _ _ _ _ v1 IN AG FL V1) as [<- EV]. assert (b1 = b) by congruence. subst b1.
-  eapply was_left with (o := o) (y := y) (a2 := a'); [exact R | exact CK | exact ST | exact RT | exact SG | exact SO | exact N | exact LV | | exact IN | exact (EV L1)].
+    match goal with X: eval_lvalue _ _ _ _ a1 _ _ _ |- _ => rename X into LV1 end.
+    destruct (e!y1) as [[b1 ty4] | ] eqn:EY; [ | congruence]. destruct (Leaks.base_local _ _ _ _ _ _ _ _ _ LV1 VB _ _ EY) as (-> & <-). eauto. }
+  destruct V1 as (b1 & V1). destruct (part_eval e le m1 _ _ _ _ _ _ v1 IN VB AG FL V1) as [<- [_ EV]]. assert (b1 = b) by congruence. subst b1.
+  eapply was_left with (o := o) (y := y) (a2 := a'); [exact R | exact CK | exact ST | exact RT | exact SG | exact SO | exact N | exact VB | exact LV | | exact IN | exact (EV L1)].
   eapply releasable_means; eauto.
 Qed.
 

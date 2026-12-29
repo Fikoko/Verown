@@ -808,7 +808,7 @@ Definition tight (ce: composite_env) (sp: spec) (hid: ident -> bool) (e: env) (E
                    no_variable al n = true \/
                    exists id, out_var e al n = Some id
                               /\ (hid id = true \/ sources_unfollowed hid E sg al = true)
-                              /\ out_fits a al n = true
+                              /\ out_fits ce a al n = true
             | None => True
             end
      | _ => True
@@ -880,7 +880,7 @@ Qed.
 Lemma agree_out_var: forall e e' al n, agree e e' -> out_var e al n = out_var e' al n.
 Proof.
   intros e e' al n A. unfold out_var. destruct (nth_error al n) as [[] | ]; auto.
-  destruct e0; auto. specialize (A i).
+  destruct (var_base e0) as [[i | i] | ]; auto. specialize (A i).
   destruct (e!i), (e'!i); auto; exfalso; intuition discriminate.
 Qed.
 

@@ -336,7 +336,18 @@ Definition gains (sg: fsig) : bool :=
 (** What is owed for the structure [id] that a primitive fills. *)
 
 Definition filled_type (al: list expr) (i: nat) : type :=
-  match nth_error al i with Some (Eaddrof (Evar _ ty) _) => ty | _ => Tvoid end.
+  match nth_error al i with Some (Eaddrof q _) => match var_base q with Some _ => whole_type q | None => Tvoid end | _ => Tvoid end.
+
+(** Where in the variable it is, if the call gets a structure in it. *)
+
+Definition filled_at (ce: composite_env) (al: list expr) (i: nat) : option Z :=
+  match nth_error al i with
+  | Some (Eaddrof (Evar _ _) _) => Some 0
+  | Some (Eaddrof q _) => match path ce q with Some (Evar _ _, d, _) => Some d | _ => None end
+  | _ => None end.
+
+Definition leaves_there (w: insight) (g: ident) (d: Z) (al: list expr) (i: nat) : bool :=
+  match filled_at (layout w) al i with Some o => (o <=? d) && leaves_nothing w g (d - o) | None => false end.
 
 Definition arrives (w: option insight) (hid: ident -> bool) (sg: fsig) (a: expr) (al: list expr) (i: nat)
     (id: ident) (o: origin) : debts :=
@@ -346,7 +357,7 @@ Definition arrives (w: option insight) (hid: ident -> bool) (sg: fsig) (a: expr)
         match pointer_slot (layout w) (filled_type al i) with
         | Some d =>
             if Nat.ltb i (length (arg_types a)) && hid id then
-              if match a with Evar g (Tfunction _ _ _) => leaves_nothing w g d | _ => false end then nil
+              if match a with Evar g (Tfunction _ _ _) => leaves_there w g d al i | _ => false end then nil
               else mk_debt (PVar id :: nil) ((id, d) :: nil) o :: nil
             else owes_by (PVar id) o :: nil
         | None => owes_by (PVar id) o :: nil end
@@ -1746,7 +1757,7 @@ Record informed (sp: spec) (p: program) (sees: mstate -> seen -> Prop) (i: insig
   in_nothing: forall f optid g t1 t2 t3 al k e le m E fl al0 rs L B t s1 sg n x d m',
     sees (State f (Scall optid (Evar g (Tfunction t1 t2 t3)) al) k e le m, mk_ghost (Followed E) fl al0 rs, L) B ->
     loose_step (globalenv p) (State f (Scall optid (Evar g (Tfunction t1 t2 t3)) al) k e le m) t s1 -> callee sp e (Evar g (Tfunction t1 t2 t3)) = Some sg ->
-    leaves_nothing i g d = true -> sig_out sg = Some n -> out_var e al n = Some x ->
+    leaves_there i g d al n = true -> sig_out sg = Some n -> out_var e al n = Some x ->
     pointer_slot (layout i) (filled_type al n) = Some d ->
     may_return (globalenv p) s1 (Kcall optid f e le k) m' -> forall c, ~ has_at sees sp f e m' (x, d) c;
   (* the tracked pointers in the filled variable are where its type has a pointer *)
@@ -2262,14 +2273,28 @@ Proof using.
   match goal with X: Own = _ |- _ => rewrite X in N end. exact N.
 Qed.
 
+Lemma base_local: forall e le m a l o bf x, eval_lvalue ge e le m a l o bf -> var_base a = Some (PVar x) ->
+  forall b ty, e!x = Some (b, ty) -> l = b /\ whole_type a = ty.
+Proof using.
+  induction a; intros l o bf x EL VB b1 ty1 EB; try discriminate VB.
+- inv VB. inv EL; [cbn [whole_type typeof]; split; congruence | congruence].
+- cbn [var_base] in VB. cbn [whole_type].
+  assert (AM: access_mode (typeof a) = By_copy) by (inv EL; match goal with X: typeof a = _ |- _ => rewrite X end; auto).
+  assert (Q: exists o', eval_expr ge e le m a (Vptr l o')) by (inv EL; eauto).
+  destruct Q as (o' & Q). inv Q; try discriminate VB.
+  match goal with X: deref_loc _ _ _ _ _ _ |- _ => inv X end; try congruence; eauto.
+  match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end.
+Qed.
+
 Lemma filled_type_ok: forall e le m al tl vl, eval_exprlist ge e le m al tl vl -> forall i x, out_var e al i = Some x ->
   (i < length tl)%nat -> exists b, e!x = Some (b, filled_type al i).
 Proof using.
   unfold out_var, filled_type. induction 1; intros i x O LT; simpl in LT; [lia | ].
   destruct i; [ | apply IHeval_exprlist; auto; lia]. simpl in *.
-  destruct a; try discriminate O. destruct a; try discriminate O. destruct (e!i) eqn:X; inv O.
+  destruct a; try discriminate O. destruct (var_base a) as [[y | y] | ] eqn:VB; try discriminate O. destruct (e!y) as [[b ty1] | ] eqn:X; inv O.
   match goal with Z: eval_expr _ _ _ _ _ _ |- _ => inv Z end;
-  match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end; [eauto | congruence].
+  match goal with Z: eval_lvalue _ _ _ _ (Eaddrof _ _) _ _ _ |- _ => inv Z | _ => idtac end.
+  match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => destruct (base_local _ _ _ _ _ _ _ _ Z VB _ _ X) as (-> & <-) end. eauto.
 Qed.
 
 Lemma filled_local: forall f optid a al k e le m t s tyargs ty cc i x,
@@ -2490,7 +2515,7 @@ Proof.
                destruct (filled_local _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ LS1 CFU OV) as (b2 & EB2); [ | congruence].
                rewrite <- (arg_types_of _ _ _ _ CFU). exact LT. }
              subst ty1.
-             destruct (match t with Tfunction _ _ _ => leaves_nothing wi i0 o1 | _ => false end) eqn:LN; [right | left].
+             destruct (match t with Tfunction _ _ _ => leaves_there wi i0 o1 al0 i | _ => false end) eqn:LN; [right | left].
              - exists wi, o1. split; auto. split; auto. intros m1 c RT. destruct t; try discriminate LN. destruct (LS _ ltac:(first [exact W1 | reflexivity])) as (t0' & LS1). unfold may_come in RT. try rewrite W1 in RT. eapply in_nothing; eauto.
              - eexists; split; [left; reflexivity | ]. simpl. split; auto. right. eauto 6. }
         eapply accounted_imp; [exact AC' | auto | ]. intros h b [X | (GN & NO & ->)]; left.

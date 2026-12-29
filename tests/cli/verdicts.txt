@@ -9343,13 +9343,11 @@ $ verown --functions-only tests/cli/inner_updates.v signatures/libc.sig tests/cl
 rejected  bad_look
           a tracked pointer could be reached without being seen, for example because the address of its variable leaks
           at: buf_clear(&d->body);
-rejected  late_direct
-          a tracked pointer could be reached without being seen, for example because the address of its variable leaks
-          at: buf_set(&d.body, n);
 ok        leak_use
 leak      leak_use
           the resource from `ok_deep(&s, n)` may never be released
           at: return n;
+ok        ok_direct
 ok        ok_use
 rejected  bad_after
           it could not be proved to use only live memory that is given to it, because its caller's variable may hold a pointer to released memory at the end
@@ -9385,6 +9383,81 @@ Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
 Proved to release, return or store the resource as their signatures say: free.
 Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: buf_set, ok_then_free.
+Rejected.
+exit 1
+
+$ verown --functions-only tests/cli/local_inner.v signatures/libc.sig tests/cli/local_inner.sig
+rejected  bad_copy
+          `d` is released or given away a second time
+          at: buf_clear(&d.body);
+rejected  bad_old
+          `p` is used after it was released or given away
+          at: n = p[0];
+rejected  bad_twice
+          `d` is released or given away a second time
+          at: buf_clear(&d.body);
+rejected  bad_use
+          `p` is used after it was released or given away
+          at: return p[0];
+ok        buf_first
+ok        late_early
+leak      late_early
+          the resource from `buf_init(&s.doc.body)` may never be released
+          at: return 0;
+rejected  late_pair
+          a tracked pointer could be reached without being seen, for example because the address of its variable leaks
+          at: buf_init(&p.left);
+rejected  late_union
+          a tracked pointer could be reached without being seen, for example because the address of its variable leaks
+          at: buf_init(&b.any.buf);
+ok        leak_again
+leak      leak_again
+          the resource from `buf_set(&d.body, n)` may be lost: the last variable that holds it gets another value
+          at: buf_init(&d.body);
+ok        leak_early
+leak      leak_early
+          the resource from `buf_set(&d.body, n)` may never be released
+          at: return 1;
+ok        leak_end
+leak      leak_end
+          the resource from `buf_set(&d.body, n)` may never be released
+          at: return n;
+ok        leak_field
+leak      leak_field
+          the resource from `buf_set(&d.body, n)` may be lost: the last variable that holds it gets another value
+          at: d.body.data = 0;
+ok        leak_full
+leak      leak_full
+          the resource from `buf_full(&d.body)` may never be released
+          at: return 0;
+ok        leak_other
+leak      leak_other
+          the resource from `buf_set(&e.body, n)` may never be released
+          at: return n;
+rejected  leak_pair
+          a tracked pointer could be reached without being seen, for example because the address of its variable leaks
+          at: buf_init(&p.left);
+ok        ok_deep
+ok        ok_early
+ok        ok_free
+ok        ok_loop
+ok        ok_program
+ok        ok_return
+rejected  bad_both
+          `out` is used after it was released or given away
+          at: the end of the function, where `out->data` still holds it
+ok        buf_clear
+ok        buf_empty
+ok        buf_full
+ok        buf_init
+ok        buf_set
+ok        ok_both
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: ok_return.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: buf_empty, buf_full, buf_init, buf_set.
 Rejected.
 exit 1
 

@@ -482,13 +482,13 @@ Definition none_lost (sg: fsig) (E: penv) (al: list expr) : bool :=
 Definition names_function (a: expr) : bool :=
   match typeof a with Tfunction _ _ _ => true | _ => false end.
 
-(** The variable passed as argument [n] has the type that the callee [a] writes. *)
+(** The variable passed as argument [n], or the part of it, has the type that the callee [a] writes. *)
 
-Definition out_fits (a: expr) (al: list expr) (n: nat) : bool :=
+Definition out_fits (ce: composite_env) (a: expr) (al: list expr) (n: nat) : bool :=
   match typeof a, nth_error al n with
-  | Tfunction targs _ _, Some (Eaddrof (Evar _ ty) _) =>
+  | Tfunction targs _ _, Some (Eaddrof q _) =>
       match nth_error targs n with
-      | Some (Tpointer ty' _) => proj_sumbool (type_eq ty ty')
+      | Some (Tpointer ty' _) => proj_sumbool (type_eq (typeof q) ty') && fills_all ce q
       | _ => false
       end
   | _, _ => false
@@ -634,7 +634,7 @@ Definition contained (ce: composite_env) (sp: spec) (e: env) (hidden: ident -> b
               no_variable al n
               || match out_var e al n with
                  | Some id => hidden id || sources_unfollowed hidden E sg al | None => false end
-                 && out_fits a al n
+                 && out_fits ce a al n
           end
       | None => true
       end
@@ -1198,7 +1198,7 @@ Lemma agree_deliver: forall sg E e e' al res,
 Proof.
   intros sg E e e' al res A. unfold deliver, out_var.
   destruct (sig_out sg); auto. destruct (nth_error al n) as [[] | ]; auto.
-  destruct e0; auto. specialize (A i).
+  destruct (var_base e0) as [[i | i] | ]; auto. specialize (A i).
   destruct (e!i), (e'!i); auto; exfalso; intuition discriminate.
 Qed.
 

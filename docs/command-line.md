@@ -371,7 +371,8 @@ trust vec_free(clear v)
 - After a `clear`, the variable is empty. It may be read, cleared again, or filled again.
 - An empty structure counts as owned as well, so `vec_init` has `-> owned`. A vector that is never freed is reported
   as a leak, unless the tool [can prove](#wrong-reports) that it is always empty. Without `-> owned`, a vector that is filled in a loop is rejected.
-- The argument must be the address of a local variable, such as `&v`, or `NULL`. A function that gets a `vec *` from
+- The argument must be the address of a local variable, such as `&v`, or `NULL`. It can also be a structure inside a variable, as in
+  `vec_push(&d.items, x)`, if the whole variable has no other pointers, and the structure is not in a union. Then `d` stands for what `d.items` owns. A function that gets a `vec *` from
   its caller can pass it on: see [below](#functions-that-get-a-container), also only a structure
   inside, as in `vec_push(&d->items, x)`.
 - An `update` cannot be given a pointer into the same structure, as in `vec_extend(&v, v.items, v.len)`, even if the
@@ -513,7 +514,7 @@ With `--guess`, the tool finds these claims itself. If it finds none, write one 
   and what the container held, if the function gets that and it was a pointer, has been released, or given to a trusted function that keeps it, or is in the container. The last is only allowed if the claim has `-> owned`. This has the same assumptions as
   [for other functions](#leaks), for example that a trusted function which promises to return its argument does not return `NULL` instead.
 - In `if (!b->data) b->data = malloc(8);`, nothing is lost, because the container held nothing. The tool knows this only before the function's first assignment to memory and its first call: after `b->len = 0;`, the same line is reported as a leak.
-- The structure must have one pointer, and otherwise only numbers. The pointer can be anywhere in it, also in a structure inside, as in `free(d->body.data); d->body.data = malloc(n + 1);`. The function may give the structure inside to another function that updates or clears it, as in `buf_set(&d->body, n);`, if `d` is its own parameter. This works through several levels, too. Two things are not proved yet: an update of the same structure after it was cleared, as in `buf_clear(&d->body); buf_set(&d->body, n);`, and an update of the structure inside a local variable, as in `struct doc d; ... buf_set(&d.body, n);`. It may not change `b` itself, and may not store or release anything through a copy of `b`, as in `c = b; free(c->data);`.
+- The structure must have one pointer, and otherwise only numbers. The pointer can be anywhere in it, also in a structure inside, as in `free(d->body.data); d->body.data = malloc(n + 1);`. The function may give the structure inside to another function that updates or clears it, as in `buf_set(&d->body, n);`, if `d` is its own parameter. This works through several levels, too. An update of the same structure after it was cleared, as in `buf_clear(&d->body); buf_set(&d->body, n);`, is not proved yet. It may not change `b` itself, and may not store or release anything through a copy of `b`, as in `c = b; free(c->data);`.
 - For `realloc`, this assumes that it returns `NULL` or its argument, or has released it. `b->data = realloc(b->data, n);` is rejected: if `realloc` fails, the old memory is lost.
 
 [`pushing.c`](../tests/cli/pushing.c), [`storing.c`](../tests/cli/storing.c), [`nested_updates.c`](../tests/cli/nested_updates.c) and [`inner_updates.c`](../tests/cli/inner_updates.c) have examples, right and wrong.

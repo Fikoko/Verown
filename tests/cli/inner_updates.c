@@ -36,11 +36,8 @@ int ok_use(int n) {
   ok_shelf_clear(&s);
   return n;
 }
-
-/* Right, but not proved. After it was cleared, the same structure is updated again. */
-void late_again(struct doc *d, int n) { buf_clear(&d->body); buf_set(&d->body, n); }
 /* The structure inside a variable is updated, not the whole variable. */
-int late_direct(int n) {
+int ok_direct(int n) {
   struct doc d;
   d.body.data = 0;
   d.body.len = 0;
@@ -48,6 +45,9 @@ int late_direct(int n) {
   buf_clear(&d.body);
   return n;
 }
+
+/* Right, but not proved. After it was cleared, the same structure is updated again. */
+void late_again(struct doc *d, int n) { buf_clear(&d->body); buf_set(&d->body, n); }
 /* A structure with two pointers. */
 void late_pair(struct pair *p, int n) { buf_set(&p->right, n); }
 
