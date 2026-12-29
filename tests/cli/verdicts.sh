@@ -128,6 +128,7 @@ run --functions-only tests/cli/storing.v signatures/libc.sig signatures/string.s
 run --functions-only tests/cli/returning.v signatures/libc.sig signatures/string.sig tests/cli/returning.sig
 run --functions-only tests/cli/handing.v signatures/libc.sig tests/cli/handing.sig
 run --functions-only tests/cli/other_fields.v signatures/libc.sig tests/cli/other_fields.sig
+run --functions-only tests/cli/nested.v signatures/libc.sig tests/cli/nested.sig
 run --guess --functions-only --verbose tests/cli/storing.v signatures/libc.sig signatures/string.sig
 run --guess --functions-only --verbose tests/cli/work.v signatures/libc.sig
 run --guess --functions-only --verbose tests/cli/saved.v signatures/libc.sig tests/cli/saved.sig

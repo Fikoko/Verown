@@ -512,7 +512,7 @@ With `--guess`, the tool finds these claims itself. If it finds none, write one 
   and what the container held, if the function gets that and it was a pointer, has been released, or given to a trusted function that keeps it, or is in the container. The last is only allowed if the claim has `-> owned`. This has the same assumptions as
   [for other functions](#leaks), for example that a trusted function which promises to return its argument does not return `NULL` instead.
 - In `if (!b->data) b->data = malloc(8);`, nothing is lost, because the container held nothing. The tool knows this only before the function's first assignment to memory and its first call: after `b->len = 0;`, the same line is reported as a leak.
-- The structure must have one pointer, at its start, and otherwise only numbers. The function may not change `b` itself, and may not store or release anything through a copy of `b`, as in `c = b; free(c->data);`.
+- The structure must have one pointer, and otherwise only numbers. With `out … -> owned`, the pointer can be anywhere in it, also in a structure inside. With `update` and `clear`, it must be at the start, and not in a structure inside. The function may not change `b` itself, and may not store or release anything through a copy of `b`, as in `c = b; free(c->data);`.
 - For `realloc`, this assumes that it returns `NULL` or its argument, or has released it. `b->data = realloc(b->data, n);` is rejected: if `realloc` fails, the old memory is lost.
 
 [`pushing.c`](../tests/cli/pushing.c) and [`storing.c`](../tests/cli/storing.c) have examples, right and wrong.
@@ -788,7 +788,7 @@ Assumed to keep no copies of pointers and release only what their signatures say
   they break one of these rules, or their code is too complicated for this check.
 
 - A function with `clear v` must overwrite the variable completely on every path, or test that `v` is null. Otherwise the
-  tool says that the variable **may keep an old pointer**. Unused bytes between or after the fields count as well.
+  tool says that the variable **may keep an old pointer**. Unused bytes between or after the fields count as well. The same holds for `out v`: build the structure in a local variable `x`, and store it with `*v = x;`.
 - In Clight, a 64-bit number can be a pointer. So that `return v->len` can be proved, no tracked pointer may be stored in a
   64-bit number field of a local structure, or be given to a trusted function as a number. The tool rejects a program
   with `v.len = (size_t) v.items`, and does not prove a trusted function that does this. Functions without a body are assumed not to.
@@ -978,7 +978,7 @@ nothing, so `if (p == NULL) return 1;` is not a leak. In detail:
 - Some get a structure with the pointer inside, like Canon-C's wrappers. That the structure still
   holds the pointer that was stored in it is assumed. The tool lists these, too.
 - After `x.name = t;`, or if a function has left a new pointer in `x`, `return x.name;`, `t = x.name;` and `take(x.name);` hand on what `x` holds. `name` can be any field, also one of a structure or a union inside, as in `d.body.data`, and `x` can be a pointer variable that a function got the address of, as in `fill(&s); return s;`. A copy of the structure, or of a part of it, has the pointer, too. [`handing.c`](../tests/cli/handing.c) and [`other_fields.c`](../tests/cli/other_fields.c) have examples. The tool forgets this
-  when something may change the field: an assignment to it, or a call that gets the address of `x`. Calls that do not get the address change nothing. What a function leaves in a structure is only known if the structure has no other pointer, and has this one directly, not in a structure inside. Elements of arrays are not followed.
+  when something may change the field: an assignment to it, or a call that gets the address of `x`. Calls that do not get the address change nothing. What a function leaves in a structure is only known if the structure has no other pointer. That pointer can be in a structure inside, as in `struct doc d = make_doc(n); return d.body.data;`. [`nested.c`](../tests/cli/nested.c) has examples. Elements of arrays are not followed.
   It is assumed that a function stores the pointer that it leaves in `x` as a whole, and not byte by byte (`leaves_pointers`).
 - These assumptions are not needed [if the next proof works](#leaks-without-trusting-signatures).
 - A program that stops in another way, such as by calling `exit`, has promised nothing. Nor has one

@@ -66,19 +66,21 @@ Definition certain (G: ident -> bool) (P: list place) (a: expr) : bool :=
         match home with Some (b', x', ty') => peq b b' && peq x x' && type_eq ty ty' | None => false end
     | _ => false end.
 
-(** The pointer in [a], if there is one: [a] itself, or the only pointer of a structure. *)
+(** The pointer in [a], if there is one: [a] itself, or the only pointer of a structure, which can be in a structure inside. *)
 
-Definition inner (a: expr) : option expr :=
+Fixpoint inner_at (n: nat) (a: expr) : option expr :=
   match typeof a with
   | Tpointer _ _ => Some a
   | Tstruct id _ =>
-      match Inplace.only_pointer ce (typeof a), ce!id with
-      | Some x, Some co => match field_type x (co_members co) with
-          | Errors.OK (Tpointer t at1) => Some (Efield a x (Tpointer t at1))
+      match n, Inplace.only_member ce (typeof a), ce!id with
+      | S n, Some x, Some co => match field_type x (co_members co) with
+          | Errors.OK ty => inner_at n (Efield a x ty)
           | _ => None end
-      | _, _ => None end
+      | _, _, _ => None end
   | _ => None
   end.
+
+Definition inner : expr -> option expr := inner_at 20.
 
 (** What is stored if [a] is assigned. For a structure with one pointer, this is the pointer. *)
 
@@ -200,6 +202,7 @@ Local Arguments fits : simpl never.
 Local Arguments keeps : simpl never.
 Local Arguments certain : simpl never.
 Local Arguments inner : simpl never.
+Local Arguments Inplace.only_member : simpl never.
 Local Arguments carried : simpl never.
 
 Definition member (G: PTree.t unit) (x: ident) : bool := match G!x with Some _ => true | None => false end.
@@ -720,32 +723,40 @@ Qed.
 
 (** The pointer that is in the variable. *)
 
+Lemma inner_inside: forall n a a', inner_at ce n a = Some a' -> Inplace.inside a a' /\ exists t at1, typeof a' = Tpointer t at1.
+Proof using.
+  induction n; intros a a' IN; cbn [inner_at] in IN; destruct (typeof a) eqn:TY; try discriminate IN; try (inv IN; split; [constructor | eauto]; fail).
+  destruct (Inplace.only_member _ _); [ | discriminate IN]. destruct (ce!_) as [co | ]; [ | discriminate IN]. destruct (field_type _ _); [ | discriminate IN].
+  apply IHn in IN. destruct IN as [IN PT]. split; auto. eapply Inplace.inside_trans; [ | exact IN]. repeat constructor.
+Qed.
+
+Lemma inside_lvalue: forall e le m y ty b a', Inplace.inside (Evar y ty) a' -> e!y = Some (b, ty) -> forall r d ex, path ce a' = Some (r, d, ex) ->
+  exists o, eval_lvalue ge e le m a' b o Full.
+Proof using.
+  intros * I V. induction I; intros r d ex PP; [eexists; constructor; exact V | ].
+  simpl in PP. destruct (path ce h) as [[[r1 d1] ex1] | ] eqn:PA; [ | discriminate PP]. destruct (IHI _ _ _ eq_refl) as (o & LV).
+  destruct (typeof h) eqn:TY; try discriminate PP; destruct (ce!_) as [co | ] eqn:CO; try discriminate PP.
+- destruct (field_offset _ _ _) as [[d' [ | ]] | ] eqn:FO; try discriminate PP.
+  eexists. eapply place_struct; [ | exact TY | exact CO | exact FO]. eapply value_load; [exact LV | rewrite TY; apply deref_loc_copy; reflexivity].
+- destruct (union_field_offset _ _ _) as [[d' [ | ]] | ] eqn:FO; try discriminate PP.
+  eexists. eapply place_union; [ | exact TY | exact CO | exact FO]. eapply value_load; [exact LV | rewrite TY; apply deref_loc_copy; reflexivity].
+Qed.
+
+Lemma inner_place: forall y ty a' y1 d, inner ce (Evar y ty) = Some a' -> place_of e0 ce a' = Some (y1, d) ->
+  y1 = y /\ is_local e0 y = true /\ exists ex, path ce a' = Some (Evar y ty, d, ex).
+Proof using.
+  unfold place_of; intros * IN PL. unfold inner in IN; apply inner_inside in IN. destruct IN as [IN _].
+  destruct (path ce a') as [[[r d1] ex] | ] eqn:PA; [ | discriminate PL]. pose proof (Inplace.inside_root _ _ _ _ IN _ _ _ PA) as ->.
+  destruct (is_local e0 y) eqn:LO; inv PL. eauto.
+Qed.
+
 Lemma inner_eval: forall e le m y ty a' y1 d b v, inner ce (Evar y ty) = Some a' -> agree e0 e -> place_of e0 ce a' = Some (y1, d) -> e!y = Some (b, ty) ->
   y1 = y /\ (Mem.load Mptr m b d = Some v -> eval_expr ge e le m a' v).
 Proof using.
-  unfold inner; simpl typeof; intros * IN AG PL V. pose proof PL as PL0.
-  assert (LV: exists o, eval_lvalue ge e le m a' b o Full).
-  { destruct ty as [ | | | | | | | id at1 | ]; try discriminate IN; [inv IN; eexists; constructor; exact V | ].
-    destruct (Inplace.only_pointer _ _) as [x | ]; [ | discriminate IN]. destruct (ce!id) as [co | ] eqn:CO; [ | discriminate IN].
-    destruct (field_type x (co_members co)) as [[] | ] eqn:FT; try discriminate IN. inv IN.
-    unfold place_of in PL. simpl path in PL. destruct (root_ok _ _); [ | discriminate PL]. simpl typeof in PL. rewrite CO in PL.
-    destruct (field_offset ce x (co_members co)) as [[d' [ | ]] | ] eqn:FO; try discriminate PL.
-    eexists. eapply place_struct; [ | reflexivity | exact CO | exact FO].
-    eapply value_load; [constructor; exact V | apply deref_loc_copy; reflexivity]. }
-  destruct LV as (o & LV). destruct (place_lvalue _ _ _ _ _ _ _ _ _ AG PL LV) as (_ & (ty1 & V1) & OF & RG1 & RG2).
-  assert (PT: exists t at1, typeof a' = Tpointer t at1).
-  { destruct ty as [ | | | | | | | id at1 | ]; try discriminate IN; [inv IN; simpl; eauto | ].
-    destruct (Inplace.only_pointer _ _) as [x | ]; [ | discriminate IN]. destruct (ce!id) as [co | ] eqn:CO; [ | discriminate IN].
-    destruct (field_type x (co_members co)) as [[] | ] eqn:FT; try discriminate IN. inv IN. simpl. eauto. }
-  split.
-- destruct ty as [ | | | | | | | id at1 | ]; try discriminate IN.
-  + inv IN. unfold place_of in PL. simpl path in PL. destruct (root_ok _ _); [ | discriminate PL]. destruct (is_local _ _); inv PL. auto.
-  + destruct (Inplace.only_pointer _ _) as [x | ]; [ | discriminate IN]. destruct (ce!id) as [co | ] eqn:CO; [ | discriminate IN].
-    destruct (field_type x (co_members co)) as [[] | ] eqn:FT; try discriminate IN. inv IN.
-    unfold place_of in PL. simpl path in PL. destruct (root_ok _ _); [ | discriminate PL]. simpl typeof in PL. rewrite CO in PL.
-    destruct (field_offset _ _ _) as [[d' [ | ]] | ]; try discriminate PL. destruct (field_type _ _); try discriminate PL.
-    destruct (_ && _); [ | discriminate PL]. destruct (is_local _ _); inv PL. auto.
-- intros LD. eapply value_load; [exact LV | ]. destruct PT as (t & at1 & PT). rewrite PT in RG2 |- *. eapply deref_loc_value; [reflexivity | ].
+  intros * IN AG PL V. destruct (inner_place _ _ _ _ _ IN PL) as (-> & _ & ex & PA). unfold inner in IN; apply inner_inside in IN. destruct IN as [IN (t & at1 & PT)].
+  destruct (inside_lvalue _ le m _ _ _ _ IN V _ _ _ PA) as (o & LV). destruct (place_lvalue _ _ _ _ _ _ _ _ _ AG PL LV) as (_ & _ & OF & RG1 & RG2).
+  split; [reflexivity | ].
+  intros LD. eapply value_load; [exact LV | ]. rewrite PT in RG2 |- *. eapply deref_loc_value; [reflexivity | ].
   unfold Mem.loadv. rewrite OF. change (sizeof ce (Tpointer t at1)) with (size_chunk Mptr) in RG2. destruct (zle _ _); [exact LD | unfold Ptrofs.max_unsigned in RG2; lia].
 Qed.
 
@@ -778,14 +789,7 @@ Proof using BODY QUIET READING.
   destruct (sig_out sg1) as [i | ] eqn:SO; [ | discriminate FL]. destruct (nth_error al i) as [a1 | ] eqn:N; [ | discriminate FL].
   destruct a1 as [ | | | | | | | a1 ty1 | | | | | | ]; try discriminate FL. destruct a1 as [ | | | | y1 ty2 | | | | | | | | | ]; try discriminate FL.
   destruct (_ && releasable _ _ _ _ _ _ _) eqn:RL; [ | discriminate FL]. apply andb_true_iff in RL. destruct RL as [XP RL]. destruct (inner ce (Evar y1 ty2)) as [a' | ] eqn:IN; [ | discriminate FL].
-  assert (LO: is_local e0 y1 = true).
-  { clear - IN FL. unfold inner in IN. simpl typeof in IN. destruct ty2 as [ | | | | | | | id at1 | ]; try discriminate IN.
-    - inv IN. unfold place_of in FL. simpl path in FL. destruct (root_ok _ _); [ | discriminate FL]. destruct (is_local _ _); [auto | discriminate FL].
-    - destruct (Inplace.only_pointer _ _) as [x | ]; [ | discriminate IN]. destruct (ce!id) as [co | ] eqn:CO; [ | discriminate IN].
-      destruct (field_type x (co_members co)) as [[] | ] eqn:FT; try discriminate IN. inv IN.
-      unfold place_of in FL. simpl path in FL. destruct (root_ok _ _); [ | discriminate FL]. simpl typeof in FL. rewrite CO in FL.
-      destruct (field_offset _ _ _) as [[d' [ | ]] | ]; try discriminate FL. destruct (field_type _ _); try discriminate FL.
-      destruct (_ && _); [ | discriminate FL]. destruct (is_local _ _); [auto | discriminate FL]. }
+  assert (LO: is_local e0 y1 = true) by (destruct (inner_place _ _ _ _ _ IN FL) as (_ & X & _); exact X).
   assert (LV: e!y1 <> None).
   { intros X. apply AG in X. unfold is_local in LO. rewrite X in LO. discriminate LO. }
   assert (V1: exists b1, e!y1 = Some (b1, ty2)).

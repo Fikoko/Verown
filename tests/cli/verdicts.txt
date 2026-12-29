@@ -9279,6 +9279,82 @@ The functions fit their claims. This says nothing about a program that uses them
 Leaks: 7 of the functions above may leak.
 exit 0
 
+$ verown --functions-only tests/cli/nested.v signatures/libc.sig tests/cli/nested.sig
+ok        count
+ok        late_two
+leak      late_two
+          the resource from `fill_two(&_res, n)` may never be released
+          at: return t.second.data;
+ok        leak_again
+leak      leak_again
+          the resource from `make_doc(&_res__1, n)` may never be released
+          at: return d.body.data;
+ok        leak_doc
+leak      leak_doc
+          the resource from `make_doc(&_res, n)` may never be released
+          at: return d.pages;
+ok        leak_early
+leak      leak_early
+          the resource from `make_doc(&_res, n)` may never be released
+          at: return 0;
+ok        leak_part
+leak      leak_part
+          the resource from `make_doc(&_res, n)` may never be released
+          at: return d.body.data;
+ok        leak_shelf
+leak      leak_shelf
+          the resource from `make_shelf(&_res, n)` may never be released
+          at: return s.doc.body.data;
+ok        leak_test
+leak      leak_test
+          the resource from `fill_doc(&d, n)` may never be released
+          at: return 1;
+ok        ok_assembled
+ok        ok_doc
+ok        ok_filled
+ok        ok_loop
+ok        ok_part
+ok        ok_shelf
+ok        ok_test
+rejected  bad_copy
+          `_res__1` or `d` is used after it was released or given away
+          at: if (*_res->body.data) ...
+rejected  bad_dangling
+          `d` or `x` is used after it was released or given away
+          at: if (*d->body.data) ...
+rejected  bad_literal
+          whoever has the container releases what is stored here. It could not be proved that this can be released
+          at: *d = x;
+rejected  bad_middle
+          whoever has the container releases what is stored here. It could not be proved that this can be released
+          at: *s = x;
+ok        leak_twice
+leak      leak_twice
+          the resource from `malloc(n + 1)` may never be released
+          at: return;
+ok        leak_unused
+leak      leak_unused
+          the resource from `malloc(n + 1)` may never be released
+          at: return;
+ok        make_buf
+ok        make_doc
+ok        make_shelf
+ok        ok_moved
+ok        ok_start
+
+Trusted signatures: fill_doc, fill_two, free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: fill_doc, fill_two.
+Assumed to leave new memory only where their signatures say: fill_doc, fill_two.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: leak_again, leak_early, leak_part, leak_shelf, ok_assembled, ok_doc, ok_loop, ok_part, ok_shelf.
+Not proved: that what these functions return can be released.
+          late_two: return t.second.data;
+          ok_filled: return d.body.data;
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: leak_twice, leak_unused, make_buf, make_doc, make_shelf, ok_moved, ok_start.
+Rejected.
+exit 1
+
 $ verown --guess --functions-only --verbose tests/cli/storing.v signatures/libc.sig signatures/string.sig
 no claim  bad_borrowed
           a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is

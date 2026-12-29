@@ -236,37 +236,51 @@ End HERE.
 
 (** ** Structures with one pointer *)
 
-Lemma pointer_slot_size: forall ce ty d, pointer_slot ce ty = Some d -> 0 <= d /\ d + 8 <= sizeof ce ty.
+Lemma pointer_within_size: forall n ce ty d, pointer_within n ce ty = Some d -> 0 <= d /\ d + 8 <= sizeof ce ty.
 Proof.
-  unfold pointer_slot; intros ce ty d O. destruct ty; try discriminate; [inv O; change (sizeof ce (Tpointer _ _)) with 8; lia | ]. destruct (ce!i); try discriminate.
-  destruct (find _ _); try discriminate. destruct (field_offset _ _ _) as [[d0 [ | ]] | ]; try discriminate.
-  destruct (_ && _) eqn:Q; inv O. rewrite !andb_true_iff, !Z.leb_le in Q. tauto.
+  induction n; intros ce ty d O; [discriminate O | ]. cbn [pointer_within] in O.
+  destruct ty; try discriminate; [inv O; change (sizeof ce (Tpointer _ _)) with 8; lia | ]. destruct (ce!i); try discriminate.
+  destruct (find _ _) as [m0 | ]; try discriminate. destruct (field_offset _ _ _) as [[d0 [ | ]] | ]; try discriminate.
+  destruct (pointer_within n ce (type_member m0)) as [d1 | ] eqn:P; try discriminate. apply IHn in P.
+  destruct (_ && _) eqn:Q; inv O. rewrite !andb_true_iff, !Z.leb_le in Q. lia.
 Qed.
 
-Lemma pointer_slot_rest: forall ce ty d x, pointer_slot ce ty = Some d -> 0 <= x < sizeof ce ty -> x < d \/ d + 8 <= x -> numeric ce ty x.
+Lemma pointer_slot_size: forall ce ty d, pointer_slot ce ty = Some d -> 0 <= d /\ d + 8 <= sizeof ce ty.
+Proof. intros. eapply pointer_within_size; eauto. Qed.
+
+Lemma pointer_within_rest: forall n ce ty d x, pointer_within n ce ty = Some d -> 0 <= x < sizeof ce ty -> x < d \/ d + 8 <= x -> number ce ty x.
 Proof.
-  unfold pointer_slot; intros ce ty d0 x O R BE. destruct ty; try discriminate; [inv O; change (sizeof ce (Tpointer _ _)) with 8 in R; lia | ]. destruct (ce!i) as [co | ] eqn:CO; try discriminate.
-  split; auto. set (ms := co_members co) in *.
-  destruct (find _ ms) as [m0 | ] eqn:FI; try discriminate. destruct (field_offset ce (name_member m0) ms) as [[d1 [ | ]] | ]; try discriminate.
-  destruct (_ && _) eqn:Q; inv O. rewrite !andb_true_iff in Q. destruct Q as [_ Q]. rewrite forallb_forall in Q.
+  induction n; intros ce ty dp x O R BE; [discriminate O | ]. cbn [pointer_within] in O.
+  destruct ty; try discriminate; [inv O; change (sizeof ce (Tpointer _ _)) with 8 in R; lia | ]. destruct (ce!i) as [co | ] eqn:CO; try discriminate.
+  set (ms := co_members co) in *.
+  destruct (find _ ms) as [m0 | ] eqn:FI; try discriminate. destruct (field_offset ce (name_member m0) ms) as [[d0 [ | ]] | ]; try discriminate.
+  destruct (pointer_within n ce (type_member m0)) as [d1 | ] eqn:P; try discriminate.
+  destruct (_ && _) eqn:Q; inv O. rewrite !andb_true_iff, !Z.leb_le in Q. destruct Q as [[Q1 Q2] Q]. rewrite forallb_forall in Q.
   set (covers := fun m => match field_offset ce (name_member m) ms, field_type (name_member m) ms with
                           | Errors.OK (d, _), Errors.OK ty' => (d <=? x) && (x <? d + sizeof ce ty')
                           | _, _ => false end).
   destruct (existsb covers ms) eqn:EX.
 - apply existsb_exists in EX. destruct EX as (m & I & C). specialize (Q _ I). unfold covers in C.
-  destruct (field_offset ce (name_member m) ms) as [[d1 [ | ]] | ] eqn:FO1; try discriminate.
+  destruct (field_offset ce (name_member m) ms) as [[d2 [ | ]] | ] eqn:FO1; try discriminate.
   destruct (field_type (name_member m) ms) as [ty1 | ] eqn:FT1; try discriminate.
   apply andb_true_iff in C. destruct C as [C1 C2]. apply Z.leb_le in C1. apply Z.ltb_lt in C2.
-  destruct (is_pointer ty1) eqn:PT; [destruct ty1; try discriminate PT; apply Z.eqb_eq in Q; subst d1; change (sizeof ce (Tpointer _ _)) with 8 in C2; lia | ].
-  rewrite !andb_true_iff in Q. destruct Q as [[O1 O2] O3]. apply Z.leb_le in O1. apply Z.leb_le in O2.
-  replace x with (d1 + (x - d1)) by lia. eapply number_field; eauto.
-  eapply numbers_only_ok; eauto. lia.
-- eapply number_gap; eauto. intros i1 d1 bf1 ty1 FO1 FT1.
+  replace x with (d2 + (x - d2)) by lia. apply orb_true_iff in Q. destruct Q as [Q | Q].
+  + apply andb_true_iff in Q. destruct Q as [Q3 Q4]. apply Z.eqb_eq in Q3. apply proj_sumbool_true in Q4. subst d2 ty1.
+    eapply number_field; eauto. eapply IHn; [exact P | lia | lia].
+  + rewrite !andb_true_iff, !Z.leb_le in Q. destruct Q as [[O1 O2] O3].
+    eapply number_field; eauto. eapply numbers_only_ok; eauto. lia.
+- eapply number_gap; eauto. intros i1 d2 bf1 ty1 FO1 FT1.
   destruct (field_member _ _ _ FT1) as (m & I & <-).
   specialize (Q _ I). fold ms in FO1, FT1. rewrite FO1, FT1 in Q. destruct bf1; try discriminate. split; auto. intros X.
   assert (Y: existsb covers ms = true); [ | congruence].
   apply existsb_exists. exists m; split; auto. unfold covers. rewrite FO1, FT1.
   apply andb_true_iff. split; [apply Z.leb_le | apply Z.ltb_lt]; lia.
+Qed.
+
+Lemma pointer_slot_rest: forall ce ty d x, pointer_slot ce ty = Some d -> 0 <= x < sizeof ce ty -> x < d \/ d + 8 <= x -> numeric ce ty x.
+Proof.
+  intros * O R BE. split; [ | eapply pointer_within_rest; eauto].
+  destruct ty; try discriminate O; [ | reflexivity]. inv O. change (sizeof ce (Tpointer _ _)) with 8 in R. lia.
 Qed.
 
 (** ** Steps, taken apart *)

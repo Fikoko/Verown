@@ -91,14 +91,22 @@ Definition function_in_place (f: function) : function :=
 
 End REWRITE.
 
-(** The structure, and its pointer. *)
+(** The structure [a], and its pointer. If it has none itself, this is one in a structure inside. *)
 
-Definition pointer_in (ce: composite_env) (ty: type) : option (ident * type) :=
-  match ty with
-  | Tstruct id _ => match ce!id with
-      | Some co => match filter (fun m => is_pointer (type_member m)) (co_members co) with m :: _ => Some (name_member m, type_member m) | nil => None end
-      | None => None end
-  | _ => None
+Fixpoint pointer_in (n: nat) (ce: composite_env) (a: expr) : option expr :=
+  match n with
+  | O => None
+  | S n =>
+      match typeof a with
+      | Tstruct id _ => match ce!id with
+          | Some co =>
+              match filter (fun m => is_pointer (type_member m)) (co_members co) with
+              | m :: _ => Some (Efield a (name_member m) (type_member m))
+              | nil => fold_right (fun m o => match pointer_in n ce (Efield a (name_member m) (type_member m)) with Some x => Some x | None => o end) None (co_members co)
+              end
+          | None => None end
+      | _ => None
+      end
   end.
 
 Record place_of_caller : Type := mk_place { called: ident; struct: type; held: expr }.
@@ -108,10 +116,10 @@ Definition place_in (ce: composite_env) (f: function) (sg: fsig) : option place_
   | None => None
   | Some n => match nth_error (fn_params f) n with
       | Some (b, Tpointer ty _) =>
-          match pointer_in ce ty with
-          | Some (x, tx) =>
+          match pointer_in 20 ce (Evar b ty) with
+          | Some h =>
               if unchanged b (fn_body f) && forallb (fun y => negb (Pos.eqb (fst y) b)) (fn_vars f)
-              then Some (mk_place b ty (Efield (Evar b ty) x tx)) else None
+              then Some (mk_place b ty h) else None
           | None => None end
       | _ => None end
   end.
@@ -157,6 +165,16 @@ Definition only_pointer (ce: composite_env) (ty: type) : option ident :=
   | Tstruct id _ => match ce!id with
       | Some co => match filter (fun m => negb (numbers_only ce 20 (type_member m))) (co_members co) with
                    | m :: nil => if is_pointer (type_member m) then Some (name_member m) else None | _ => None end
+      | None => None end
+  | _ => None
+  end.
+
+(** The only field that is not a number. It can be a structure. *)
+
+Definition only_member (ce: composite_env) (ty: type) : option ident :=
+  match ty with
+  | Tstruct id _ => match ce!id with
+      | Some co => match filter (fun m => negb (numbers_only ce 20 (type_member m))) (co_members co) with m :: nil => Some (name_member m) | _ => None end
       | None => None end
   | _ => None
   end.
@@ -870,7 +888,7 @@ Qed.
 Lemma place_unchanged: forall ce f sg w, place_in ce f sg = Some w -> unchanged (called w) (fn_body f) = true.
 Proof.
   unfold place_in; intros * PL. destruct (sig_out sg); [ | discriminate]. destruct (nth_error _ _) as [[b [ | | | | ty a | | | | ]] | ]; try discriminate PL.
-  destruct (pointer_in ce ty) as [[x tx] | ]; [ | discriminate PL]. destruct (_ && _) eqn:U; inv PL. apply andb_true_iff in U. simpl. tauto.
+  destruct (pointer_in _ ce _) as [h | ]; [ | discriminate PL]. destruct (_ && _) eqn:U; inv PL. apply andb_true_iff in U. simpl. tauto.
 Qed.
 
 Lemma run_seen: forall n sp cl p f sg w, check_claims n sp cl p = true ->
@@ -931,32 +949,73 @@ Definition held_before (w: place_of_caller) (sg: fsig) (c: block) (b: block) (r:
 
 (** The pointer in the container, as the function has it. *)
 
-Definition asked (w: place_of_caller) : expr :=
-  match held w with Efield _ x tx => Efield (Ederef (Etempvar (called w) (Tpointer (struct w) noattr)) (struct w)) x tx | a => a end.
+Fixpoint through_parameter (b: ident) (ty: type) (h: expr) : expr :=
+  match h with
+  | Efield a x tx => Efield (through_parameter b ty a) x tx
+  | _ => Ederef (Etempvar b (Tpointer ty noattr)) ty
+  end.
+
+Definition asked (w: place_of_caller) : expr := through_parameter (called w) (struct w) (held w).
+
+(** [h] is [a], or a field of it, or a field of that, and so on. *)
+
+Inductive inside (a: expr) : expr -> Prop :=
+  | inside_all: inside a a
+  | inside_field: forall h x t, inside a h -> inside a (Efield h x t).
+
+Lemma inside_trans: forall a b c, inside a b -> inside b c -> inside a c.
+Proof. induction 2; auto using inside_field. Qed.
+
+Lemma pointer_in_inside: forall n ce a h, pointer_in n ce a = Some h -> inside a h.
+Proof.
+  induction n; intros * P; [discriminate P | ]. cbn [pointer_in] in P. destruct (typeof a); try discriminate P. destruct (ce!_) as [co | ]; [ | discriminate P].
+  destruct (filter _ _) as [ | m l]; [ | inv P; repeat constructor]. induction (co_members co) as [ | m l IH]; [discriminate P | ]. simpl in P.
+  destruct (pointer_in n ce _) as [h1 | ] eqn:E; [ | auto]. inv P. eapply inside_trans; [ | eapply IHn; exact E]. repeat constructor.
+Qed.
+
+Lemma inside_root: forall ce x ty h, inside (Evar x ty) h -> forall r d ex, path ce h = Some (r, d, ex) -> r = Evar x ty.
+Proof.
+  induction 1; intros * P; simpl in P; [destruct (root_ok _ _); inv P; auto | ].
+  destruct (path ce h) as [[[r1 d1] ex1] | ]; [ | discriminate P]. enough (r1 = r) by (subst r1; eauto).
+  destruct (typeof h); try discriminate P; destruct (ce!_); try discriminate P;
+    [destruct (field_offset _ _ _) as [[d' [ | ]] | ]; try discriminate P; destruct (field_type _ _); try discriminate P | destruct (union_field_offset _ _ _) as [[d' [ | ]] | ]; try discriminate P];
+    destruct (_ && _); inv P; reflexivity.
+Qed.
+
+Lemma through_back: forall b ty h, inside (Evar b ty) h -> placed b (through_parameter b ty h) = h /\ unnamed b (through_parameter b ty h) = true.
+Proof.
+  induction 1; simpl; [destruct (peq b b); [auto | contradiction] | ]. destruct IHinside as [-> X]. auto.
+Qed.
+
+Lemma through_evaluated: forall ge e le m b ty h, inside (Evar b ty) h -> forall loc ofs bf, eval_lvalue ge e le m (through_parameter b ty h) loc ofs bf ->
+  exists l i, le!b = Some (Vptr l i).
+Proof.
+  induction 1; simpl; intros * LV.
+- inv LV. match goal with Z: eval_expr _ _ _ _ (Etempvar _ _) _ |- _ => inv Z; [eauto | match goal with Q: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Q end] end.
+- assert (X: exists v, eval_expr ge e le m (through_parameter b ty h) v) by (inv LV; eauto). destruct X as (v & EV).
+  destruct H; simpl in EV; inv EV; try (match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => eapply IHinside; exact Z end).
+Qed.
 
 Lemma first_held: forall p f sg w e le m c o k x, place_in (prog_comp_env p) f sg = Some w ->
   eval_expr (globalenv p) e le m (asked w) (Vptr c o) -> slot_of (prog_comp_env p) (held w) = Some x -> still_held w k le k m x c.
 Proof.
   unfold place_in; intros * PL EV F. destruct (sig_out sg); [ | discriminate]. destruct (nth_error _ _) as [[b [ | | | | ty a | | | | ]] | ]; try discriminate PL.
-  destruct (pointer_in _ ty) as [[y ty1] | ]; [ | discriminate PL]. destruct (_ && _); inv PL. unfold asked in EV. simpl in EV, F |- *.
-  assert (LE: exists l i, le!b = Some (Vptr l i)).
-  { inv EV. match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end;
-    match goal with Z: eval_expr _ _ _ _ (Ederef _ _) _ |- _ => inv Z end;
-    match goal with Z: eval_lvalue _ _ _ _ (Ederef _ _) _ _ _ |- _ => inv Z end;
-    match goal with Z: eval_expr _ _ _ _ (Etempvar _ _) _ |- _ => inv Z; [eauto | match goal with Q: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Q end] end. }
-  destruct LE as (l & i & LE).
-  assert (PV: place_in_variable (prog_comp_env p) (Efield (Evar b ty) y ty1) = Some x /\ is_pointer ty1 = true) by (destruct (is_pointer ty1); [auto | discriminate F]).
+  destruct (pointer_in _ _ _) as [h | ] eqn:PI; [ | discriminate PL]. destruct (_ && _); inv PL. unfold asked in EV. simpl in EV, F |- *.
+  apply pointer_in_inside in PI. destruct (through_back _ _ _ PI) as [PU UN].
+  assert (TY: typeof (through_parameter b ty h) = typeof h) by (destruct PI; reflexivity).
+  assert (X: exists loc ofs bf, eval_lvalue (globalenv p) e le m (through_parameter b ty h) loc ofs bf /\ deref_loc (typeof (through_parameter b ty h)) m loc ofs bf (Vptr c o)).
+  { destruct PI; simpl in EV |- *; inv EV; do 3 eexists; split; eassumption. }
+  destruct X as (loc & ofs & bf & LV & DL). destruct (through_evaluated _ _ _ _ _ _ _ PI _ _ _ LV) as (l & i & LE).
+  revert PU UN TY LV DL. generalize (through_parameter b ty h). clear EV. intros a0 PU UN TY LV DL.
+  assert (PV: place_in_variable (prog_comp_env p) h = Some x /\ is_pointer (typeof h) = true).
+  { destruct PI; simpl in F |- *; destruct (is_pointer _); auto; discriminate F. }
   destruct PV as [PV PT]. unfold place_in_variable in PV.
-  destruct (path (prog_comp_env p) (Efield (Evar b ty) y ty1)) as [[[r d] ex] | ] eqn:PA; [ | discriminate PV].
-  destruct (path_root _ _ _ _ _ PA) as [[_ (x1 & t1 & ->)] | [_ (p1 & t1 & ->)]]; [ | discriminate PV]. inv PV.
-  assert (X: x1 = b). { clear - PA. simpl in PA. destruct (root_ok _ _); [ | discriminate PA]. destruct ty; try discriminate PA; destruct ((prog_comp_env p)!_); try discriminate PA;
-    [destruct (field_offset _ _ _) as [[d' [ | ]] | ]; try discriminate PA; destruct (field_type _ _); try discriminate PA | destruct (union_field_offset _ _ _) as [[d' [ | ]] | ]; try discriminate PA]; destruct (_ && _); inv PA; reflexivity. }
-  subst x1. split; [reflexivity | ]. split; [reflexivity | ]. simpl. exists l, i, o. split; [exact LE | ].
-  inv EV. match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => rename Z into LV end.
-  set (a0 := Efield (Ederef (Etempvar b (Tpointer ty noattr)) ty) y ty1) in *.
-  assert (PU: Inplace.placed b a0 = Efield (Evar b ty) y ty1) by (unfold a0; simpl; destruct (peq b b); [reflexivity | contradiction]).
-  destruct (placed_evaluated (mk_place b ty a0) (globalenv p) e le m l i LE a0 _ _ _ LV t1 d ex) as (-> & -> & ->); [change (path (prog_comp_env p) (placed b a0) = Some (Evar b t1, d, ex)); rewrite PU; exact PA | reflexivity | ].
-  destruct ty1; try discriminate PT. match goal with Z: deref_loc _ _ _ _ _ _ |- _ => inv Z; try discriminate end.
+  destruct (path (prog_comp_env p) h) as [[[r d] ex] | ] eqn:PA; [ | discriminate PV]. pose proof (inside_root _ _ _ _ PI _ _ _ PA) as ->. inv PV.
+  split; [reflexivity | ]. split; [reflexivity | ]. simpl. exists l, i, o. split; [exact LE | ].
+  destruct (placed_evaluated (mk_place b ty a0) (globalenv p) e le m l i LE a0 _ _ _ LV ty d ex) as (-> & -> & ->);
+    [change (path (prog_comp_env p) (placed b a0) = Some (Evar b ty, d, ex)); exact PA | exact UN | ].
+  rewrite TY in DL.
+  match type of PT with is_pointer ?z = true => destruct z; try discriminate PT end. inv DL; try discriminate.
   match goal with Z: access_mode _ = _ |- _ => inv Z end.
   match goal with Z: Mem.loadv _ _ _ = _ |- _ => apply Provenance.loadv_load in Z; exact Z end.
 Qed.
