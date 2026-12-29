@@ -50,7 +50,7 @@ Definition fates := ident -> list fate.
 (** [Promises] knows a place that a pointer is stored to as part of a promise. *)
 
 Definition target (ft: fate) : promise :=
-  match into ft with Some n => mk_promise (Stores n) n Boxed nil | None => frees end.
+  match into ft with Some n => mk_promise (Stores n 0) n (Boxed 0) nil | None => frees end.
 
 Definition mentions (x: ident) (lv: bool) (a: expr) : bool := hot nobody (Pos.eqb x) lv a.
 
@@ -58,7 +58,7 @@ Definition mentions (x: ident) (lv: bool) (a: expr) : bool := hot nobody (Pos.eq
 
 Definition retain (old: list cell) (keep: ident -> bool) (st: know) : know :=
   mk_know (tmp st)
-    (filter (fun c => match c with CVar x => keep x && negb (has_cell st c) | CArg _ => false end) old ++ cells st)
+    (filter (fun c => match c with CVar x _ => keep x && negb (has_cell st c) | CArg _ _ => false end) old ++ cells st)
     (gone st).
 
 (** What is known on the paths to a statement: [pre] if the block has not been made yet, and one of [made] otherwise. *)
@@ -215,7 +215,7 @@ Definition returned_item (a: expr) (st: know) : bool :=
 (** The function may return without a value now. *)
 
 Definition delivered (st: know) : bool :=
-  match into ft with Some n => has_cell st (CArg n) | None => false end.
+  match into ft with Some n => has_cell st (CArg n 0) | None => false end.
 
 Fixpoint settle (n: nat) (turn: flow -> option (flow * flow)) (I: flow) : option ways :=
   match turn I with
@@ -316,7 +316,7 @@ Qed.
 Fixpoint enter (i: nat) (l: list (ident * type)) (t: PTree.t aval) : PTree.t aval :=
   match l with
   | nil => t
-  | (x, _) :: l => enter (S i) l (PTree.set x (if existsb (Nat.eqb i) (nulls ft) then Null else Addr (CArg i)) t)
+  | (x, _) :: l => enter (S i) l (PTree.set x (if existsb (Nat.eqb i) (nulls ft) then Null else Addr (CArg i 0)) t)
   end.
 
 End CHECK.
@@ -806,7 +806,7 @@ Lemma retain_ok: forall st st' le le' m m' keep, true_in vargs m b o e st le m -
 Proof.
   intros * T T' H. destruct T'. constructor; auto. simpl. intros c I. apply in_app_iff in I.
   destruct I as [I | I]; auto. apply filter_In in I. destruct I as [I KP].
-  destruct c as [x | ]; [ | discriminate]. apply andb_true_iff in KP. destruct KP as [KP _].
+  destruct c as [x d | ]; [ | discriminate]. apply andb_true_iff in KP. destruct KP as [KP _].
   destruct (Promises.t_cells _ _ _ _ _ _ _ _ T _ I) as (v & A & L). exists v; split; auto.
   destruct A as (bx & ty & X & ->). unfold Mem.loadv in *. destruct (zle _ _); [ | discriminate].
   eapply H; eauto.
@@ -1063,7 +1063,7 @@ Lemma delivered_ok: forall st le m m' v, given m -> true_in vargs m b o e st le 
   Mem.free_list m (blocks_of_env ge e) = Some m' -> outcome ft vargs v m' b o.
 Proof.
   unfold delivered; intros * G T D FL. assert (I: exists n, into ft = Some n) by (destruct (into ft); [eauto | discriminate]).
-  destruct I as (n & I). rewrite I in D. apply has_cell_in in D. destruct (Promises.t_cells _ _ _ _ _ _ _ _ T _ D) as (w & A & L). simpl in A.
+  destruct I as (n & I). rewrite I in D. apply has_cell_in in D. destruct (Promises.t_cells _ _ _ _ _ _ _ _ T _ D) as (w & A & L). apply at_first in A.
   right; right. exists n, w. split; auto. split; auto.
   destruct (G n) as (b1 & o1 & NA & _); [apply known_into; auto | ].
   assert (w = Vptr b1 o1) by congruence. subst w. unfold Mem.loadv in *. destruct (zle _ _); [ | discriminate].
@@ -1357,7 +1357,7 @@ Proof.
   eapply IHparams; [exact B | | ].
   + intros j. replace (S i + j)%nat with (i + S j)%nat by lia. rewrite <- N. reflexivity.
   + intros y w a. rewrite !PTree.gsspec. destruct (peq y x); [ | apply H].
-    intros X Y. inv X. inv Y. destruct (existsb _ _) eqn:EX; [ | exact A].
+    intros X Y. inv X. inv Y. destruct (existsb _ _) eqn:EX; [ | apply at_first; exact A].
     apply existsb_exists in EX. destruct EX as (j & I & E). apply Nat.eqb_eq in E. subst j.
     apply NU in I. simpl. congruence.
 Qed.

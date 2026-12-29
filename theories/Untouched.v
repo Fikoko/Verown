@@ -143,16 +143,6 @@ Qed.
 
 (** A copy takes the pointers in it along. *)
 
-Lemma part_of: forall m b o n x k l, Mem.loadbytes m b o n = Some l -> 0 <= x -> 0 <= k -> x + k <= n ->
-  Mem.loadbytes m b (o + x) k = Some (firstn (Z.to_nat k) (skipn (Z.to_nat x) l)).
-Proof using.
-  intros * L X K N. replace n with (x + (k + (n - x - k))) in L by lia.
-  apply Mem.loadbytes_split in L; [ | lia | lia]. destruct L as (p1 & p2 & P1 & P2 & ->).
-  apply Mem.loadbytes_split in P2; [ | lia | lia]. destruct P2 as (p3 & p4 & P3 & _ & ->).
-  rewrite P3. f_equal. apply Mem.loadbytes_length in P1. apply Mem.loadbytes_length in P3. rewrite <- P1, <- P3.
-  rewrite skipn_app, skipn_all, Nat.sub_diag. simpl. rewrite firstn_app, firstn_all, Nat.sub_diag. simpl. rewrite app_nil_r. reflexivity.
-Qed.
-
 Lemma copy_along: forall ce ty m b1 o1 b2 o2 m' d, assign_loc ce ty m b1 o1 Full (Vptr b2 o2) m' -> copied ty = true ->
   Ptrofs.unsigned o2 <= d -> d + size_chunk Mptr <= Ptrofs.unsigned o2 + sizeof ce ty -> (align_chunk Mptr | Ptrofs.unsigned o1 - Ptrofs.unsigned o2) ->
   forall w, Mem.load Mptr m b2 d = Some w -> Mem.load Mptr m' b1 (Ptrofs.unsigned o1 + (d - Ptrofs.unsigned o2)) = Some w.
@@ -164,8 +154,8 @@ Proof using.
   apply Mem.loadbytes_storebytes_same in SB. rewrite LEN in SB.
   pose proof (Mem.load_valid_access _ _ _ _ _ LD) as [_ AD]. pose proof (size_chunk_pos Mptr) as SP.
   apply Mem.load_loadbytes in LD. destruct LD as (bs & LD & ->).
-  apply (part_of _ _ _ _ (d - Ptrofs.unsigned o2) (size_chunk Mptr)) in LB; [ | lia | lia | lia].
-  apply (part_of _ _ _ _ (d - Ptrofs.unsigned o2) (size_chunk Mptr)) in SB; [ | lia | lia | lia].
+  apply (loadbytes_part _ _ _ _ (d - Ptrofs.unsigned o2) (size_chunk Mptr)) in LB; [ | lia | lia | lia].
+  apply (loadbytes_part _ _ _ _ (d - Ptrofs.unsigned o2) (size_chunk Mptr)) in SB; [ | lia | lia | lia].
   replace (Ptrofs.unsigned o2 + (d - Ptrofs.unsigned o2)) with d in LB by lia.
   assert (E: bs = firstn (Z.to_nat (size_chunk Mptr)) (skipn (Z.to_nat (d - Ptrofs.unsigned o2)) bytes)) by congruence. rewrite E.
   apply Mem.loadbytes_load; [exact SB | ].
@@ -233,55 +223,6 @@ Proof using All.
 Qed.
 
 End HERE.
-
-(** ** Structures with one pointer *)
-
-Lemma pointer_within_size: forall n ce ty d, pointer_within n ce ty = Some d -> 0 <= d /\ d + 8 <= sizeof ce ty.
-Proof.
-  induction n; intros ce ty d O; [discriminate O | ]. cbn [pointer_within] in O.
-  destruct ty; try discriminate; [inv O; change (sizeof ce (Tpointer _ _)) with 8; lia | ]. destruct (ce!i); try discriminate.
-  destruct (find _ _) as [m0 | ]; try discriminate. destruct (field_offset _ _ _) as [[d0 [ | ]] | ]; try discriminate.
-  destruct (pointer_within n ce (type_member m0)) as [d1 | ] eqn:P; try discriminate. apply IHn in P.
-  destruct (_ && _) eqn:Q; inv O. rewrite !andb_true_iff, !Z.leb_le in Q. lia.
-Qed.
-
-Lemma pointer_slot_size: forall ce ty d, pointer_slot ce ty = Some d -> 0 <= d /\ d + 8 <= sizeof ce ty.
-Proof. intros. eapply pointer_within_size; eauto. Qed.
-
-Lemma pointer_within_rest: forall n ce ty d x, pointer_within n ce ty = Some d -> 0 <= x < sizeof ce ty -> x < d \/ d + 8 <= x -> number ce ty x.
-Proof.
-  induction n; intros ce ty dp x O R BE; [discriminate O | ]. cbn [pointer_within] in O.
-  destruct ty; try discriminate; [inv O; change (sizeof ce (Tpointer _ _)) with 8 in R; lia | ]. destruct (ce!i) as [co | ] eqn:CO; try discriminate.
-  set (ms := co_members co) in *.
-  destruct (find _ ms) as [m0 | ] eqn:FI; try discriminate. destruct (field_offset ce (name_member m0) ms) as [[d0 [ | ]] | ]; try discriminate.
-  destruct (pointer_within n ce (type_member m0)) as [d1 | ] eqn:P; try discriminate.
-  destruct (_ && _) eqn:Q; inv O. rewrite !andb_true_iff, !Z.leb_le in Q. destruct Q as [[Q1 Q2] Q]. rewrite forallb_forall in Q.
-  set (covers := fun m => match field_offset ce (name_member m) ms, field_type (name_member m) ms with
-                          | Errors.OK (d, _), Errors.OK ty' => (d <=? x) && (x <? d + sizeof ce ty')
-                          | _, _ => false end).
-  destruct (existsb covers ms) eqn:EX.
-- apply existsb_exists in EX. destruct EX as (m & I & C). specialize (Q _ I). unfold covers in C.
-  destruct (field_offset ce (name_member m) ms) as [[d2 [ | ]] | ] eqn:FO1; try discriminate.
-  destruct (field_type (name_member m) ms) as [ty1 | ] eqn:FT1; try discriminate.
-  apply andb_true_iff in C. destruct C as [C1 C2]. apply Z.leb_le in C1. apply Z.ltb_lt in C2.
-  replace x with (d2 + (x - d2)) by lia. apply orb_true_iff in Q. destruct Q as [Q | Q].
-  + apply andb_true_iff in Q. destruct Q as [Q3 Q4]. apply Z.eqb_eq in Q3. apply proj_sumbool_true in Q4. subst d2 ty1.
-    eapply number_field; eauto. eapply IHn; [exact P | lia | lia].
-  + rewrite !andb_true_iff, !Z.leb_le in Q. destruct Q as [[O1 O2] O3].
-    eapply number_field; eauto. eapply numbers_only_ok; eauto. lia.
-- eapply number_gap; eauto. intros i1 d2 bf1 ty1 FO1 FT1.
-  destruct (field_member _ _ _ FT1) as (m & I & <-).
-  specialize (Q _ I). fold ms in FO1, FT1. rewrite FO1, FT1 in Q. destruct bf1; try discriminate. split; auto. intros X.
-  assert (Y: existsb covers ms = true); [ | congruence].
-  apply existsb_exists. exists m; split; auto. unfold covers. rewrite FO1, FT1.
-  apply andb_true_iff. split; [apply Z.leb_le | apply Z.ltb_lt]; lia.
-Qed.
-
-Lemma pointer_slot_rest: forall ce ty d x, pointer_slot ce ty = Some d -> 0 <= x < sizeof ce ty -> x < d \/ d + 8 <= x -> numeric ce ty x.
-Proof.
-  intros * O R BE. split; [ | eapply pointer_within_rest; eauto].
-  destruct ty; try discriminate O; [ | reflexivity]. inv O. change (sizeof ce (Tpointer _ _)) with 8 in R. lia.
-Qed.
 
 (** ** Steps, taken apart *)
 

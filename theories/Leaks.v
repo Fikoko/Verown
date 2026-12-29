@@ -149,39 +149,6 @@ Fixpoint variable_if (b: bool) (a: expr) : option ident :=
 
 Record insight : Type := mk_insight { layout : composite_env; leaves_nothing : ident -> Z -> bool }.
 
-(** The offset of the only pointer in the type, which can be in a structure inside. All else there is numbers. *)
-
-Fixpoint pointer_within (n: nat) (ce: composite_env) (ty: type) : option Z :=
-  match n with
-  | O => None
-  | S n =>
-      match ty with
-      | Tpointer _ _ => Some 0
-      | Tstruct id a =>
-          match ce!id with
-          | Some co =>
-              let ms := co_members co in
-              match find (fun m => negb (numbers_only ce 20 (type_member m))) ms with
-              | None => None
-              | Some m0 =>
-                  match field_offset ce (name_member m0) ms, pointer_within n ce (type_member m0) with
-                  | Errors.OK (d0, Full), Some d1 =>
-                      if (0 <=? d0) && (d0 + sizeof ce (type_member m0) <=? sizeof ce ty) && forallb (fun m =>
-                        match field_offset ce (name_member m) ms, field_type (name_member m) ms with
-                        | Errors.OK (d, Full), Errors.OK ty' =>
-                            Z.eqb d d0 && proj_sumbool (type_eq ty' (type_member m0))
-                            || (0 <=? d) && (d + sizeof ce ty' <=? sizeof ce ty) && numbers_only ce 20 ty'
-                        | _, _ => false end) ms
-                      then Some (d0 + d1) else None
-                  | _, _ => None end
-              end
-          | None => None end
-      | _ => None
-      end
-  end.
-
-Definition pointer_slot : composite_env -> type -> option Z := pointer_within 20.
-
 (** The place in a variable that the pointer [a] is read from. *)
 
 Definition place_in_variable (ce: composite_env) (a: expr) : option slot :=

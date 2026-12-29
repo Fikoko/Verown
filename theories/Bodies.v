@@ -436,24 +436,17 @@ Definition whole (a1: expr) : bool :=
   | _ => false
   end.
 
-(** The bytes of a field of the variable, and whether the ranges cover all of the variable. *)
+(** The bytes of a field of the variable, which can be in a structure inside, and whether the ranges cover all of the variable. *)
 
 Definition field (a1: expr) : option ((Z * Z) * type) :=
-  match a1 with
-  | Efield a i ty =>
-      match class false a, typeof a with
-      | At n, Tstruct id _ =>
-          match is_out n, nth_error parms n, ce!id with
-          | true, Some (Tpointer ty' _), Some co =>
-              if type_eq (typeof a) ty' then
-                match field_offset ce i (co_members co) with
-                | Errors.OK (d, Full) =>
-                    let o := Ptrofs.unsigned (Ptrofs.add Ptrofs.zero (Ptrofs.repr d)) in
-                    Some ((o, o + sizeof ce ty), ty')
-                | _ => None end
-              else None
-          | _, _, _ => None end
-      | _, _ => None end
+  match path ce a1 with
+  | Some (Ederef a ty, d, _) =>
+      match class false a with
+      | At n =>
+          match is_out n, nth_error parms n with
+          | true, Some (Tpointer ty' _) => if type_eq ty ty' then Some ((d, d + sizeof ce (typeof a1)), ty') else None
+          | _, _ => None end
+      | _ => None end
   | _ => None
   end.
 
@@ -474,7 +467,8 @@ Definition number_fields (ty: type) : list (Z * Z) :=
   end.
 
 Definition full (l: list (Z * Z)) (ty: type) : bool :=
-  let l := l ++ number_fields ty in sizeof ce ty <=? reach (S (length l)) l 0.
+  (let l := l ++ number_fields ty in sizeof ce ty <=? reach (S (length l)) l 0)
+  || match pointer_slot ce ty with Some d => existsb (fun i => (fst i <=? d) && (d + 8 <=? snd i)) l | None => false end.
 
 (** The type of the variable. *)
 
@@ -1418,27 +1412,22 @@ Lemma field_at: forall m le a r, memory_ok m -> temps_ok m le ->
   forall loc ofs bf b', eval_lvalue ge e le m a loc ofs bf -> target sg vargs b' ->
      b' = loc /\ bf = Full /\ fst r = (Ptrofs.unsigned ofs, Ptrofs.unsigned ofs + sizeof ge (typeof a)).
 Proof.
-  intros m le a r MO TO FD. unfold field in FD. destruct a; try discriminate.
-  destruct (class sg vars temps false a) eqn:CL; try discriminate.
-  destruct (typeof a) as [ | | | | | | | si sa | ] eqn:TA; try discriminate.
+  intros m le a r MO TO FD. unfold field in FD. destruct (path ge a) as [[[q d] ex] | ] eqn:PA; [ | discriminate].
+  destruct q as [ | | | | | | a1 ty | | | | | | | ]; try discriminate.
+  destruct (class sg vars temps false a1) eqn:CL; try discriminate.
   destruct (is_out sg j) eqn:W1; try discriminate. apply is_out_true in W1.
   destruct (nth_error _ j) as [[ | | | | ty' a' | | | | ] | ] eqn:NT; try discriminate.
-  destruct (_ ! si) as [co | ] eqn:CO; try discriminate.
-  destruct (type_eq _ ty') as [E | ]; try discriminate.
-  destruct (field_offset _ _ _) as [[d []] | ] eqn:FO; try discriminate. inv FD. cbn [fst snd].
+  destruct (type_eq _ ty') as [E | ]; try discriminate. inv FD. cbn [fst snd].
   intros loc ofs bf b' LV (n & o & Q1 & Q2). assert (n = j) by congruence. subst n.
   assert (o = Ptrofs.zero).
   { destruct (co_target _ _ _ _ _ _ _ _ WC _ W1) as [Q | (b1 & targs & tres & cc & ty & a'' & N1 & _)];
     [exfalso; eapply Q; eauto | congruence]. }
-  subst o. inv LV; [ | congruence].
-  match goal with X: eval_expr _ _ _ _ a _ |- _ =>
+  subst o. destruct (path_eval ge e le m _ _ _ _ LV _ _ _ PA) as (-> & o0 & LR & OE). inv LR.
+  match goal with X: eval_expr _ _ _ _ a1 _ |- _ =>
     destruct (proj1 (class_ok m le MO TO) _ _ X _ _ eq_refl) as (_ & F) end.
-  rewrite CL in F. simpl in F. rewrite Q2 in F. inv F.
-  match goal with X: typeof a = Tstruct _ _ |- _ => rewrite TA in X; inv X end.
-  match goal with X: _ ! _ = Some co0 |- _ => simpl in X end.
-  assert (co0 = co) by congruence. subst co0.
-  match goal with X: field_offset _ _ _ = Errors.OK (?d', bf) |- _ => rewrite FO in X; inv X end.
-  auto.
+  rewrite CL in F. simpl in F. rewrite Q2 in F. inv F. split; auto. split; auto.
+  assert (RO: root_ok ge (Ederef a1 ty') = true) by (destruct (path_root _ _ _ _ _ PA) as [[X _] | [X _]]; exact X).
+  unfold root_ok in RO. apply Z.leb_le in RO. rewrite OE by (rewrite Ptrofs.unsigned_zero; lia). rewrite Ptrofs.unsigned_zero. reflexivity.
 Qed.
 
 Lemma out_type_ok: forall ty b', out_type sg (type_of_params (fn_params f)) = Some ty -> target sg vargs b' ->
@@ -1466,6 +1455,22 @@ Proof using.
   replace x with (d + (x - d)) by lia. eapply number_field; eauto. eapply numbers_only_ok; eauto. lia.
 Qed.
 
+Lemma full_covers: forall l ty x, full ge l ty = true -> 0 <= x < sizeof ge ty ->
+  existsb (covers x) l = true \/ (is_struct ty = true /\ number ge ty x).
+Proof using.
+  unfold full; intros l ty x F R. apply orb_true_iff in F. destruct F as [F | F].
+- apply Z.leb_le in F. assert (C: existsb (covers x) (l ++ number_fields ge ty) = true).
+  { eapply reach_covers. split; [ | eapply Z.lt_le_trans; [ | exact F]]; apply R. }
+  rewrite existsb_app in C. apply orb_true_iff in C. destruct C as [C | C]; auto. right.
+  apply existsb_exists in C. destruct C as (j & J & C). split; [ | eapply number_fields_ok; eauto].
+  unfold number_fields in J. destruct ty; auto; contradiction.
+- destruct (pointer_slot ge ty) as [d | ] eqn:PS; [ | discriminate]. apply existsb_exists in F. destruct F as (i & I & F).
+  rewrite andb_true_iff, !Z.leb_le in F. destruct (covers x i) eqn:C; [left; apply existsb_exists; eauto | right].
+  assert (X: x < d \/ d + 8 <= x).
+  { unfold covers in C. apply andb_false_iff in C. rewrite Z.leb_gt, Z.ltb_ge in C. lia. }
+  destruct (pointer_slot_rest _ _ _ _ PS R X) as [NN NU]. split; auto.
+Qed.
+
 Lemma cover_written: forall m le i w, memory_ok m ->
   written_in w m le -> written_bytes (i :: nil) m ->
   written_in (cover_more sg (type_of_params (fn_params f)) ge i w) m le.
@@ -1483,16 +1488,11 @@ Proof.
     - eapply co_memory; eauto.
     - eapply target_private; eauto. }
   apply ptr_in_at in I. destruct I as (x & I). destruct (out_type_ok _ _ OT TG) as [BD NB]. specialize (NB PB).
-  unfold full in FU. apply Z.leb_le in FU.
   assert (X: Mem.perm m0 b' x Max Nonempty).
   { eapply mo_perm; eauto. apply target_valid; auto.
     destruct I as (ofs' & q & n & PE & _). eapply Mem.perm_max, Mem.perm_implies; eauto; constructor. }
-  assert (C: existsb (covers x) ((i :: l) ++ number_fields ge ty) = true).
-  { eapply reach_covers. split; [ | eapply Z.lt_le_trans; [ | exact FU]]; apply (BD x X). }
-  rewrite existsb_app in C. apply orb_true_iff in C. destruct C as [C | C]; [eapply NEW; eauto | ].
-  exfalso. apply existsb_exists in C. destruct C as (j & J & C).
-  eapply (mo_numbers _ MO); [ | exact I | exact TB]. left. apply NB; [ | eapply number_fields_ok; eauto].
-  unfold number_fields in J. destruct ty; auto; contradiction.
+  destruct (full_covers _ _ _ FU (BD x X)) as [C | [ST C]]; [eapply NEW; eauto | ].
+  exfalso. eapply (mo_numbers _ MO); [ | exact I | exact TB]. left. apply NB; assumption.
 Qed.
 
 Lemma store_written: forall m le a1 a2 loc ofs bf v2 v m' w,

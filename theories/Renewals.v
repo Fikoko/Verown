@@ -102,7 +102,7 @@ Proof.
   assert (MINE: forall i, known (plainly u) i = true ->
     exists b1 o1, nth_error vargs i = Some (Vptr b1 o1) /\ P b1).
   { intros i KN. destruct RD as [-> | RD]; [discriminate | ].
-    destruct u as [ | j0 | j0 n0 | j0 | j0]; unfold known in KN; simpl in KN, RD;
+    destruct u as [ | j0 d0 | j0 n0 d0 | j0 d0 | j0]; unfold known in KN; simpl in KN, RD;
       try contradiction; try discriminate; rewrite ?orb_false_r in KN.
     - apply Nat.eqb_eq in KN. subst i. destruct RD as [(b1 & o1 & A & B & _) _]. eauto.
     - destruct RD as ((b1 & o1 & A & B & _) & _ & (b2 & o2 & C & D) & _).
@@ -114,7 +114,7 @@ Proof.
     destruct RD as [-> | RD]; [simpl in D; rewrite andb_false_r in D; discriminate | ]. apply andb_true_iff in D. destruct D as [NE D].
     assert (NE': i <> i') by (intros ->; rewrite Nat.eqb_refl in NE; discriminate). clear NE.
     assert (AL1: forall q, known (plainly u) q = true -> alone vargs q).
-    { intros q KN. destruct u as [ | j0 | j0 n0 | j0 | j0]; unfold known in KN; simpl in KN, RD;
+    { intros q KN. destruct u as [ | j0 d0 | j0 n0 d0 | j0 d0 | j0]; unfold known in KN; simpl in KN, RD;
         try contradiction; try discriminate; rewrite ?orb_false_r in KN.
       - apply Nat.eqb_eq in KN. subst q. apply RD.
       - apply orb_true_iff in KN. destruct KN as [KN | KN]; apply Nat.eqb_eq in KN; subst q; apply RD.
@@ -178,14 +178,14 @@ Proof.
     - intros x w LE. unfold get; simpl. destruct ((start (plainly u) O (fn_params f) (PTree.empty aval))!x) eqn:ST; [ | exact I].
       eapply (start_ok (plainly u) vargs b o e DI) with (le0 := create_undef_temps (fn_temps f)) (i := O); eauto.
       intros y w0 a1 _ Y. rewrite PTree.gempty in Y. discriminate.
-    - assert (BX: forall j0, in_box P vargs m j0 b o -> exists a, at_cell vargs e (CArg j0) a /\ Mem.loadv Mptr m1 a = Some (Vptr b o)).
-      { intros j0 (b1 & o1 & A & B & L). exists (Vptr b1 o1). split; auto. unfold Mem.loadv in *.
+    - assert (BX: forall j0 d0, in_box P vargs m j0 d0 b o -> exists a, at_cell vargs e (CArg j0 d0) a /\ Mem.loadv Mptr m1 a = Some (Vptr b o)).
+      { intros j0 d0 (b1 & o1 & A & B & L). exists (ahead d0 (Vptr b1 o1)). split; [simpl; rewrite A; reflexivity | ]. simpl in L |- *. unfold Mem.loadv in *.
         destruct (zle _ _); [ | discriminate]. eapply alloc_load; eauto. eapply co_private; eauto. }
       intros c IC. destruct u; simpl in *; try contradiction; destruct IC as [<- | []]; apply BX; apply RD.
     - apply OL.
     - intros x b1 ty X. apply (VS _ _ _ X). }
   exists (first_know (plainly u) (fn_params f)). split; [destruct u; [contradiction RD | left; auto ..] | ].
-  split; [exact TK | ]. intros c IC. destruct u as [ | j0 | j0 n0 | j0 | j0]; simpl in IC; try contradiction;
+  split; [exact TK | ]. intros c IC. destruct u as [ | j0 d0 | j0 n0 d0 | j0 d0 | j0]; simpl in IC; try contradiction;
   destruct IC as [<- | []]; unfold mine, known; simpl; rewrite Nat.eqb_refl; auto.
 Qed.
 
@@ -240,7 +240,7 @@ Fixpoint prune_updates (n: nat) (shapes: PTree.t (classes * classes)) (t: PTree.
 
 (** What a function might do, from the types of its parameters. *)
 
-Definition possible (fd: fundef) (sg: fsig) : list update :=
+Definition possible (ce: composite_env) (fd: fundef) (sg: fsig) : list update :=
   match fd with
   | External _ _ _ _ => Quiet :: match mover sg with Some j => Move j :: nil | None => nil end
   | Internal f =>
@@ -250,9 +250,10 @@ Definition possible (fd: fundef) (sg: fsig) : list update :=
       let boxes := at_ (fun ty => match ty with Tpointer (Tstruct _ _) _ | Tpointer (Tpointer _ _) _ => true | _ => false end) in
       let slots := at_ (fun ty => match ty with Tpointer (Tpointer _ _) _ => true | _ => false end) in
       let pointers := at_ (fun ty => match ty with Tpointer _ _ => true | _ => false end) in
-      Quiet :: map Keep boxes
-      ++ flat_map (fun j => map (Detach j) (filter (fun n => negb (Nat.eqb n j)) slots)) boxes
-      ++ map Renew boxes
+      let slot := slot_of_arg ce tys in
+      Quiet :: map (fun j => Keep j (slot j)) boxes
+      ++ flat_map (fun j => map (fun n => Detach j n (slot j)) (filter (fun n => negb (Nat.eqb n j)) slots)) boxes
+      ++ map (fun j => Renew j (slot j)) boxes
       ++ match fn_return f with Tpointer _ _ => map Move pointers | _ => nil end
   end.
 
@@ -262,7 +263,7 @@ Definition update_table : PTree.t (list update) :=
           PTree.set (fst x) (infer_function (fst e) (snd e) (prog_comp_env p) f (callees_in tab p)) t
       | _, _ => t end) (prog_defs p) (PTree.empty _) in
   let t := fold_left (fun t x => match snd x, tab (fst x) with
-      | Gfun fd, Some e => PTree.set (fst x) (possible fd (fst e)) t
+      | Gfun fd, Some e => PTree.set (fst x) (possible (prog_comp_env p) fd (fst e)) t
       | _, _ => t end) (prog_defs p) (PTree.empty _) in
   prune_updates (S (length (flat_map snd (PTree.elements t)))) shapes t.
 
@@ -319,14 +320,19 @@ End PROGRAM.
 
 (** ** The trusted functions *)
 
-(** The variable holds one pointer, at its start, and then only numbers. *)
+(** The variable holds one pointer, at the offset [d], and otherwise only numbers. *)
 
-Definition one_pointer (ce: composite_env) (fd: fundef) (n: nat) : bool :=
+Definition one_pointer (ce: composite_env) (fd: fundef) (n: nat) (d: Z) : bool :=
   match type_of_fundef fd with
   | Tfunction targs _ _ => match nth_error targs n with
-                           | Some (Tpointer ty _) => full ce ((0, 8) :: nil) ty
+                           | Some (Tpointer ty _) => match pointer_slot ce ty with Some d' => Z.eqb d d' && (is_struct ty || Z.eqb (sizeof ce ty) 8) | None => false end
                            | _ => false end
   | _ => false end.
+
+(** Where this pointer is. *)
+
+Definition place_of_pointer (ce: composite_env) (fd: fundef) (n: nat) : Z :=
+  match type_of_fundef fd with Tfunction targs _ _ => slot_of_arg ce targs n | _ => 0 end.
 
 Definition trusted_updates (sp cl: spec) (p: program) : PTree.t (list update) :=
   let t := promises p in
@@ -341,8 +347,8 @@ Definition renewed_in (sp cl: spec) (p: program) : list ident :=
     if unique_names p then
       map fst (filter (fun x => match (prog_defmap p)!(fst x), sig_out (snd x) with
                                 | Some (Gfun fd), Some n =>
-                                    proj_sumbool (in_dec update_eq (Renew n) (in_list t (fst x)))
-                                    && one_pointer (prog_comp_env p) fd n
+                                    proj_sumbool (in_dec update_eq (Renew n (place_of_pointer (prog_comp_env p) fd n)) (in_list t (fst x)))
+                                    && one_pointer (prog_comp_env p) fd n (place_of_pointer (prog_comp_env p) fd n)
                                 | _, _ => false end) renewing)
     else nil
   end.
@@ -390,18 +396,19 @@ Theorem renewals_sound: forall sp cl p,
     well_called (globalenv p) T P Nu fd sg vargs m ->
     sig_out sg = Some n -> nth_error vargs n = Some (Vptr b1 o1) -> P b1 ->
     (forall i b2 o2, i <> n -> nth_error vargs i = Some (Vptr b2 o2) -> b2 <> b1) ->
-    (forall b o, Mem.loadv Mptr m (Vptr b1 o1) = Some (Vptr b o) ->
-       freed m' b o \/ Mem.loadv Mptr m' (Vptr b1 o1) = Some (Vptr b o))
-    /\ (forall b x, T b -> ptr_at m b1 b x -> 0 <= x < 8).
+    let d := place_of_pointer (prog_comp_env p) fd n in
+    (forall b o, Mem.loadv Mptr m (ahead d (Vptr b1 o1)) = Some (Vptr b o) ->
+       freed m' b o \/ Mem.loadv Mptr m' (ahead d (Vptr b1 o1)) = Some (Vptr b o))
+    /\ (forall b x, T b -> ptr_at m b1 b x -> d <= x < d + 8).
 Proof.
-  intros * HON MOV id sg fd I SP D * KC R WC SO NA PB AO.
+  intros * HON MOV id sg fd I SP D * KC R WC SO NA PB AO d.
   unfold renewed_in in I. destruct (filter _ (PTree.elements sp)) as [ | x0 l0] eqn:RN; [contradiction | ].
   destruct (unique_names p) eqn:UN; [ | contradiction].
   apply in_map_iff in I. destruct I as ([id1 sg1] & E & I). simpl in E. subst id1.
   apply filter_In in I. destruct I as [I1 I2]. simpl in I2. rewrite D in I2.
   rewrite <- RN in I1. apply filter_In in I1. destruct I1 as [I1 _]. apply PTree.elements_complete in I1.
   assert (sg1 = sg) by congruence. subst sg1. clear RN x0 l0.
-  rewrite SO in I2. apply andb_true_iff in I2. destruct I2 as [IU OP]. apply proj_sumbool_true in IU.
+  rewrite SO in I2. fold d in I2. apply andb_true_iff in I2. destruct I2 as [IU OP]. apply proj_sumbool_true in IU.
   assert (IN: In (id, Gfun fd) (prog_defs p)) by (apply (in_prog_defmap (program_of_program p)); exact D).
   assert (TB: trust_table sp cl p id = Some (sg, false)).
   { unfold trust_table, with_helpers. rewrite SP. auto. }
@@ -411,7 +418,7 @@ Proof.
 - intros b o L. apply run_to_runs in R. destruct R as (i & R).
   assert (VB: Mem.valid_block m b).
   { apply loadv_load, load_ptr in L. apply (co_memory _ _ _ _ _ _ _ _ WC _ _ L). }
-  assert (UP: upholds (globalenv p) i fd (sg, false) (Renew n)).
+  assert (UP: upholds (globalenv p) i fd (sg, false) (Renew n d)).
   { unfold trusted_updates, update_table in IU. cbv zeta in IU.
     eapply all_uphold; [ | | | | apply prune_updates_ok | exact IN | exact TB | exact IU].
     - intros N g b0 q IQ FS. eapply all_kept; [apply prune_ok | exact IQ | exact FS].
@@ -423,17 +430,16 @@ Proof.
   + split; [exists b1, Ptrofs.zero; auto | ]. intros i0 b2 o2 b3 o3 NE A B.
     assert (b3 = b1) by congruence. subst b3. eapply AO; eauto.
   + right. congruence.
-- intros b x TB1 I. unfold one_pointer in OP. rewrite TF, NT in OP. unfold full in OP. apply Z.leb_le in OP.
+- intros b x TB1 I. unfold one_pointer in OP. rewrite TF, NT in OP.
+  destruct (pointer_slot _ ty) as [d' | ] eqn:PS; [ | discriminate OP]. apply andb_true_iff in OP. destruct OP as [OP ST].
+  apply Z.eqb_eq in OP. rewrite <- OP in PS. clear d' OP.
   assert (X: 0 <= x < sizeof (globalenv p) ty).
   { apply BD. destruct I as (ofs' & q & n0 & PE & _). eapply Mem.perm_max, Mem.perm_implies; eauto. constructor. }
-  assert (C: existsb (covers x) (((0, 8) :: nil) ++ number_fields (prog_comp_env p) ty) = true).
-  { eapply reach_covers. split; [apply X | eapply Z.lt_le_trans; [apply X | exact OP]]. }
-  rewrite existsb_app in C. apply orb_true_iff in C. destruct C as [C | C].
-  + simpl in C. rewrite orb_false_r in C. unfold covers in C. simpl in C.
-    rewrite andb_true_iff, Z.leb_le, Z.ltb_lt in C. exact C.
-  + exfalso. apply existsb_exists in C. destruct C as (i & J & C).
-    assert (ST: is_struct ty = true) by (unfold number_fields in J; destruct ty; auto; contradiction).
-    destruct (co_fields _ _ _ _ _ _ _ _ WC _ _ _ _ _ _ _ NA2 PB TF NT ST) as (_ & NB).
-    eapply (co_numbers _ _ _ _ _ _ _ _ WC); [ | exact I | exact TB1].
-    specialize (NB x (number_fields_ok (globalenv p) _ _ _ J C)). rewrite Ptrofs.unsigned_zero in NB. exact NB.
+  change (genv_cenv (globalenv p)) with (prog_comp_env p) in X. pose proof (pointer_slot_size _ _ _ PS) as SZ.
+  destruct (is_struct ty) eqn:ST'; [ | simpl in ST; apply Z.eqb_eq in ST; lia].
+  destruct (Z_le_dec d x) as [LX | ]; [destruct (Z_lt_dec x (d + 8)); [lia | ] | ];
+    (exfalso; destruct (co_fields _ _ _ _ _ _ _ _ WC _ _ _ _ _ _ _ NA2 PB TF NT ST') as (_ & NB);
+     eapply (co_numbers _ _ _ _ _ _ _ _ WC); [ | exact I | exact TB1];
+     assert (NX: number (prog_comp_env p) ty x) by (eapply pointer_within_rest; [exact PS | lia | lia]);
+     specialize (NB x NX); rewrite Ptrofs.unsigned_zero in NB; exact NB).
 Qed.

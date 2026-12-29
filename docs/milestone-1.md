@@ -289,8 +289,8 @@ What limits it:
 - it has released the resource that it took as `drop`;
 - it has returned the pointer that it announced as `move`, or stored it in its result.
 
-This check follows one pointer through the body: the argument itself, or the one at the start of the
-structure that the argument points to. At each statement it knows which variables and structures
+This check follows one pointer through the body: the argument itself, or one in the
+structure that the argument points to, at a known offset. It can be in a structure inside. A place is a variable, or what an argument points to, with an offset (`cell`). At each statement it knows which variables and structures
 hold the pointer, and whether it has been released. It knows that the pointer is not null, so
 it does not look at the branch where a precondition fails. The result of `t && t->data`, which Clight keeps in a number, is followed too. That is why no signature needs to be
 trusted, not even for `abort`. The proof does use two axioms of CompCert that the other theorems do not

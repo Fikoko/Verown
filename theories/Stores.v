@@ -38,7 +38,7 @@ Variable local: ident -> bool.
 Variables quiet reading: ident -> list nat.    (**r the parameters that each function does not keep, and those that it only reads from: see [Reach] *)
 Variable plain: type -> bool.    (**r nothing of this type is a pointer *)
 Variable gives: bool.    (**r what it returns is to be released *)
-Variable home: option (ident * ident * type).    (**r the parameter that points to the container, and its pointer *)
+Variable home: option (ident * expr).    (**r the parameter that points to the container, and its pointer *)
 
 (** The signature or the claim of the function that is called. *)
 
@@ -62,25 +62,12 @@ Definition held (P: list place) (a: expr) : bool :=
 Definition certain (G: ident -> bool) (P: list place) (a: expr) : bool :=
   is_null a || match typeof (bare a) with Tpointer _ _ => held P (bare a) | _ => false end || match bare a with
     | Etempvar x (Tpointer _ _) => G x
-    | Efield (Ederef (Etempvar b _) ty) x (Tpointer _ _) =>
-        match home with Some (b', x', ty') => peq b b' && peq x x' && type_eq ty ty' | None => false end
+    | Efield _ _ (Tpointer _ _) as a' => match home with Some (_, h) => Inplace.same_field a' h | None => false end
     | _ => false end.
 
-(** The pointer in [a], if there is one: [a] itself, or the only pointer of a structure, which can be in a structure inside. *)
+(** The pointer in [a], if there is one. *)
 
-Fixpoint inner_at (n: nat) (a: expr) : option expr :=
-  match typeof a with
-  | Tpointer _ _ => Some a
-  | Tstruct id _ =>
-      match n, Inplace.only_member ce (typeof a), ce!id with
-      | S n, Some x, Some co => match field_type x (co_members co) with
-          | Errors.OK ty => inner_at n (Efield a x ty)
-          | _ => None end
-      | _, _, _ => None end
-  | _ => None
-  end.
-
-Definition inner : expr -> option expr := inner_at 20.
+Definition inner : expr -> option expr := Inplace.inner_at ce 20.
 
 (** What is stored if [a] is assigned. For a structure with one pointer, this is the pointer. *)
 
@@ -146,7 +133,7 @@ Definition keeps (G: ident -> bool) (P: list place) (s: statement) (q: place) : 
 
 (** The parameter keeps its value. *)
 
-Definition spares (x: ident) : bool := match home with Some (b, _, _) => negb (peq x b) | None => true end.
+Definition spares (x: ident) : bool := match home with Some (b, _) => negb (peq x b) | None => true end.
 
 Definition fits (G: ident -> bool) (P: list place) (s: statement) : bool :=
   forallb (keeps G P s) P &&
@@ -231,11 +218,11 @@ Fixpoint settle_down (n: nat) (lost: sure_ones -> list ident) (stays: sure_ones 
       else settle_down n lost stays (fold_left (fun G x => PTree.remove x G) l (fst g), P)
   end.
 
-Definition home_of (ce: composite_env) (f: function) (sg: fsig) : option (ident * ident * type) :=
+Definition home_of (ce: composite_env) (f: function) (sg: fsig) : option (ident * expr) :=
   match sig_out sg with
   | Some n => match nth_error (fn_params f) n with
-      | Some (b, Tpointer ty _) =>
-          if Inplace.unchanged b (fn_body f) then option_map (fun x => (b, x, ty)) (Inplace.only_pointer ce ty) else None
+      | Some (b, Tpointer ty at1) =>
+          if Inplace.unchanged b (fn_body f) then option_map (pair b) (Inplace.container_pointer ce b ty at1) else None
       | _ => None end
   | None => None end.
 
@@ -249,7 +236,7 @@ Section TABLES.
 
 Variable T: tables.
 
-Definition fits_in (f: function) (sp cl: spec) (ce: composite_env) (plain: type -> bool) (gives: bool) (home: option (ident * ident * type)) (g: sure_ones) : statement -> bool :=
+Definition fits_in (f: function) (sp cl: spec) (ce: composite_env) (plain: type -> bool) (gives: bool) (home: option (ident * expr)) (g: sure_ones) : statement -> bool :=
   fits sp cl (locals (fn_vars f) empty_env) ce (Promises.declared f) (t_quiet T) (t_reading T) plain gives home (member (fst g)) (snd g).
 
 Definition surely (ce: composite_env) (sp cl: spec) (f: function) (sg: fsig) : sure_ones :=
@@ -403,10 +390,10 @@ Local Notation start := (Callstate (Internal f) vargs K m0).
 Inductive to_release : val -> Prop :=
   | is_nothing: forall v, a_null v -> to_release v
   | was_given: forall n v, nth_error vargs n = Some v -> nth_error (sig_params sg) n = Some PDrop -> sig_out sg <> Some n -> to_release v
-  | was_there: forall n b x ty at1 t1 t2 at2 s k e le m v,
-      sig_out sg = Some n -> nth_error (fn_params f) n = Some (b, Tpointer ty at1) -> Inplace.only_pointer (prog_comp_env p) ty = Some x ->
+  | was_there: forall n b ty at1 a s k e le m v,
+      sig_out sg = Some n -> nth_error (fn_params f) n = Some (b, Tpointer ty at1) -> Inplace.container_pointer (prog_comp_env p) b ty at1 = Some a ->
       run_to ge K start (State f s k e le m) -> call_cont k = K -> le!b = nth_error vargs n ->
-      eval_expr ge e le m (Efield (Ederef (Etempvar b t1) ty) x (Tpointer t2 at2)) v -> to_release v
+      eval_expr ge e le m a v -> to_release v
   | was_returned: forall x a al k e le m t s v m1 sg1, let k1 := Kcall (Some x) f e le k in
       run_to ge K start (State f (Scall (Some x) a al) k e le m) -> call_cont k = K ->
       loose_step ge (State f (Scall (Some x) a al) k e le m) t s -> run_to ge k1 s (Returnstate v k1 m1) ->
@@ -591,12 +578,11 @@ Proof using BODY.
   { destruct (bare a); try discriminate C; simpl; repeat match type of C with match ?x with _ => _ end = _ => destruct x; try discriminate C end; eauto. }
   destruct (bare_value _ _ _ _ _ EV PT) as [E _]. clear EV PT. destruct (bare a) as [ | | | | | x ty | | | | | | a1 x ty | | ]; try discriminate C.
   + destruct ty; try discriminate C. inv E; [ | match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end]. eapply SU; eauto.
-  + destruct a1 as [ | | | | | | a1 ty1 | | | | | | | ]; try discriminate C. destruct a1 as [ | | | | | b tb | | | | | | | | ]; try discriminate C.
-    destruct ty; try discriminate C. destruct home as [[[b' x'] ty'] | ] eqn:HM; [ | discriminate C].
-    destruct (peq b b'); [ | discriminate C]. destruct (peq x x'); [ | discriminate C]. destruct (type_eq ty1 ty'); [ | discriminate C]. subst b' x' ty'.
+  + destruct ty; try discriminate C. destruct home as [[b' h] | ] eqn:HM; [ | discriminate C].
+    apply Inplace.same_field_eq in C. subst h.
     unfold home_of in HM.
     destruct (sig_out sg) as [n | ] eqn:SO; [ | discriminate HM]. destruct (nth_error (fn_params f) n) as [[c tc] | ] eqn:NP; [ | discriminate HM].
-    destruct tc; try discriminate HM. destruct (Inplace.unchanged _ _); [ | discriminate HM]. destruct (Inplace.only_pointer _ _) eqn:OP; [ | discriminate HM]. simpl in HM. inv HM.
+    destruct tc; try discriminate HM. destruct (Inplace.unchanged _ _); [ | discriminate HM]. destruct (Inplace.container_pointer _ _ _ _) eqn:OP; [ | discriminate HM]. simpl in HM. inv HM.
     right. eapply was_there; [exact SO | exact NP | exact OP | exact R | exact CK | eapply HO; [reflexivity | exact NP | discriminate] | exact E].
 Qed.
 
@@ -723,9 +709,9 @@ Qed.
 
 (** The pointer that is in the variable. *)
 
-Lemma inner_inside: forall n a a', inner_at ce n a = Some a' -> Inplace.inside a a' /\ exists t at1, typeof a' = Tpointer t at1.
+Lemma inner_inside: forall n a a', Inplace.inner_at ce n a = Some a' -> Inplace.inside a a' /\ exists t at1, typeof a' = Tpointer t at1.
 Proof using.
-  induction n; intros a a' IN; cbn [inner_at] in IN; destruct (typeof a) eqn:TY; try discriminate IN; try (inv IN; split; [constructor | eauto]; fail).
+  induction n; intros a a' IN; cbn [Inplace.inner_at] in IN; destruct (typeof a) eqn:TY; try discriminate IN; try (inv IN; split; [constructor | eauto]; fail).
   destruct (Inplace.only_member _ _); [ | discriminate IN]. destruct (ce!_) as [co | ]; [ | discriminate IN]. destruct (field_type _ _); [ | discriminate IN].
   apply IHn in IN. destruct IN as [IN PT]. split; auto. eapply Inplace.inside_trans; [ | exact IN]. repeat constructor.
 Qed.
@@ -808,8 +794,8 @@ Lemma sure_set: forall le x v, sure le -> spares home x = true -> (G x = true ->
 Proof using BODY.
   intros * [SU HO] SP N. split.
 - intros y v1 GY LE. rewrite PTree.gsspec in LE. destruct (peq y x); [inv LE; auto | eauto].
-- intros n b ty O NP H. rewrite PTree.gso; [eauto | ]. intros <-. unfold spares in SP. destruct home as [[[b' x'] ty'] | ] eqn:HM; [ | congruence].
-  unfold home_of in HM. rewrite O, NP in HM. destruct ty; try discriminate HM. destruct (Inplace.unchanged _ _); [ | discriminate HM]. destruct (Inplace.only_pointer _ _); inv HM. destruct (peq b' b'); [discriminate | congruence].
+- intros n b ty O NP H. rewrite PTree.gso; [eauto | ]. intros <-. unfold spares in SP. destruct home as [[b' h] | ] eqn:HM; [ | congruence].
+  unfold home_of in HM. rewrite O, NP in HM. destruct ty; try discriminate HM. destruct (Inplace.unchanged _ _); [ | discriminate HM]. destruct (Inplace.container_pointer _ _ _ _); inv HM. destruct (peq b' b'); [discriminate | congruence].
 Qed.
 
 Lemma ours_over: forall k, ours k -> over K k.

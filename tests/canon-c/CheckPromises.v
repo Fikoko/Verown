@@ -35,19 +35,22 @@ Definition holds_pointer (m: mem) (w: val) (b: block) (o: ptrofs) : Prop :=
 Definition promised (id: ident) (pr: promise) : bool :=
   proj_sumbool (in_dec promise_eq pr (facts_in (promises prog) id)).
 
+Lemma holds_pointer_at_0: forall m w b o, holds_pointer m w b o -> Mem.loadv Mptr m (ahead 0 w) = Some (Vptr b o).
+Proof. intros. rewrite ahead_0. assumption. Qed.
+
 Lemma promised_in: forall id pr, promised id pr = true -> In pr (facts_in (promises prog) id).
 Proof. unfold promised; intros * P. eapply proj_sumbool_true; eauto. Qed.
 
 (** ** What the check finds *)
 
 Example wrapper_promises:
-  promised _owned_Widget_wrap     (mk_promise (Stores 0) 1 Direct [])
-  && promised _owned_Widget_unwrap   (mk_promise Returns 0 Boxed [])
-  && promised _owned_Widget_borrow   (mk_promise Returns 0 Boxed [])
-  && promised _owned_Widget_borrow   (mk_promise Keeps 0 Boxed [])
-  && promised _owned_Widget_drop     (mk_promise Releases 0 Boxed [1%nat])
-  && promised _borrowed_Widget_from  (mk_promise (Stores 0) 1 Direct [])
-  && promised _borrowed_Widget_get   (mk_promise Returns 0 Boxed [])
+  promised _owned_Widget_wrap     (mk_promise (Stores 0 0) 1 Direct [])
+  && promised _owned_Widget_unwrap   (mk_promise Returns 0 (Boxed 0) [])
+  && promised _owned_Widget_borrow   (mk_promise Returns 0 (Boxed 0) [])
+  && promised _owned_Widget_borrow   (mk_promise Keeps 0 (Boxed 0) [])
+  && promised _owned_Widget_drop     (mk_promise Releases 0 (Boxed 0) [1%nat])
+  && promised _borrowed_Widget_from  (mk_promise (Stores 0 0) 1 Direct [])
+  && promised _borrowed_Widget_get   (mk_promise Returns 0 (Boxed 0) [])
   && promised _widget_free           frees
   && promised _widget_consume        frees
   && promised _mem_free              frees = true.
@@ -64,12 +67,12 @@ Theorem wrap_stores: forall r p b o m v m',
   holds_pointer m' r b o.
 Proof.
   intros * (k & KC & R) -> VB (br & o1 & -> & VR).
-  assert (P: keeps ge (Internal f_owned_Widget_wrap) (mk_promise (Stores 0) 1 Direct [])).
+  assert (P: keeps ge (Internal f_owned_Widget_wrap) (mk_promise (Stores 0 0) 1 Direct [])).
   { apply promises_kept_by with (id := _owned_Widget_wrap); [found | reflexivity]. }
   destruct (P k _ m v m' (Vptr b o) b o KC R eq_refl eq_refl VB) as (a & A & L).
 - exists br, o1; split; auto.
 - intros x [].
-- inv A. exact L.
+- inv A. rewrite ahead_0 in L. exact L.
 Qed.
 
 Theorem unwrap_returns: forall w b o m v m',
@@ -78,9 +81,9 @@ Theorem unwrap_returns: forall w b o m v m',
   v = Vptr b o.
 Proof.
   intros * (k & KC & R) H VB.
-  assert (P: keeps ge (Internal f_owned_Widget_unwrap) (mk_promise Returns 0 Boxed [])).
+  assert (P: keeps ge (Internal f_owned_Widget_unwrap) (mk_promise Returns 0 (Boxed 0) [])).
   { apply promises_kept_by with (id := _owned_Widget_unwrap); [found | reflexivity]. }
-  exact (P k _ m v m' w b o KC R eq_refl H VB I (fun x F => False_ind _ F)).
+  exact (P k _ m v m' w b o KC R eq_refl (holds_pointer_at_0 _ _ _ _ H) VB I (fun x F => False_ind _ F)).
 Qed.
 
 Theorem drop_releases: forall w f fd b o m v m',
@@ -90,9 +93,9 @@ Theorem drop_releases: forall w f fd b o m v m',
   freed m' b o.
 Proof.
   intros * (k & KC & R) H VB FF RF.
-  assert (P: keeps ge (Internal f_owned_Widget_drop) (mk_promise Releases 0 Boxed [1%nat])).
+  assert (P: keeps ge (Internal f_owned_Widget_drop) (mk_promise Releases 0 (Boxed 0) [1%nat])).
   { apply promises_kept_by with (id := _owned_Widget_drop); [found | reflexivity]. }
-  refine (P k _ m v m' w b o KC R eq_refl H VB I _).
+  refine (P k _ m v m' w b o KC R eq_refl (holds_pointer_at_0 _ _ _ _ H) VB I _).
   intros x [<- | []]. exists f, fd. auto.
 Qed.
 

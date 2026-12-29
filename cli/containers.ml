@@ -25,19 +25,19 @@ type roles = {
 }
 
 (* The function changes the only pointer of a structure that it gets the address of: `b->data = t`. *)
-let rec stores b x s = match s with
-  | Sassign (Efield (Ederef (Etempvar (b', _), _), x', _), _) -> b = b' && x = x'
-  | Ssequence (s, t) | Sifthenelse (_, s, t) | Sloop (s, t) -> stores b x s || stores b x t
-  | Slabel (_, s) -> stores b x s
-  | Sswitch (_, l) -> stores_in b x l
+let rec stores h s = match s with
+  | Sassign (a, _) -> a = h
+  | Ssequence (s, t) | Sifthenelse (_, s, t) | Sloop (s, t) -> stores h s || stores h t
+  | Slabel (_, s) -> stores h s
+  | Sswitch (_, l) -> stores_in h l
   | _ -> false
-and stores_in b x l = match l with
-  | LSnil -> false | LScons (_, s, l) -> stores b x s || stores_in b x l
+and stores_in h l = match l with
+  | LSnil -> false | LScons (_, s, l) -> stores h s || stores_in h l
 
 let stored types (f : function0) =
   let rec nat k = if k = 0 then O else S (nat (k - 1)) in
   List.concat (List.mapi (fun j _ -> match container_field types f (nat j) with
-      | Some (b, x) when stores b x f.fn_body -> [j] | _ -> []) f.fn_params)
+      | Some h when stores h f.fn_body -> [j] | _ -> []) f.fn_params)
 
 (* [sp]: the signatures of the functions that are known to write to a variable of their caller. *)
 let roles types sp defs =

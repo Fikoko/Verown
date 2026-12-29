@@ -102,7 +102,7 @@ void bad_free_next(vec *v)
   v->items = NULL; v->len = 0; v->cap = 0;
 }
 
-/* Nothing is wrong here, but the bytes that belong to no field are not written. */
+/* Nothing is wrong here, despite the name. The bytes that belong to no field are not written, but no pointer fits there. */
 void bad_free_padded(padded *v) { if (!v) return; free(v->items); v->items = NULL; v->len = 0; }
 
 /* Keeps a copy. */

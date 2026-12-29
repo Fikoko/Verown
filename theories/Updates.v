@@ -27,14 +27,16 @@ From Verown Require Import Promises.
 
 (** ** What is proved *)
 
+(** In a structure, the pointer is at the offset [d]. *)
+
 Inductive update : Type :=
   | Quiet                  (**r changes no variable that it has no pointer to *)
-  | Keep (j: nat)          (**r leaves the pointer in the structure that argument [j] points to *)
-  | Detach (j n: nat)      (**r the same, or it moves the pointer to where argument [n] points, and returns 1 *)
-  | Renew (j: nat)         (**r leaves the pointer in the structure, or releases the resource *)
-  | Move (j: nat).         (**r returns null, or argument [j], or has released it *)
+  | Keep (j: nat) (d: Z)          (**r leaves the pointer in the structure that argument [j] points to *)
+  | Detach (j n: nat) (d: Z)      (**r the same, or it moves the pointer to where argument [n] points, and returns 1 *)
+  | Renew (j: nat) (d: Z)         (**r leaves the pointer in the structure, or releases the resource *)
+  | Move (j: nat).                (**r returns null, or argument [j], or has released it *)
 
-Definition update_eq (x y: update) : {x = y} + {x <> y}. Proof. decide equality; apply Nat.eq_dec. Defined.
+Definition update_eq (x y: update) : {x = y} + {x <> y}. Proof. decide equality; first [apply Nat.eq_dec | apply Z.eq_dec]. Defined.
 
 (** Variables of the caller that no argument points to do not change. *)
 
@@ -44,8 +46,8 @@ Definition framed (P: block -> Prop) (vargs: list val) (m m': mem) : Prop :=
 
 (** The resource is where the function expects it: in a variable of the caller. *)
 
-Definition in_box (P: block -> Prop) (vargs: list val) (m: mem) (j: nat) (b: block) (o: ptrofs) : Prop :=
-  exists b1 o1, nth_error vargs j = Some (Vptr b1 o1) /\ P b1 /\ Mem.loadv Mptr m (Vptr b1 o1) = Some (Vptr b o).
+Definition in_box (P: block -> Prop) (vargs: list val) (m: mem) (j: nat) (d: Z) (b: block) (o: ptrofs) : Prop :=
+  exists b1 o1, nth_error vargs j = Some (Vptr b1 o1) /\ P b1 /\ Mem.loadv Mptr m (ahead d (Vptr b1 o1)) = Some (Vptr b o).
 
 (** No other argument points to the same variable. The checker rejects the calls that break this in our tests, but
   there is no theorem that says so. *)
@@ -57,21 +59,21 @@ Definition alone (vargs: list val) (j: nat) : Prop :=
 Definition ready (u: update) (P: block -> Prop) (vargs: list val) (m: mem) (b: block) (o: ptrofs) : Prop :=
   match u with
   | Quiet => False
-  | Keep j | Renew j => in_box P vargs m j b o /\ alone vargs j
-  | Detach j n => in_box P vargs m j b o /\ alone vargs j
+  | Keep j d | Renew j d => in_box P vargs m j d b o /\ alone vargs j
+  | Detach j n d => in_box P vargs m j d b o /\ alone vargs j
       /\ (exists b1 o1, nth_error vargs n = Some (Vptr b1 o1) /\ P b1) /\ alone vargs n
   | Move j => nth_error vargs j = Some (Vptr b o)
   end.
 
-Definition held (vargs: list val) (m: mem) (j: nat) (b: block) (o: ptrofs) : Prop :=
-  exists a, nth_error vargs j = Some a /\ Mem.loadv Mptr m a = Some (Vptr b o).
+Definition held (vargs: list val) (m: mem) (j: nat) (d: Z) (b: block) (o: ptrofs) : Prop :=
+  exists a, nth_error vargs j = Some a /\ Mem.loadv Mptr m (ahead d a) = Some (Vptr b o).
 
 Definition result (u: update) (vargs: list val) (v: val) (m': mem) (b: block) (o: ptrofs) : Prop :=
   match u with
   | Quiet => True
-  | Keep j => held vargs m' j b o
-  | Detach j n => held vargs m' j b o \/ (held vargs m' n b o /\ v = Vone)
-  | Renew j => freed m' b o \/ held vargs m' j b o
+  | Keep j d => held vargs m' j d b o
+  | Detach j n d => held vargs m' j d b o \/ (held vargs m' n 0 b o /\ v = Vone)
+  | Renew j d => freed m' b o \/ held vargs m' j d b o
   | Move j => v = Vnullptr \/ v = Vptr b o \/ freed m' b o
   end.
 
@@ -128,14 +130,14 @@ Variable local: ident -> bool.
 Definition plainly : promise :=
   match u with
   | Quiet => mk_promise Returns O Direct nil
-  | Keep j | Renew j => mk_promise Keeps j Boxed nil
-  | Detach j n => mk_promise (Stores n) j Boxed nil
+  | Keep j d | Renew j d => mk_promise Keeps j (Boxed d) nil
+  | Detach j n d => mk_promise (Stores n 0) j (Boxed d) nil
   | Move j => mk_promise Returns j Direct nil
   end.
 
 Local Notation look := (look ce plainly local).
 
-Definition mine (c: cell) : bool := match c with CVar _ => true | CArg i => known plainly i end.
+Definition mine (c: cell) : bool := match c with CVar _ _ => true | CArg i _ => known plainly i end.
 
 (** Two arguments that point to different variables. *)
 
@@ -144,28 +146,54 @@ Definition distinct (i j: nat) : bool :=
 
 Definition differ (c d: cell) : bool :=
   match c, d with
-  | CVar x, CVar y => negb (Pos.eqb x y)
-  | CArg i, CArg j => distinct i j
+  | CVar x _, CVar y _ => negb (Pos.eqb x y)
+  | CArg i _, CArg j _ => distinct i j
   | _, _ => true end.
 
 (** A pointer of class [l] does not point to the variable [c]. *)
 
 Definition away (l: cls) (c: cell) : bool :=
   match l with
-  | Local y => differ (CVar y) c
-  | At i | Within i | Echo i | Mixed i => differ (CArg i) c
+  | Local y => differ (CVar y 0) c
+  | At i | Within i | Echo i | Mixed i => differ (CArg i 0) c
   | Top => false
   | _ => true end.
 
 Definition tame (lv: bool) (a: expr) : bool :=
   match class sg vars temps lv a with Top => false | _ => true end.
 
-(** [a] is a field after the first one of the variable [c]. *)
+(** [a] is a field of the same structure as [c], but not at the same place. *)
 
 Definition beyond (st: know) (a: expr) (c: cell) : bool :=
   match path ce a, part vars a with
-  | Some (r, d, _), Some _ => (size_chunk Mptr <=? d) && proj_sumbool (aval_eq (look st true r) (Addr c))
+  | Some (r, d, _), Some _ =>
+      match look st true r with
+      | Addr c0 => match between c0 c with
+          | Some k => mine c0 && (0 <=? k) && (k + size_chunk Mptr <=? sizeof ce (typeof r))
+                      && ((k + size_chunk Mptr <=? d) || (d + sizeof ce (typeof a) <=? k))
+          | None => false end
+      | _ => false end
   | _, _ => false end.
+
+(** [a] is inside a structure that is so small that no offset overflows. *)
+
+Definition steady (st: know) (a: expr) : bool :=
+  match path ce a, part vars a with
+  | Some (r, d, _), Some _ =>
+      (d + sizeof ce (typeof a) <=? sizeof ce (typeof r)) && match look st true r with Addr c => mine c | _ => false end
+  | _, _ => false end.
+
+(** The places in the copy, if [a2] is a structure and the pointer is inside. [store] knows this for some of them. *)
+
+Definition brought (a1 a2: expr) (st: know) : list cell :=
+  match typeof a1, typeof a2, look st true a1, look st true a2 with
+  | Tstruct _ _, Tstruct _ _, Addr c1, Addr c2 =>
+      if mine c1 && aligned ce (typeof a1) && steady st a1 && steady st a2 then
+        flat_map (fun c => match between c2 c with
+          | Some k => if (0 <=? k) && (k + size_chunk Mptr <=? sizeof ce (typeof a1)) && Zdivide_dec (align_chunk Mptr) k then further k c1 :: nil else nil
+          | None => nil end) (cells st)
+      else nil
+  | _, _, _, _ => nil end.
 
 Definition with_cells (st: know) (l: list cell) : know :=
   mk_know (tmp st) (l ++ filter (fun c => negb (proj_sumbool (in_dec cell_eq c l))) (filter mine (cells st)))
@@ -173,7 +201,7 @@ Definition with_cells (st: know) (l: list cell) : know :=
 
 Definition after_assign (a1 a2: expr) (st: know) : know :=
   with_cells (store ce plainly local st a1 a2)
-    (filter (fun c => away (class sg vars temps true a1) c || beyond st a1 c) (cells st)).
+    (brought a1 a2 st ++ filter (fun c => away (class sg vars temps true a1) c || beyond st a1 c) (cells st)).
 
 Definition after_set (x: ident) (a: expr) (st: know) : know :=
   mk_know (PTree.set x (look st false a) (tmp st)) (cells st) (gone st).
@@ -188,11 +216,11 @@ Definition with_cell (c: cell) (st: know) : know :=
 
 Definition was_freed (st: know) : know := mk_know (tmp st) nil true.
 
-(** The argument [j] points to the variable [c], that holds the resource. *)
+(** The argument [j] points to a variable that holds the resource, at the offset [d]. *)
 
-Definition holder (st: know) (al: list expr) (tys: list type) (j: nat) : option cell :=
+Definition holder (st: know) (al: list expr) (tys: list type) (j: nat) (d: Z) : option cell :=
   match arg ce plainly local st al tys j with
-  | Addr c => if has_cell st c && mine c then Some c else None
+  | Addr c => if has_cell st (further d c) && mine c then Some (further d c) else None
   | _ => None end.
 
 (** No other argument than [j] points to [c]. *)
@@ -207,16 +235,16 @@ Definition cases (optid: option ident) (al: list expr) (tys: list type) (st st':
     : option (list know) :=
   match q with
   | Quiet => None
-  | Keep j =>
-      match holder st al tys j with
+  | Keep j d =>
+      match holder st al tys j d with
       | Some c => if only al j c then Some (with_cell c st' :: nil) else None
       | None => None end
-  | Renew j =>
-      match holder st al tys j with
+  | Renew j d =>
+      match holder st al tys j d with
       | Some c => if only al j c then Some (with_cell c st' :: was_freed st' :: nil) else None
       | None => None end
-  | Detach j n =>
-      match holder st al tys j, arg ce plainly local st al tys n with
+  | Detach j n d0 =>
+      match holder st al tys j d0, arg ce plainly local st al tys n with
       | Some c, Addr d =>
           if mine d && only al j c && only al n d
           then Some (with_cell c st' :: result_is optid Yes (with_cell d st') :: nil) else None
@@ -246,9 +274,9 @@ Definition after_call (optid: option ident) (a: expr) (al: list expr) (tys: list
 Definition settled (st: know) (r: aval) : bool :=
   match u with
   | Quiet => true
-  | Keep j => has_cell st (CArg j)
-  | Detach j n => has_cell st (CArg j) || (has_cell st (CArg n) && proj_sumbool (aval_eq r Yes))
-  | Renew j => gone st || has_cell st (CArg j)
+  | Keep j d => has_cell st (CArg j d)
+  | Detach j n d => has_cell st (CArg j d) || (has_cell st (CArg n 0) && proj_sumbool (aval_eq r Yes))
+  | Renew j d => gone st || has_cell st (CArg j d)
   | Move j => gone st || proj_sumbool (aval_eq r Item) || proj_sumbool (aval_eq r Null)
   end.
 
@@ -452,6 +480,16 @@ Proof.
 - erewrite Mem.load_storebytes_other; eauto.
 Qed.
 
+Lemma load_after: forall ce ty m loc ofs v m' c b o v1, assign_loc ce ty m loc ofs Full v m' ->
+  Ptrofs.unsigned ofs + sizeof ce ty <= o -> Mem.load c m b o = Some v1 -> Mem.load c m' b o = Some v1.
+Proof.
+  intros * A N L. inv A.
+- apply storev_store in H0. pose proof (by_value_size ce _ _ H) as SZ. erewrite Mem.load_store_other; eauto. right. right. lia.
+- erewrite Mem.load_storebytes_other; eauto. right. right.
+  match goal with X: Mem.loadbytes _ _ _ _ = Some _ |- _ => rewrite (Mem.loadbytes_length _ _ _ _ _ X) end.
+  pose proof (sizeof_pos ce ty). rewrite Z2Nat.id by lia. lia.
+Qed.
+
 Lemma in_pairs: forall A B (l1: list A) (l2: list B) j x y,
   nth_error l1 j = Some x -> nth_error l2 j = Some y -> In (x, y) (combine l1 l2).
 Proof.
@@ -587,29 +625,26 @@ Proof. intros * [(s & I & H) | (s & I & H)]; exists s; split; auto; apply in_app
 
 (** *** Places *)
 
-Lemma cell_place: forall c v m, at_cell c v -> mine c = true -> Mem.loadv Mptr m v = Some (Vptr b o) ->
-  exists b1 o1, v = Vptr b1 o1 /\ private_here P e b1.
-Proof.
-  intros * AC MI L. destruct c as [x | i]; simpl in *.
-- destruct AC as (b1 & ty & X & ->). exists b1, Ptrofs.zero. split; auto. right. exists x, ty; auto.
-- destruct (MINE _ MI) as (b1 & o1 & A & B). exists b1, o1. split; [congruence | left; auto].
-Qed.
-
 Lemma mine_place: forall c, mine c = true -> forall v, at_cell c v ->
   exists b1 o1, v = Vptr b1 o1 /\ private_here P e b1.
 Proof.
-  intros c MI v AC. destruct c as [x | i]; simpl in *.
-- destruct AC as (b1 & ty & X & ->). exists b1, Ptrofs.zero. split; auto. right. exists x, ty; auto.
-- destruct (MINE _ MI) as (b1 & o1 & A & B). exists b1, o1. split; [congruence | left; auto].
+  intros c MI v AC. destruct c as [x d | i d]; simpl in *.
+- destruct AC as (b1 & ty & X & ->). do 2 eexists. split; [reflexivity | ]. right. exists x, ty; auto.
+- destruct (MINE _ MI) as (b1 & o1 & A & B). rewrite A in AC. inv AC. do 2 eexists. split; [reflexivity | left; auto].
 Qed.
 
 Lemma arg_old: forall i b1 o1, nth_error vargs i = Some (Vptr b1 o1) -> ~ own_var e b1.
 Proof. intros i b1 o1 A L. eapply FRESH; eauto. eapply co_args; eauto. Qed.
 
+Lemma cell_arg: forall i d b1 o1, at_cell (CArg i d) (Vptr b1 o1) -> exists o0, nth_error vargs i = Some (Vptr b1 o0).
+Proof.
+  simpl; intros * A. destruct (nth_error vargs i) as [v | ]; [ | discriminate]. injection A as A. apply ahead_ptr in A. destruct A as (o0 & ->). eauto.
+Qed.
+
 Lemma differ_ok: forall c d b1 o1 b2 o2, differ c d = true ->
   at_cell c (Vptr b1 o1) -> at_cell d (Vptr b2 o2) -> b1 <> b2.
 Proof.
-  intros * D A B E. subst b2. destruct c as [x | i], d as [y | j]; simpl in *.
+  intros * D A B E. subst b2. destruct c as [x dx | i di], d as [y dy | j dj]; try (apply cell_arg in A; destruct A as (? & A)); try (apply cell_arg in B; destruct B as (? & B)); simpl in *.
 - destruct A as (? & ? & A & EA). destruct B as (? & ? & B & EB). inv EA. inv EB.
   assert (x = y) by (eapply APART; eauto). subst. rewrite Pos.eqb_refl in D. discriminate.
 - destruct A as (? & ? & A & EA). inv EA. eapply arg_old; eauto. eexists _, _; eauto.
@@ -617,9 +652,9 @@ Proof.
 - eapply DISTINCT; eauto.
 Qed.
 
-Lemma differ_from_block: forall i b1 o1 c b2 o2, differ (CArg i) c = true ->
+Lemma differ_from_block: forall i b1 o1 c b2 o2, differ (CArg i 0) c = true ->
   nth_error vargs i = Some (Vptr b1 o1) -> at_cell c (Vptr b2 o2) -> b1 <> b2.
-Proof. intros. eapply differ_ok with (c := CArg i); eauto. Qed.
+Proof. intros * D A C. eapply (differ_ok (CArg i 0) c); [exact D | apply at_first; exact A | exact C]. Qed.
 
 Lemma away_ok: forall l b1 o1 c b2 o2, fit l b1 o1 -> away u l c = true ->
   at_cell c (Vptr b2 o2) -> private_here P e b2 -> b1 <> b2.
@@ -632,8 +667,8 @@ Proof.
   intros ->. unfold private_here in PH. tauto.
 - destruct F as [(o' & F) | (N1 & N2 & _)]; [eapply differ_from_block; eauto | ].
   intros ->. unfold private_here in PH. tauto.
-- destruct F as (ty & X). assert (Y: at_cell (CVar x) (Vptr b1 Ptrofs.zero)) by (exists b1, ty; auto).
-  exact (differ_ok (CVar x) c _ _ _ _ A Y C).
+- destruct F as (ty & X). assert (Y: at_cell (CVar x 0) (Vptr b1 Ptrofs.zero)) by (exists b1, ty; auto).
+  exact (differ_ok (CVar x 0) c _ _ _ _ A Y C).
 Qed.
 
 (** A variable of the caller that no argument points to. *)
@@ -658,21 +693,22 @@ Variables (le: temp_env) (m: mem).
 Hypothesis MO: mem_ok m.
 Hypothesis TO: tmp_ok m le.
 
-Lemma beyond_ok: forall st a c loc ofs bf v, true_in st le m -> beyond vars ce u (declared f) st a c = true ->
-  eval_lvalue ge e le m a loc ofs bf -> at_cell c v -> mine c = true ->
-  bf = Full /\ exists o1, v = Vptr loc o1 /\ Ptrofs.unsigned o1 + size_chunk Mptr <= Ptrofs.unsigned ofs.
+Lemma mine_further: forall k c, mine (further k c) = mine c.
+Proof using. destruct c; reflexivity. Qed.
+
+Lemma rooted: forall st a c0 loc ofs bf r d ex x, true_in st le m -> path ce a = Some (r, d, ex) -> part vars a = Some x ->
+  look st true r = Addr c0 -> mine c0 = true -> eval_lvalue ge e le m a loc ofs bf ->
+  bf = Full /\ exists o1, at_cell c0 (Vptr loc o1) /\ Ptrofs.unsigned o1 + sizeof ge (typeof r) <= Ptrofs.max_unsigned
+    /\ Ptrofs.unsigned ofs = Ptrofs.unsigned o1 + d.
 Proof.
-  unfold beyond; intros * TI BY LV AC MI.
-  destruct (path ce a) as [[[r d] ex] | ] eqn:PA; [ | discriminate].
-  destruct (part vars a) as [[[r1 d1] ex1] | ] eqn:PT; [ | discriminate].
-  apply andb_true_iff in BY. destruct BY as [B1 B2]. apply Z.leb_le in B1. apply proj_sumbool_true in B2.
+  intros st a c0 loc ofs bf r d ex [[r1 d1] ex1] TI PA PT LK MI LV.
   destruct (proj2 PARTS _ _ _ _ PT) as (PA' & ST & RK).
   change (genv_cenv ge) with ce in PA'. assert (r1 = r /\ d1 = d /\ ex1 = ex) as (-> & -> & ->) by (repeat split; congruence).
   destruct (path_eval ge e le m _ _ _ _ LV _ _ _ PA') as (-> & o1 & LR & OE). split; auto.
-  assert (V: v = Vptr loc o1).
+  assert (AC: at_cell c0 (Vptr loc o1)).
   { destruct (proj2 (look_ok p pr f vargs m0 b o e N LOCAL known_valid no_needs st le m TI) _ _ _ _ LR) as [X _].
-    fold pr in B2. rewrite B2 in X. eapply at_cell_fun; eauto. }
-  exists o1. split; auto. subst v.
+    fold pr in X. rewrite LK in X. exact X. }
+  exists o1. split; auto.
   assert (RO: root_ok ge r = true) by (destruct (path_root _ _ _ _ _ PA') as [[X _] | [X _]]; exact X).
   assert (BD: Ptrofs.unsigned o1 + sizeof ge (typeof r) <= Ptrofs.max_unsigned).
   { destruct RK as [(x & ty & ->) | (x & ty' & ty & j & targs & tres & cc & att & -> & TA & FT & NT)].
@@ -682,7 +718,37 @@ Proof.
       match goal with X: le!x = Some _ |- _ => destruct (TO _ _ _ X) as (_ & F) end. rewrite TA in F. simpl in F.
       destruct (mine_place _ MI _ AC) as (b2 & o2 & E & [PB | OV]); [ | exfalso; inv E; eapply arg_old; eauto].
       inv E. destruct (co_fields _ _ _ _ _ _ _ _ WC _ _ _ _ _ _ _ F PB FT NT ST) as (X & _). exact X. }
-  rewrite (OE BD). lia.
+  split; auto.
+Qed.
+
+Lemma beyond_ok: forall st a c loc ofs bf v, true_in st le m -> beyond vars ce u (declared f) st a c = true ->
+  eval_lvalue ge e le m a loc ofs bf -> at_cell c v ->
+  bf = Full /\ exists o1, v = Vptr loc o1
+    /\ (Ptrofs.unsigned o1 + size_chunk Mptr <= Ptrofs.unsigned ofs \/ Ptrofs.unsigned ofs + sizeof ce (typeof a) <= Ptrofs.unsigned o1).
+Proof.
+  unfold beyond; intros * TI BY LV AC. fold pr in BY.
+  destruct (path ce a) as [[[r d] ex] | ] eqn:PA; [ | discriminate].
+  destruct (part vars a) as [x | ] eqn:PT; [ | discriminate].
+  destruct (look st true r) as [ | c0 | | | | ] eqn:LK; try discriminate.
+  destruct (between c0 c) as [k | ] eqn:BT; [ | discriminate]. apply between_further in BT. subst c.
+  rewrite !andb_true_iff in BY. destruct BY as [[[MI B1] B2] B3]. apply Z.leb_le in B1. apply Z.leb_le in B2.
+  destruct (rooted _ _ _ _ _ _ _ _ _ _ TI PA PT LK MI LV) as (-> & o1 & A1 & BD & OF). split; auto.
+  pose proof (at_cell_fun _ _ _ _ _ AC (at_further _ _ _ k _ A1)) as ->. simpl. eexists. split; [reflexivity | ].
+  change (genv_cenv ge) with ce in BD. pose proof (Ptrofs.unsigned_range o1) as R. change (size_chunk Mptr) with 8 in *.
+  assert (KK: Ptrofs.unsigned (Ptrofs.add o1 (Ptrofs.repr k)) = Ptrofs.unsigned o1 + k).
+  { unfold Ptrofs.add. rewrite (Ptrofs.unsigned_repr k) by lia. apply Ptrofs.unsigned_repr. lia. }
+  rewrite KK, OF. apply orb_true_iff in B3. rewrite !Z.leb_le in B3. lia.
+Qed.
+
+Lemma steady_ok: forall st a loc ofs bf, true_in st le m -> steady vars ce u (declared f) st a = true ->
+  eval_lvalue ge e le m a loc ofs bf -> Ptrofs.unsigned ofs + sizeof ce (typeof a) <= Ptrofs.max_unsigned.
+Proof.
+  unfold steady; intros * TI SY LV. fold pr in SY.
+  destruct (path ce a) as [[[r d] ex] | ] eqn:PA; [ | discriminate].
+  destruct (part vars a) as [x | ] eqn:PT; [ | discriminate]. apply andb_true_iff in SY. destruct SY as [S1 S2]. apply Z.leb_le in S1.
+  destruct (look st true r) as [ | c0 | | | | ] eqn:LK; try discriminate.
+  destruct (rooted _ _ _ _ _ _ _ _ _ _ TI PA PT LK S2 LV) as (_ & o1 & _ & BD & OF).
+  change (genv_cenv ge) with ce in BD. lia.
 Qed.
 
 (** *** Assignment *)
@@ -698,6 +764,50 @@ Proof.
   apply filter_In in I. destruct I as [I _]. apply filter_In in I. tauto.
 Qed.
 
+Lemma brought_ok: forall st a1 a2 loc ofs bf v2 v m' c, true_in st le m ->
+  eval_lvalue ge e le m a1 loc ofs bf -> eval_expr ge e le m a2 v2 ->
+  sem_cast v2 (typeof a2) (typeof a1) m = Some v -> assign_loc ge (typeof a1) m loc ofs bf v m' ->
+  In c (brought vars ce u (declared f) a1 a2 st) -> mine c = true /\ exists w, at_cell c w /\ Mem.loadv Mptr m' w = Some (Vptr b o).
+Proof.
+  unfold brought; intros * TI LV EV CV AS I. fold pr in I.
+  destruct (typeof a1) as [ | | | | | | | i1 at1 | ] eqn:T1; try contradiction.
+  destruct (typeof a2) as [ | | | | | | | i2 at2 | ] eqn:T2; try contradiction.
+  destruct (look st true a1) as [ | c1 | | | | ] eqn:L1; try contradiction.
+  destruct (look st true a2) as [ | c2 | | | | ] eqn:L2; try contradiction.
+  destruct (_ && _) eqn:CK; [ | contradiction]. rewrite !andb_true_iff in CK. destruct CK as [[[MC AL] S1] S2].
+  apply in_flat_map in I. destruct I as (c0 & I & J). destruct (between c2 c0) as [k | ] eqn:BT; [ | contradiction].
+  apply between_further in BT. subst c0. destruct (_ && _) eqn:CK in J; [ | contradiction]. destruct J as [<- | []].
+  rewrite !andb_true_iff in CK. destruct CK as [[K0 K1] K2]. apply Z.leb_le in K0. apply Z.leb_le in K1. apply proj_sumbool_true in K2.
+  split; [rewrite mine_further; exact MC | ].
+  destruct (proj2 (look_ok p pr f vargs m0 b o e N LOCAL known_valid no_needs st le m TI) _ _ _ _ LV) as [A F]. rewrite L1 in A, F.
+  rewrite F in AS by discriminate. clear F.
+  destruct (proj1 (look_ok p pr f vargs m0 b o e N LOCAL known_valid no_needs st le m TI) _ _ EV) as [_ V2]. rewrite T2, L2 in V2.
+  destruct (t_cells _ _ _ _ _ _ _ _ TI _ I) as (w & C1 & L).
+  assert (v = v2). { unfold sem_cast in CV; simpl in CV. destruct v2; try discriminate. destruct (ident_eq i2 i1); congruence. } subst v2.
+  inv AS; try discriminate. exists (Vptr loc (Ptrofs.add ofs (Ptrofs.repr k))). split; [exact (at_further _ _ _ k _ A) | ].
+  pose proof (at_cell_fun _ _ _ _ _ C1 (at_further _ _ _ k _ V2)); subst w. simpl in L.
+  assert (LV2: exists bf2, eval_lvalue ge e le m a2 b' ofs' bf2).
+  { assert (PN: path ce a2 <> None) by (unfold steady in S2; intros X; rewrite X in S2; discriminate S2).
+    destruct a2; try (exfalso; apply PN; reflexivity);
+    (inv EV; first [ match goal with X: deref_loc ?t _ _ _ _ _ |- _ => assert (ZZ: t = Tstruct i2 at2) by exact T2; rewrite ZZ in X; inv X; try discriminate end;
+                     try (match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end); eauto
+                   | match goal with X: fits_type _ _ |- _ => destruct X as (ch & X & _); simpl in T2; subst; discriminate X end ]). }
+  destruct LV2 as (bf2 & LV2). pose proof (steady_ok _ _ _ _ _ TI S1 LV) as B1. pose proof (steady_ok _ _ _ _ _ TI S2 LV2) as B2.
+  rewrite T1 in B1. rewrite T2 in B2.
+  assert (SZ: sizeof ce (Tstruct i2 at2) = sizeof ce (Tstruct i1 at1)).
+  { unfold sem_cast in CV; simpl in CV. destruct (ident_eq i2 i1); [subst; reflexivity | discriminate]. }
+  rewrite SZ in B2. change (genv_cenv ge) with ce in *. set (n := sizeof ce (Tstruct i1 at1)) in *.
+  assert (PZ: size_chunk Mptr = 8) by reflexivity. assert (MM: Ptrofs.max_unsigned = Ptrofs.modulus - 1) by reflexivity.
+  assert (OFF: forall o0, Ptrofs.unsigned o0 + n <= Ptrofs.max_unsigned -> Ptrofs.unsigned (Ptrofs.add o0 (Ptrofs.repr k)) = Ptrofs.unsigned o0 + k).
+  { intros o0 B0. pose proof (Ptrofs.unsigned_range o0). unfold Ptrofs.add. rewrite (Ptrofs.unsigned_repr k) by lia. apply Ptrofs.unsigned_repr. lia. }
+  unfold aligned in AL. apply andb_true_iff in AL. destruct AL as [A1 A2]. apply proj_sumbool_true in A2.
+  assert (D: (align_chunk Mptr | Ptrofs.unsigned ofs)).
+  { eapply Z.divide_trans; [exact A2 | ]. match goal with X: _ -> (_ | Ptrofs.unsigned ofs) |- _ => apply X end. lia. }
+  unfold Mem.loadv in *. rewrite (OFF _ B1). rewrite (OFF _ B2) in L. rewrite zle_true by lia.
+  match type of L with context [zle ?x ?y] => destruct (zle x y); [ | discriminate L] end.
+  eapply load_after_storebytes_at; eauto. apply Z.divide_add_r; auto.
+Qed.
+
 Lemma assign_ok: forall st a1 a2 loc ofs bf v2 v m', holds st le m ->
   eval_lvalue ge e le m a1 loc ofs bf -> eval_expr ge e le m a2 v2 ->
   sem_cast v2 (typeof a2) (typeof a1) m = Some v -> assign_loc ge (typeof a1) m loc ofs bf v m' ->
@@ -705,15 +815,15 @@ Lemma assign_ok: forall st a1 a2 loc ofs bf v2 v m', holds st le m ->
 Proof.
   intros * [TI MI] LV EV CV AL. apply with_cells_ok.
 - eapply (store_ok p pr f vargs m0 b o e N VB LOCAL known_valid no_needs); eauto.
-- intros c I. apply filter_In in I. destruct I as [I W]. split; auto.
+- intros c I. apply in_app_iff in I. destruct I as [I | I]; [eapply brought_ok; eauto | ]. apply filter_In in I. destruct I as [I W]. split; auto.
   destruct (t_cells _ _ _ _ _ _ _ _ TI _ I) as (w & AC & L). exists w. split; auto.
   destruct (mine_place _ (MI _ I) _ AC) as (b1 & o1 & -> & PH).
   assert (L': Mem.load Mptr m b1 (Ptrofs.unsigned o1) = Some (Vptr b o)) by (apply loadv_load; exact L).
   unfold Mem.loadv in *. destruct (zle _ _); [ | discriminate]. apply orb_true_iff in W. destruct W as [W | W].
   + destruct (proj2 (class_ok ge T P sg vargs m0 vars temps e VARS Nu fd WC FRESH APART PARTS m le MO TO) _ _ _ _ LV) as (_ & F).
     eapply load_other_block; eauto. apply not_eq_sym. eapply away_ok; eauto.
-  + destruct (beyond_ok _ _ _ _ _ _ _ TI W LV AC (MI _ I)) as (-> & o2 & E & LE). inv E.
-    eapply load_before; eauto.
+  + destruct (beyond_ok _ _ _ _ _ _ _ TI W LV AC) as (-> & o2 & E & LE). inv E.
+    destruct LE; [eapply load_before | eapply load_after]; eauto.
 Qed.
 
 Lemma framed_assign: forall a1 loc ofs bf v m', framed P vargs m0 m -> tame sg vars temps true a1 = true ->
@@ -748,23 +858,23 @@ Proof.
   apply tame_true. apply TM. eapply nth_error_In; eauto.
 Qed.
 
-Lemma holder_ok: forall st j c, holds st le m -> holder ce u (declared f) st al tys j = Some c ->
-  mine c = true /\ exists b1 o1, nth_error args j = Some (Vptr b1 o1) /\ at_cell c (Vptr b1 o1)
-    /\ in_box (private_here P e) args m j b o.
+Lemma holder_ok: forall st j d c, holds st le m -> holder ce u (declared f) st al tys j d = Some c ->
+  mine c = true /\ exists b1 o1, nth_error args j = Some (Vptr b1 o1) /\ at_cell c (ahead d (Vptr b1 o1))
+    /\ in_box (private_here P e) args m j d b o.
 Proof.
-  unfold holder; intros st j c [TI MI] H. fold pr in H.
+  unfold holder; intros st j d c [TI MI] H. fold pr in H.
   destruct (argv st al tys j) as [ | c' | | | | ] eqn:AV; try discriminate.
-  destruct (has_cell st c') eqn:HC; [ | discriminate]. destruct (mine c') eqn:MC; inv H.
+  destruct (has_cell st (further d c')) eqn:HC; [ | discriminate]. destruct (mine c') eqn:MC; inv H.
   edestruct arg_ok as (x & NA & V); [exact LOCAL | exact known_valid | exact no_needs | exact TI | exact EA | exact TL | rewrite AV; discriminate | ].
   rewrite AV in V. simpl in V. apply has_cell_in in HC. destruct (t_cells _ _ _ _ _ _ _ _ TI _ HC) as (x1 & C1 & L).
-  rewrite (at_cell_fun _ _ _ _ _ C1 V) in L. destruct (mine_place _ MC _ V) as (b1 & o1 & -> & PH).
-  split; auto. exists b1, o1. split; auto. split; auto. exists b1, o1. auto.
+  pose proof (at_further _ _ _ d _ V) as V'. rewrite (at_cell_fun _ _ _ _ _ C1 V') in L. destruct (mine_place _ MC _ V) as (b1 & o1 & -> & PH).
+  split; [rewrite mine_further; auto | ]. exists b1, o1. split; auto. split; auto. exists b1, o1. auto.
 Qed.
 
 Lemma only_ok: forall j c b1 o1, only sg vars temps u al j c = true -> mine c = true ->
-  at_cell c (Vptr b1 o1) -> nth_error args j = Some (Vptr b1 o1) -> alone args j.
+  at_cell c (Vptr b1 o1) -> forall o0, nth_error args j = Some (Vptr b1 o0) -> alone args j.
 Proof.
-  unfold only; intros j c b1 o1 OA MC AC NJ i b2 o2 b3 o3 NE NI NJ'. assert (b3 = b1) by congruence. subst b3.
+  unfold only; intros j c b1 o1 OA MC AC o0 NJ i b2 o2 b3 o3 NE NI NJ'. assert (b3 = b1) by congruence. subst b3.
   edestruct arg_class as (aj & N1 & _ & F1);
     [exact VARS | exact WC | exact FRESH | exact APART | exact PARTS | exact MO | exact TO | exact EA | exact NI | ].
   destruct (mine_place _ MC _ AC) as (b4 & o4 & E & PH). inv E.
@@ -795,42 +905,43 @@ Proof.
   inv LE. exact V.
 Qed.
 
-Lemma held_ok: forall j c b1 o1, nth_error args j = Some (Vptr b1 o1) -> at_cell c (Vptr b1 o1) ->
-  held args m1 j b o -> exists w, at_cell c w /\ Mem.loadv Mptr m1 w = Some (Vptr b o).
-Proof. intros * NA AC (w & A & L). exists w. split; auto. congruence. Qed.
+Lemma held_ok: forall j d c b1 o1, nth_error args j = Some (Vptr b1 o1) -> at_cell c (ahead d (Vptr b1 o1)) ->
+  held args m1 j d b o -> exists w, at_cell c w /\ Mem.loadv Mptr m1 w = Some (Vptr b o).
+Proof. intros * NA AC (w & A & L). exists (ahead d w). split; auto. congruence. Qed.
 
 Lemma cases_ok: forall st st' q l, holds st le m -> holds st' (set_opttemp optid v le) m1 ->
   upholds ge N fd' (sg', h) q -> cases sg vars temps ce u (declared f) optid al tys st st' q = Some l ->
   may l (set_opttemp optid v le) m1.
 Proof.
   intros * H H' UP CS. assert (VB': Mem.valid_block m b) by (eapply t_old; [exact (proj1 H) | exact VB]).
-  specialize (UP _ _ _ _ _ _ _ _ _ LN KK R WC' PA). destruct q as [ | j | j n0 | j | j]; simpl in CS; try discriminate.
-- destruct (holder _ _ _ _ _ _ j) as [c | ] eqn:HO; [ | discriminate].
+  specialize (UP _ _ _ _ _ _ _ _ _ LN KK R WC' PA). destruct q as [ | j d1 | j n0 d1 | j d1 | j]; simpl in CS; try discriminate.
+- destruct (holder _ _ _ _ _ _ j d1) as [c | ] eqn:HO; [ | discriminate].
   destruct (only _ _ _ _ _ _ _) eqn:ON; inv CS.
-  destruct (holder_ok _ _ _ H HO) as (MC & b1 & o1 & NA & AC & IB).
-  destruct (held_ok _ _ _ _ NA AC (UP b o VB' (conj IB (only_ok _ _ _ _ ON MC AC NA)))) as (w & A & L).
+  destruct (holder_ok _ _ _ _ H HO) as (MC & b1 & o1 & NA & AC & IB).
+  destruct (held_ok _ _ _ _ _ NA AC (UP b o VB' (conj IB (only_ok _ _ _ _ ON MC AC _ NA)))) as (w & A & L).
   eexists. split; [left; reflexivity | eapply with_cell_ok; eauto].
-- destruct (holder _ _ _ _ _ _ j) as [c | ] eqn:HO; [ | discriminate].
-  destruct (holder_ok _ _ _ H HO) as (MC & b1 & o1 & NA & AC & IB).
+- destruct (holder _ _ _ _ _ _ j d1) as [c | ] eqn:HO; [ | discriminate].
+  destruct (holder_ok _ _ _ _ H HO) as (MC & b1 & o1 & NA & AC & IB).
   fold pr in CS. destruct (argv st al tys n0) as [ | d | | | | ] eqn:AV; try discriminate.
   destruct (mine d) eqn:MD; [ | discriminate]. destruct (only _ _ _ _ _ _ c) eqn:ON1; [ | discriminate].
   destruct (only _ _ _ _ _ _ d) eqn:ON2; inv CS.
   edestruct arg_ok as (x & NA2 & V); [exact LOCAL | exact known_valid | exact no_needs | exact (proj1 H) | exact EA | exact TL | rewrite AV; discriminate | ].
   rewrite AV in V. simpl in V. destruct (mine_place _ MD _ V) as (b2 & o2 & -> & PH2).
-  assert (RD: ready (Detach j n0) (private_here P e) args m b o).
-  { split; auto. split; [exact (only_ok _ _ _ _ ON1 MC AC NA) | ].
-    split; [exists b2, o2; auto | exact (only_ok _ _ _ _ ON2 MD V NA2)]. }
+  assert (V': at_cell d (ahead 0 (Vptr b2 o2))) by (rewrite ahead_0; exact V).
+  assert (RD: ready (Detach j n0 d1) (private_here P e) args m b o).
+  { split; auto. split; [exact (only_ok _ _ _ _ ON1 MC AC _ NA) | ].
+    split; [exists b2, o2; auto | exact (only_ok _ _ _ _ ON2 MD V _ NA2)]. }
   destruct (UP b o VB' RD) as [HE | [HE V1]].
-  + destruct (held_ok _ _ _ _ NA AC HE) as (w & A & L).
+  + destruct (held_ok _ _ _ _ _ NA AC HE) as (w & A & L).
     eexists. split; [left; reflexivity | eapply with_cell_ok; eauto].
-  + destruct (held_ok _ _ _ _ NA2 V HE) as (w & A & L).
+  + destruct (held_ok _ _ _ _ _ NA2 V' HE) as (w & A & L).
     eexists. split; [right; left; reflexivity | ]. apply result_ok; [eapply with_cell_ok; eauto | exact V1].
-- destruct (holder _ _ _ _ _ _ j) as [c | ] eqn:HO; [ | discriminate].
+- destruct (holder _ _ _ _ _ _ j d1) as [c | ] eqn:HO; [ | discriminate].
   destruct (only _ _ _ _ _ _ _) eqn:ON; inv CS.
-  destruct (holder_ok _ _ _ H HO) as (MC & b1 & o1 & NA & AC & IB).
-  destruct (UP b o VB' (conj IB (only_ok _ _ _ _ ON MC AC NA))) as [FR | HE].
+  destruct (holder_ok _ _ _ _ H HO) as (MC & b1 & o1 & NA & AC & IB).
+  destruct (UP b o VB' (conj IB (only_ok _ _ _ _ ON MC AC _ NA))) as [FR | HE].
   + eexists. split; [right; left; reflexivity | apply was_freed_ok; auto].
-  + destruct (held_ok _ _ _ _ NA AC HE) as (w & A & L).
+  + destruct (held_ok _ _ _ _ _ NA AC HE) as (w & A & L).
     eexists. split; [left; reflexivity | eapply with_cell_ok; eauto].
 - fold pr in CS. destruct (aval_eq (argv st al tys j) Item) as [AV | ]; [ | discriminate]. inv CS.
   edestruct arg_ok as (x & NA & V); [exact LOCAL | exact known_valid | exact no_needs | exact (proj1 H) | exact EA | exact TL | rewrite AV; discriminate | ].
@@ -879,16 +990,16 @@ Proof.
   { intros b1 V1 lo hi I. unfold blocks_of_env in I. apply in_map_iff in I.
     destruct I as ([x [b2 ty]] & E1 & I). apply PTree.elements_complete in I.
     unfold block_of_binding in E1. inv E1. eapply FRESH; [exists x, ty; exact I | exact V1]. }
-  assert (CELL: forall i, has_cell st (CArg i) = true -> held vargs m' i b o).
-  { intros i HC. apply has_cell_in in HC. destruct (t_cells _ _ _ _ _ _ _ _ T1 _ HC) as (a & A & L).
-    exists a. split; auto. destruct (MINE _ (MI _ HC)) as (b1 & o1 & A1 & V1). simpl in A.
-    replace a with (Vptr b1 o1) in * by congruence. unfold Mem.loadv in *.
+  assert (CELL: forall i d, has_cell st (CArg i d) = true -> held vargs m' i d b o).
+  { intros i d HC. apply has_cell_in in HC. destruct (t_cells _ _ _ _ _ _ _ _ T1 _ HC) as (a & A & L).
+    destruct (MINE _ (MI _ HC)) as (b1 & o1 & A1 & V1). simpl in A. rewrite A1 in A. inv A.
+    exists (Vptr b1 o1). split; auto. simpl. simpl in L. unfold Mem.loadv in *.
     destruct (zle _ _); [ | discriminate]. eapply load_after_free_list; eauto. apply OUT. eapply co_private; eauto. }
   assert (GONE: gone st = true -> freed m' b o).
   { intros G. eapply older_freed; [eapply older_free_list; eauto | eapply t_old; eauto | eapply t_gone; eauto]. }
   split.
 - intros b1 c ofs v1 PB NA L. eapply load_after_free_list; eauto. apply OUT. eapply co_private; eauto.
-- unfold settled in SE. unfold result. destruct u as [ | j | j n | j | j]; auto.
+- unfold settled in SE. unfold result. destruct u as [ | j d | j n d | j d | j]; auto.
   + apply orb_true_iff in SE. destruct SE as [SE | SE]; auto. apply andb_true_iff in SE. destruct SE as [S1 S2].
     apply proj_sumbool_true in S2. subst rv. auto.
   + apply orb_true_iff in SE. destruct SE as [SE | SE]; auto.

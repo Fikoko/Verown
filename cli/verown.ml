@@ -621,7 +621,7 @@ let () =
     let kept id = List.exists (fun ((i, _, _, _, _) as x) -> i = id && is_kept x) promised in
     let promising = List.map name (List.filter (fun id -> not (kept id)) (not_given (promising sp p))) in
     let boxed = List.filter_map (fun (id, l, _, _, _) ->
-        if List.exists (function (_, Some pr) -> pr.how = Boxed | _ -> false) l
+        if List.exists (function (_, Some pr) -> pr.how <> Direct | _ -> false) l
         then Some (name id) else None) promised in
     let keepers = List.map (fun id -> name (match List.assoc_opt id takers with Some (f, _) -> f | None -> id)) (keepers sp) in
     let given = if keepers = [] then "" else

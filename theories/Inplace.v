@@ -158,17 +158,6 @@ Definition check_in_place (n: nat) (sp cl: spec) (pt: outlook) (f: function) (sg
 
   Nothing is proved about this. It looks for one more mistake in the functions that [check_in_place] accepts, and has a good message for it. [Stores] has the check that misses nothing. *)
 
-(** The only field that is a pointer, if all others are numbers. *)
-
-Definition only_pointer (ce: composite_env) (ty: type) : option ident :=
-  match ty with
-  | Tstruct id _ => match ce!id with
-      | Some co => match filter (fun m => negb (numbers_only ce 20 (type_member m))) (co_members co) with
-                   | m :: nil => if is_pointer (type_member m) then Some (name_member m) else None | _ => None end
-      | None => None end
-  | _ => None
-  end.
-
 (** The only field that is not a number. It can be a structure. *)
 
 Definition only_member (ce: composite_env) (ty: type) : option ident :=
@@ -179,9 +168,45 @@ Definition only_member (ce: composite_env) (ty: type) : option ident :=
   | _ => None
   end.
 
-Definition container_field (ce: composite_env) (f: function) (n: nat) : option (ident * ident) :=
+(** The pointer in [a], if there is one: [a] itself, or the only pointer of a structure, which can be in a structure inside. *)
+
+Fixpoint inner_at (ce: composite_env) (n: nat) (a: expr) : option expr :=
+  match typeof a with
+  | Tpointer _ _ => Some a
+  | Tstruct id _ =>
+      match n, only_member ce (typeof a), ce!id with
+      | S n, Some x, Some co => match field_type x (co_members co) with
+          | Errors.OK ty => inner_at ce n (Efield a x ty)
+          | _ => None end
+      | _, _, _ => None end
+  | _ => None
+  end.
+
+(** Whether both are the same field, as in [b->x.y]. *)
+
+Fixpoint same_field (a h: expr) : bool :=
+  match a, h with
+  | Etempvar x ty, Etempvar x' ty' => peq x x' && type_eq ty ty'
+  | Ederef a ty, Ederef h ty' => same_field a h && type_eq ty ty'
+  | Efield a x ty, Efield h x' ty' => same_field a h && peq x x' && type_eq ty ty'
+  | _, _ => false end.
+
+Lemma same_field_eq: forall a h, same_field a h = true -> a = h.
+Proof.
+  induction a; intros [] S; simpl in S; try discriminate S; rewrite ?andb_true_iff in S.
+- destruct S as [S1 S2]. apply proj_sumbool_true in S1. apply proj_sumbool_true in S2. congruence.
+- destruct S as [S1 S2]. apply IHa in S1. apply proj_sumbool_true in S2. congruence.
+- destruct S as [[S1 S2] S3]. apply IHa in S1. apply proj_sumbool_true in S2. apply proj_sumbool_true in S3. congruence.
+Qed.
+
+(** The pointer in the structure that [b] points to. *)
+
+Definition container_pointer (ce: composite_env) (b: ident) (ty: type) (at1: attr) : option expr :=
+  if is_struct ty then inner_at ce 20 (Ederef (Etempvar b (Tpointer ty at1)) ty) else None.
+
+Definition container_field (ce: composite_env) (f: function) (n: nat) : option expr :=
   match nth_error (fn_params f) n with
-  | Some (b, Tpointer ty _) => option_map (fun x => (b, x)) (only_pointer ce ty)
+  | Some (b, Tpointer ty at1) => container_pointer ce b ty at1
   | _ => None end.
 
 (** A name that nothing else has. *)
@@ -194,20 +219,20 @@ Definition taking (g: ident) (a: expr) : statement :=
   Scall None (Evar g (Tfunction (typeof a :: nil) Tvoid cc_default)) (a :: nil).
 
 (** What is stored in the container is for the caller to release. So it must be possible to release it: not a string literal, or [t + 1].
-  In place of [b->data = a] this says [taking g a], for [Strays]. *)
+  If [h] is the pointer in the container, then in place of [h = a] this says [taking g a], for [Strays]. *)
 
-Fixpoint handed (b x g: ident) (s: statement) : statement :=
+Fixpoint handed (h: expr) (g: ident) (s: statement) : statement :=
   match s with
-  | Sassign (Efield (Ederef (Etempvar b' _) _) x' _) a => if peq b' b && peq x' x then taking g a else s
-  | Ssequence s1 s2 => Ssequence (handed b x g s1) (handed b x g s2)
-  | Sifthenelse a s1 s2 => Sifthenelse a (handed b x g s1) (handed b x g s2)
-  | Sloop s1 s2 => Sloop (handed b x g s1) (handed b x g s2)
-  | Sswitch a sl => Sswitch a (handed_cases b x g sl)
-  | Slabel l s => Slabel l (handed b x g s)
+  | Sassign a1 a => if same_field a1 h then taking g a else s
+  | Ssequence s1 s2 => Ssequence (handed h g s1) (handed h g s2)
+  | Sifthenelse a s1 s2 => Sifthenelse a (handed h g s1) (handed h g s2)
+  | Sloop s1 s2 => Sloop (handed h g s1) (handed h g s2)
+  | Sswitch a sl => Sswitch a (handed_cases h g sl)
+  | Slabel l s => Slabel l (handed h g s)
   | _ => s
   end
-with handed_cases (b x g: ident) (sl: labeled_statements) : labeled_statements :=
-  match sl with LSnil => LSnil | LScons o s sl => LScons o (handed b x g s) (handed_cases b x g sl) end.
+with handed_cases (h: expr) (g: ident) (sl: labeled_statements) : labeled_statements :=
+  match sl with LSnil => LSnil | LScons o s sl => LScons o (handed h g s) (handed_cases h g sl) end.
 
 Definition with_body (f: function) (vars: list (ident * type)) (temps: list (ident * type)) (s: statement) : function :=
   {| fn_return := fn_return f; fn_callconv := fn_callconv f; fn_params := fn_params f; fn_vars := vars; fn_temps := temps; fn_body := s |}.
@@ -217,11 +242,11 @@ Definition gives_new (sg: fsig) : bool := match sig_result sg with ROwned => tru
 Definition stores_stray (sp cl: spec) (p: program) (f: function) (sg: fsig) : option (reason * statement) :=
   match sig_out sg with
   | Some n => match container_field (prog_comp_env p) f n with
-      | Some (b, x) =>
+      | Some h =>
           if gives_new sg then
             let g := fresh_name sp cl f in
             Strays.releases_stray_to (fun x => peq x g || Strays.no_body p x) (PTree.set g (mk_fsig (PDrop :: nil) RNone) sp) cl p
-              (with_body f (fn_vars f) (fn_temps f) (handed b x g (fn_body f))) sg
+              (with_body f (fn_vars f) (fn_temps f) (handed h g (fn_body f))) sg
           else None
       | None => None end
   | None => None end.

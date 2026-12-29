@@ -4611,9 +4611,7 @@ Assumed to leave only valid pointers behind: abort, memcpy.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy.
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          small_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Accepted because of what happens when they run, not because of the signatures of what they call: copied.
           No call of them gets to a function without a body, so malloc and free are not called.
 Assumed never to return: abort.
@@ -4635,9 +4633,7 @@ Assumed to leave only valid pointers behind: abort, memcpy.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy.
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          small_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Accepted because of what happens when they run, not because of the signatures of what they call: copied, copied_twice.
           No call of them gets to a function without a body, so malloc and free are not called.
 Assumed never to return: abort.
@@ -4659,9 +4655,7 @@ Assumed to leave only valid pointers behind: abort, memcpy.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy.
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          small_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Accepted because of what happens when they run, not because of the signatures of what they call: returned.
           No call of them gets to a function without a body, so malloc and free are not called.
 Assumed never to return: abort.
@@ -4683,9 +4677,7 @@ Assumed to leave only valid pointers behind: abort, memcpy.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy.
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          small_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Accepted because of what happens when they run, not because of the signatures of what they call: copied.
           No call of them gets to a function without a body, so malloc and free are not called.
 Assumed never to return: abort.
@@ -4693,6 +4685,7 @@ Not examined: 29 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_with_own returns, everything that a trusted function returned as new has been released.
 This relies on the signatures. It could not be proved from what happens in memory.
+For this, structures given to these are assumed to still hold the pointer that was stored there: small_free.
 exit 0
 
 $ verown --guess --entry leak_with_own tests/cli/running.v signatures/libc.sig signatures/string.sig tests/cli/running.sig
@@ -4710,9 +4703,7 @@ Assumed to leave only valid pointers behind: abort, memcpy.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy.
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          small_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Accepted because of what happens when they run, not because of the signatures of what they call: copied.
           No call of them gets to a function without a body, so malloc and free are not called.
 Assumed never to return: abort.
@@ -4733,9 +4724,7 @@ Assumed to leave only valid pointers behind: abort, memcpy.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy.
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          small_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Accepted because of what happens in memory when they run, not because of the signatures of what they call: full.
           No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
           This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcpy).
@@ -4744,6 +4733,7 @@ Not examined: 29 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_full returns, everything that a trusted function returned as new has been released.
 This relies on the signatures. It could not be proved from what happens in memory.
+For this, structures given to these are assumed to still hold the pointer that was stored there: small_free.
 exit 0
 
 $ verown --guess --entry bad_on_heap tests/cli/running.v signatures/libc.sig signatures/string.sig tests/cli/running.sig
@@ -4763,9 +4753,7 @@ Assumed to leave only valid pointers behind: abort, memcpy.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy.
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          small_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Assumed never to return: abort.
 Not examined: 30 functions without a signature (--verbose lists them).
 Rejected.
@@ -4788,9 +4776,7 @@ Assumed to leave only valid pointers behind: abort, memcpy.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy.
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          small_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Assumed never to return: abort.
 Not examined: 30 functions without a signature (--verbose lists them).
 Rejected.
@@ -4813,9 +4799,7 @@ Assumed to leave only valid pointers behind: abort, memcpy.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy.
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          small_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Assumed never to return: abort.
 Not examined: 30 functions without a signature (--verbose lists them).
 Rejected.
@@ -4838,9 +4822,7 @@ Assumed to leave only valid pointers behind: abort, memcpy.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy.
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          small_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Assumed never to return: abort.
 Not examined: 30 functions without a signature (--verbose lists them).
 Rejected.
@@ -4863,9 +4845,7 @@ Assumed to leave only valid pointers behind: abort, memcpy.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy.
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          small_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Assumed never to return: abort.
 Not examined: 30 functions without a signature (--verbose lists them).
 Rejected.
@@ -4888,9 +4868,7 @@ Assumed to leave only valid pointers behind: abort, memcpy.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy.
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          small_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Assumed never to return: abort.
 Not examined: 30 functions without a signature (--verbose lists them).
 Rejected.
@@ -4908,9 +4886,7 @@ Assumed to leave only valid pointers behind: abort, memcpy.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy.
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          small_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Assumed never to return: abort.
 Not examined: 29 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
@@ -4930,9 +4906,7 @@ Assumed to leave only valid pointers behind: abort, memcpy.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy.
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          small_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Accepted because of what happens when they run, not because of the signatures of what they call: other_memory.
           No call of them gets to a function without a body, so malloc and free are not called.
 Assumed never to return: abort.
@@ -4956,9 +4930,7 @@ Assumed to leave only valid pointers behind: abort, memcpy.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy.
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          small_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Accepted because of what happens when they run, not because of the signatures of what they call: other_memory.
           No call of them gets to a function without a body, so malloc and free are not called.
 Assumed never to return: abort.
@@ -4983,9 +4955,7 @@ Assumed to leave only valid pointers behind: abort, memcpy.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy.
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          small_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Assumed never to return: abort.
 Not examined: 30 functions without a signature (--verbose lists them).
 Rejected.
@@ -5005,9 +4975,7 @@ Assumed to leave only valid pointers behind: abort, memcpy.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy.
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          small_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Accepted because of what happens when they run, not because of the signatures of what they call: copied.
           No call of them gets to a function without a body, so malloc and free are not called.
 Assumed never to return: abort.
@@ -5027,9 +4995,7 @@ Assumed to leave only valid pointers behind: abort, memcpy.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy.
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          small_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Accepted because of what happens when they run, not because of the signatures of what they call: copied, copied_twice, returned.
           No call of them gets to a function without a body, so malloc and free are not called.
 Assumed never to return: abort.
@@ -5037,6 +5003,7 @@ Not examined: 23 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when main returns, everything that a trusted function returned as new has been released.
 This relies on the signatures. It could not be proved from what happens in memory.
+For this, structures given to these are assumed to still hold the pointer that was stored there: small_free.
 exit 0
 
 $ verown --functions-only tests/cli/running.v signatures/libc.sig signatures/string.sig tests/cli/running.sig tests/cli/running-claims.sig
@@ -5061,9 +5028,7 @@ Assumed to leave only valid pointers behind: abort, memcpy.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy.
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          small_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Accepted because of what happens when they run, not because of the signatures of what they call: copied, returned.
           No call of them gets to a function without a body, so malloc and free are not called.
 Assumed never to return: abort.
@@ -5089,10 +5054,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Accepted because of what happens in memory when they run, not because of the signatures of what they call: moved.
           No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
           This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcmp, memcpy, printf, realloc).
@@ -5121,10 +5085,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Accepted because of what happens in memory when they run, not because of the signatures of what they call: grown.
           No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
           This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcmp, memcpy, printf, realloc).
@@ -5153,10 +5116,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Accepted because of what happens in memory when they run, not because of the signatures of what they call: both_grown, moved.
           No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
           This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcmp, memcpy, printf, realloc).
@@ -5190,10 +5152,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Assumed never to return: abort.
 Not examined: 47 functions without a signature (--verbose lists them).
 Rejected.
@@ -5217,10 +5178,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Accepted because of what happens in memory when they run, not because of the signatures of what they call: or_abort.
           No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
           This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcmp, memcpy, printf, realloc).
@@ -5249,10 +5209,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Accepted because of what happens in memory when they run, not because of the signatures of what they call: sum.
           No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
           This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcmp, memcpy, printf, realloc).
@@ -5281,10 +5240,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Accepted because of what happens in memory when they run, not because of the signatures of what they call: with_block.
           No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
           This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcmp, memcpy, printf, realloc).
@@ -5313,10 +5271,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Accepted because of what happens in memory when they run, not because of the signatures of what they call: moved.
           No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
           This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcmp, memcpy, printf, realloc).
@@ -5348,10 +5305,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Accepted because of what happens in memory when they run, not because of the signatures of what they call: moved.
           No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
           This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcmp, memcpy, printf, realloc).
@@ -5385,10 +5341,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Assumed never to return: abort.
 Not examined: 47 functions without a signature (--verbose lists them).
 Rejected.
@@ -5417,10 +5372,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Assumed never to return: abort.
 Not examined: 47 functions without a signature (--verbose lists them).
 Rejected.
@@ -5449,10 +5403,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Assumed never to return: abort.
 Not examined: 47 functions without a signature (--verbose lists them).
 Rejected.
@@ -5481,10 +5434,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Assumed never to return: abort.
 Not examined: 47 functions without a signature (--verbose lists them).
 Rejected.
@@ -5513,10 +5465,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Assumed never to return: abort.
 Not examined: 47 functions without a signature (--verbose lists them).
 Rejected.
@@ -5545,10 +5496,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Assumed never to return: abort.
 Not examined: 47 functions without a signature (--verbose lists them).
 Rejected.
@@ -5577,10 +5527,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Assumed never to return: abort.
 Not examined: 47 functions without a signature (--verbose lists them).
 Rejected.
@@ -5609,10 +5558,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Assumed never to return: abort.
 Not examined: 47 functions without a signature (--verbose lists them).
 Rejected.
@@ -5641,10 +5589,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Assumed never to return: abort.
 Not examined: 47 functions without a signature (--verbose lists them).
 Rejected.
@@ -5673,10 +5620,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Assumed never to return: abort.
 Not examined: 47 functions without a signature (--verbose lists them).
 Rejected.
@@ -5705,10 +5651,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Assumed never to return: abort.
 Not examined: 47 functions without a signature (--verbose lists them).
 Rejected.
@@ -5737,10 +5682,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Assumed never to return: abort.
 Not examined: 47 functions without a signature (--verbose lists them).
 Rejected.
@@ -5769,10 +5713,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Assumed never to return: abort.
 Not examined: 47 functions without a signature (--verbose lists them).
 Rejected.
@@ -5801,10 +5744,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Assumed never to return: abort.
 Not examined: 47 functions without a signature (--verbose lists them).
 Rejected.
@@ -5833,10 +5775,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Assumed never to return: abort.
 Not examined: 47 functions without a signature (--verbose lists them).
 Rejected.
@@ -5862,10 +5803,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Accepted because of what happens in memory when they run, not because of the signatures of what they call: moved.
           No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
           This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcmp, memcpy, printf, realloc).
@@ -5892,10 +5832,9 @@ Assumed to release nothing if they return NULL: realloc.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: filled, small_new, small_push.
 Assumed to leave new memory only where their signatures say: abort, memcpy, realloc.
-Proved to release, return or store the resource as their signatures say: free.
+Proved to release, return or store the resource as their signatures say: free, small_free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           pool_put, to release argument 2
-          small_free, to release argument 1
 Accepted because of what happens in memory when they run, not because of the signatures of what they call: both_grown, grown, moved, or_abort, sum, with_block.
           No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
           This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, abort, memcmp, memcpy, printf, realloc).
@@ -9136,8 +9075,7 @@ rejected  skip
           a pointer is read from the memory of a tracked resource, and may not outlive it
           at: x->name = x->name + 1;
 ok        make
-rejected  renew
-          it could not be proved to release, return or store what its claim says
+ok        renew
 
 Trusted signatures: free, malloc, name_of, realloc, strchr, strcpy, strlen.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, name_of.
@@ -9156,7 +9094,7 @@ Not proved: that what these functions return can be released.
           bad_skipped: return x.name;
           bad_through: return x.name;
           late_new: return p + 16;
-Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: make.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: make, renew.
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Rejected.
 exit 1
@@ -9352,6 +9290,53 @@ Not proved: that what these functions return can be released.
           late_two: return t.second.data;
           ok_filled: return d.body.data;
 Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: leak_twice, leak_unused, make_buf, make_doc, make_shelf, ok_moved, ok_start.
+Rejected.
+exit 1
+
+$ verown --functions-only tests/cli/nested_updates.v signatures/libc.sig tests/cli/nested_updates.sig
+ok        leak_use
+leak      leak_use
+          the resource from `ok_replace(&d, n)` may never be released
+          at: the end of the function
+ok        ok_use
+ok        ok_use_clear
+rejected  bad_clear
+          it could not be proved to keep no copies of pointers and release only what its claim says, because the variable that it writes to may keep an old pointer
+rejected  bad_dangling
+          it could not be proved to use only live memory that is given to it, because its caller's variable may hold a pointer to released memory at the end
+rejected  bad_early
+          it could not be proved to use only live memory that is given to it, because of: return;
+rejected  bad_literal
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: `__stringlit_1`, which is stored in `d`
+rejected  bad_middle
+          this may release a pointer that is not at the start of what was allocated, because something was added to it
+          at: `t + 1`, which is stored in `d`
+rejected  bad_twice
+          it could not be proved to use only live memory that is given to it, because of: free(d->body.data);
+rejected  late_inner
+          it could not be proved to keep no copies of pointers and release only what its claim says, because of: ok_flat_replace(&d->body, n);
+rejected  late_put_back
+          it could not be proved to use only live memory that is given to it, because of: return 1;
+rejected  leak_clear
+          it could not be proved to release, return or store what its claim says
+rejected  leak_replace
+          it could not be proved to release, return or store what its claim says
+ok        ok_clear
+ok        ok_count
+ok        ok_flat_clear
+ok        ok_flat_replace
+ok        ok_grow
+ok        ok_replace
+ok        ok_shelf
+
+Trusted signatures: free, malloc, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: what these functions return is NULL, or was returned or given to them to be released: ok_use.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: ok_flat_replace, ok_grow, ok_replace, ok_shelf.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Rejected.
 exit 1
 
@@ -11969,26 +11954,24 @@ $ verown tests/cli/containers.v signatures/libc.sig tests/cli/containers.sig
 ok        main (entry point)
 
 Trusted signatures: bad_free_forgets, bad_free_loop, bad_free_next, bad_free_padded, bad_free_reads, bad_free_sometimes, bad_get_frees, bad_get_keeps, free, malloc, vec_at, vec_empty, vec_fill, vec_four, vec_free, vec_get, vec_push, vec_reset.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_free_reads, free, malloc, vec_at, vec_empty, vec_fill, vec_four, vec_free, vec_get, vec_push, vec_reset.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_free_padded, bad_free_reads, free, malloc, vec_at, vec_empty, vec_fill, vec_four, vec_free, vec_get, vec_push, vec_reset.
 Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
           bad_free_forgets, because the variable that it writes to may keep an old pointer
           bad_free_loop, because the variable that it writes to may keep an old pointer
           bad_free_next, because of: free(v->items);
-          bad_free_padded, because the variable that it writes to may keep an old pointer
           bad_free_sometimes, because the variable that it writes to may keep an old pointer
           bad_get_frees, because of: free(v->items);
           bad_get_keeps, because of: kept = v->items;
-Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: vec_at, vec_empty, vec_fill, vec_four, vec_free, vec_get, vec_push, vec_reset.
+Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: bad_free_padded, vec_at, vec_empty, vec_fill, vec_four, vec_free, vec_get, vec_push, vec_reset.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           bad_free_forgets, not checked because of the failure above
           bad_free_loop, not checked because of the failure above
           bad_free_next, not checked because of the failure above
-          bad_free_padded, not checked because of the failure above
           bad_free_reads, because of: v->len = *p;
           bad_free_sometimes, not checked because of the failure above
           bad_get_frees, not checked because of the failure above
           bad_get_keeps, not checked because of the failure above
-Assumed to leave only valid pointers behind: bad_free_forgets, bad_free_loop, bad_free_next, bad_free_padded, bad_free_reads, bad_free_sometimes, bad_get_frees, bad_get_keeps.
+Assumed to leave only valid pointers behind: bad_free_forgets, bad_free_loop, bad_free_next, bad_free_reads, bad_free_sometimes, bad_get_frees, bad_get_keeps.
 Proved to leave new memory only where their signatures say: vec_empty, vec_four.
 Proved to release, return or store the resource as their signatures say: bad_free_forgets, bad_free_loop, bad_free_next, bad_free_padded, bad_free_reads, bad_free_sometimes, free, vec_free, vec_reset.
 Not examined: 2 functions without a signature (--verbose lists them).
@@ -15545,7 +15528,7 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
-          small_push, because of: t'3 = small_data(s);
+          small_push, because of: t'3[t'4] = x;
 Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.
@@ -15569,7 +15552,7 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
-          small_push, because of: t'3 = small_data(s);
+          small_push, because of: t'3[t'4] = x;
 Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.
@@ -15593,7 +15576,7 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
-          small_push, because of: t'3 = small_data(s);
+          small_push, because of: t'3[t'4] = x;
 Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.
@@ -15617,7 +15600,7 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
-          small_push, because of: t'3 = small_data(s);
+          small_push, because of: t'3[t'4] = x;
 Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.
@@ -15641,7 +15624,7 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
-          small_push, because of: t'3 = small_data(s);
+          small_push, because of: t'3[t'4] = x;
 Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.
@@ -15665,7 +15648,7 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
-          small_push, because of: t'3 = small_data(s);
+          small_push, because of: t'3[t'4] = x;
 Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.
@@ -15689,7 +15672,7 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
-          small_push, because of: t'3 = small_data(s);
+          small_push, because of: t'3[t'4] = x;
 Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.
@@ -15713,7 +15696,7 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
-          small_push, because of: t'3 = small_data(s);
+          small_push, because of: t'3[t'4] = x;
 Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.
@@ -15737,7 +15720,7 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
-          small_push, because of: t'3 = small_data(s);
+          small_push, because of: t'3[t'4] = x;
 Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.
@@ -15759,7 +15742,7 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
-          small_push, because of: t'3 = small_data(s);
+          small_push, because of: t'3[t'4] = x;
 Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.
@@ -15782,7 +15765,7 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy, printf, puts, strchr.
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: slots_at, small_data, small_free, small_init, small_last.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
-          small_push, because of: t'3 = small_data(s);
+          small_push, because of: t'3[t'4] = x;
 Assumed to leave only valid pointers behind: memcpy, printf, puts, small_push, strchr.
 Assumed to release what they replace in the variable that they update: small_push.
 Proved to leave new memory only where their signatures say, if the next ones do: small_init, small_push.

@@ -381,7 +381,7 @@ that for `vec_free`, `vec_at` and `vec_push`, for example. For a function with `
 new memory afterwards, or memory that it held before, or that of another `drop` argument, and that the function kept no
 other copy. The limits:
 
-- Whether the function releases what it replaces is [proved separately](#updates), if the structure has one pointer, at its start,
+- Whether the function releases what it replaces is [proved separately](#updates), if the structure has one pointer, which can be in a structure inside,
   and otherwise only numbers. The tool lists the functions for which it is assumed.
 - After an `update`, `report_no_access` and `report_live_not_released` cover the memory that the
   variable holds only if the function is [proved to leave no other pointer to it](#new-memory-in-structures).
@@ -512,10 +512,10 @@ With `--guess`, the tool finds these claims itself. If it finds none, write one 
   and what the container held, if the function gets that and it was a pointer, has been released, or given to a trusted function that keeps it, or is in the container. The last is only allowed if the claim has `-> owned`. This has the same assumptions as
   [for other functions](#leaks), for example that a trusted function which promises to return its argument does not return `NULL` instead.
 - In `if (!b->data) b->data = malloc(8);`, nothing is lost, because the container held nothing. The tool knows this only before the function's first assignment to memory and its first call: after `b->len = 0;`, the same line is reported as a leak.
-- The structure must have one pointer, and otherwise only numbers. With `out … -> owned`, the pointer can be anywhere in it, also in a structure inside. With `update` and `clear`, it must be at the start, and not in a structure inside. The function may not change `b` itself, and may not store or release anything through a copy of `b`, as in `c = b; free(c->data);`.
+- The structure must have one pointer, and otherwise only numbers. The pointer can be anywhere in it, also in a structure inside, as in `free(d->body.data); d->body.data = malloc(n + 1);`. The function may not give the address of the structure inside to another function that updates it, as in `buf_set(&d->body, n);`: this is not proved yet. It may not change `b` itself, and may not store or release anything through a copy of `b`, as in `c = b; free(c->data);`.
 - For `realloc`, this assumes that it returns `NULL` or its argument, or has released it. `b->data = realloc(b->data, n);` is rejected: if `realloc` fails, the old memory is lost.
 
-[`pushing.c`](../tests/cli/pushing.c) and [`storing.c`](../tests/cli/storing.c) have examples, right and wrong.
+[`pushing.c`](../tests/cli/pushing.c), [`storing.c`](../tests/cli/storing.c) and [`nested_updates.c`](../tests/cli/nested_updates.c) have examples, right and wrong.
 
 `realloc` itself returns either new memory or the old, so its signature is `trust realloc(drop p, untracked) -> move p`, in
 `libc.sig`. This form, with `drop` and `move` for the same parameter, means **released or given back**.
@@ -788,7 +788,7 @@ Assumed to keep no copies of pointers and release only what their signatures say
   they break one of these rules, or their code is too complicated for this check.
 
 - A function with `clear v` must overwrite the variable completely on every path, or test that `v` is null. Otherwise the
-  tool says that the variable **may keep an old pointer**. Unused bytes between or after the fields count as well. The same holds for `out v`: build the structure in a local variable `x`, and store it with `*v = x;`.
+  tool says that the variable **may keep an old pointer**. If there is only one pointer in it, and otherwise numbers, it is enough to overwrite the pointer. Otherwise, unused bytes between or after the fields count as well. The same holds for `out v`: build the structure in a local variable `x`, and store it with `*v = x;`.
 - In Clight, a 64-bit number can be a pointer. So that `return v->len` can be proved, no tracked pointer may be stored in a
   64-bit number field of a local structure, or be given to a trusted function as a number. The tool rejects a program
   with `v.len = (size_t) v.items`, and does not prove a trusted function that does this. Functions without a body are assumed not to.

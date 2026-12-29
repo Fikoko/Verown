@@ -201,23 +201,26 @@ Definition either (sg: fsig) : bool :=
   | _, _ => false
   end.
 
-(** The bytes of the fields of a structure that are pointers. *)
+(** The bytes of the fields of a structure that are pointers, also in the structures inside. *)
 
-Definition slots (ce: composite_env) (ty: type) : list (Z * Z) :=
-  match ty with
-  | Tstruct id _ =>
+Fixpoint inner_slots (n: nat) (ce: composite_env) (ty: type) (d0: Z) : list (Z * Z) :=
+  match n, ty with
+  | S n, Tstruct id _ =>
       match ce!id with
       | Some co => flat_map (fun x => match x with
-          | Member_plain i (Tpointer t a) =>
-              match field_offset ce i (co_members co) with
-              | Errors.OK (d, Full) =>
-                  let o := Ptrofs.unsigned (Ptrofs.add Ptrofs.zero (Ptrofs.repr d)) in
-                  (o, o + sizeof ce (Tpointer t a)) :: nil
-              | _ => nil end
+          | Member_plain i t =>
+              match field_offset ce i (co_members co), t with
+              | Errors.OK (d, Full), Tpointer _ _ =>
+                  let o := Ptrofs.unsigned (Ptrofs.add Ptrofs.zero (Ptrofs.repr (d0 + d))) in
+                  (o, o + sizeof ce t) :: nil
+              | Errors.OK (d, Full), Tstruct _ _ => inner_slots n ce t (d0 + d)
+              | _, _ => nil end
           | _ => nil end) (co_members co)
       | None => nil end
-  | _ => nil
+  | _, _ => nil
   end.
+
+Definition slots (ce: composite_env) (ty: type) : list (Z * Z) := inner_slots 5 ce ty 0.
 
 (** The structure that the pointers are moved from: the first argument that points to one. *)
 
