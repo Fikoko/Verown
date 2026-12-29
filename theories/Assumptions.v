@@ -51,6 +51,7 @@ Print Assumptions copied_covers.
 Print Assumptions once_covers.
 Print Assumptions ended_covers.
 Print Assumptions Switches.chained_covers.
+Print Assumptions Resized.resized_covers.
 Print Assumptions Fields.saved_covers.
 Print Assumptions Outcomes.tried_covers.
 Print Assumptions Twins.twinned_covers.

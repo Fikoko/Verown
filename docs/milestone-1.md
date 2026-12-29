@@ -533,6 +533,25 @@ no assumption. `untried` lists the functions for which this does not work, becau
 
 What is trusted is the signature. For the theorems about memory, a function that keeps the item is not `honest`, as with [`into`](#things-that-are-put-into-others): the tool says that this could not be proved.
 
+### Functions that release their argument or give it back
+
+After `t = realloc(p, n)`, it depends on `t` whether `p` still has to be released. No signature can say that to the monitor. [`Resized.v`](../theories/Resized.v) writes both cases into the functions of the program:
+
+| In C | What is checked |
+|---|---|
+| `t = realloc(p, n);` | `if (`any number`) {`<br>`  t = realloc'(p, n);`<br>`  if (t == NULL) for (;;);`<br>`} else t = NULL;` |
+
+`realloc'` is a second name for the same function. Its signature is `realloc'(drop p, untracked) -> owned`. In the first branch, `t` is not `NULL`, and in the second one it is, and nothing was called. An `if (t)` after this
+is then a condition that is tested again, and the next section says what happens with it.
+
+`resized_covers` proves that every run of the original is a run of the new program, with the same variables and the same memory. It assumes `resizes`: a call that returns `NULL` has changed no memory, and otherwise the result is a pointer.
+C says this for `realloc`, except that `realloc(p, 0)` may release `p` and return `NULL`. While `realloc` runs, the new program is in the first branch, in the same call with the same arguments. So for the theorems about memory, the call uses `p` as before.
+When it returns, the new program is in the branch that fits the result. The calls that the new program has made are then not the same: the second branch has none.
+
+For the monitor, the result is new memory, and the old memory has been released. In C, that is so even if the address is the same. In the model, as for `malloc`, it means a new block.
+
+Trusted functions, and those that they call, keep their calls of `realloc`: the proofs about them follow [what they renew](#updates) in their own way.
+
 ### Conditions that are tested again
 
 The checker does not know what a condition says. So it would follow four paths through `if (on) p = malloc(10); ...; if (on) free(p);`, and two of them do not exist.

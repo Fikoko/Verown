@@ -437,16 +437,33 @@ functions without a body, and that no other argument points to a variable that i
   monitor finds no violation with the resources that the function does not get from its caller. This second part is about the monitor's
   rules, as `report_sound` is, not about memory.
 - Leaks of the function's own resources are looked for and reported, with a [proof](#leaks) that none are missed.
-- A function that stores a new resource into the container by itself, as in `v->data = malloc(n)`, is rejected. So is one that calls `realloc`. These are
+- A function that stores a new resource into the container by itself, as in `v->data = malloc(n)`, is rejected. So is one that calls `realloc` with a field of the container. These are
   the container's own functions: use `trust`, and see what is proved.
 - `claim append(update to, borrow from)` may read `from` during and after the updates of `to`, as in `push(to, from->data[i])` in a loop, also through a pointer
   that it read before, as in `const int *d = from->data;`. This is safe because a call such as `append(&v, &v)` is rejected. The `update` must come
   before the `borrow` in the list of parameters, or else this cannot be proved.
 
 `realloc` itself returns either new memory or the old, so its signature is `trust realloc(drop p, untracked) -> move p`, in
-`libc.sig`. This form, with `drop` and `move` for the same parameter, means **released or given back**. Only
-trusted functions may call such a function: in others it is a reason to reject, because the caller could not know whether
-`p` still has to be released. That `realloc` keeps to this is assumed, and listed. So is that it has released nothing if
+`libc.sig`. This form, with `drop` and `move` for the same parameter, means **released or given back**.
+
+Your own functions may call it, too. The tool follows both outcomes: either the result is new memory and `p` has been released, or the result is `NULL` and
+`p` is as before:
+
+```c
+char *t = realloc(p, n);
+if (!t) { free(p); return -1; }   /* without free(p), this is a leak */
+p = t;
+```
+
+So `p = realloc(p, n);` is reported as a leak, because nothing points to the old memory if `realloc` fails. Using the old `p`, or a pointer into it, after `realloc` has succeeded is an error, also if the
+memory did not move. [`resizing.c`](../tests/cli/resizing.c) has examples.
+
+- The result must go into a variable, and the function must have no body. A function of your own that returns either its argument or new memory has to say what it does if it fails: with `-> owned` and `drop p`,
+  it has to release `p` then, or never return.
+- Trusted functions, and those that they call, are checked as described [below](#what-a-verdict-means), without this.
+- `realloc(b->data, n)`, where `b` is a parameter, is still rejected: see the containers above. With a local variable `b`, `realloc(b.data, n)` works.
+
+That `realloc` keeps to its signature is assumed, and listed. So is that it has changed nothing if
 it returns `NULL`. **This is false for `realloc(p, 0)`** in some C libraries, such as glibc, which release `p` and return
 `NULL`. The tool does not check that the size is not 0.
 

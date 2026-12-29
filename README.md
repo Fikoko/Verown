@@ -128,6 +128,7 @@ not carry over to compiled code.
 - [x] Functions that fail the check, but where a run on CompCert's memory proves that they never allocate or release anything
 - [x] The same for functions that call `malloc` and `free`, with a proof that they use nothing after its release
 - [x] Two `if`s with the same condition, which go the same way, also if they read a field or an element of an array, or ask whether it is `NULL`, with calls such as `printf` in between
+- [x] `realloc` in any function, with both outcomes: new memory, or `NULL` and the old memory still there
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs
@@ -144,6 +145,7 @@ This is expected to take years, not months.
 | [`Once.v`](theories/Once.v) | Says what `longjmp` does, and replaces it with returns and loops, with the same proof |
 | [`Ends.v`](theories/Ends.v) | `exit` and `abort` do not return, nor do functions that always call them: a loop after each call, which covers all such runs |
 | [`Switches.v`](theories/Switches.v) | Writes a `switch` as a chain of `if`s if a later condition can learn from it, with the same proof |
+| [`Resized.v`](theories/Resized.v) | `realloc` in functions of the program: writes both outcomes, new memory or `NULL` and nothing changed, with the proof that this covers its runs if `realloc` does one or the other |
 | [`Outcomes.v`](theories/Outcomes.v) | Functions that take something only if they succeed, and conditions that are tested again: writes both ways into the program, with the proof that this covers its runs |
 | [`Twins.v`](theories/Twins.v) | Functions that return one of several arguments: writes each possible result into the program where they are called, with the proof that this covers its runs |
 | [`Fields.v`](theories/Fields.v) | Conditions that read a field or an element of an array twice: saves it in a variable, or only whether it is `NULL` if it is a pointer, and comparisons of two pointers, as long as nothing can have changed it, with the proof that this covers the runs of the program |

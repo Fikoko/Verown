@@ -5,7 +5,7 @@
 
 From Stdlib Require Extraction ExtrOcamlBasic ExtrOcamlString.
 From compcert Require Import Coqlib Maps Integers Floats AST Ctypes Cop Clight Ctypesdefs.
-From Verown Require Twins.
+From Verown Require Twins Resized.
 From Verown Require Import Ownership ClightMonitor Checker Trust Leaks Promises Untouched Heap Freed Renewals Once Ends Outcomes Tool.
 
 (* For reading numbers. *)
@@ -20,7 +20,7 @@ Set Extraction Output Directory "build".
 
 Extraction "core.ml"
   (* the tool *)
-  report judge_containers all_proved leaks_of_container judge_claims all_good accepted program_of new_names not_tried twins_of Twins.with_twins Twins.picks with_taken rule_for left_out ended_defs stopping not_once stale kept all_assumptions only_spaced spaced_spec echoing not_followed explain_overlap assumptions explain careless_in explain_inside
+  report judge_containers all_proved leaks_of_container judge_claims all_good accepted program_of new_names not_tried twins_of Twins.with_twins Twins.picks Resized.with_second with_taken rule_for left_out ended_defs stopping not_once stale kept all_assumptions only_spaced spaced_spec echoing not_followed explain_overlap assumptions explain careless_in explain_inside
   unsettled_in either_in followed_in fill_assumptions explain_filling
   find_leaks leak_free promising keepers delivery passed_in
   from_memory known_functions other_sources updating renewed_in movers_in packing fits_result judge_claim is_good leaks_of_claim leaks_of_claims is_fine insight_of mk_fsig through

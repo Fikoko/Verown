@@ -137,8 +137,8 @@ let violation names err v =
 (* [either f]: the signature of [f] says that it releases its argument or gives it back. *)
 let reason names either err = match err.why with
   | Leaks when (match err.at_stmt with Some (Scall (_, Evar (f, _), _)) -> either f | _ -> false) ->
-      "this function releases its argument or gives it back, as `realloc` does. Only trusted \
-       functions may call it"
+      "this function releases its argument or gives it back. Outside of trusted functions and those that they \
+       call, this is only followed if it has no body, such as `realloc`, and its result goes into a variable"
   | Violation v -> violation names err v
   | LoadsPointer ->
       "a pointer is read from the memory of a tracked resource, and may not outlive it"

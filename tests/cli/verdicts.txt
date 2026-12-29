@@ -8719,6 +8719,100 @@ No leaks: when main returns, everything that a trusted function returned as new 
 Proved without trusting any signature: when main returns, free has taken back everything that malloc returned.
 exit 0
 
+$ verown --guess --functions-only --verbose tests/cli/resizing.v signatures/libc.sig signatures/string.sig signatures/stdio.sig build/bad-input/use.sig
+no claim  bad_after_free
+          `p` is released or given away a second time
+          at: t'2 = realloc(p, n);
+no claim  bad_free_both
+          `p` is released or given away a second time
+          at: free(p);
+no claim  bad_inside
+          `p` or `q` is used after it was released or given away
+          at: use(q);
+no claim  bad_use_old
+          `p` is used after it was released or given away
+          at: use(p);
+no claim  grow
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: t'1 = realloc(b->data, n);
+no claim  no_result
+          this function releases its argument or gives it back. Outside of trusted functions and those that they call, this is only followed if it has no body, such as `realloc`, and its result goes into a variable
+          at: realloc(p, n);
+guessed   16 claims
+          claim bad_forget(untracked n)
+          claim bad_lose_new(untracked n)
+          claim bad_overwrite(untracked n)
+          claim collect(untracked n)
+          claim doubled(borrow s) -> owned
+          claim from_nothing(untracked n)
+          claim in_both(untracked n)
+          claim in_condition(untracked n)
+          claim in_field()
+          claim keep_old(untracked n)
+          claim main()
+          claim must_resize(drop p, untracked n) -> owned
+          claim put_back(untracked n)
+          claim resize_or_free(drop p, untracked n) -> owned
+          claim twice(untracked n)
+          claim with_helpers(untracked n)
+leak      bad_forget
+          the resource from `malloc(8)` may never be released
+          at: return;
+leak      bad_lose_new
+          the resource from `realloc(p, n)` may never be released
+          at: the end of the function
+leak      bad_overwrite
+          the resource from `malloc(8)` may never be released
+          at: return;
+
+Trusted signatures: abort, free, malloc, memcpy, realloc, strlen, use.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, realloc, strlen, use.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
+Assumed never to return: abort.
+Not examined: 6 functions without a signature: bad_after_free, bad_free_both, bad_inside, bad_use_old, grow, no_result.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 3 of the functions above may leak.
+exit 0
+
+$ verown --guess tests/cli/resizing.v signatures/libc.sig signatures/string.sig signatures/stdio.sig build/bad-input/use.sig
+guessed   12 claims (--verbose lists them)
+ok        main (entry point)
+
+Trusted signatures: abort, free, malloc, memcpy, realloc, strlen, use.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: abort, memcpy, realloc, strlen, use.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
+Assumed never to return: abort.
+Not examined: 9 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when main returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --functions-only tests/cli/resizing.v signatures/libc.sig tests/cli/resizing.sig
+ok        in_field
+
+Trusted signatures: free, grow, malloc, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, grow, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: realloc.
+Proved to access a resource only if it is given to them to use, and not after releasing it: grow.
+Assumed to leave only valid pointers behind: realloc.
+Assumed to release nothing if they return NULL: realloc.
+Proved to release what they replace in the variable that they update, if the next ones do as assumed: grow.
+Assumed to return NULL or their argument, or to release it: realloc.
+Proved to leave new memory only where their signatures say, if the next ones do: grow.
+Assumed to leave new memory only where their signatures say: realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
+Assumed never to return: abort.
+Not examined: 20 functions without a signature (--verbose lists them).
+The functions fit their claims. This says nothing about a program that uses them.
+No leaks: the functions release, give away or return what they own.
+exit 0
+
 $ verown --guess --functions-only --verbose tests/cli/work.v signatures/libc.sig
 no claim  many_ways
           it has too many paths, or too many claims are possible
@@ -9108,7 +9202,7 @@ no claim  field
           this may release a pointer that is not at the start of what was allocated, because something was added to it
           at: free(&x->second);
 no claim  grown
-          this function releases its argument or gives it back, as `realloc` does. Only trusted functions may call it
+          this may release a pointer that is not at the start of what was allocated, because something was added to it
           at: t'2 = realloc(p + 1, 16);
 no claim  next_one
           this may release a pointer that is not at the start of what was allocated, because something was added to it
@@ -9165,6 +9259,7 @@ Trusted signatures: free, malloc, printf, realloc, strcpy.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: printf, realloc, strcpy.
 Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 12 functions without a signature: array_field, as_number, drops_next, element, field, grown, next_one, not_back, one_before, skipped, sometimes, stepped.
 The functions fit their claims. This says nothing about a program that uses them.
 Leaks: 6 of the functions above may leak.
@@ -9181,6 +9276,7 @@ Trusted signatures: free, malloc, printf, realloc, strcpy.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: printf, realloc, strcpy.
 Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 14 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -11344,6 +11440,7 @@ Could not be proved to leave new memory only where their signatures say, so the 
           bad_share, not checked because of the failure above
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, release.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 3 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_main returns, everything that a trusted function returned as new has been released.
@@ -11389,14 +11486,13 @@ Could not be proved to leave new memory only where their signatures say, so the 
           bad_share, not checked because of the failure above
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, release.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 3 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
-$ verown --entry bad_realloc tests/cli/growing.v signatures/libc.sig tests/cli/growing.sig
-rejected  bad_realloc (entry point)
-          this function releases its argument or gives it back, as `realloc` does. Only trusted functions may call it
-          at: t'2 = realloc(p, 8);
+$ verown --entry ok_realloc tests/cli/growing.v signatures/libc.sig tests/cli/growing.sig
+ok        ok_realloc (entry point)
 
 Trusted signatures: bad_first, bad_push_all, bad_push_keeps, bad_push_keeps_new, bad_push_old, bad_share, bad_shrink_forgets, bad_shrink_reads, empty, free, malloc, push, push_copy, push_twice, realloc, release, shrink, sum_of.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: bad_push_old, bad_shrink_forgets, bad_shrink_reads, empty, free, malloc, push, push_copy, push_twice, release, shrink, sum_of.
@@ -11431,9 +11527,13 @@ Could not be proved to leave new memory only where their signatures say, so the 
           bad_share, not checked because of the failure above
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free, release.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 3 functions without a signature (--verbose lists them).
-Rejected.
-exit 1
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when ok_realloc returns, everything that a trusted function returned as new has been released.
+This relies on the signatures. It could not be proved from what happens in memory.
+For this, structures given to these are assumed to still hold the pointer that was stored there: release.
+exit 0
 
 $ verown --entry ok_main tests/cli/lengths.v signatures/libc.sig tests/cli/lengths.sig
 ok        ok_main (entry point)
@@ -13353,6 +13453,7 @@ Trusted signatures: free, malloc, puts, read_kind, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 33 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_each returns, everything that a trusted function returned as new has been released.
@@ -13367,6 +13468,7 @@ Trusted signatures: free, malloc, puts, read_kind, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 33 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_after returns, everything that a trusted function returned as new has been released.
@@ -13381,6 +13483,7 @@ Trusted signatures: free, malloc, puts, read_kind, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 33 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_loop returns, everything that a trusted function returned as new has been released.
@@ -13395,6 +13498,7 @@ Trusted signatures: free, malloc, puts, read_kind, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 33 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_nested returns, everything that a trusted function returned as new has been released.
@@ -13409,6 +13513,7 @@ Trusted signatures: free, malloc, puts, read_kind, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 33 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_machine returns, everything that a trusted function returned as new has been released.
@@ -13423,6 +13528,7 @@ Trusted signatures: free, malloc, puts, read_kind, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 33 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_empty returns, everything that a trusted function returned as new has been released.
@@ -13437,6 +13543,7 @@ Trusted signatures: free, malloc, puts, read_kind, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 31 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_helpers returns, everything that a trusted function returned as new has been released.
@@ -13497,6 +13604,7 @@ Proved to release, return or store the resource as their signatures say: free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           w_clear, to release argument 1
           w_drop, to release argument 1
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 25 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when bad_trusted returns, everything that a trusted function returned as new has been released.
@@ -13513,6 +13621,7 @@ Trusted signatures: free, malloc, puts, read_kind, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 33 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -13527,6 +13636,7 @@ Trusted signatures: free, malloc, puts, read_kind, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 33 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -13541,6 +13651,7 @@ Trusted signatures: free, malloc, puts, read_kind, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 33 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -13555,6 +13666,7 @@ Trusted signatures: free, malloc, puts, read_kind, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 33 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -13569,6 +13681,7 @@ Trusted signatures: free, malloc, puts, read_kind, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 33 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -13583,6 +13696,7 @@ Trusted signatures: free, malloc, puts, read_kind, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 33 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
@@ -13598,6 +13712,7 @@ Trusted signatures: free, malloc, puts, read_kind, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 33 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -13614,6 +13729,7 @@ Trusted signatures: free, malloc, puts, read_kind, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 33 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -13630,6 +13746,7 @@ Trusted signatures: free, malloc, puts, read_kind, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 33 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
@@ -13664,7 +13781,7 @@ no claim  t_clear
           a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
           at: free(n->text);
 no claim  t_grow
-          this function releases its argument or gives it back, as `realloc` does. Only trusted functions may call it
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
           at: t'1 = realloc(n->text, 32);
 no claim  t_init
           a tracked pointer is stored outside a local variable
@@ -13716,6 +13833,7 @@ Trusted signatures: free, malloc, puts, read_kind, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
 Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 15 functions without a signature: bad_after, bad_fall, bad_inner, bad_last, bad_loop, bad_trusted, bad_use, clear, ok_trusted, t_clear, t_grow, t_init, t_init2, w_after, w_clear.
 The functions fit their claims. This says nothing about a program that uses them.
 Leaks: 4 of the functions above may leak.

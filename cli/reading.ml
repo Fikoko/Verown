@@ -94,3 +94,32 @@ let mentions defs id = List.exists (fun (i, d) -> i <> id && match d with
             | `Use a -> names id a) (parts f.fn_body [])
     | Gvar v -> List.exists (function Init_addrof (x, _) -> x = id | _ -> false) v.gvar_init
     | _ -> false) defs
+
+(* The functions of the program that [ids] are or may call, by their names or through a pointer that they make themselves. *)
+let reached defs ids =
+  let rec used a acc = match a with
+    | Evar (x, _) -> x :: acc
+    | Ederef (a, _) | Eaddrof (a, _) | Eunop (_, a, _) | Ecast (a, _) | Efield (a, _, _) -> used a acc
+    | Ebinop (_, a, b, _) -> used a (used b acc)
+    | _ -> acc in
+  let rec go seen = function
+    | [] -> seen
+    | id :: rest when List.mem id seen -> go seen rest
+    | id :: rest -> (match List.assoc_opt id defs with
+        | Some (Gfun (Internal f)) ->
+            go (id :: seen) (List.fold_left (fun acc p -> match p with
+                | `Call (f, al) -> List.fold_right used (f :: al) acc
+                | `Use a -> used a acc) rest (parts f.fn_body []))
+        | _ -> go seen rest) in
+  go [] ids
+
+(* Whether [id] calls [f] by its name and keeps the result. *)
+let assigns defs id f =
+  let rec find = function
+    | Scall (Some _, Evar (x, _), _) -> x = f
+    | Ssequence (a, b) | Sloop (a, b) | Sifthenelse (_, a, b) -> find a || find b
+    | Slabel (_, a) -> find a
+    | Sswitch (_, l) -> cases l
+    | _ -> false
+  and cases = function LSnil -> false | LScons (_, s, l) -> find s || cases l in
+  match List.assoc_opt id defs with Some (Gfun (Internal f)) -> find f.fn_body | _ -> false

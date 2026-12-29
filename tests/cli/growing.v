@@ -83,7 +83,7 @@ Definition _bad_push_all : ident := $"bad_push_all".
 Definition _bad_push_keeps : ident := $"bad_push_keeps".
 Definition _bad_push_keeps_new : ident := $"bad_push_keeps_new".
 Definition _bad_push_old : ident := $"bad_push_old".
-Definition _bad_realloc : ident := $"bad_realloc".
+Definition _ok_realloc : ident := $"ok_realloc".
 Definition _bad_share : ident := $"bad_share".
 Definition _bad_shrink_forgets : ident := $"bad_shrink_forgets".
 Definition _bad_shrink_reads : ident := $"bad_shrink_reads".
@@ -924,7 +924,7 @@ Definition f_bad_stale := {|
             (Sreturn (Some (Etempvar _x tint)))))))))
 |}.
 
-Definition f_bad_realloc := {|
+Definition f_ok_realloc := {|
   fn_return := tint;
   fn_callconv := cc_default;
   fn_params := nil;
@@ -1251,10 +1251,10 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_bad_shrink_forgets, Gfun(Internal f_bad_shrink_forgets)) ::
  (_ok_main, Gfun(Internal f_ok_main)) ::
  (_bad_stale, Gfun(Internal f_bad_stale)) ::
- (_bad_realloc, Gfun(Internal f_bad_realloc)) :: nil).
+ (_ok_realloc, Gfun(Internal f_ok_realloc)) :: nil).
 
 Definition public_idents : list ident :=
-(_bad_realloc :: _bad_stale :: _ok_main :: _bad_shrink_forgets ::
+(_ok_realloc :: _bad_stale :: _ok_main :: _bad_shrink_forgets ::
  _bad_shrink_reads :: _bad_push_old :: _bad_first :: _bad_share ::
  _bad_push_all :: _bad_push_keeps_new :: _bad_push_keeps :: _release ::
  _empty :: _sum_of :: _shrink :: _push_copy :: _push_twice :: _push ::

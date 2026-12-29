@@ -141,6 +141,23 @@ let () =
   Show.takers := List.map (fun (t, (id, _)) -> (t, name id)) takers;
   let sp = List.fold_left (fun t (id, (_, (a : Signature_file.attempt))) -> PTree.set id a.taking t) sp takers in
   let defs = with_taken rules file.defs in
+  (* Functions that release their argument or give it back, such as `realloc`: both outcomes are written into the functions of the
+     program, with a second name for the first. Trusted functions, and what they call, stay as they are. See Resized.v. *)
+  let followed = Reading.reached file.defs
+      (List.map (fun (_, id, _) -> id) trusted @ List.map fst containers) in
+  let own = List.filter_map (fun (id, d) -> match d with
+      | Gfun (Internal _) when not (List.mem id followed) -> Some id | _ -> None) file.defs in
+  let resizing = List.filter_map (fun (_, id, (e : Signature_file.entry)) ->
+      match definition id, e.signature.sig_result with
+      | Some (Gfun (External (EF_external (n, _), _, Tpointer _, _))), RMoveOf k
+        when not (fits_result e.signature) && not (is_taker id)
+          && List.nth_opt e.signature.sig_params (int_of_nat k) = Some PDrop
+          && List.exists (fun i -> Reading.assigns file.defs i id) own -> Some (id, unused (XI id), n)
+      | _ -> None) trusted in
+  let seconds = List.map (fun (id, id', _) -> (id, id')) resizing in
+  let resizers = List.sort_uniq compare (List.map (fun (_, _, n) -> n) resizing) in
+  let sp = List.fold_left (fun t (id, id') -> match PTree.get id t with
+      | Some sg -> PTree.set id' { sg with sig_result = ROwned } t | None -> t) sp seconds in
   (* Functions that return one of several arguments: a second function does the same without a result. See Twins.v. *)
   let claims_one = List.filter (fun (_, _, (e : Signature_file.entry)) -> e.one_of <> []) claimed in
   let pairs = List.filter_map (fun (id, d) -> match d with
@@ -155,22 +172,22 @@ let () =
   (* Functions without a body that change nothing. See Fields.v. *)
   let (readers, writing) = Reading.select file.defs
       (List.filter_map (fun (_, id, (e : Signature_file.entry)) -> if e.readonly then Some id else None) trusted) in
-  let twins = if pairs = [] then [] else twins_of rules (List.map snd readers) pairs file.types file.defs file.public entry in
+  let twins = if pairs = [] then [] else twins_of rules (List.map snd readers) resizers seconds own pairs file.types file.defs file.public entry in
   let twins = List.filter (fun (id, w) -> List.for_all (fun (_, i, (e : Signature_file.entry)) ->
       i <> id || List.for_all (fun k -> List.mem (Signature_file.int_of k) e.one_of) (picks w)) claims_one) twins in
   let pairs = List.filter (fun (id, _) -> List.mem_assoc id twins) pairs in
-  let made readers = program_of rules readers pairs file.types file.defs file.public entry in
+  let made readers = program_of rules readers resizers seconds own pairs file.types file.defs file.public entry in
   (* If they make no difference, nothing is assumed about them. *)
   let reader_names = List.map snd readers in
   let reader_names = if made reader_names = made [] then [] else reader_names in
-  Show.saved := List.map (fun (id, a) -> (id, Show.expr file.names a)) (new_names rules reader_names pairs file.types file.defs file.public entry);
+  Show.saved := List.map (fun (id, a) -> (id, Show.expr file.names a)) (new_names rules reader_names resizers seconds own pairs file.types file.defs file.public entry);
   let p = match made reader_names with
     | Some p -> p
     | None -> stop "%s: the structure definitions are not well formed" program in
   (* From here on, the second functions have the names of the first. Those that are not called any more need no signature. *)
   let source = file in
-  let file = { source with defs = with_twins pairs source.defs;
-                           names = List.fold_left (fun t (id, id') -> PTree.set id' (name id) t) source.names pairs } in
+  let file = { source with defs = with_twins pairs (with_second seconds source.defs);
+                           names = List.fold_left (fun t (id, id') -> PTree.set id' (name id) t) source.names (seconds @ pairs) } in
   let name = Show.ident file.names and definition id = List.assoc_opt id file.defs in
   Show.one_of := List.map (fun (_, w) -> (w.other, List.sort compare (List.map Signature_file.int_of (picks w)))) twins;
   let replaced id = List.mem_assoc id pairs && not (Reading.mentions p.prog_defs0 id) in
@@ -189,7 +206,7 @@ let () =
               --functions-only" program
     | _ -> not_defined (name entry)
   end;
-  let untried = if attempts = [] then [] else not_tried rules reader_names pairs file.types source.defs file.public entry in
+  let untried = if attempts = [] then [] else not_tried rules reader_names resizers seconds own pairs file.types source.defs file.public entry in
   let sp = echoing sp cl p in
   let either f = match PTree.get f sp with Some sg -> not (fits_result sg) | None -> false in
   let print_verdict what id v =
@@ -345,7 +362,7 @@ let () =
     let n = List.length builtins in
     let (builtins, l) = if n > 3 then (["and " ^ string_of_int n ^ " compiler builtins (--verbose lists them)"], l)
       else ([], builtins @ l) in
-    match List.sort compare l @ builtins with
+    match List.sort_uniq compare l @ builtins with
     | [_] when n > 3 -> string_of_int n ^ " compiler builtins (--verbose lists them)"
     | l -> String.concat ", " l in
   (* Whether the trusted functions do what their signatures say. *)
@@ -469,6 +486,8 @@ let () =
   let print_promises () =
     let what = "release, return or store the resource as their signatures say" in
     let (kept, broken) = List.partition is_kept promised in
+    (* What is assumed of the second names is said below. *)
+    let broken = List.filter (fun (id, _, _, _, _) -> not (List.exists (fun (_, i) -> i = id) seconds)) broken in
     if kept <> [] then
       Printf.printf "Proved to %s: %s.\n" what (list (List.map (fun (id, _, _, _, _) -> name id) kept));
     kept |> List.iter (fun (id, _, conditional, good, _) ->
@@ -548,6 +567,8 @@ let () =
     if writing <> [] then
       Printf.printf "`readonly` does not count for these, because a call may write something with `%%n`: %s.\n" (names writing)
   end;
+  if seconds <> [] then
+    Printf.printf "Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: %s.\n" (list (List.map (fun (id, _) -> name id) seconds));
   let (stopping, proved_to_stop) = stopping file.defs in
   let names_of l = list (List.sort_uniq compare (List.map name l)) in
   if stopping <> [] then

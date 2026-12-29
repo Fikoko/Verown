@@ -140,8 +140,8 @@ int bad_stale(void)
   return x;
 }
 
-/* A program that calls realloc itself cannot be checked: p is released, or it is not. */
-int bad_realloc(void)
+/* A program that calls realloc itself: see also resizing.c. */
+int ok_realloc(void)
 {
   int *p = malloc(4), *q;
   if (!p) return 1;

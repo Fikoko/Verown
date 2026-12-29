@@ -118,6 +118,9 @@ run --guess --functions-only --verbose tests/cli/constants.v signatures/libc.sig
 run --guess tests/cli/constants.v signatures/libc.sig build/bad-input/use.sig
 run --guess --functions-only --verbose tests/cli/cases.v signatures/libc.sig build/bad-input/use.sig
 run --guess tests/cli/cases.v signatures/libc.sig build/bad-input/use.sig
+run --guess --functions-only --verbose tests/cli/resizing.v signatures/libc.sig signatures/string.sig signatures/stdio.sig build/bad-input/use.sig
+run --guess tests/cli/resizing.v signatures/libc.sig signatures/string.sig signatures/stdio.sig build/bad-input/use.sig
+run --functions-only tests/cli/resizing.v signatures/libc.sig tests/cli/resizing.sig
 run --guess --functions-only --verbose tests/cli/work.v signatures/libc.sig
 run --guess --functions-only --verbose tests/cli/saved.v signatures/libc.sig tests/cli/saved.sig
 run --guess --functions-only --verbose tests/cli/nulls.v $std
@@ -181,7 +184,7 @@ done
 
 # The code of a container.
 run tests/cli/containers.v signatures/libc.sig tests/cli/containers.sig
-for f in ok_main bad_stale bad_realloc; do
+for f in ok_main bad_stale ok_realloc; do
   run --entry $f tests/cli/growing.v signatures/libc.sig tests/cli/growing.sig
 done
 for f in ok_main bad_store bad_argument; do
