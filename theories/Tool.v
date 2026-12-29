@@ -365,15 +365,24 @@ Definition keeps_word (sp cl: spec) (p: program) (id: ident) (sg: fsig) : bool :
 
 Definition gives_back_new (sg: fsig) : bool := match sig_out sg with Some _ => Inplace.gives_new sg | None => false end.
 
-Definition stores_right (sp cl: spec) (p: program) (f: function) (sg: fsig) : bool :=
-  negb (gives_back_new sg)
-  || (if list_norepet_dec peq (var_names (fn_params f)) then true else false) && Stores.all_released sp cl (prog_comp_env p) f sg.
+(** The parameters that each function does not keep, and those that it only reads from. *)
 
-Definition stray_in (sp cl: spec) (p: program) (f: function) (sg: fsig) : option error :=
+Definition tables_of (p: program) : Stores.tables :=
+  Stores.mk_tables (Freed.quiet_in (Freed.quiets p))
+    (Freed.quiet_in (Freed.quiets_with (fun ty => match ty with Tpointer _ _ | Tstruct _ _ | Tunion _ _ => true | _ => false end) false p)).
+
+Lemma tables_right: forall p, Stores.right_tables p (tables_of p).
+Proof. intros p. split; apply Freed.quiets_with_right. Qed.
+
+Definition stores_right (T: Stores.tables) (sp cl: spec) (p: program) (f: function) (sg: fsig) : bool :=
+  negb (gives_back_new sg)
+  || (if list_norepet_dec peq (var_names (fn_params f)) then true else false) && Stores.all_released T sp cl (prog_comp_env p) f sg.
+
+Definition stray_in (T: Stores.tables) (sp cl: spec) (p: program) (f: function) (sg: fsig) : option error :=
   match match Strays.releases_stray sp cl p f sg with Some x => Some x | None => Inplace.stores_stray sp cl p f sg end with
   | Some (r, s) => Some (mk_error r (Some s) penv_empty ledger_init)
-  | None => if stores_right sp cl p f sg then None
-            else Some (mk_error UnsureStore (Stores.not_released sp cl (prog_comp_env p) f sg) penv_empty ledger_init) end.
+  | None => if stores_right T sp cl p f sg then None
+            else Some (mk_error UnsureStore (Stores.not_released T sp cl (prog_comp_env p) f sg) penv_empty ledger_init) end.
 
 Definition judge_containers (sp cl: spec) (p: program) (l: list ident) : list (ident * container_verdict) :=
   match l with nil => nil | _ =>
@@ -384,6 +393,7 @@ Definition judge_containers (sp cl: spec) (p: program) (l: list ident) : list (i
   let unsettled := unsettled_in spaced cl p in
   let loose := fill_assumptions sp cl p in
   let fol := followed_in sp cl p in
+  let T := tables_of p in
   map (fun id => (id,
     match sp!id, (prog_defmap p)!id with
     | Some sg, Some (Gfun (Internal f)) =>
@@ -396,11 +406,11 @@ Definition judge_containers (sp cl: spec) (p: program) (l: list ident) : list (i
              then LosesTrack (explain_filling sp cl p id)
         else if negb (keeps_word sp cl p id sg) then MayNotRelease
         else match check_own max_iterations sp cl (pointed cl p) f sg with
-             | Pass => match stray_in sp cl p f sg with Some e => OwnFault e | None => Proved end
+             | Pass => match stray_in T sp cl p f sg with Some e => OwnFault e | None => Proved end
              | Fail e =>
                  if passes (Inplace.check_in_place max_iterations sp cl (pointed cl p) f sg)
-                 then match stray_in sp cl p f sg with Some e => OwnFault e | None => ProvedInPlace end
-                 else if runs_inside sp p id then match stray_in sp cl p f sg with Some e => OwnFault e | None => ProvedByRun end else if runs_by_memory sp p id then ProvedByMemory
+                 then match stray_in T sp cl p f sg with Some e => OwnFault e | None => ProvedInPlace end
+                 else if runs_inside sp p id then match stray_in T sp cl p f sg with Some e => OwnFault e | None => ProvedByRun end else if runs_by_memory sp p id then ProvedByMemory
                  else match Inplace.place_in (prog_comp_env p) f sg, Inplace.check_in_place max_iterations sp cl (pointed cl p) f sg with
                       | Some _, Fail e' => OwnFault e' | _, _ => OwnFault e end
              | _ => OwnFault (mk_error NoInvariant None penv_empty ledger_init)
@@ -662,8 +672,8 @@ Proof.
   apply in_map_iff in I. clear G. destruct I as (id1 & G & _). injection G as -> G. rewrite SP, D in G.
   repeat match type of G with (if ?x then _ else _) = _ => destruct x; try discriminate G end.
   destruct (check_own max_iterations sp cl (pointed cl p) f sg); try discriminate G; [reflexivity | ].
-  destruct (passes _); [destruct (stray_in _ _ _ _ _); discriminate G | ].
-  destruct (runs_inside sp p id); [destruct (stray_in _ _ _ _ _); discriminate G | destruct (runs_by_memory sp p id)]; try discriminate G.
+  destruct (passes _); [destruct (stray_in _ _ _ _ _ _); discriminate G | ].
+  destruct (runs_inside sp p id); [destruct (stray_in _ _ _ _ _ _); discriminate G | destruct (runs_by_memory sp p id)]; try discriminate G.
   destruct (Inplace.place_in _ _ _); [destruct (Inplace.check_in_place _ _ _ _ _ _) | ]; discriminate G.
 Qed.
 
@@ -687,17 +697,28 @@ Proof.
   apply in_map_iff in I. destruct I as (id1 & G & _). injection G as -> G. rewrite SP, D in G.
   repeat match type of G with (if ?x then _ else _) = _ => destruct x eqn:?; try discriminate G end.
   destruct (check_own max_iterations sp cl (pointed cl p) f sg); try discriminate G.
-  - destruct (stray_in _ _ _ _ _); discriminate G.
+  - destruct (stray_in _ _ _ _ _ _); discriminate G.
   - destruct (passes (Inplace.check_in_place _ _ _ _ _ _)) eqn:IP; [reflexivity | ].
-    destruct (runs_inside sp p id); [destruct (stray_in _ _ _ _ _); discriminate G | destruct (runs_by_memory sp p id)]; try discriminate G.
+    destruct (runs_inside sp p id); [destruct (stray_in _ _ _ _ _ _); discriminate G | destruct (runs_by_memory sp p id)]; try discriminate G.
     destruct (Inplace.place_in _ _ _); [destruct (Inplace.check_in_place _ _ _ _ _ _) | ]; discriminate G.
 Qed.
 
 (** *** What stays in a container
 
-  If the claim of a function gives back what is in a container, then the caller releases that. In each call of such a function, whatever its arguments and the memory are, every pointer that it
-  assigns to memory, and not to its own variables, is [NULL], or was given to it to be released, or was in the container already, or was returned by a function whose signature or claim
-  says that it returns something to release. *)
+  If the claim of a function gives back what is in a container, then the caller releases that. In each call of such a function, whatever its arguments and the memory are, if this can be in a run of a program (see [calls_calm]), every pointer that it
+  assigns to memory, and not to its own variables, is [NULL], or was given to it to be released, or was in the container already, or was returned by a function, or left in a variable by it, whose signature or claim
+  says that this is something to release. *)
+
+Theorem calls_calm: forall p s0 t fd args k m, initial_state p s0 -> star loose_step (globalenv p) s0 t (Callstate fd args k m) -> Stores.calm p args m.
+Proof.
+  intros * IS S0. destruct (Freed.star_runs _ _ _ _ S0) as (n0 & R0).
+  destruct (Reach.fine_runs true p (fun _ => nil) (Untouched.quiet_none p) (fun _ => false) false Kstop Logic.I _ _ _ R0 (fun _ => false)) as (J & _ & F & _).
+  { inv IS. econstructor; [apply Freed.start_world; auto | | left; intros; reflexivity | exact Logic.I | constructor].
+    intros j w NA. destruct j; discriminate NA. }
+  inv F. exists J. split; auto. intros a IA. apply In_nth_error in IA. destruct IA as (j & NA).
+  match goal with X: forall j v, nth_error args j = Some v -> _ |- _ => pose proof (X _ _ NA) as Y end.
+  intros b1 o1 V. destruct (Y _ _ V) as (? & ? & _). split; [assumption | split; [assumption | discriminate]].
+Qed.
 
 Theorem containers_no_strays: forall sp cl p l id v, In (id, v) (judge_containers sp cl p l) -> In v (Proved :: ProvedInPlace :: ProvedByRun :: nil) ->
   exists sg f, sp!id = Some sg /\ (prog_defmap p)!id = Some (Gfun (Internal f))
@@ -708,15 +729,15 @@ Proof.
   destruct (sp!id) as [sg | ] eqn:SP; [ | rewrite <- G in V; simpl in V; clear - V; repeat destruct V as [V | V]; first [discriminate V | contradiction]].
   destruct ((prog_defmap p)!id) as [[[f | ] | ] | ] eqn:D; try (rewrite <- G in V; simpl in V; clear - V; repeat destruct V as [V | V]; first [discriminate V | contradiction]).
   exists sg, f. split; auto. split; auto. intros RO OUT.
-  assert (N: stray_in sp cl p f sg = None).
-  { destruct (stray_in sp cl p f sg) eqn:E; auto. exfalso.
+  assert (N: stray_in (tables_of p) sp cl p f sg = None).
+  { destruct (stray_in (tables_of p) sp cl p f sg) eqn:E; auto. exfalso.
     repeat match type of G with (match ?x with _ => _ end) = _ => destruct x end; rewrite <- G in V; simpl in V; clear - V; repeat destruct V as [V | V]; first [discriminate V | contradiction]. }
-  assert (R: stores_right sp cl p f sg = true).
-  { unfold stray_in in N. destruct (stores_right sp cl p f sg); [reflexivity | ].
+  assert (R: stores_right (tables_of p) sp cl p f sg = true).
+  { unfold stray_in in N. destruct (stores_right (tables_of p) sp cl p f sg); [reflexivity | ].
     repeat match type of N with (match ?x with _ => _ end) = _ => destruct x end; discriminate N. }
   unfold stores_right, gives_back_new, Inplace.gives_new in R. rewrite RO in R. destruct (sig_out sg); [ | congruence]. simpl in R.
   apply andb_true_iff in R. destruct R as [R1 R2]. destruct (list_norepet_dec _ _) as [NR | ]; [ | discriminate R1].
-  apply Stores.stores_sound; auto.
+  eapply Stores.stores_sound; eauto using tables_right.
 Qed.
 
 (** *** What a function returns
@@ -725,18 +746,18 @@ Qed.
   This is not a reason to reject the function: it may return a pointer that is not at the start of the memory that it got, because it has something before it, and another function
   of the program that moves back before it calls [free]. *)
 
-Definition owned_result (sp cl: spec) (p: program) (id: ident) : option bool :=
+Definition owned_result (T: Stores.tables) (sp cl: spec) (p: program) (id: ident) : option bool :=
   match match cl!id with Some sg => Some sg | None => sp!id end, (prog_defmap p)!id with
   | Some sg, Some (Gfun (Internal f)) =>
       if Strays.only_passes sg
-      then Some ((if list_norepet_dec peq (var_names (fn_params f)) then true else false) && Stores.result_released sp cl (prog_comp_env p) f sg)
+      then Some ((if list_norepet_dec peq (var_names (fn_params f)) then true else false) && Stores.result_released T sp cl (prog_comp_env p) f sg)
       else None
   | _, _ => None end.
 
-(** In each call, whatever its arguments and the memory are: what it returns is [NULL], or was given to it to be released, or was returned to it by a function whose
+(** In each call that can be in a run of a program, whatever its arguments and the memory are: what it returns is [NULL], or was given to it to be released, or was returned to it, or left in a variable, by a function whose
   signature or claim says that this is to be released. *)
 
-Theorem results_right: forall sp cl p id, owned_result sp cl p id = Some true ->
+Theorem results_right: forall sp cl p id, owned_result (tables_of p) sp cl p id = Some true ->
   exists sg f, (cl!id = Some sg \/ sp!id = Some sg) /\ (prog_defmap p)!id = Some (Gfun (Internal f)) /\ Stores.returns_released sp cl p f sg.
 Proof.
   unfold owned_result; intros sp cl p id E.
@@ -744,7 +765,7 @@ Proof.
   { destruct (cl!id) as [sg | ]; [eauto | ]. destruct (sp!id) as [sg | ]; [eauto | discriminate E]. }
   destruct X as (sg & X & Y). rewrite X in E. destruct ((prog_defmap p)!id) as [[[f | ] | ] | ]; try discriminate E.
   destruct (Strays.only_passes sg); [ | discriminate E]. injection E as E. apply andb_true_iff in E. destruct E as [E1 E2].
-  destruct (list_norepet_dec _ _) as [N | ]; [ | discriminate E1]. exists sg, f. split; auto. split; auto. apply Stores.returns_sound; auto.
+  destruct (list_norepet_dec _ _) as [N | ]; [ | discriminate E1]. exists sg, f. split; auto. split; auto. eapply Stores.returns_sound; eauto using tables_right.
 Qed.
 
 (** *** Reports that are wrong

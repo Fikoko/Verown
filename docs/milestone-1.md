@@ -371,6 +371,10 @@ memory is one to release. It looks for a set of temporaries that only ever get s
 `to_release` lists what these are, and `stores_sound` says it for each assignment in each call. `containers_no_strays` has it for the functions that the tool accepts, together with the case that such a function calls itself. The same check, with `return a` in place of assignments, is for functions with
 `-> owned`: `returns_sound` is about the value that the call returns, and `results_right` has it for the tool. It is only reported, because a function may return a pointer that another function of the program moves back.
 
+Next to the temporaries, the set has places in local structures: a variable, and where in it the pointer is. Here the invariant is about memory (`kept`): only the function itself has the address of the variable, and what is in the place is such a pointer, or nothing yet.
+An assignment stores such a pointer there, copies one from another such place, or is to other bytes (`kept_assign`). For calls (`kept_call`), [`Reach.v`](../theories/Reach.v) says that the variable stays as it is if the call did not get its address, or only
+gave it to functions that do not write through it. Otherwise the signature must say that the call leaves something to release in it. This needs a memory in which no pointer is already to a block that does not exist yet (`calm`). `calls_calm` says that this is so in each call of a run.
+
 Leaks need a little about values: a copy of a temporary has the same value, a tested temporary is not null, and what is passed or returned is what the temporary holds. `told`, in [`Leaks.v`](../theories/Leaks.v), is a step with
 only that, and it is all that the invariant for leaks needs (`settled_step`). These facts are the same for both bodies, because `b` itself is never one of these temporaries (`seen_step`). So the search for leaks goes
 through the other body. It owes what the container holds at first, if the function gets that, and the variable may still hold something at a `return` if the claim has `-> owned`. `leaks_in_place_sound` says that this misses nothing: `nothing_lost` is
@@ -831,6 +835,7 @@ do not keep it:
 
 - a call that is not given the address leaves the variable as it is, whatever it does and
   whatever it calls (`call_reach`);
+- a call that is given the address, but only to functions that never write through it, also leaves the variable as it is;
 - a call that is given the address has not stored it anywhere when it returns.
 
 For functions without a body, such as `fprintf`, this follows from CompCert's axiom that they behave

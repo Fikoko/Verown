@@ -41,6 +41,17 @@ void ok_round(struct buffer *b, int n) {
   free(t);
 }
 
+/* Through structures of the function itself. */
+int ok_through(struct buffer *b) {
+  struct person x, y;
+  x.name = copy("abc");
+  x.age = 3;
+  y = x;
+  free(b->data);
+  b->data = y.name;
+  return y.age;
+}
+
 /* ---- Wrong ---- */
 
 int bad_inside(struct buffer *b, size_t n) {
@@ -69,16 +80,17 @@ void bad_one_way(struct buffer *b, struct person *p) {
   b->data = t;
 }
 
-/* ---- Right, but rejected ---- */
-
-/* The caller gives `p` away. What is stored is fine, but the tool takes this for a copy of `p` that is kept. */
-void late_given(struct buffer *b, char *p) { free(b->data); b->data = p; b->len = 0; }
-
-/* The structure in between is not followed. */
-int late_through(struct buffer *b) {
+int bad_through(struct buffer *b, size_t n) {
   struct person x;
   x.name = copy("abc");
+  if (!x.name) return 0;
+  x.name += n;
   free(b->data);
   b->data = x.name;
   return 1;
 }
+
+/* ---- Right, but rejected ---- */
+
+/* The caller gives `p` away. What is stored is fine, but the tool takes this for a copy of `p` that is kept. */
+void late_given(struct buffer *b, char *p) { free(b->data); b->data = p; b->len = 0; }

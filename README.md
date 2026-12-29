@@ -172,7 +172,7 @@ This is expected to take years, not months.
 | [`Filling.v`](theories/Filling.v) | A check of the functions that leave new memory in a structure, and the proof that for those it accepts, nothing else points to it |
 | [`Known.v`](theories/Known.v), [`Inside.v`](theories/Inside.v) | A second check of these bodies, that follows the order of statements, and the proof that those it accepts access a resource only if it is given to them to use, and not after releasing it |
 | [`Promises.v`](theories/Promises.v) | A third check of these bodies, for what they must do, and the proof that those it accepts release, return or store the pointer they take, as promised |
-| [`Reach.v`](theories/Reach.v) | Proof that a call does not change a variable whose address it was not given |
+| [`Reach.v`](theories/Reach.v) | Proof that a call does not change a variable whose address it was not given, or only to read |
 | [`Untouched.v`](theories/Untouched.v) | Proof that a structure still starts with the pointer that a function left there, that some functions leave it empty, and that memory from `malloc` is not a variable. The leak check uses this |
 | [`Exact.v`](theories/Exact.v) | Runs a function with the numbers in it, and the proof that if this run never calls `malloc`, no run does |
 | [`Texts.v`](theories/Texts.v) | The same with the program's string literals in memory, and the proof that they stay there |

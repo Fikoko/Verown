@@ -509,7 +509,7 @@ Hypothesis PK: packs pk sp p.
 Local Notation ge := (globalenv p).
 Local Notation sees := (observed pk sp p).
 
-Lemma quiet_none: quiet_ok p (fun _ => nil).
+Lemma quiet_none: quiet_ok true p (fun _ => nil).
 Proof using. intros g N. contradiction. Qed.
 
 (** In the function that runs. *)
@@ -600,8 +600,8 @@ Proof using CK HN PK.
   apply call_step in ST. destruct ST as (vf & fd & tys & res & cc & tl & args & _ & _ & _ & _ & _ & EL & ->).
   destruct (alone _ _ _ _ _ _ _ _ _ _ _ _ W F _ _ _ VA HI) as (W1 & E1 & T1).
   apply run_to_runs in R. destruct R as (n & R). split; auto. exists b, ty. split; auto.
-  destruct (call_reach p _ quiet_none (only b) false (Kcall optid f e le k) Logic.I none n fd args m v m' (fun _ => false) W1)
-    as (J' & _ & _ & _ & SM); [ | left; auto | exact R | eapply same_begins; [exact (SM eq_refl) | exact BG]].
+  destruct (call_reach true p _ quiet_none (only b) false (Kcall optid f e le k) Logic.I none n fd args m v m' (fun _ => false) W1)
+    as (J' & _ & _ & _ & SM); [ | left; auto | exact R | eapply same_begins; [exact (SM (or_introl eq_refl)) | exact BG]].
   intros j w N. destruct (args_ok _ _ _ _ _ _ _ _ W1 E1 T1 _ _ _ EL _ _ N) as (a1 & N1 & Z).
   eapply value_ok_more; [exact Z | ]. intros H1. exfalso.
   assert (Y: existsb (hot nobody (Pos.eqb x) false) al = true); [ | congruence].

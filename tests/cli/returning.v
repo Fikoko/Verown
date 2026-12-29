@@ -77,34 +77,52 @@ Definition ___compcert_va_int32 : ident := $"__compcert_va_int32".
 Definition ___compcert_va_int64 : ident := $"__compcert_va_int64".
 Definition ___stringlit_1 : ident := $"__stringlit_1".
 Definition ___stringlit_2 : ident := $"__stringlit_2".
+Definition ___stringlit_3 : ident := $"__stringlit_3".
+Definition ___stringlit_4 : ident := $"__stringlit_4".
+Definition __res : ident := $"_res".
 Definition _age : ident := $"age".
+Definition _age_of : ident := $"age_of".
 Definition _bad_borrowed : ident := $"bad_borrowed".
+Definition _bad_copied : ident := $"bad_copied".
 Definition _bad_found : ident := $"bad_found".
 Definition _bad_inside : ident := $"bad_inside".
 Definition _bad_literal : ident := $"bad_literal".
 Definition _bad_one_way : ident := $"bad_one_way".
+Definition _bad_skipped : ident := $"bad_skipped".
+Definition _bad_through : ident := $"bad_through".
 Definition _c : ident := $"c".
 Definition _free : ident := $"free".
 Definition _late_free : ident := $"late_free".
 Definition _late_new : ident := $"late_new".
-Definition _late_through : ident := $"late_through".
+Definition _letter : ident := $"letter".
 Definition _main : ident := $"main".
+Definition _make : ident := $"make".
 Definition _malloc : ident := $"malloc".
 Definition _n : ident := $"n".
 Definition _name : ident := $"name".
+Definition _name_of : ident := $"name_of".
+Definition _ok_copied : ident := $"ok_copied".
 Definition _ok_copy : ident := $"ok_copy".
 Definition _ok_last : ident := $"ok_last".
 Definition _ok_longer : ident := $"ok_longer".
 Definition _ok_or_new : ident := $"ok_or_new".
+Definition _ok_renewed : ident := $"ok_renewed".
+Definition _ok_through : ident := $"ok_through".
+Definition _ok_unwrapped : ident := $"ok_unwrapped".
 Definition _p : ident := $"p".
 Definition _person : ident := $"person".
 Definition _realloc : ident := $"realloc".
+Definition _renew : ident := $"renew".
 Definition _s : ident := $"s".
+Definition _skip : ident := $"skip".
 Definition _strchr : ident := $"strchr".
 Definition _strcpy : ident := $"strcpy".
 Definition _strlen : ident := $"strlen".
 Definition _t : ident := $"t".
+Definition _text : ident := $"text".
+Definition _title : ident := $"title".
 Definition _x : ident := $"x".
+Definition _y : ident := $"y".
 Definition _t'1 : ident := 128%positive.
 Definition _t'2 : ident := 129%positive.
 Definition _t'3 : ident := 130%positive.
@@ -117,11 +135,28 @@ Definition v___stringlit_2 := {|
   gvar_volatile := false
 |}.
 
+Definition v___stringlit_4 := {|
+  gvar_info := (tarray tschar 4);
+  gvar_init := (Init_int8 (Int.repr 110) :: Init_int8 (Int.repr 101) ::
+                Init_int8 (Int.repr 119) :: Init_int8 (Int.repr 0) :: nil);
+  gvar_readonly := true;
+  gvar_volatile := false
+|}.
+
 Definition v___stringlit_1 := {|
   gvar_info := (tarray tschar 5);
   gvar_init := (Init_int8 (Int.repr 110) :: Init_int8 (Int.repr 111) ::
                 Init_int8 (Int.repr 110) :: Init_int8 (Int.repr 101) ::
                 Init_int8 (Int.repr 0) :: nil);
+  gvar_readonly := true;
+  gvar_volatile := false
+|}.
+
+Definition v___stringlit_3 := {|
+  gvar_info := (tarray tschar 6);
+  gvar_init := (Init_int8 (Int.repr 104) :: Init_int8 (Int.repr 101) ::
+                Init_int8 (Int.repr 108) :: Init_int8 (Int.repr 108) ::
+                Init_int8 (Int.repr 111) :: Init_int8 (Int.repr 0) :: nil);
   gvar_readonly := true;
   gvar_volatile := false
 |}.
@@ -235,6 +270,202 @@ Definition f_ok_last := {|
     (Sreturn (Some (Etempvar _t (tptr tschar))))))
 |}.
 
+Definition f_ok_through := {|
+  fn_return := (tptr tschar);
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_x, (Tstruct _person noattr)) :: nil);
+  fn_temps := ((_t'1, (tptr tschar)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _ok_copy (Tfunction ((tptr tschar) :: nil) (tptr tschar)
+                       cc_default))
+      ((Evar ___stringlit_2 (tarray tschar 4)) :: nil))
+    (Sassign (Efield (Evar _x (Tstruct _person noattr)) _name (tptr tschar))
+      (Etempvar _t'1 (tptr tschar))))
+  (Sreturn (Some (Efield (Evar _x (Tstruct _person noattr)) _name
+                   (tptr tschar)))))
+|}.
+
+Definition f_ok_copied := {|
+  fn_return := (tptr tschar);
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_x, (Tstruct _letter noattr)) ::
+              (_y, (Tstruct _letter noattr)) :: nil);
+  fn_temps := ((_t'1, (tptr tschar)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _ok_copy (Tfunction ((tptr tschar) :: nil) (tptr tschar)
+                       cc_default))
+      ((Evar ___stringlit_2 (tarray tschar 4)) :: nil))
+    (Sassign (Efield (Evar _x (Tstruct _letter noattr)) _text (tptr tschar))
+      (Etempvar _t'1 (tptr tschar))))
+  (Ssequence
+    (Sassign (Efield (Evar _x (Tstruct _letter noattr)) _title (tptr tschar))
+      (Evar ___stringlit_3 (tarray tschar 6)))
+    (Ssequence
+      (Sassign (Evar _y (Tstruct _letter noattr))
+        (Evar _x (Tstruct _letter noattr)))
+      (Sreturn (Some (Efield (Evar _y (Tstruct _letter noattr)) _text
+                       (tptr tschar)))))))
+|}.
+
+Definition f_make := {|
+  fn_return := tvoid;
+  fn_callconv := {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|};
+  fn_params := ((__res, (tptr (Tstruct _person noattr))) ::
+                (_s, (tptr tschar)) :: nil);
+  fn_vars := ((_x, (Tstruct _person noattr)) :: nil);
+  fn_temps := ((_t'1, (tptr tschar)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _ok_copy (Tfunction ((tptr tschar) :: nil) (tptr tschar)
+                       cc_default)) ((Etempvar _s (tptr tschar)) :: nil))
+    (Sassign (Efield (Evar _x (Tstruct _person noattr)) _name (tptr tschar))
+      (Etempvar _t'1 (tptr tschar))))
+  (Ssequence
+    (Sassign (Efield (Evar _x (Tstruct _person noattr)) _age tint)
+      (Econst_int (Int.repr 1) tint))
+    (Ssequence
+      (Sassign
+        (Ederef (Etempvar __res (tptr (Tstruct _person noattr)))
+          (Tstruct _person noattr)) (Evar _x (Tstruct _person noattr)))
+      (Sreturn None))))
+|}.
+
+Definition f_name_of := {|
+  fn_return := (tptr tschar);
+  fn_callconv := cc_default;
+  fn_params := ((_x, (Tstruct _person noattr)) :: nil);
+  fn_vars := ((_x, (Tstruct _person noattr)) :: nil);
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Sassign (Evar _x (Tstruct _person noattr))
+    (Etempvar _x (Tstruct _person noattr)))
+  (Sreturn (Some (Efield (Evar _x (Tstruct _person noattr)) _name
+                   (tptr tschar)))))
+|}.
+
+Definition f_age_of := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := ((_x, (tptr (Tstruct _person noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := nil;
+  fn_body :=
+(Sreturn (Some (Efield
+                 (Ederef (Etempvar _x (tptr (Tstruct _person noattr)))
+                   (Tstruct _person noattr)) _age tint)))
+|}.
+
+Definition f_ok_unwrapped := {|
+  fn_return := (tptr tschar);
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_x, (Tstruct _person noattr)) ::
+              (__res, (Tstruct _person noattr)) :: nil);
+  fn_temps := ((_t'2, (tptr tschar)) :: (_t'1, tint) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall None
+      (Evar _make (Tfunction
+                    ((tptr (Tstruct _person noattr)) :: (tptr tschar) :: nil)
+                    tvoid
+                    {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+      ((Eaddrof (Evar __res (Tstruct _person noattr))
+         (tptr (Tstruct _person noattr))) ::
+       (Evar ___stringlit_2 (tarray tschar 4)) :: nil))
+    (Sassign (Evar _x (Tstruct _person noattr))
+      (Evar __res (Tstruct _person noattr))))
+  (Ssequence
+    (Ssequence
+      (Scall (Some _t'1)
+        (Evar _age_of (Tfunction ((tptr (Tstruct _person noattr)) :: nil)
+                        tint cc_default))
+        ((Eaddrof (Evar _x (Tstruct _person noattr))
+           (tptr (Tstruct _person noattr))) :: nil))
+      (Sifthenelse (Ebinop Ogt (Etempvar _t'1 tint)
+                     (Econst_int (Int.repr 5) tint) tint)
+        (Ssequence
+          (Scall None
+            (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+            ((Efield (Evar _x (Tstruct _person noattr)) _name (tptr tschar)) ::
+             nil))
+          (Sreturn (Some (Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid)))))
+        Sskip))
+    (Ssequence
+      (Scall (Some _t'2)
+        (Evar _name_of (Tfunction ((Tstruct _person noattr) :: nil)
+                         (tptr tschar) cc_default))
+        ((Evar _x (Tstruct _person noattr)) :: nil))
+      (Sreturn (Some (Etempvar _t'2 (tptr tschar)))))))
+|}.
+
+Definition f_renew := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_x, (tptr (Tstruct _person noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_t'1, (tptr tschar)) :: nil);
+  fn_body :=
+(Ssequence
+  (Scall None (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+    ((Efield
+       (Ederef (Etempvar _x (tptr (Tstruct _person noattr)))
+         (Tstruct _person noattr)) _name (tptr tschar)) :: nil))
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _ok_copy (Tfunction ((tptr tschar) :: nil) (tptr tschar)
+                       cc_default))
+      ((Evar ___stringlit_4 (tarray tschar 4)) :: nil))
+    (Sassign
+      (Efield
+        (Ederef (Etempvar _x (tptr (Tstruct _person noattr)))
+          (Tstruct _person noattr)) _name (tptr tschar))
+      (Etempvar _t'1 (tptr tschar)))))
+|}.
+
+Definition f_ok_renewed := {|
+  fn_return := (tptr tschar);
+  fn_callconv := cc_default;
+  fn_params := ((_n, tint) :: nil);
+  fn_vars := ((_x, (Tstruct _person noattr)) ::
+              (__res, (Tstruct _person noattr)) :: nil);
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall None
+      (Evar _make (Tfunction
+                    ((tptr (Tstruct _person noattr)) :: (tptr tschar) :: nil)
+                    tvoid
+                    {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+      ((Eaddrof (Evar __res (Tstruct _person noattr))
+         (tptr (Tstruct _person noattr))) ::
+       (Evar ___stringlit_2 (tarray tschar 4)) :: nil))
+    (Sassign (Evar _x (Tstruct _person noattr))
+      (Evar __res (Tstruct _person noattr))))
+  (Ssequence
+    (Sifthenelse (Etempvar _n tint)
+      (Scall None
+        (Evar _renew (Tfunction ((tptr (Tstruct _person noattr)) :: nil)
+                       tvoid cc_default))
+        ((Eaddrof (Evar _x (Tstruct _person noattr))
+           (tptr (Tstruct _person noattr))) :: nil))
+      Sskip)
+    (Sreturn (Some (Efield (Evar _x (Tstruct _person noattr)) _name
+                     (tptr tschar))))))
+|}.
+
 Definition f_late_new := {|
   fn_return := (tptr tschar);
   fn_callconv := cc_default;
@@ -273,25 +504,6 @@ Definition f_late_free := {|
     ((Ebinop Osub (Etempvar _p (tptr tschar)) (Econst_int (Int.repr 16) tint)
        (tptr tschar)) :: nil))
   Sskip)
-|}.
-
-Definition f_late_through := {|
-  fn_return := (tptr tschar);
-  fn_callconv := cc_default;
-  fn_params := nil;
-  fn_vars := ((_x, (Tstruct _person noattr)) :: nil);
-  fn_temps := ((_t'1, (tptr tschar)) :: nil);
-  fn_body :=
-(Ssequence
-  (Ssequence
-    (Scall (Some _t'1)
-      (Evar _ok_copy (Tfunction ((tptr tschar) :: nil) (tptr tschar)
-                       cc_default))
-      ((Evar ___stringlit_2 (tarray tschar 4)) :: nil))
-    (Sassign (Efield (Evar _x (Tstruct _person noattr)) _name (tptr tschar))
-      (Etempvar _t'1 (tptr tschar))))
-  (Sreturn (Some (Efield (Evar _x (Tstruct _person noattr)) _name
-                   (tptr tschar)))))
 |}.
 
 Definition f_bad_inside := {|
@@ -344,6 +556,123 @@ Definition f_bad_one_way := {|
             (tptr tschar)))
         Sskip))
     (Sreturn (Some (Etempvar _t (tptr tschar))))))
+|}.
+
+Definition f_bad_through := {|
+  fn_return := (tptr tschar);
+  fn_callconv := cc_default;
+  fn_params := ((_n, tulong) :: nil);
+  fn_vars := ((_x, (Tstruct _person noattr)) :: nil);
+  fn_temps := ((_t'1, (tptr tschar)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _ok_copy (Tfunction ((tptr tschar) :: nil) (tptr tschar)
+                       cc_default))
+      ((Evar ___stringlit_2 (tarray tschar 4)) :: nil))
+    (Sassign (Efield (Evar _x (Tstruct _person noattr)) _name (tptr tschar))
+      (Etempvar _t'1 (tptr tschar))))
+  (Ssequence
+    (Sifthenelse (Efield (Evar _x (Tstruct _person noattr)) _name
+                   (tptr tschar))
+      (Sassign
+        (Efield (Evar _x (Tstruct _person noattr)) _name (tptr tschar))
+        (Ebinop Oadd
+          (Efield (Evar _x (Tstruct _person noattr)) _name (tptr tschar))
+          (Etempvar _n tulong) (tptr tschar)))
+      Sskip)
+    (Sreturn (Some (Efield (Evar _x (Tstruct _person noattr)) _name
+                     (tptr tschar))))))
+|}.
+
+Definition f_skip := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_x, (tptr (Tstruct _person noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := nil;
+  fn_body :=
+(Sifthenelse (Efield
+               (Ederef (Etempvar _x (tptr (Tstruct _person noattr)))
+                 (Tstruct _person noattr)) _name (tptr tschar))
+  (Sassign
+    (Efield
+      (Ederef (Etempvar _x (tptr (Tstruct _person noattr)))
+        (Tstruct _person noattr)) _name (tptr tschar))
+    (Ebinop Oadd
+      (Efield
+        (Ederef (Etempvar _x (tptr (Tstruct _person noattr)))
+          (Tstruct _person noattr)) _name (tptr tschar))
+      (Econst_int (Int.repr 1) tint) (tptr tschar)))
+  Sskip)
+|}.
+
+Definition f_bad_skipped := {|
+  fn_return := (tptr tschar);
+  fn_callconv := cc_default;
+  fn_params := nil;
+  fn_vars := ((_x, (Tstruct _person noattr)) ::
+              (__res, (Tstruct _person noattr)) :: nil);
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall None
+      (Evar _make (Tfunction
+                    ((tptr (Tstruct _person noattr)) :: (tptr tschar) :: nil)
+                    tvoid
+                    {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+      ((Eaddrof (Evar __res (Tstruct _person noattr))
+         (tptr (Tstruct _person noattr))) ::
+       (Evar ___stringlit_2 (tarray tschar 4)) :: nil))
+    (Sassign (Evar _x (Tstruct _person noattr))
+      (Evar __res (Tstruct _person noattr))))
+  (Ssequence
+    (Scall None
+      (Evar _skip (Tfunction ((tptr (Tstruct _person noattr)) :: nil) tvoid
+                    cc_default))
+      ((Eaddrof (Evar _x (Tstruct _person noattr))
+         (tptr (Tstruct _person noattr))) :: nil))
+    (Sreturn (Some (Efield (Evar _x (Tstruct _person noattr)) _name
+                     (tptr tschar))))))
+|}.
+
+Definition f_bad_copied := {|
+  fn_return := (tptr tschar);
+  fn_callconv := cc_default;
+  fn_params := ((_n, tulong) :: nil);
+  fn_vars := ((_x, (Tstruct _person noattr)) ::
+              (_y, (Tstruct _person noattr)) ::
+              (__res, (Tstruct _person noattr)) :: nil);
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall None
+      (Evar _make (Tfunction
+                    ((tptr (Tstruct _person noattr)) :: (tptr tschar) :: nil)
+                    tvoid
+                    {|cc_vararg:=None; cc_unproto:=false; cc_structret:=true|}))
+      ((Eaddrof (Evar __res (Tstruct _person noattr))
+         (tptr (Tstruct _person noattr))) ::
+       (Evar ___stringlit_2 (tarray tschar 4)) :: nil))
+    (Sassign (Evar _y (Tstruct _person noattr))
+      (Evar __res (Tstruct _person noattr))))
+  (Ssequence
+    (Sifthenelse (Efield (Evar _y (Tstruct _person noattr)) _name
+                   (tptr tschar))
+      (Sassign
+        (Efield (Evar _y (Tstruct _person noattr)) _name (tptr tschar))
+        (Ebinop Oadd
+          (Efield (Evar _y (Tstruct _person noattr)) _name (tptr tschar))
+          (Etempvar _n tulong) (tptr tschar)))
+      Sskip)
+    (Ssequence
+      (Sassign (Evar _x (Tstruct _person noattr))
+        (Evar _y (Tstruct _person noattr)))
+      (Sreturn (Some (Efield (Evar _x (Tstruct _person noattr)) _name
+                       (tptr tschar)))))))
 |}.
 
 Definition f_bad_literal := {|
@@ -400,6 +729,10 @@ Definition f_bad_borrowed := {|
 Definition composites : list composite_definition :=
 (Composite _person Struct
    (Member_plain _name (tptr tschar) :: Member_plain _age tint :: nil)
+   noattr ::
+ Composite _letter Struct
+   (Member_plain _text (tptr tschar) :: Member_plain _title (tptr tschar) ::
+    nil)
    noattr :: nil).
 
 Definition global_definitions : list (ident * globdef fundef type) :=
@@ -483,7 +816,9 @@ Definition global_definitions : list (ident * globdef fundef type) :=
                    (mksignature (AST.Xlong :: AST.Xlong :: nil) AST.Xlong
                      cc_default)) (tulong :: tulong :: nil) tulong
      cc_default)) :: (___stringlit_2, Gvar v___stringlit_2) ::
+ (___stringlit_4, Gvar v___stringlit_4) ::
  (___stringlit_1, Gvar v___stringlit_1) ::
+ (___stringlit_3, Gvar v___stringlit_3) ::
  (___builtin_ais_annot,
    Gfun(External (EF_builtin "__builtin_ais_annot"
                    (mksignature (AST.Xptr :: nil) AST.Xvoid
@@ -685,18 +1020,30 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_ok_or_new, Gfun(Internal f_ok_or_new)) ::
  (_ok_longer, Gfun(Internal f_ok_longer)) ::
  (_ok_last, Gfun(Internal f_ok_last)) ::
+ (_ok_through, Gfun(Internal f_ok_through)) ::
+ (_ok_copied, Gfun(Internal f_ok_copied)) ::
+ (_make, Gfun(Internal f_make)) :: (_name_of, Gfun(Internal f_name_of)) ::
+ (_age_of, Gfun(Internal f_age_of)) ::
+ (_ok_unwrapped, Gfun(Internal f_ok_unwrapped)) ::
+ (_renew, Gfun(Internal f_renew)) ::
+ (_ok_renewed, Gfun(Internal f_ok_renewed)) ::
  (_late_new, Gfun(Internal f_late_new)) ::
  (_late_free, Gfun(Internal f_late_free)) ::
- (_late_through, Gfun(Internal f_late_through)) ::
  (_bad_inside, Gfun(Internal f_bad_inside)) ::
  (_bad_one_way, Gfun(Internal f_bad_one_way)) ::
+ (_bad_through, Gfun(Internal f_bad_through)) ::
+ (_skip, Gfun(Internal f_skip)) ::
+ (_bad_skipped, Gfun(Internal f_bad_skipped)) ::
+ (_bad_copied, Gfun(Internal f_bad_copied)) ::
  (_bad_literal, Gfun(Internal f_bad_literal)) ::
  (_bad_found, Gfun(Internal f_bad_found)) ::
  (_bad_borrowed, Gfun(Internal f_bad_borrowed)) :: nil).
 
 Definition public_idents : list ident :=
-(_bad_borrowed :: _bad_found :: _bad_literal :: _bad_one_way ::
- _bad_inside :: _late_through :: _late_free :: _late_new :: _ok_last ::
+(_bad_borrowed :: _bad_found :: _bad_literal :: _bad_copied ::
+ _bad_skipped :: _skip :: _bad_through :: _bad_one_way :: _bad_inside ::
+ _late_free :: _late_new :: _ok_renewed :: _renew :: _ok_unwrapped ::
+ _age_of :: _name_of :: _make :: _ok_copied :: _ok_through :: _ok_last ::
  _ok_longer :: _ok_or_new :: _ok_copy :: _strlen :: _strchr :: _strcpy ::
  _free :: _realloc :: _malloc :: ___builtin_debug ::
  ___builtin_write32_reversed :: ___builtin_write16_reversed ::

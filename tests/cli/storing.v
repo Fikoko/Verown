@@ -83,6 +83,7 @@ Definition _bad_found : ident := $"bad_found".
 Definition _bad_inside : ident := $"bad_inside".
 Definition _bad_one_way : ident := $"bad_one_way".
 Definition _bad_other : ident := $"bad_other".
+Definition _bad_through : ident := $"bad_through".
 Definition _buffer : ident := $"buffer".
 Definition _c : ident := $"c".
 Definition _cap : ident := $"cap".
@@ -90,7 +91,6 @@ Definition _copy : ident := $"copy".
 Definition _data : ident := $"data".
 Definition _free : ident := $"free".
 Definition _late_given : ident := $"late_given".
-Definition _late_through : ident := $"late_through".
 Definition _len : ident := $"len".
 Definition _main : ident := $"main".
 Definition _malloc : ident := $"malloc".
@@ -99,6 +99,7 @@ Definition _name : ident := $"name".
 Definition _ok_back : ident := $"ok_back".
 Definition _ok_grow : ident := $"ok_grow".
 Definition _ok_round : ident := $"ok_round".
+Definition _ok_through : ident := $"ok_through".
 Definition _ok_ways : ident := $"ok_ways".
 Definition _old : ident := $"old".
 Definition _p : ident := $"p".
@@ -111,6 +112,7 @@ Definition _strlen : ident := $"strlen".
 Definition _t : ident := $"t".
 Definition _u : ident := $"u".
 Definition _x : ident := $"x".
+Definition _y : ident := $"y".
 Definition _t'1 : ident := 128%positive.
 Definition _t'2 : ident := 129%positive.
 
@@ -307,6 +309,43 @@ Definition f_ok_round := {|
       ((Etempvar _t (tptr tschar)) :: nil))))
 |}.
 
+Definition f_ok_through := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := ((_b, (tptr (Tstruct _buffer noattr))) :: nil);
+  fn_vars := ((_x, (Tstruct _person noattr)) ::
+              (_y, (Tstruct _person noattr)) :: nil);
+  fn_temps := ((_t'1, (tptr tschar)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _copy (Tfunction ((tptr tschar) :: nil) (tptr tschar) cc_default))
+      ((Evar ___stringlit_1 (tarray tschar 4)) :: nil))
+    (Sassign (Efield (Evar _x (Tstruct _person noattr)) _name (tptr tschar))
+      (Etempvar _t'1 (tptr tschar))))
+  (Ssequence
+    (Sassign (Efield (Evar _x (Tstruct _person noattr)) _age tint)
+      (Econst_int (Int.repr 3) tint))
+    (Ssequence
+      (Sassign (Evar _y (Tstruct _person noattr))
+        (Evar _x (Tstruct _person noattr)))
+      (Ssequence
+        (Scall None
+          (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+          ((Efield
+             (Ederef (Etempvar _b (tptr (Tstruct _buffer noattr)))
+               (Tstruct _buffer noattr)) _data (tptr tschar)) :: nil))
+        (Ssequence
+          (Sassign
+            (Efield
+              (Ederef (Etempvar _b (tptr (Tstruct _buffer noattr)))
+                (Tstruct _buffer noattr)) _data (tptr tschar))
+            (Efield (Evar _y (Tstruct _person noattr)) _name (tptr tschar)))
+          (Sreturn (Some (Efield (Evar _y (Tstruct _person noattr)) _age
+                           tint))))))))
+|}.
+
 Definition f_bad_inside := {|
   fn_return := tint;
   fn_callconv := cc_default;
@@ -459,6 +498,47 @@ Definition f_bad_one_way := {|
       (Etempvar _t (tptr tschar)))))
 |}.
 
+Definition f_bad_through := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := ((_b, (tptr (Tstruct _buffer noattr))) :: (_n, tulong) :: nil);
+  fn_vars := ((_x, (Tstruct _person noattr)) :: nil);
+  fn_temps := ((_t'1, (tptr tschar)) :: nil);
+  fn_body :=
+(Ssequence
+  (Ssequence
+    (Scall (Some _t'1)
+      (Evar _copy (Tfunction ((tptr tschar) :: nil) (tptr tschar) cc_default))
+      ((Evar ___stringlit_1 (tarray tschar 4)) :: nil))
+    (Sassign (Efield (Evar _x (Tstruct _person noattr)) _name (tptr tschar))
+      (Etempvar _t'1 (tptr tschar))))
+  (Ssequence
+    (Sifthenelse (Eunop Onotbool
+                   (Efield (Evar _x (Tstruct _person noattr)) _name
+                     (tptr tschar)) tint)
+      (Sreturn (Some (Econst_int (Int.repr 0) tint)))
+      Sskip)
+    (Ssequence
+      (Sassign
+        (Efield (Evar _x (Tstruct _person noattr)) _name (tptr tschar))
+        (Ebinop Oadd
+          (Efield (Evar _x (Tstruct _person noattr)) _name (tptr tschar))
+          (Etempvar _n tulong) (tptr tschar)))
+      (Ssequence
+        (Scall None
+          (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+          ((Efield
+             (Ederef (Etempvar _b (tptr (Tstruct _buffer noattr)))
+               (Tstruct _buffer noattr)) _data (tptr tschar)) :: nil))
+        (Ssequence
+          (Sassign
+            (Efield
+              (Ederef (Etempvar _b (tptr (Tstruct _buffer noattr)))
+                (Tstruct _buffer noattr)) _data (tptr tschar))
+            (Efield (Evar _x (Tstruct _person noattr)) _name (tptr tschar)))
+          (Sreturn (Some (Econst_int (Int.repr 1) tint))))))))
+|}.
+
 Definition f_late_given := {|
   fn_return := tvoid;
   fn_callconv := cc_default;
@@ -483,35 +563,6 @@ Definition f_late_given := {|
         (Ederef (Etempvar _b (tptr (Tstruct _buffer noattr)))
           (Tstruct _buffer noattr)) _len tulong)
       (Econst_int (Int.repr 0) tint))))
-|}.
-
-Definition f_late_through := {|
-  fn_return := tint;
-  fn_callconv := cc_default;
-  fn_params := ((_b, (tptr (Tstruct _buffer noattr))) :: nil);
-  fn_vars := ((_x, (Tstruct _person noattr)) :: nil);
-  fn_temps := ((_t'1, (tptr tschar)) :: nil);
-  fn_body :=
-(Ssequence
-  (Ssequence
-    (Scall (Some _t'1)
-      (Evar _copy (Tfunction ((tptr tschar) :: nil) (tptr tschar) cc_default))
-      ((Evar ___stringlit_1 (tarray tschar 4)) :: nil))
-    (Sassign (Efield (Evar _x (Tstruct _person noattr)) _name (tptr tschar))
-      (Etempvar _t'1 (tptr tschar))))
-  (Ssequence
-    (Scall None
-      (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
-      ((Efield
-         (Ederef (Etempvar _b (tptr (Tstruct _buffer noattr)))
-           (Tstruct _buffer noattr)) _data (tptr tschar)) :: nil))
-    (Ssequence
-      (Sassign
-        (Efield
-          (Ederef (Etempvar _b (tptr (Tstruct _buffer noattr)))
-            (Tstruct _buffer noattr)) _data (tptr tschar))
-        (Efield (Evar _x (Tstruct _person noattr)) _name (tptr tschar)))
-      (Sreturn (Some (Econst_int (Int.repr 1) tint))))))
 |}.
 
 Definition composites : list composite_definition :=
@@ -805,36 +856,38 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_ok_grow, Gfun(Internal f_ok_grow)) ::
  (_ok_back, Gfun(Internal f_ok_back)) ::
  (_ok_round, Gfun(Internal f_ok_round)) ::
+ (_ok_through, Gfun(Internal f_ok_through)) ::
  (_bad_inside, Gfun(Internal f_bad_inside)) ::
  (_bad_found, Gfun(Internal f_bad_found)) ::
  (_bad_other, Gfun(Internal f_bad_other)) ::
  (_bad_borrowed, Gfun(Internal f_bad_borrowed)) ::
  (_bad_one_way, Gfun(Internal f_bad_one_way)) ::
- (_late_given, Gfun(Internal f_late_given)) ::
- (_late_through, Gfun(Internal f_late_through)) :: nil).
+ (_bad_through, Gfun(Internal f_bad_through)) ::
+ (_late_given, Gfun(Internal f_late_given)) :: nil).
 
 Definition public_idents : list ident :=
-(_late_through :: _late_given :: _bad_one_way :: _bad_borrowed ::
- _bad_other :: _bad_found :: _bad_inside :: _ok_round :: _ok_back ::
- _ok_grow :: _ok_ways :: _copy :: _strlen :: _strchr :: _strcpy :: _free ::
- _realloc :: _malloc :: ___builtin_debug :: ___builtin_write32_reversed ::
- ___builtin_write16_reversed :: ___builtin_read32_reversed ::
- ___builtin_read16_reversed :: ___builtin_fnmsub :: ___builtin_fnmadd ::
- ___builtin_fmsub :: ___builtin_fmadd :: ___builtin_fmin ::
- ___builtin_fmax :: ___builtin_expect :: ___builtin_unreachable ::
- ___builtin_va_end :: ___builtin_va_copy :: ___builtin_va_arg ::
- ___builtin_va_start :: ___builtin_membar :: ___builtin_annot_intval ::
- ___builtin_annot :: ___builtin_sel :: ___builtin_memcpy_aligned ::
- ___builtin_sqrt :: ___builtin_fsqrt :: ___builtin_fabsf ::
- ___builtin_fabs :: ___builtin_ctzll :: ___builtin_ctzl :: ___builtin_ctz ::
- ___builtin_clzll :: ___builtin_clzl :: ___builtin_clz ::
- ___builtin_bswap16 :: ___builtin_bswap32 :: ___builtin_bswap ::
- ___builtin_bswap64 :: ___builtin_ais_annot :: ___compcert_i64_umulh ::
- ___compcert_i64_smulh :: ___compcert_i64_sar :: ___compcert_i64_shr ::
- ___compcert_i64_shl :: ___compcert_i64_umod :: ___compcert_i64_smod ::
- ___compcert_i64_udiv :: ___compcert_i64_sdiv :: ___compcert_i64_utof ::
- ___compcert_i64_stof :: ___compcert_i64_utod :: ___compcert_i64_stod ::
- ___compcert_i64_dtou :: ___compcert_i64_dtos :: ___compcert_va_composite ::
+(_late_given :: _bad_through :: _bad_one_way :: _bad_borrowed ::
+ _bad_other :: _bad_found :: _bad_inside :: _ok_through :: _ok_round ::
+ _ok_back :: _ok_grow :: _ok_ways :: _copy :: _strlen :: _strchr ::
+ _strcpy :: _free :: _realloc :: _malloc :: ___builtin_debug ::
+ ___builtin_write32_reversed :: ___builtin_write16_reversed ::
+ ___builtin_read32_reversed :: ___builtin_read16_reversed ::
+ ___builtin_fnmsub :: ___builtin_fnmadd :: ___builtin_fmsub ::
+ ___builtin_fmadd :: ___builtin_fmin :: ___builtin_fmax ::
+ ___builtin_expect :: ___builtin_unreachable :: ___builtin_va_end ::
+ ___builtin_va_copy :: ___builtin_va_arg :: ___builtin_va_start ::
+ ___builtin_membar :: ___builtin_annot_intval :: ___builtin_annot ::
+ ___builtin_sel :: ___builtin_memcpy_aligned :: ___builtin_sqrt ::
+ ___builtin_fsqrt :: ___builtin_fabsf :: ___builtin_fabs ::
+ ___builtin_ctzll :: ___builtin_ctzl :: ___builtin_ctz :: ___builtin_clzll ::
+ ___builtin_clzl :: ___builtin_clz :: ___builtin_bswap16 ::
+ ___builtin_bswap32 :: ___builtin_bswap :: ___builtin_bswap64 ::
+ ___builtin_ais_annot :: ___compcert_i64_umulh :: ___compcert_i64_smulh ::
+ ___compcert_i64_sar :: ___compcert_i64_shr :: ___compcert_i64_shl ::
+ ___compcert_i64_umod :: ___compcert_i64_smod :: ___compcert_i64_udiv ::
+ ___compcert_i64_sdiv :: ___compcert_i64_utof :: ___compcert_i64_stof ::
+ ___compcert_i64_utod :: ___compcert_i64_stod :: ___compcert_i64_dtou ::
+ ___compcert_i64_dtos :: ___compcert_va_composite ::
  ___compcert_va_float64 :: ___compcert_va_int64 :: ___compcert_va_int32 ::
  nil).
 

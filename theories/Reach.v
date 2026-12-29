@@ -21,7 +21,8 @@ From Verown Require Import Ownership ClightMonitor Checker Provenance Frames Run
 
 Section MIND.
 
-Variable quiet: ident -> list nat.   (**r for each function, the parameters that it does not keep *)
+Variable writes: bool.   (**r may they be used to write? *)
+Variable quiet: ident -> list nat.   (**r for each function, the parameters that it does not keep, or that it only reads from *)
 Variable local: ident -> bool.
 Variables X V: ident -> bool.
 
@@ -37,12 +38,12 @@ Fixpoint args_mind (a: expr) (j: nat) (al: list expr) : bool :=
   | b :: al => implb (hot X V false b) (quiet_at a j) && args_mind a (S j) al
   end.
 
-(** The addresses are only used to read and write, and given to functions that do not keep them. *)
+(** The addresses are only used to read and write, and given to functions that do not keep them. Without [writes], they are only used to read. *)
 
 Fixpoint mind (s: statement) : bool :=
   match s with
   | Sskip | Sbreak | Scontinue | Sreturn None => true
-  | Sassign a1 a2 => copied (typeof a1) || negb (hot X V false a2)
+  | Sassign a1 a2 => (copied (typeof a1) || negb (hot X V false a2)) && (if writes then true else negb (hot X V true a1))
   | Sset x a => implb (hot X V false a) (X x)
   | Scall _ a al => args_mind a O al
   | Sbuiltin _ _ _ al => forallb (fun a => negb (hot X V false a)) al
@@ -80,12 +81,12 @@ End MIND.
 Fixpoint param_temps (js: nat -> bool) (i: nat) (l: list (ident * type)) (x: ident) : bool :=
   match l with nil => false | (y, _) :: l => (js i && Pos.eqb x y) || param_temps js (S i) l x end.
 
-Definition keeps_quiet (quiet: ident -> list nat) (f: function) (js: list nat) : bool :=
-  mind quiet (declared f) (param_temps (fun j => existsb (Nat.eqb j) js) O (fn_params f)) nobody (fn_body f).
+Definition keeps_quiet (writes: bool) (quiet: ident -> list nat) (f: function) (js: list nat) : bool :=
+  mind writes quiet (declared f) (param_temps (fun j => existsb (Nat.eqb j) js) O (fn_params f)) nobody (fn_body f).
 
-Definition quiet_ok (p: program) (quiet: ident -> list nat) : Prop :=
+Definition quiet_ok (writes: bool) (p: program) (quiet: ident -> list nat) : Prop :=
   forall g, quiet g <> nil ->
-    exists f, (prog_defmap p)!g = Some (Gfun (Internal f)) /\ keeps_quiet quiet f (quiet g) = true.
+    exists f, (prog_defmap p)!g = Some (Gfun (Internal f)) /\ keeps_quiet writes quiet f (quiet g) = true.
 
 (** ** Memory
 
@@ -420,9 +421,9 @@ End EXTERNAL.
 
 Section CALLS.
 
-Variables (p: program) (quiet: ident -> list nat).
+Variables (writes: bool) (p: program) (quiet: ident -> list nat).
 Let ge := globalenv p.
-Hypothesis QUIET: quiet_ok p quiet.
+Hypothesis QUIET: quiet_ok writes p quiet.
 
 Variable B: block -> bool.
 Variable lent: bool.            (**r may the call have the address of a variable in [B]? *)
@@ -431,15 +432,19 @@ Hypothesis KC: is_call_cont K.
 
 Definition minds (f: function) (X: ident -> bool) (s: statement) (k: cont) : Prop :=
   (forall x, X x = false)
-  \/ (lent = true /\ mind quiet (declared f) X nobody s = true /\ mind_cont quiet (declared f) X nobody k = true).
+  \/ (lent = true /\ mind writes quiet (declared f) X nobody s = true /\ mind_cont writes quiet (declared f) X nobody k = true).
 
 Lemma minds_part: forall f X s k s' k', minds f X s k ->
-  (mind quiet (declared f) X nobody s = true -> mind_cont quiet (declared f) X nobody k = true ->
-   mind quiet (declared f) X nobody s' = true /\ mind_cont quiet (declared f) X nobody k' = true) ->
+  (mind writes quiet (declared f) X nobody s = true -> mind_cont writes quiet (declared f) X nobody k = true ->
+   mind writes quiet (declared f) X nobody s' = true /\ mind_cont writes quiet (declared f) X nobody k' = true) ->
   minds f X s' k'.
 Proof. intros * [C | (A & C & D)] H; [left; auto | right]. destruct (H C D); auto. Qed.
 
 Definition names (f: function) (e: env) : Prop := forall x, declared f x = true <-> e!x <> None.
+
+(** Then [B] does not change. *)
+
+Definition still : Prop := lent = false \/ writes = false.
 
 (** The frames above [K]. *)
 
@@ -470,7 +475,7 @@ Proof. induction k; simpl; intros; auto; constructor; auto. Qed.
 Definition hot_param (h: nat -> bool) (fd: fundef) : Prop :=
   (forall j, h j = false)
   \/ (lent = true /\ exists f, fd = Internal f
-      /\ mind quiet (declared f) (param_temps h O (fn_params f)) nobody (fn_body f) = true).
+      /\ mind writes quiet (declared f) (param_temps h O (fn_params f)) nobody (fn_body f) = true).
 
 Inductive fine (J: block -> bool) : state -> Prop :=
   | fine_state: forall f s k e le m X, world ge B J m -> names f e -> env_ok B J m nobody e -> temps_ok B J m X le ->
@@ -516,7 +521,7 @@ Qed.
 
 Lemma quiet_callee: forall f e le m a j vf fd, names f e ->
   quiet_at quiet (declared f) a j = true -> eval_expr ge e le m a vf -> Genv.find_funct ge vf = Some fd ->
-  exists g f1, fd = Internal f1 /\ keeps_quiet quiet f1 (quiet g) = true /\ In j (quiet g)
+  exists g f1, fd = Internal f1 /\ keeps_quiet writes quiet f1 (quiet g) = true /\ In j (quiet g)
     /\ (forall i, quiet_at quiet (declared f) a i = true -> In i (quiet g)).
 Proof.
   intros * E1 Q EV FF. destruct a; try discriminate. destruct t; try discriminate. simpl in Q.
@@ -605,15 +610,15 @@ Ltac under A := inv A; [exfalso; generalize KC;
 
 Ltac part M := eapply minds_part; [exact M | simpl; rewrite ?andb_true_iff; intuition auto].
 
-(** One step. If nothing was lent, [B] does not change. *)
+(** One step. If nothing was lent, or only to read, then [B] does not change. *)
 
 Theorem fine_step: forall J s t s', fine J s -> ~ returned K s -> loose_step ge s t s' ->
   exists J', grows J (mem_of s) J' (mem_of s') /\ fine J' s'
-    /\ (lent = false -> same B (mem_of s) (mem_of s')).
+    /\ (still -> same B (mem_of s) (mem_of s')).
 Proof.
   intros J s t s' F NR ST.
   assert (STAY: forall s1, mem_of s1 = mem_of s -> fine J s1 ->
-    exists J', grows J (mem_of s) J' (mem_of s1) /\ fine J' s1 /\ (lent = false -> same B (mem_of s) (mem_of s1))).
+    exists J', grows J (mem_of s) J' (mem_of s1) /\ fine J' s1 /\ (still -> same B (mem_of s) (mem_of s1))).
   { intros s1 E F1. rewrite E. exists J. split; [apply grows_refl | split; [auto | ]]. intros _; apply Mem.unchanged_on_refl. }
   inv F.
 - (* statement *)
@@ -631,9 +636,10 @@ Proof.
       eapply assign_world; [exact W | exact A2 | exact AS | ].
       eapply value_ok_cast; [ | eassumption]. eapply value_ok_more; [apply EV; eassumption | ].
       intros H. destruct M as [M | (_ & M & _)]; [rewrite hot_cold in H; auto; discriminate | ].
-      simpl in M. rewrite H in M. rewrite orb_false_r in M. exact M.
+      simpl in M. rewrite H in M. rewrite orb_false_r in M. apply andb_true_iff in M. exact (proj1 M).
     * intros L. eapply assign_other; [eassumption | ]. apply not_true_iff_false. intros BB. specialize (A3 BB).
-      destruct M as [M | (M & _)]; [ | congruence]. rewrite hot_cold in A3; auto. discriminate.
+      destruct M as [M | (M & M1 & _)]; [rewrite hot_cold in A3; auto; discriminate | ].
+      destruct L as [L | L]; [congruence | ]. simpl in M1. rewrite L, A3, andb_false_r in M1. discriminate.
   + (* set *)
     econstructor; eauto; [ | part M]. apply set_temps; auto.
     eapply value_ok_more; [apply EV; eassumption | ]. intros H.
@@ -739,7 +745,7 @@ Qed.
 
 Lemma fine_runs: forall n s s', runs ge K n s s' -> forall J, fine J s ->
   exists J', grows J (mem_of s) J' (mem_of s') /\ fine J' s'
-    /\ (lent = false -> same B (mem_of s) (mem_of s')).
+    /\ (still -> same B (mem_of s) (mem_of s')).
 Proof.
   induction 1; intros J F.
 - exists J. split; [apply grows_refl | split; auto]. intros _; apply Mem.unchanged_on_refl.
@@ -752,7 +758,7 @@ Qed.
 Theorem call_reach: forall J n fd args m v m' h, world ge B J m ->
   (forall j w, nth_error args j = Some w -> value_ok B J m (h j) w) -> hot_param h fd ->
   runs ge K n (Callstate fd args K m) (Returnstate v K m') ->
-  exists J', grows J m J' m' /\ world ge B J' m' /\ value_ok B J' m' false v /\ (lent = false -> same B m m').
+  exists J', grows J m J' m' /\ world ge B J' m' /\ value_ok B J' m' false v /\ (still -> same B m m').
 Proof.
   intros * W A H R. destruct (fine_runs _ _ _ R J) as (J' & G & F & SM).
   { econstructor; eauto. constructor. }

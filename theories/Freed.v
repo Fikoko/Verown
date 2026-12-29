@@ -324,14 +324,14 @@ End CHECK.
 (** *** Functions *)
 
 Definition private_vars (quiet: ident -> list nat) (f: function) : list ident :=
-  filter (fun x => mind quiet (declared f) nobody (Pos.eqb x) (fn_body f)) (map fst (fn_vars f)).
+  filter (fun x => mind true quiet (declared f) nobody (Pos.eqb x) (fn_body f)) (map fst (fn_vars f)).
 
 Definition among (l: list ident) (x: ident) : bool := existsb (Pos.eqb x) l.
 
 Definition body_frees (ce: composite_env) (facts: ident -> list promise) (quiet: ident -> list nat)
     (left: fates) (calm: type -> bool) (f: function) (ft: fate) : bool :=
   let pv := private_vars quiet f in
-  mind quiet (declared f) nobody (among pv) (fn_body f)
+  mind true quiet (declared f) nobody (among pv) (fn_body f)
   && match follow ce facts left calm ft (fn_return f) (declared f) (among pv) (fn_body f)
              (at_flow (Some (mk_know (enter ft O (fn_params f) (PTree.empty _)) nil false)) nil) with
      | Some r => forallb (delivered ft) (made (wn r))
@@ -403,35 +403,37 @@ Definition first_fates (p: program) : fate_table :=
   fold_left (fun t x => match snd x with Gfun fd => PTree.set (fst x) (possible_fates fd) t | _ => t end)
     (prog_defs p) (PTree.empty _).
 
-(** The parameters that functions do not keep. *)
+(** The parameters that functions do not keep, or that they only read from. *)
 
 Definition quiet_in (t: PTree.t (list nat)) (g: ident) : list nat :=
   match t!g with Some l => l | None => nil end.
 
-Definition quiet_fine (p: program) (t: PTree.t (list nat)) (g: ident) (js: list nat) : bool :=
+Definition quiet_fine (writes: bool) (p: program) (t: PTree.t (list nat)) (g: ident) (js: list nat) : bool :=
   match js, (prog_defmap p)!g with
   | nil, _ => true
-  | _, Some (Gfun (Internal f)) => keeps_quiet (quiet_in t) f js
+  | _, Some (Gfun (Internal f)) => keeps_quiet writes (quiet_in t) f js
   | _, _ => false end.
 
-Definition quiets_ok (p: program) (t: PTree.t (list nat)) : bool :=
-  forallb (fun x => quiet_fine p t (fst x) (snd x)) (PTree.elements t).
+Definition quiets_ok (writes: bool) (p: program) (t: PTree.t (list nat)) : bool :=
+  forallb (fun x => quiet_fine writes p t (fst x) (snd x)) (PTree.elements t).
 
-Fixpoint prune_quiet (n: nat) (p: program) (t: PTree.t (list nat)) : PTree.t (list nat) :=
-  if quiets_ok p t then t
+Fixpoint prune_quiet (writes: bool) (n: nat) (p: program) (t: PTree.t (list nat)) : PTree.t (list nat) :=
+  if quiets_ok writes p t then t
   else match n with
        | O => PTree.empty _
-       | S n => prune_quiet n p (PTree.map (fun g js => filter (fun j => quiet_fine p t g (j :: nil)) js) t)
+       | S n => prune_quiet writes n p (PTree.map (fun g js => filter (fun j => quiet_fine writes p t g (j :: nil)) js) t)
        end.
 
-Definition quiets (p: program) : PTree.t (list nat) :=
+Definition quiets_with (sorts: type -> bool) (writes: bool) (p: program) : PTree.t (list nat) :=
   let t := fold_left (fun t x => match snd x with
              | Gfun (Internal f) =>
                  PTree.set (fst x) (filter (fun j => match nth_error (fn_params f) j with
-                                                     | Some (_, ty) => is_pointer ty | None => false end)
+                                                     | Some (_, ty) => sorts ty | None => false end)
                                       (seq 0 (length (fn_params f)))) t
              | _ => t end) (prog_defs p) (PTree.empty _) in
-  prune_quiet (S (length (flat_map snd (PTree.elements t)))) p t.
+  prune_quiet writes (S (length (flat_map snd (PTree.elements t)))) p t.
+
+Definition quiets : program -> PTree.t (list nat) := quiets_with is_pointer true.
 
 Definition fates_with (never: ident -> bool) (p: program) : fate_table :=
   let t := first_fates p in
@@ -537,7 +539,7 @@ Let ge := globalenv p.
 Variables (vargs: list val) (e: env) (K: cont) (N: nat) (b: block) (o: ptrofs).
 
 Hypothesis KC: is_call_cont K.
-Hypothesis QUIET: quiet_ok p quiet.
+Hypothesis QUIET: quiet_ok true p quiet.
 Hypothesis NAMES: names f e.
 Hypothesis INJ: forall x y b1 t1 t2, e!x = Some (b1, t1) -> e!y = Some (b1, t2) -> x = y.
 Hypothesis FACTS: forall g b1 q, In q (facts g) -> Genv.find_symbol ge g = Some b1 ->
@@ -813,7 +815,7 @@ Qed.
 (** *** Assignment *)
 
 Lemma assign_sane: forall J le m a1 a2 loc ofs bf v2 v m', sane J le m ->
-  mind quiet (declared f) nobody priv (Sassign a1 a2) = true ->
+  mind true quiet (declared f) nobody priv (Sassign a1 a2) = true ->
   eval_lvalue ge e le m a1 loc ofs bf -> eval_expr ge e le m a2 v2 ->
   sem_cast v2 (typeof a2) (typeof a1) m = Some v -> assign_loc ge (typeof a1) m loc ofs bf v m' ->
   sane J le m'.
@@ -825,7 +827,7 @@ Proof.
   assert (G: grows J m J m') by (apply grows_same; exact VA).
   constructor; [ | eapply grown_env; eauto | eapply grown_temps; eauto | eapply given_grows; eauto].
   eapply assign_world; eauto. eapply value_ok_cast; [ | eauto]. eapply value_ok_more; [eauto | ].
-  intros H. simpl in M. rewrite H, orb_false_r in M. exact M.
+  intros H. simpl in M. rewrite H, orb_false_r, andb_true_r in M. exact M.
 Qed.
 
 (** An assignment that starts after the first eight bytes of a structure. *)
@@ -949,8 +951,8 @@ Lemma call_sane: args_mind quiet (declared f) nobody priv a O al = true ->
   exists J', sane J' (set_opttemp optid v le) m1.
 Proof.
   intros M. destruct SA as [W E T G].
-  destruct (args_hot p quiet QUIET owned true _ _ _ _ _ _ _ _ _ _ _ _ _ eq_refl W NAMES E T M EF EL FF) as (h & H1 & H2).
-  destruct (call_reach p quiet QUIET owned true k KK _ _ _ _ _ _ _ _ W H1 H2 R) as (J' & GR & W' & V' & _).
+  destruct (args_hot true p quiet QUIET owned true _ _ _ _ _ _ _ _ _ _ _ _ _ eq_refl W NAMES E T M EF EL FF) as (h & H1 & H2).
+  destruct (call_reach true p quiet QUIET owned true k KK _ _ _ _ _ _ _ _ W H1 H2 R) as (J' & GR & W' & V' & _).
   exists J'. constructor; auto. eapply grown_env; eauto. apply set_opt_temps; auto. eapply grown_temps; eauto.
   eapply given_grows; eauto. exact (proj1 (older_runs _ _ _ _ _ R)).
 Qed.
@@ -963,7 +965,7 @@ Proof.
 - eapply call_ok with (N := N); eauto using no_needs.
 - intros x bx ty KP X c z w L. apply andb_true_iff in KP. destruct KP as [P NM].
   destruct (one_var _ _ _ _ _ _ SA X P) as (W1 & E1 & T1).
-  pose proof (fun A H => call_reach p quiet QUIET _ false k KK _ _ _ _ _ _ _ (fun _ => false) W1 A H R) as CR.
+  pose proof (fun A H => call_reach true p quiet QUIET _ false k KK _ _ _ _ _ _ _ (fun _ => false) W1 A H R) as CR.
   destruct CR as (J' & _ & _ & _ & SM).
   + intros j w1 NA. destruct (args_ok p _ _ _ _ _ _ _ W1 E1 T1 _ _ _ EL _ _ NA) as (a1 & N1 & Z).
     eapply value_ok_more; [exact Z | ]. intros H. exfalso.
@@ -971,7 +973,7 @@ Proof.
       by (apply existsb_exists; exists a1; split; [eapply nth_error_In; eauto | exact H]).
     rewrite Y in NM. discriminate.
   + left; auto.
-  + eapply same_load with (B := fun b1 => proj_sumbool (eq_block b1 bx)); [apply SM; reflexivity | | exact L]. destruct (eq_block bx bx); auto.
+  + eapply same_load with (B := fun b1 => proj_sumbool (eq_block b1 bx)); [apply SM; left; reflexivity | | exact L]. destruct (eq_block bx bx); auto.
 Qed.
 
 (** The temporaries when the call returns. *)
@@ -1113,7 +1115,7 @@ Qed.
 Local Arguments settle : simpl never.
 
 Local Notation follow := (follow (prog_comp_env p) facts left (calm_in p left) ft (fn_return f) (declared f) priv).
-Local Notation careful := (mind quiet (declared f) nobody priv).
+Local Notation careful := (mind true quiet (declared f) nobody priv).
 
 Ltac first G :=
   apply going_step in G; destruct G as (?i & ?t & ?s & -> & ?ST & G);
@@ -1360,7 +1362,7 @@ Proof.
     apply NU in I. simpl. congruence.
 Qed.
 
-Theorem body_settles: forall p facts quiet left N f ft, quiet_ok p quiet ->
+Theorem body_settles: forall p facts quiet left N f ft, quiet_ok true p quiet ->
   (forall g b1 q, In q (facts g) -> Genv.find_symbol (globalenv p) g = Some b1 ->
      exists fd, Genv.find_funct_ptr (globalenv p) b1 = Some fd /\ kept_for (globalenv p) N fd q) ->
   (forall g b1 fd q, In q (left g) -> Genv.find_symbol (globalenv p) g = Some b1 ->
@@ -1448,7 +1450,7 @@ Section PROGRAM.
 
 Variables (p: program) (t: PTree.t (list promise)) (quiet: ident -> list nat) (left: fates).
 Hypothesis PROMISES: all_ok p t = true.
-Hypothesis QUIET: quiet_ok p quiet.
+Hypothesis QUIET: quiet_ok true p quiet.
 Variable never: ident -> bool.
 Hypothesis NEVER: forall g, never g = true -> Exact.never_calls p g.
 Hypothesis FATES: fates_ok p (facts_in t) quiet never left = true.
@@ -1502,19 +1504,22 @@ Proof.
   induction n; intros; simpl; destruct (fates_ok p facts quiet never (fates_in t0)) eqn:OK; auto.
 Qed.
 
-Lemma prune_quiet_ok: forall n p t, quiets_ok p (prune_quiet n p t) = true.
-Proof. induction n; intros; simpl; destruct (quiets_ok p t) eqn:OK; auto. Qed.
+Lemma prune_quiet_ok: forall writes n p t, quiets_ok writes p (prune_quiet writes n p t) = true.
+Proof. induction n; intros; simpl; destruct (quiets_ok writes p t) eqn:OK; auto. Qed.
 
-Lemma quiets_right: forall p, quiet_ok p (quiet_in (quiets p)).
+Lemma quiets_with_right: forall sorts writes p, quiet_ok writes p (quiet_in (quiets_with sorts writes p)).
 Proof.
-  intros p. unfold quiets. set (n := S _). set (t0 := fold_left _ _ _). clearbody n t0.
-  pose proof (prune_quiet_ok n p t0) as OK. set (t := prune_quiet n p t0) in *. clearbody t.
+  intros sorts writes p. unfold quiets_with. set (n := S _). set (t0 := fold_left _ _ _). clearbody n t0.
+  pose proof (prune_quiet_ok writes n p t0) as OK. set (t := prune_quiet writes n p t0) in *. clearbody t.
   intros g NE. unfold quiet_in in NE. destruct (t!g) as [js | ] eqn:G; [ | congruence].
   apply PTree.elements_correct in G as I. unfold quiets_ok in OK. rewrite forallb_forall in OK.
   specialize (OK _ I). unfold quiet_fine in OK. simpl in OK. destruct js as [ | j js]; [congruence | ].
   destruct ((prog_defmap p)!g) as [[[f | ] | ] | ]; try discriminate. exists f. split; auto.
   unfold quiet_in at 2. rewrite G. exact OK.
 Qed.
+
+Lemma quiets_right: forall p, quiet_ok true p (quiet_in (quiets p)).
+Proof. exact (quiets_with_right is_pointer true). Qed.
 
 Definition right (p: program) (never: ident -> bool) : Prop := forall g, never g = true -> Exact.never_calls p g.
 
@@ -1606,8 +1611,8 @@ Proof.
   assert (M: exists n, makes (globalenv p) b o k n (Callstate fd args k m) (Returnstate v k m')).
   { eapply runs_makes; eauto. eapply makes_now; eauto. exact Logic.I. intros (v1 & m3 & X). discriminate. }
   destruct M as (n & M). destruct (star_runs _ _ _ _ S0) as (n0 & R0).
-  assert (F: exists J, Reach.fine p (quiet_in (quiets p)) none false Kstop J (Callstate fd args k m)).
-  { destruct (fine_runs p (quiet_in (quiets p)) (quiets_right p) none false Kstop Logic.I _ _ _ R0 none) as (J & _ & F & _); eauto.
+  assert (F: exists J, Reach.fine true p (quiet_in (quiets p)) none false Kstop J (Callstate fd args k m)).
+  { destruct (fine_runs true p (quiet_in (quiets p)) (quiets_right p) none false Kstop Logic.I _ _ _ R0 none) as (J & _ & F & _); eauto.
     inv IS. econstructor; [apply start_world; auto | | left; intros; reflexivity | exact Logic.I | constructor].
     intros j w NA. destruct j; discriminate NA. }
   destruct F as (J & F). inv F.

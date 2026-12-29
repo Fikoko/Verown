@@ -506,7 +506,7 @@ With `--guess`, the tool finds these claims itself. If it finds none, write one 
   At each `return`, what `b.data` holds must not have been released. `check_in_place_sound` says that a monitor that watches any call of the function in this way finds no violation.
 - If the claim gives something back, as `update` or `out … -> owned` do, what is stored must be something that the caller can release. `containers_no_strays` says that no other pointer is missed: every pointer that the function assigns to memory
   is `NULL`, or was given to it to be released, or was in the container before, or was returned by a function whose signature or claim says that the result is to be released. A string literal, `t + n`, `strchr(t, c)` or `p->name` is rejected.
-  So is a right pointer if this cannot be proved, for example if it went through another structure. The theorem is about assignments, also through other pointers, but not about what a function like `memcpy` copies, or what is assigned as a number.
+  So is a right pointer if this cannot be proved. It may [go through a local structure](#releasing-what-was-never-allocated) first. The theorem is about assignments, also through other pointers, but not about what a function like `memcpy` copies, or what is assigned as a number.
   It relies on what the claims of your other functions say. The tool also says for which of these it is [proved](#releasing-what-was-never-allocated) that they return no wrong pointer as `owned`.
 - Leaks inside the function are found, too, also if it loses what the container held before. `place_no_leaks` says that none is missed: when a call returns, everything that a trusted function returned to it as new,
   and what the container held, if the function gets that and it was a pointer, has been released, or given to a trusted function that keeps it, or is in the container. The last is only allowed if the claim has `-> owned`. This has the same assumptions as
@@ -841,16 +841,23 @@ This is a search for mistakes, and **not proved** to find all of them. There are
 - there are more than 24 different ways to the same place, and they do not agree on what the variable holds.
 
 **What functions return.** If a claim says `-> owned`, the tool also looks for a proof that no call returns a wrong pointer: what is returned must be `NULL`, or a pointer that was given to the function to be released, or that it got from another function
-as `owned`. `results_right` says that this holds in every call. The tool lists the functions with such a proof, and those without:
+as `owned`. `results_right` says that this holds in every call of a run (`calls_calm`). The tool lists the functions with such a proof, and those without:
 
 ```
-Proved: what these functions return is NULL, or was returned or given to them to be released: ok_copy, ok_last, ok_longer, ok_or_new.
+Proved: what these functions return is NULL, or was returned or given to them to be released: ok_copied, ok_copy, ok_last, ok_longer, ok_or_new, ok_renewed, ok_through, ok_unwrapped.
 Not proved: that what these functions return can be released.
           bad_inside: return t + n;
+          bad_skipped: return x.name;
           late_new: return p + 16;
 ```
 
-A function without a proof is not rejected. It can be right: `late_new` keeps the size in front of the memory that it returns, and only `late_free`, which moves back, may release that. A pointer that went through a structure is not followed, either.
+A function without a proof is not rejected. It can be right: `late_new` keeps the size in front of the memory that it returns, and only `late_free`, which moves back, may release that.
+
+The pointer may go through a structure that is a variable of the function, as in `x.name = t; y = x; return y.name;`. The same goes for what a call leaves in such a structure, if the signature says `out … -> owned` or `update`, and for a function like
+`option_unwrap(move o) -> move o`, which returns the pointer of the structure that it gets. For this, the structure may only be reached by its name. Its address may be given to a function of the program that does not keep it, and that either only reads
+from it, or fills it as its signature says. So `bad_skipped` has no proof: `skip(&x)` changes the pointer in `x`. Anything else that writes to that pointer also counts for the whole function, whatever the order of the statements is. Nor is there a proof if a function
+without a body gets the address, or if the structure is filled by a function that promises nothing, such as one that returns an empty option.
+
 So look at the ones in this list. If there are none, then every function of your program that hands such a pointer on is proved to hand on the right one. [`returning.c`](../tests/cli/returning.c) has examples.
 
 The search can only reject more, so all theorems hold as before. It is in [`Strays.v`](../theories/Strays.v), and [`strays.c`](../tests/cli/strays.c) and [`moved.c`](../tests/cli/moved.c) have examples.

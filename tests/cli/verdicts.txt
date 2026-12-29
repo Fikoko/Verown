@@ -9067,14 +9067,15 @@ rejected  bad_one_way
           it could not be proved to keep no copies of pointers and release only what its claim says, because of: b->data = t;
 rejected  bad_other
           it could not be proved to keep no copies of pointers and release only what its claim says, because of: b->data = p->name;
-rejected  late_given
-          it could not be proved to keep no copies of pointers and release only what its claim says, because of: b->data = p;
-rejected  late_through
+rejected  bad_through
           whoever has the container releases what is stored here. It could not be proved that this can be released
           at: b->data = x.name;
+rejected  late_given
+          it could not be proved to keep no copies of pointers and release only what its claim says, because of: b->data = p;
 ok        ok_back
 ok        ok_grow
 ok        ok_round
+ok        ok_through
 ok        ok_ways
 
 Trusted signatures: free, malloc, realloc, strchr, strcpy, strlen.
@@ -9082,15 +9083,20 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: realloc, strchr, strcpy, strlen.
 Proved to release, return or store the resource as their signatures say: free.
 Proved: what these functions return is NULL, or was returned or given to them to be released: copy.
-Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: ok_back, ok_grow, ok_round, ok_ways.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: ok_back, ok_grow, ok_round, ok_through, ok_ways.
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Rejected.
 exit 1
 
 $ verown --functions-only tests/cli/returning.v signatures/libc.sig signatures/string.sig tests/cli/returning.sig
+ok        age_of
 rejected  bad_borrowed
           a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
           at: return p->name;
+ok        bad_copied
+leak      bad_copied
+          the resource from `make(&_res, __stringlit_2)` may never be released
+          at: return x.name;
 rejected  bad_found
           what is returned does not fit the claim
           at: return t'2;
@@ -9105,30 +9111,61 @@ ok        bad_one_way
 leak      bad_one_way
           the resource from `ok_copy(__stringlit_2)` may never be released
           at: return t;
+ok        bad_skipped
+leak      bad_skipped
+          the resource from `make(&_res, __stringlit_2)` may never be released
+          at: return x.name;
+ok        bad_through
+leak      bad_through
+          the resource from `ok_copy(__stringlit_2)` may never be released
+          at: return x.name;
 ok        late_free
 ok        late_new
 leak      late_new
           the resource from `malloc(n + 16)` may never be released
           at: return p + 16;
-ok        late_through
-leak      late_through
+ok        ok_copied
+leak      ok_copied
           the resource from `ok_copy(__stringlit_2)` may never be released
-          at: return x.name;
+          at: return y.text;
 ok        ok_copy
 ok        ok_last
 ok        ok_longer
 ok        ok_or_new
+ok        ok_renewed
+leak      ok_renewed
+          the resource from `renew(&x)` may never be released
+          at: return x.name;
+ok        ok_through
+leak      ok_through
+          the resource from `ok_copy(__stringlit_2)` may never be released
+          at: return x.name;
+ok        ok_unwrapped
+rejected  skip
+          a pointer is read from the memory of a tracked resource, and may not outlive it
+          at: x->name = x->name + 1;
+ok        make
+rejected  renew
+          it could not be proved to release, return or store what its claim says
 
-Trusted signatures: free, malloc, realloc, strchr, strcpy, strlen.
-Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Trusted signatures: free, malloc, name_of, realloc, strchr, strcpy, strlen.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, name_of.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc, strchr, strcpy, strlen.
+Proved to access a resource only if it is given to them to use, and not after releasing it: name_of.
+Assumed to leave only valid pointers behind: realloc, strchr, strcpy, strlen.
+Assumed to release nothing if they return NULL: realloc.
 Proved to release, return or store the resource as their signatures say: free.
-Proved: what these functions return is NULL, or was returned or given to them to be released: ok_copy, ok_last, ok_longer, ok_or_new.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          name_of, to return argument 1
+Proved: what these functions return is NULL, or was returned or given to them to be released: ok_copied, ok_copy, ok_last, ok_longer, ok_or_new, ok_renewed, ok_through, ok_unwrapped.
 Not proved: that what these functions return can be released.
+          bad_copied: return x.name;
           bad_inside: return t + n;
           bad_one_way: return t;
+          bad_skipped: return x.name;
+          bad_through: return x.name;
           late_new: return p + 16;
-          late_through: return x.name;
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: make.
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Rejected.
 exit 1
@@ -9149,17 +9186,18 @@ no claim  bad_one_way
 no claim  bad_other
           a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
           at: free(b->data);
+no claim  bad_through
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(b->data);
 no claim  late_given
           a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
           at: free(b->data);
-no claim  late_through
-          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
-          at: free(b->data);
-guessed   5 claims
+guessed   6 claims
           claim copy(borrow s) -> owned
           claim ok_back(update b)
           claim ok_grow(update b, untracked n)
           claim ok_round(update b, untracked n)
+          claim ok_through(update b)
           claim ok_ways(update b, untracked n)
 
 Trusted signatures: free, malloc, realloc, strchr, strcpy, strlen.
@@ -9167,12 +9205,12 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: realloc, strchr, strcpy, strlen.
 Proved to release, return or store the resource as their signatures say: free.
 Proved: what these functions return is NULL, or was returned or given to them to be released: copy.
-Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: ok_back, ok_grow, ok_round, ok_ways.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: ok_back, ok_grow, ok_round, ok_through, ok_ways.
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
-Not examined: 7 functions without a signature: bad_borrowed, bad_found, bad_inside, bad_one_way, bad_other, late_given, late_through.
+Not examined: 7 functions without a signature: bad_borrowed, bad_found, bad_inside, bad_one_way, bad_other, bad_through, late_given.
 The functions fit their claims. This says nothing about a program that uses them.
 No leaks: the functions release, give away or return what they own.
-There is no proof that this misses no leak in these functions, which change a container themselves: ok_grow, ok_round, ok_ways.
+There is no proof that this misses no leak in these functions, which change a container themselves: ok_grow, ok_round, ok_through, ok_ways.
 exit 0
 
 $ verown --guess --functions-only --verbose tests/cli/work.v signatures/libc.sig
@@ -13621,8 +13659,7 @@ Proved to release, return or store the resource as their signatures say: free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           option_charp_some, to store argument 2 in its result
           option_charp_unwrap, to return argument 1
-Not proved: that what these functions return can be released.
-          greeting: return t'2;
+Proved: what these functions return is NULL, or was returned or given to them to be released: greeting.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 14 functions without a signature: bad_count_after_free, bad_forgotten, bad_free_twice, bad_unwrap_twice, cstr_compare, cstr_equal, cstr_join, cstr_len, main, mem_alloc, mem_copy, mem_regions_overlap, ok_copies_in_loop, ok_join.
@@ -13724,8 +13761,7 @@ Proved to release, return or store the resource as their signatures say: free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           option_charp_some, to store argument 2 in its result
           option_charp_unwrap, to return argument 1
-Not proved: that what these functions return can be released.
-          greeting: return t'2;
+Proved: what these functions return is NULL, or was returned or given to them to be released: greeting.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 15 functions without a signature: bad_count_after_free, bad_forgotten, bad_unwrap_twice, count, cstr_compare, cstr_equal, cstr_join, cstr_len, main, mem_alloc, mem_copy, mem_regions_overlap, ok_copies_in_loop, ok_greeting, ok_join.
@@ -13761,8 +13797,7 @@ Proved to release, return or store the resource as their signatures say: free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           option_charp_some, to store argument 2 in its result
           option_charp_unwrap, to return argument 1
-Not proved: that what these functions return can be released.
-          greeting: return t'2;
+Proved: what these functions return is NULL, or was returned or given to them to be released: greeting.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 14 functions without a signature: bad_forgotten, bad_free_twice, bad_unwrap_twice, cstr_compare, cstr_equal, cstr_join, cstr_len, main, mem_alloc, mem_copy, mem_regions_overlap, ok_copies_in_loop, ok_greeting, ok_join.
@@ -13824,8 +13859,7 @@ Proved to release, return or store the resource as their signatures say: free.
 Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
           option_charp_some, to store argument 2 in its result
           option_charp_unwrap, to return argument 1
-Not proved: that what these functions return can be released.
-          greeting: return t'2;
+Proved: what these functions return is NULL, or was returned or given to them to be released: greeting.
 Assumed never to return: abort.
 Proved never to return, if these do not: contract_fail_.
 Not examined: 18 functions without a signature: bad_count_after_free, bad_free_twice, bad_unwrap_twice, count, cstr_compare, cstr_equal, cstr_free, cstr_join, cstr_len, discard, main, mem_alloc, mem_copy, mem_free, mem_regions_overlap, ok_copies_in_loop, ok_greeting, ok_join.
