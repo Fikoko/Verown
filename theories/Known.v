@@ -244,7 +244,8 @@ Record settles (ge: genv) (T P: block -> Prop) (fd: fundef) (sg: fsig) (vargs: l
   se_sound: forall n b' o targs tres cc ty a i x b, renews sg = true -> sig_out sg = Some n ->
     nth_error vargs n = Some (Vptr b' o) ->
     type_of_fundef fd = Tfunction targs tres cc -> nth_error targs n = Some (Tpointer ty a) ->
-    In i (slots ge ty) -> covers x i = true -> ptr_at m' b' b x -> T b -> kept m m' b;
+    In i (slots ge ty) -> covers x i = true ->
+    ptr_at m' b' b (Ptrofs.unsigned o + x) -> T b -> kept m m' b;
   (* a pointer that it gives back is valid, and if it returns null, it has released nothing *)
   se_result: either sg = true -> forall b o, v = Vptr b o -> T b -> kept m m' b;
   se_null: either sg = true -> (forall b o, v <> Vptr b o) -> forall b, T b -> kept m m' b;
@@ -449,6 +450,11 @@ Definition renewed_slots (a: expr) (al: list expr) (sg': fsig) : list (Z * Z) :=
   | Some n, Tfunction targs _ _ =>
       match nth_error al n, nth_error targs n, vp with
       | Some (Etempvar x (Tpointer _ _)), Some (Tpointer ty _), Some y => if Pos.eqb x y then slots ce ty else nil
+      | Some (Eaddrof q (Tpointer _ _)), Some (Tpointer ty _), Some y =>
+          match Numbers.path ce q, out_type sg parms with
+          | Some (Ederef (Etempvar x _) t, d, _), Some t' =>
+              if Pos.eqb x y && proj_sumbool (type_eq t t') then map (fun i => (fst i + d, snd i + d)) (slots ce ty) else nil
+          | _, _ => nil end
       | _, _, _ => nil end
   | _, _ => nil end.
 

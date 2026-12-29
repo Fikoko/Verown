@@ -227,6 +227,12 @@ theorems about memory follow the new resource is the subject of [New memory in s
   passed. `rp_result`, in `Frames.v`, then allows it, and the class `Echo` stands for such a pointer in the caller.
   [`inside.c`](../tests/cli/inside.c) has a container with elements in its structure, used well and badly.
 
+- *Updating a structure inside.* The variable that a function updates may be a part of a larger structure, as in `buf_set(&d->body, n)`.
+  `co_target`, in `Frames.v`, says what the function may then rely on: every other byte of that structure is known to hold a number
+  (`holds_only`), so the only tracked pointer in the block is in the part that it gets. The caller has to show this for each such call (`to_inner`, in `Bodies.v`),
+  from the type of the whole structure. All bytes in the passes are counted from the pointer that the function got, not from the start of the block.
+  [`inner_updates.c`](../tests/cli/inner_updates.c) has such functions, right and wrong.
+
 - *Appending to itself.* A signature can allow such calls, with the mode `POverlap`. The monitor uses these arguments before it looks at the others, so they
   must be live when the call begins, but the same call may release them. `parted` says nothing about them. So the second pass has to
   show that the function uses them only while nothing that they may point to can have been released. This works if the function copies first.

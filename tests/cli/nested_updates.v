@@ -90,7 +90,6 @@ Definition _data : ident := $"data".
 Definition _doc : ident := $"doc".
 Definition _free : ident := $"free".
 Definition _id : ident := $"id".
-Definition _late_inner : ident := $"late_inner".
 Definition _late_put_back : ident := $"late_put_back".
 Definition _leak_clear : ident := $"leak_clear".
 Definition _leak_replace : ident := $"leak_replace".
@@ -105,6 +104,7 @@ Definition _ok_count : ident := $"ok_count".
 Definition _ok_flat_clear : ident := $"ok_flat_clear".
 Definition _ok_flat_replace : ident := $"ok_flat_replace".
 Definition _ok_grow : ident := $"ok_grow".
+Definition _ok_inner : ident := $"ok_inner".
 Definition _ok_replace : ident := $"ok_replace".
 Definition _ok_shelf : ident := $"ok_shelf".
 Definition _ok_use : ident := $"ok_use".
@@ -452,7 +452,7 @@ Definition f_ok_use_clear := {|
                (tptr (Tstruct _doc noattr))) :: nil)))))))
 |}.
 
-Definition f_late_inner := {|
+Definition f_ok_inner := {|
   fn_return := tvoid;
   fn_callconv := cc_default;
   fn_params := ((_d, (tptr (Tstruct _doc noattr))) :: (_n, tint) :: nil);
@@ -1072,7 +1072,7 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_ok_shelf, Gfun(Internal f_ok_shelf)) ::
  (_ok_use, Gfun(Internal f_ok_use)) ::
  (_ok_use_clear, Gfun(Internal f_ok_use_clear)) ::
- (_late_inner, Gfun(Internal f_late_inner)) ::
+ (_ok_inner, Gfun(Internal f_ok_inner)) ::
  (_late_put_back, Gfun(Internal f_late_put_back)) ::
  (_leak_use, Gfun(Internal f_leak_use)) ::
  (_leak_clear, Gfun(Internal f_leak_clear)) ::
@@ -1087,7 +1087,7 @@ Definition global_definitions : list (ident * globdef fundef type) :=
 Definition public_idents : list ident :=
 (_bad_early :: _bad_twice :: _bad_clear :: _bad_middle :: _bad_literal ::
  _bad_dangling :: _leak_replace :: _leak_clear :: _leak_use ::
- _late_put_back :: _late_inner :: _ok_use_clear :: _ok_use :: _ok_shelf ::
+ _late_put_back :: _ok_inner :: _ok_use_clear :: _ok_use :: _ok_shelf ::
  _ok_count :: _ok_grow :: _ok_replace :: _ok_clear :: _ok_flat_replace ::
  _ok_flat_clear :: _free :: _realloc :: _malloc :: ___builtin_debug ::
  ___builtin_write32_reversed :: ___builtin_write16_reversed ::

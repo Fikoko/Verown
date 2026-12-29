@@ -8,7 +8,7 @@ claim ok_count(update d, untracked)
 claim ok_shelf(update s, untracked)
 claim ok_use(untracked) -> owned
 claim ok_use_clear(untracked)
-claim late_inner(update d, untracked)
+claim ok_inner(update d, untracked)
 claim late_put_back(update d, untracked)
 claim leak_use(untracked)
 claim leak_clear(clear d)

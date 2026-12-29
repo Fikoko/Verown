@@ -57,9 +57,10 @@ void ok_use_clear(int n) {
   ok_clear(&d);
 }
 
-/* Right, but not proved. The structure inside is given to a function that updates it. */
-void late_inner(struct doc *d, int n) { ok_flat_replace(&d->body, n); d->pages = n; }
-/* The old pointer is kept in a variable, and put back if there is no memory. */
+/* The structure inside is given to a function that updates it. */
+void ok_inner(struct doc *d, int n) { ok_flat_replace(&d->body, n); d->pages = n; }
+
+/* Right, but not proved. The old pointer is kept in a variable, and put back if there is no memory. */
 int late_put_back(struct doc *d, int n) {
   char *old = d->body.data;
   d->body.data = malloc(n + 1);

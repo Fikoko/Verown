@@ -617,6 +617,18 @@ Definition numbers_clean (m: mem) : Prop := forall b' b x, Nu b' x -> ptr_at m b
 Definition target (sg: fsig) (vargs: list val) (b: block) : Prop :=
   exists n o, sig_out sg = Some n /\ nth_error vargs n = Some (Vptr b o).
 
+Definition target_at (sg: fsig) (vargs: list val) (b: block) (o: ptrofs) : Prop :=
+  exists n, sig_out sg = Some n /\ nth_error vargs n = Some (Vptr b o).
+
+(** This variable, of type [ty], is a whole variable or a part of a structure, at the offset [o]. If it is
+  followed, the rest of the structure holds only numbers. *)
+
+Definition holds_only (Nu: block -> Z -> Prop) (ge: genv) (m: mem) (b: block) (o: ptrofs) (ty: type) : Prop :=
+  (o = Ptrofs.zero \/ Ptrofs.unsigned o + sizeof ge ty <= Ptrofs.max_unsigned)
+  /\ (is_struct ty = false -> forall x, ~ Nu b x)
+  /\ (forall x, Mem.perm m b x Max Nonempty -> 0 <= x - Ptrofs.unsigned o < sizeof ge ty \/ (P b -> Nu b x))
+  /\ (forall x, Nu b (Ptrofs.unsigned o + x) -> 0 <= x < sizeof ge ty -> number ge ty x).
+
 (** The pointers in the argument that the result comes from: the argument itself,
   or the contents of the variable it points to. *)
 
@@ -668,12 +680,11 @@ Record well_called (fd: fundef) (sg: fsig) (vargs: list val) (m: mem) : Prop := 
   co_args: forall i b o, nth_error vargs i = Some (Vptr b o) -> Mem.valid_block m b;
   co_target: forall n, sig_out sg = Some n ->
     (forall b o, nth_error vargs n <> Some (Vptr b o)) \/
-    exists b targs tres cc ty a, nth_error vargs n = Some (Vptr b Ptrofs.zero)
+    exists b o targs tres cc ty a, nth_error vargs n = Some (Vptr b o)
       /\ (P b \/ ~ T b /\ forall c, T c -> ~ in_source sg vargs m c)
       /\ type_of_fundef fd = Tfunction targs tres cc
       /\ nth_error targs n = Some (Tpointer ty a)
-      /\ (forall x, Mem.perm m b x Max Nonempty -> 0 <= x < sizeof ge ty)
-      /\ (forall x, Nu b x -> numeric ge ty x);
+      /\ holds_only Nu ge m b o ty;
   co_source: forall n j b o, sig_out sg = Some n -> source (sig_result sg) = Some j ->
     nth_error vargs j = Some (Vptr b o) -> ~ P b;
   co_types: forall i b o targs tres cc, nth_error vargs i = Some (Vptr b o) ->
@@ -742,8 +753,8 @@ Proof.
 - intros b [].
 - intros id b X. destruct (co_globals _ _ _ _ _ _ _ _ W _ _ X) as (Y & _ & Z).
   split; [auto | split; [intros [] | auto]].
-- intros n SO. destruct (co_target _ _ _ _ _ _ _ _ W _ SO) as [Q | (b & targs & tres & cc & ty & a & N & _ & Q)]; [left; exact Q | right].
-  exists b, targs, tres, cc, ty, a. split; [exact N | ]. split; [right; split; [intros [] | intros c []] | exact Q].
+- intros n SO. destruct (co_target _ _ _ _ _ _ _ _ W _ SO) as [Q | (b & o & targs & tres & cc & ty & a & N & _ & Q)]; [left; exact Q | right].
+  exists b, o, targs, tres, cc, ty, a. split; [exact N | ]. split; [right; split; [intros [] | intros c []] | exact Q].
 - intros b' b x _ _ [].
 - intros. split; [intros [] | eapply (co_number _ _ _ _ _ _ _ _ W); eauto].
 Qed.

@@ -702,7 +702,7 @@ Lemma rooted: forall st a c0 loc ofs bf r d ex x, true_in st le m -> path ce a =
     /\ Ptrofs.unsigned ofs = Ptrofs.unsigned o1 + d.
 Proof.
   intros st a c0 loc ofs bf r d ex [[r1 d1] ex1] TI PA PT LK MI LV.
-  destruct (proj2 PARTS _ _ _ _ PT) as (PA' & ST & RK).
+  destruct (proj2 (proj2 PARTS) _ _ _ _ PT) as (PA' & ST & RK).
   change (genv_cenv ge) with ce in PA'. assert (r1 = r /\ d1 = d /\ ex1 = ex) as (-> & -> & ->) by (repeat split; congruence).
   destruct (path_eval ge e le m _ _ _ _ LV _ _ _ PA') as (-> & o1 & LR & OE). split; auto.
   assert (AC: at_cell c0 (Vptr loc o1)).

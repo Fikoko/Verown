@@ -761,10 +761,9 @@ Proof.
   { intros b' b r0 P X. destruct (BN _ _ X) as [Z | (o & _ & _ & _ & _ & Z)]; auto.
     exfalso; eapply Z; eauto. }
   assert (TP: forall n b, sig_out sg = Some n -> target sg vargs b ->
-              nth_error vargs n = Some (Vptr b Ptrofs.zero)
-              /\ (private H b \/ forall c, tracked B c -> ~ in_source (private H) sg vargs m c)).
+              private H b \/ forall c, tracked B c -> ~ in_source (private H) sg vargs m c).
   { intros n b SO (n' & o & SO' & N). assert (n' = n) by congruence. subst n'.
-    destruct (co_target _ _ _ _ _ _ _ _ WC _ SO) as [Q | (b1 & _ & _ & _ & _ & _ & N1 & P1 & _)];
+    destruct (co_target _ _ _ _ _ _ _ _ WC _ SO) as [Q | (b1 & o1 & _ & _ & _ & _ & _ & N1 & P1 & _)];
       [exfalso; eapply Q; eauto | ].
     assert (b1 = b) by congruence. subst b1. tauto. }
   assert (U: unchanged B H m B' H m').
@@ -777,7 +776,7 @@ Proof.
     destruct (rp_memory _ _ _ _ _ _ _ _ RP _ _ P) as (_ & _ & Y).
     destruct Y as [[_ Y] | [Y1 Y2]]; auto. unfold tracked; congruence.
     right. destruct Y1 as (n & o & SO & N). exists n; split; auto. split. exists n, o; auto.
-    split. { destruct (TP _ _ SO (ex_intro _ n (ex_intro _ o (conj SO N)))) as (_ & [Q | Q]); auto.
+    split. { destruct (TP _ _ SO (ex_intro _ n (ex_intro _ o (conj SO N)))) as [Q | Q]; auto.
              exfalso. eapply Q; eauto. unfold tracked; congruence. }
     eapply p_source; eauto. }
   split; [ | split; [ | split; [ | split; [exact BV | ]]]];
@@ -833,7 +832,7 @@ Proof.
         { intro; subst i. apply NT. exists n, Ptrofs.zero. split; auto. congruence. }
         destruct (F3 _ _ O BB0) as (h & Y & Z). exists h; split; auto.
         simpl. destruct res0; simpl; [rewrite PTree.gso | rewrite PTree.gro]; auto. }
-      { destruct (TP _ _ SO TG) as (N' & _). assert (bt = b) by congruence. subst bt.
+      { assert (bt = b) by (destruct TG as (n1 & o1 & SO1 & N1); congruence). subst bt.
         assert (i = id) by congruence. subst i.
         destruct (p_source _ _ _ _ _ _ _ _ _ _ _ PD _ _ IS BB0) as (h & -> & Z).
         exists h; split; auto. simpl. apply PTree.gss. }
@@ -843,10 +842,10 @@ Proof.
 - eapply frames_move; eauto using moves_refl.
   intros b d id h b' r0 X LT P BB.
   destruct (PI _ _ _ P BB) as [O | (n & SO & TG & _)]; auto.
-  destruct (TP _ _ SO TG) as (N & _). exfalso.
+  destruct TG as (n1 & o1 & SO1 & N). assert (n1 = n) by congruence. subst n1. exfalso.
   destruct (p_out _ _ _ _ _ _ _ _ _ _ _ PD)
     as [(SO' & _) | [(n' & i & bt & t & SO' & _ & _ & EB & N') | (_ & _ & _ & NT)]];
-    [congruence | | eapply NT; eauto].
+    [congruence | | eapply NT; exists n, o1; eauto].
   destruct (f_vars _ _ _ _ _ _ _ _ _ _ _ F _ _ _ EB) as (G1 & _).
   assert (n' = n) by congruence. subst n'. assert (bt = b) by congruence. subst bt.
   assert (d = length fl) by congruence. lia.
@@ -1316,9 +1315,14 @@ Proof.
 - intros n SO. destruct (out_target _ SO) as [(_ & _ & Q) | (id & b & ty & att & _ & EB & HI & N & NT)];
   [left; exact Q | right].
   destruct (f_vars _ _ _ _ _ _ _ _ _ _ _ F _ _ _ EB) as (Y1 & Y2 & _).
-  exists b, tys, tres, cc, ty, att. split; auto.
+  exists b, Ptrofs.zero, tys, tres, cc, ty, att. split; auto.
   split; [destruct HI as [HI | HI]; [left; rewrite HI in Y1; exists d, id; auto | right; split; [eapply vars_private; eauto | apply unfollowed_sources; auto]] | ].
-  split; auto. split; auto. split; auto. intros x X. apply (f_places _ _ _ _ _ _ _ _ _ _ _ F _ _ _ _ EB) in X. tauto.
+  split; auto. split; auto.
+  assert (NM: forall x, places H b x -> numeric ge ty x).
+  { intros x X. apply (f_places _ _ _ _ _ _ _ _ _ _ _ F _ _ _ _ EB) in X. tauto. }
+  split; [left; reflexivity | ]. split; [intros NS x X; apply NM in X; destruct X; congruence | ]. split.
+  + intros x X. left. rewrite Ptrofs.unsigned_zero, Z.sub_0_r. auto.
+  + intros x X _. rewrite Ptrofs.unsigned_zero in X. apply NM in X. apply X.
 - intros n j b o SO SR N. destruct (eval_arg _ _ _ _ _ _ EV _ _ N) as (aj & ty & v1 & N1 & _ & EX & CV).
   apply cast_ptr in CV. pose proof (nth_error_In _ _ N1) as I.
   destruct (proj1 (origin sp ge L B H m K d f e le E W F) _ _ EX

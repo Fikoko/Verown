@@ -399,7 +399,7 @@ Theorem renewals_sound: forall sp cl p,
     let d := place_of_pointer (prog_comp_env p) fd n in
     (forall b o, Mem.loadv Mptr m (ahead d (Vptr b1 o1)) = Some (Vptr b o) ->
        freed m' b o \/ Mem.loadv Mptr m' (ahead d (Vptr b1 o1)) = Some (Vptr b o))
-    /\ (forall b x, T b -> ptr_at m b1 b x -> d <= x < d + 8).
+    /\ (forall b x, T b -> ptr_at m b1 b x -> Ptrofs.unsigned o1 + d <= x < Ptrofs.unsigned o1 + d + 8).
 Proof.
   intros * HON MOV id sg fd I SP D * KC R WC SO NA PB AO d.
   unfold renewed_in in I. destruct (filter _ (PTree.elements sp)) as [ | x0 l0] eqn:RN; [contradiction | ].
@@ -412,9 +412,9 @@ Proof.
   assert (IN: In (id, Gfun fd) (prog_defs p)) by (apply (in_prog_defmap (program_of_program p)); exact D).
   assert (TB: trust_table sp cl p id = Some (sg, false)).
   { unfold trust_table, with_helpers. rewrite SP. auto. }
-  destruct (co_target _ _ _ _ _ _ _ _ WC _ SO) as [NP | (b2 & targs & tres & cc & ty & a & NA2 & _ & TF & NT & BD & _)];
+  destruct (co_target _ _ _ _ _ _ _ _ WC _ SO) as [NP | (b2 & o0 & targs & tres & cc & ty & a & NA2 & _ & TF & NT & _ & _ & BD & _)];
     [exfalso; eapply NP; eauto | ].
-  assert (b2 = b1 /\ o1 = Ptrofs.zero) as [-> ->] by (split; congruence). split.
+  assert (b2 = b1 /\ o0 = o1) as [-> ->] by (split; congruence). split.
 - intros b o L. apply run_to_runs in R. destruct R as (i & R).
   assert (VB: Mem.valid_block m b).
   { apply loadv_load, load_ptr in L. apply (co_memory _ _ _ _ _ _ _ _ WC _ _ L). }
@@ -427,19 +427,22 @@ Proof.
     - intros id0 fd0 [sg0 h0] j IN0 TB0 LB MV. simpl in *. eapply MOV; eauto. unfold movers_in.
       apply in_flat_map. exists (id0, Gfun fd0). split; auto. simpl. rewrite TB0. simpl. rewrite MV, LB. left; auto. }
   destruct (UP T P Nu k vargs m v m' i (le_n _) KC R WC ltac:(discriminate) b o VB) as [X | (w & W1 & W2)]; auto.
-  + split; [exists b1, Ptrofs.zero; auto | ]. intros i0 b2 o2 b3 o3 NE A B.
+  + split; [exists b1, o1; auto | ]. intros i0 b2 o2 b3 o3 NE A B.
     assert (b3 = b1) by congruence. subst b3. eapply AO; eauto.
   + right. congruence.
 - intros b x TB1 I. unfold one_pointer in OP. rewrite TF, NT in OP.
   destruct (pointer_slot _ ty) as [d' | ] eqn:PS; [ | discriminate OP]. apply andb_true_iff in OP. destruct OP as [OP ST].
   apply Z.eqb_eq in OP. rewrite <- OP in PS. clear d' OP.
-  assert (X: 0 <= x < sizeof (globalenv p) ty).
-  { apply BD. destruct I as (ofs' & q & n0 & PE & _). eapply Mem.perm_max, Mem.perm_implies; eauto. constructor. }
+  assert (X: 0 <= x - Ptrofs.unsigned o1 < sizeof (globalenv p) ty).
+  { destruct (BD x) as [X | X]; [ | exact X | ].
+    - destruct I as (ofs' & q & n0 & PE & _). eapply Mem.perm_max, Mem.perm_implies; eauto. constructor.
+    - exfalso. eapply (co_numbers _ _ _ _ _ _ _ _ WC); [exact (X PB) | exact I | exact TB1]. }
+  set (z := x - Ptrofs.unsigned o1) in *. assert (XZ: x = Ptrofs.unsigned o1 + z) by (unfold z; lia).
   change (genv_cenv (globalenv p)) with (prog_comp_env p) in X. pose proof (pointer_slot_size _ _ _ PS) as SZ.
   destruct (is_struct ty) eqn:ST'; [ | simpl in ST; apply Z.eqb_eq in ST; lia].
-  destruct (Z_le_dec d x) as [LX | ]; [destruct (Z_lt_dec x (d + 8)); [lia | ] | ];
+  destruct (Z_le_dec d z) as [LX | ]; [destruct (Z_lt_dec z (d + 8)); [lia | ] | ];
     (exfalso; destruct (co_fields _ _ _ _ _ _ _ _ WC _ _ _ _ _ _ _ NA2 PB TF NT ST') as (_ & NB);
      eapply (co_numbers _ _ _ _ _ _ _ _ WC); [ | exact I | exact TB1];
-     assert (NX: number (prog_comp_env p) ty x) by (eapply pointer_within_rest; [exact PS | lia | lia]);
-     specialize (NB x NX); rewrite Ptrofs.unsigned_zero in NB; exact NB).
+     assert (NX: number (prog_comp_env p) ty z) by (eapply pointer_within_rest; [exact PS | lia | lia]);
+     specialize (NB z NX); rewrite XZ; exact NB).
 Qed.

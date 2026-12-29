@@ -9314,8 +9314,6 @@ rejected  bad_middle
           at: `t + 1`, which is stored in `d`
 rejected  bad_twice
           it could not be proved to use only live memory that is given to it, because of: free(d->body.data);
-rejected  late_inner
-          it could not be proved to keep no copies of pointers and release only what its claim says, because of: ok_flat_replace(&d->body, n);
 rejected  late_put_back
           it could not be proved to use only live memory that is given to it, because of: return 1;
 rejected  leak_clear
@@ -9327,6 +9325,7 @@ ok        ok_count
 ok        ok_flat_clear
 ok        ok_flat_replace
 ok        ok_grow
+ok        ok_inner
 ok        ok_replace
 ok        ok_shelf
 
@@ -9337,6 +9336,55 @@ Proved to release, return or store the resource as their signatures say: free.
 Proved: what these functions return is NULL, or was returned or given to them to be released: ok_use.
 Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: ok_flat_replace, ok_grow, ok_replace, ok_shelf.
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
+Rejected.
+exit 1
+
+$ verown --functions-only tests/cli/inner_updates.v signatures/libc.sig tests/cli/inner_updates.sig
+rejected  bad_look
+          a tracked pointer could be reached without being seen, for example because the address of its variable leaks
+          at: buf_clear(&d->body);
+rejected  late_direct
+          a tracked pointer could be reached without being seen, for example because the address of its variable leaks
+          at: buf_set(&d.body, n);
+ok        leak_use
+leak      leak_use
+          the resource from `ok_deep(&s, n)` may never be released
+          at: return n;
+ok        ok_use
+rejected  bad_after
+          it could not be proved to use only live memory that is given to it, because its caller's variable may hold a pointer to released memory at the end
+rejected  bad_before
+          it could not be proved to use only live memory that is given to it, because of: buf_set(&d->body, n);
+rejected  bad_copy
+          it could not be proved to use only live memory that is given to it, because of: free(old);
+rejected  bad_shift
+          it could not be proved to keep no copies of pointers and release only what its claim says, because of: buf_set(&d->body.len + 1, n);
+rejected  bad_use
+          it could not be proved to use only live memory that is given to it, because of: return old[0];
+ok        buf_clear
+ok        buf_set
+rejected  late_again
+          it could not be proved to use only live memory that is given to it, because of: buf_set(&d->body, n);
+rejected  late_pair
+          it could not be proved to keep no copies of pointers and release only what its claim says, because of: buf_set(&p->right, n);
+rejected  leak_clear
+          it could not be proved to keep no copies of pointers and release only what its claim says, because of: buf_set(&d->body, n);
+rejected  leak_lost
+          it could not be proved to release, return or store what its claim says
+rejected  leak_some
+          it could not be proved to keep no copies of pointers and release only what its claim says, because the variable that it writes to may keep an old pointer
+ok        ok_clear
+ok        ok_deep
+ok        ok_if
+ok        ok_set
+ok        ok_shelf
+ok        ok_shelf_clear
+ok        ok_then_free
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: buf_set, ok_then_free.
 Rejected.
 exit 1
 
