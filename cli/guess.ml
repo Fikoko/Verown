@@ -103,13 +103,16 @@ let guess_with ~addresses ~containers sp cl p defs ~only_called roots =
       | _ -> None) defs in
   let known = ref cl and found = ref [] and failed = ref [] in
   let sp = ref sp and given = ref [] in
-  let roles = if containers then Some (Containers.roles !sp defs) else None in
+  let roles = if containers then Some (Containers.roles p.prog_comp_env !sp defs) else None in
   (* First as a function that gets a container, if it looks like one. *)
   let try_container id f = match roles with
     | Some r when Containers.concerns r id ->
+        let in_place = ref false in
         let proved sg = match judge_containers (PTree.set id sg !sp) !known p [id] with
-          | [(_, Proved)] -> true | _ -> false in
-        let leaks sg = leaks_of_container (PTree.set id sg !sp) !known p id <> Fine in
+          | [(_, Proved)] -> in_place := false; true
+          | [(_, ProvedInPlace)] -> in_place := true; true
+          | _ -> false in
+        let leaks sg = (if !in_place then leaks_of_place else leaks_of_container) (PTree.set id sg !sp) !known p id <> Fine in
         (* As below: the first that leaks nothing, or else the first. *)
         let rec first l leaky = match l with
           | sg :: r ->
@@ -117,7 +120,7 @@ let guess_with ~addresses ~containers sp cl p defs ~only_called roots =
               else if not (leaks sg) then Some sg
               else first r (if leaky = None then Some sg else leaky)
           | [] -> leaky in
-        Option.join (within (2. *. work) (fun () -> first (Containers.candidates r !sp defs id f) None))
+        Option.join (within (2. *. work) (fun () -> first (Containers.candidates p.prog_comp_env r !sp defs id f) None))
     | _ -> None in
   let try_one id f =
     match try_container id f with
@@ -173,6 +176,20 @@ let guess_with ~addresses ~containers sp cl p defs ~only_called roots =
   List.iter (visit true) roots;
   (!sp, !known, !given, List.rev !found, List.rev !failed)
 
+(* The functions that these may call, and these. *)
+let reached_from defs start =
+  let seen = Hashtbl.create 97 in
+  let rec visit id = if not (Hashtbl.mem seen id) then begin
+      Hashtbl.add seen id ();
+      match List.assoc_opt id defs with
+      | Some (Gfun (Internal f)) -> List.iter (function
+          | Either.Left g -> visit g
+          | Either.Right ty -> List.iter (function
+              | (i, Gfun (Internal f)) when type_of_function f = ty -> visit i | _ -> ()) defs) (calls f.fn_body [])
+      | _ -> () end in
+  List.iter visit start;
+  Hashtbl.fold (fun id () l -> id :: l) seen []
+
 (* Most numbers are no addresses. So this only takes them for some if that helps. The same goes for functions
    that get a container, as it takes much longer to prove something about them. The result also has the
    signatures of these functions, added to [sp], and their list. *)
@@ -189,8 +206,11 @@ let guess sp cl p defs ~only_called roots =
     (* If the entry point fails both times, the second reason says more. *)
     let (n, best) = if n' < n || n' = n && only_called then (n', second) else (n, first) in
     if n = 0 then best else
-      let r = Containers.roles sp defs in
-      if Hashtbl.length r.writes + Hashtbl.length r.reads = 0 then best else
+      let r = Containers.roles p.prog_comp_env sp defs in
+      (* It can only help a function that failed if it is one of these, or calls one. *)
+      let (_, _, _, _, failed) = best in
+      let start = List.map fst failed @ (if only_called then roots else []) in
+      if not (List.exists (Containers.concerns r) (reached_from defs start)) then best else
         let better (n, r) (n', r') = if n' < n then (n', r') else (n, r) in
         let (n, best) = better (n, best) (go false true) in
         if n = 0 then best else snd (better (n, best) (go true true))

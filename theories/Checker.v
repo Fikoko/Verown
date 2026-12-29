@@ -25,7 +25,7 @@
 
 From compcert Require Import Coqlib Maps AST Values Memory Globalenvs Smallstep.
 From compcert Require Import Ctypes Cop Clight.
-From Verown Require Import Loose.
+From Verown Require Import Loose Outline.
 From Verown Require Import Ownership ClightMonitor Simulation Invariant Contract Numbers.
 
 (** ** Code the monitor can follow *)
@@ -1680,15 +1680,14 @@ Qed.
 
 (** ** Calling a function that has a claim *)
 
-Lemma claim_found: forall e le m a vf fd sg,
+Lemma claim_found: forall e a vf fd sg,
   callee cl e a = Some sg -> is_function a = true ->
-  eval_expr (globalenv p) e le m a vf -> Genv.find_funct (globalenv p) vf = Some fd ->
+  names (globalenv p) e a vf -> Genv.find_funct (globalenv p) vf = Some fd ->
   exists f, fd = Internal f /\ check_claim n sp cl (pointed cl p) f sg = true.
 Proof.
-  intros * CE IF EV FF. destruct a; try discriminate. simpl in IF, CE.
+  intros * CE IF NM FF. destruct a; try discriminate. simpl in IF, CE.
   destruct t; try discriminate. destruct (e!i) eqn:EI; try discriminate.
-  inv EV. match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end. congruence.
-  match goal with X: deref_loc _ _ _ _ _ _ |- _ => inv X end; try discriminate.
+  destruct (NM _ _ _ _ eq_refl EI) as (loc & FS & ->).
   assert (D: (prog_defmap p)!i = Some (Gfun fd)).
   { apply Genv.find_def_symbol. exists loc; split; auto.
     apply Genv.find_funct_ptr_iff. simpl in FF. rewrite dec_eq_true in FF. exact FF. }
@@ -1910,12 +1909,11 @@ Proof.
 - unfold pin_of. simpl pin. rewrite PN. apply passes_pass; auto.
 Qed.
 
-Lemma good_step_in: forall ms t ms',
-  good_in ms -> (forall v m, fst (fst ms) <> Returnstate v Base m) -> mstep sp (globalenv p) ms t ms' -> good_in ms'.
+Lemma good_outline: forall s g L s' g' L',
+  good_in (s, g, L) -> (forall v m, s <> Returnstate v Base m) -> outline (globalenv p) s s' ->
+  ghost_step (globalenv p) sp g s L = Ok (g', L') -> good_in (s', g', L').
 Proof.
-  intros ms t ms' G NB S. inv S. simpl in NB.
-  match goal with X: loose_step _ _ _ _ |- _ => rename X into ST end.
-  match goal with X: ghost_step _ _ _ _ _ = _ |- _ => rename X into GS end.
+  intros s g L s' g' L' G NB ST GS.
   inv G; [ rewrite ghost_step_followed in GS | rewrite ghost_step_followed in GS
          | rewrite ghost_step_followed in GS | rewrite ghost_step_followed in GS
          | rewrite ghost_step_primitive in GS ].
@@ -1925,7 +1923,7 @@ Proof.
   match goal with X: follows _ _ _ _ _ |- _ => rename X into F end.
   match goal with X: exec _ _ _ _ _ _ _ _ _ = Pass |- _ => rename X into CK end.
   match goal with X: stack _ _ _ _ _ |- _ => rename X into SK end.
-  inv_loose ST; try (match goal with X: _ \/ _ |- _ => destruct X; subst end);
+  inv ST; try (match goal with X: _ \/ _ |- _ => destruct X; subst end);
   simpl in CK; apply guard_pass in CK; destruct CK as [_ CK]; try discriminate CK.
   + (* assign *)
     split_checks. destruct (uses_ok _ _ _ _ _ _ _ _ SF ABS) as (L1 & rh & rr & U & R1 & X & RS).
@@ -1962,9 +1960,9 @@ Proof.
         /\ exists K', follows (job_of i f e0 C R Fm) k K' Kb Kc /\ K' (set_opt optid res Ea) A' = Pass).
       { destruct (callee cl e0 a) as [sg | ] eqn:CC.
         - rewrite (agree_callee _ _ _ _ AG) in CC. split_checks.
-          match goal with X: is_function _ = true, Y: eval_expr _ _ _ _ _ _,
+          match goal with X: is_function _ = true, Y: names _ _ _ _,
                           Z: Genv.find_funct _ _ = _ |- _ =>
-            destruct (claim_found _ _ _ _ _ _ _ CC X Y Z) as (fc & -> & CF) end.
+            destruct (claim_found _ _ _ _ _ CC X Y Z) as (fc & -> & CF) end.
           match goal with X: enough_args _ _ _ _ = true |- _ => apply enough_listed in X; rename X into LEN end.
           eauto 12.
         - destruct (through a) as [ty | ] eqn:TH; [ | discriminate CK].
@@ -2064,11 +2062,11 @@ Proof.
     inv GS. apply follows_switch_inv in F. destruct F as (Kb' & F & LD).
     eapply good_body with (d := d); eauto.
 - (* at a loop head, in the invariant *)
-  inv_loose ST; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end).
+  inv ST; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end).
   inv GS. eapply good_body with (Ea := fst I) (A := snd I); eauto.
   econstructor; eauto.
 - (* entering a function *)
-  inv_loose ST. inv GS.
+  inv ST. inv GS.
   match goal with X: function_entry2 _ _ _ _ _ _ _ |- _ => inv X end.
   match goal with X: is_call_cont _ |- _ => rename X into IC end.
   eapply good_body with (e0 := locals (fn_vars f) empty_env) (C := C) (R := R); eauto.
@@ -2077,7 +2075,7 @@ Proof.
   + apply follows_end; auto.
   + exists rh, rr; split; auto. apply bind_params_more; auto using erel_empty.
 - (* returning from a function *)
-  inv_loose ST. inv GS. match goal with X: stack _ _ _ _ _ |- _ => inv X end.
+  inv ST. inv GS. match goal with X: stack _ _ _ _ _ |- _ => inv X end.
   { exfalso. match goal with X: Base = _ |- _ => eapply NB; rewrite X; reflexivity | X: _ = Base |- _ => eapply NB; rewrite <- X; reflexivity end. }
   match goal with X: returns _ _ _ _ = Pass |- _ => apply guard_pass in X; destruct X as [OW _] end.
   match goal with
@@ -2090,7 +2088,7 @@ Proof.
   exists rh', rr'; split; auto. apply erel_set_opt; auto. eapply erel_later; eauto.
 - (* inside a primitive *)
   match goal with X: nested _ _ _ |- _ => rename X into N end.
-  inv_loose ST; try (match goal with X: _ \/ _ |- _ => destruct X; subst end);
+  inv ST; try (match goal with X: _ \/ _ |- _ => destruct X; subst end);
   simpl in GS; inv GS; simpl in N;
   try (apply good_primitive; simpl; exact N).
   + (* call *)
@@ -2109,6 +2107,10 @@ Proof.
     * apply good_primitive; simpl. auto.
 Unshelve. all: exact true.
 Qed.
+
+Lemma good_step_in: forall ms t ms',
+  good_in ms -> (forall v m, fst (fst ms) <> Returnstate v Base m) -> mstep sp (globalenv p) ms t ms' -> good_in ms'.
+Proof. intros ms t ms' G NB S. inv S. eapply good_outline; eauto using loose_outline. Qed.
 
 End SOUNDNESS.
 

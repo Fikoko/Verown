@@ -194,10 +194,16 @@ Qed.
 Definition in_list (t: PTree.t (list update)) (id: ident) : list update :=
   match t!id with Some l => l | None => nil end.
 
-(** The functions without a body that release their argument, or give it back. *)
+(** The functions without a body that release their argument, or give it back. The second name of [realloc], in [Resized], releases it and returns new memory. *)
+
+Fixpoint dropped (n: nat) (ml: list pmode) : list nat :=
+  match ml with nil => nil | PDrop :: ml => n :: dropped (S n) ml | _ :: ml => dropped (S n) ml end.
 
 Definition mover (sg: fsig) : option nat :=
-  match sig_result sg with RMoveOf j => if Known.either sg then Some j else None | _ => None end.
+  match sig_result sg, sig_out sg with
+  | RMoveOf j, _ => if Known.either sg then Some j else None
+  | ROwned, None => match dropped O (sig_params sg) with j :: nil => Some j | _ => None end
+  | _, _ => None end.
 
 Section PROGRAM.
 

@@ -108,7 +108,7 @@ Definition meet_all (l: list know) : list know := fold_right gather nil l.
 Definition tidy (l: list know) : list know :=
   let l := fold_right (fun s l => if existsb (entails s) l then l
                                   else s :: filter (fun s' => negb (entails s' s)) l) nil l in
-  if Nat.leb (length l) 6 then l else meet_all l.
+  if Nat.leb (length l) 12 then l else meet_all l.
 
 Section CHECK.
 

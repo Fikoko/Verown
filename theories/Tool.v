@@ -7,7 +7,7 @@
 From compcert Require Import Coqlib Maps Errors AST Values Globalenvs Smallstep Ctypes Cop Clight.
 From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Contract Checker Frames Escape Bodies Filling Inside Trust Leaks Pools.
-From Verown Require Frames Promises Untouched Exact Texts Heap Alive Freed Renewals Plain Switches Resized Jumps Copies Once Ends Fields Outcomes Twins Strays.
+From Verown Require Frames Promises Untouched Exact Texts Heap Alive Freed Renewals Plain Switches Resized Jumps Copies Once Ends Fields Outcomes Twins Strays Inplace.
 
 Inductive verdict : Type :=
   | Good
@@ -320,6 +320,7 @@ Qed.
 
 Inductive container_verdict : Type :=
   | Proved
+  | ProvedInPlace                       (**r what it does with its own resources follows if the container is read as a variable: see [Inplace] *)
   | ProvedByRun                         (**r what it does with its own resources follows from its run: see [runs_inside] *)
   | ProvedByMemory                      (**r the same, but it calls [malloc] or [free]: see [runs_by_memory] *)
   | NoBody
@@ -359,6 +360,10 @@ Definition keeps_word (sp cl: spec) (p: program) (id: ident) (sg: fsig) : bool :
        || forallb (fun d => match snd d with Some pr => match Promises.needs pr with nil => true | _ => false end
                                         | None => false end) (snd x)) (Promises.delivery sp p).
 
+Definition stray_in (sp cl: spec) (p: program) (f: function) (sg: fsig) : option error :=
+  match match Strays.releases_stray sp cl p f sg with Some x => Some x | None => Inplace.stores_stray sp cl p f sg end with
+  | Some (r, s) => Some (mk_error r (Some s) penv_empty ledger_init) | None => None end.
+
 Definition judge_containers (sp cl: spec) (p: program) (l: list ident) : list (ident * container_verdict) :=
   match l with nil => nil | _ =>
   let spaced := spaced_spec sp cl p in
@@ -380,9 +385,13 @@ Definition judge_containers (sp cl: spec) (p: program) (l: list ident) : list (i
              then LosesTrack (explain_filling sp cl p id)
         else if negb (keeps_word sp cl p id sg) then MayNotRelease
         else match check_own max_iterations sp cl (pointed cl p) f sg with
-             | Pass => match Strays.releases_stray sp cl p f sg with
-                       | Some (r, s) => OwnFault (mk_error r (Some s) penv_empty ledger_init) | None => Proved end
-             | Fail e => if runs_inside sp p id then ProvedByRun else if runs_by_memory sp p id then ProvedByMemory else OwnFault e
+             | Pass => match stray_in sp cl p f sg with Some e => OwnFault e | None => Proved end
+             | Fail e =>
+                 if passes (Inplace.check_in_place max_iterations sp cl (pointed cl p) f sg)
+                 then match stray_in sp cl p f sg with Some e => OwnFault e | None => ProvedInPlace end
+                 else if runs_inside sp p id then ProvedByRun else if runs_by_memory sp p id then ProvedByMemory
+                 else match Inplace.place_in (prog_comp_env p) f sg, Inplace.check_in_place max_iterations sp cl (pointed cl p) f sg with
+                      | Some _, Fail e' => OwnFault e' | _, _ => OwnFault e end
              | _ => OwnFault (mk_error NoInvariant None penv_empty ledger_init)
              end
     | _, _ => NoBody
@@ -390,7 +399,7 @@ Definition judge_containers (sp cl: spec) (p: program) (l: list ident) : list (i
   end.
 
 Definition all_proved (l: list (ident * container_verdict)) : bool :=
-  forallb (fun x => match snd x with Proved | ProvedByRun | ProvedByMemory => true | _ => false end) l.
+  forallb (fun x => match snd x with Proved | ProvedInPlace | ProvedByRun | ProvedByMemory => true | _ => false end) l.
 
 (** None of these functions is in a list of functions that the theorems above assume something about. So
   they hold without assuming anything of these functions. And they mind their own resources, in every call.
@@ -407,7 +416,7 @@ Theorem containers_proved: forall sp cl p l,
   /\ ~ In id (careless_in (spaced_spec sp cl p) cl p) /\ ~ In id (unsettled_in (spaced_spec sp cl p) cl p) /\ ~ In id (fill_assumptions sp cl p)
   /\ exists sg f, sp!id = Some sg /\ (prog_defmap p)!id = Some (Gfun (Internal f))
      /\ (sig_result sg = ROwned -> sig_out sg <> None -> followed_in sp cl p id = true)
-     /\ (minds_its_own sp p f \/ Exact.stays_inside p id = true \/ runs_by_memory sp p id = true)
+     /\ (minds_its_own sp p f \/ Inplace.watched_in_place sp p f sg \/ Exact.stays_inside p id = true \/ runs_by_memory sp p id = true)
      /\ (renews sg = true -> In id (Renewals.renewed_in sp cl p))
      /\ (forall ds d o, In (id, ds) (Promises.delivery sp p) -> In (d, o) ds ->
            exists pr, o = Some pr /\ Promises.needs pr = nil).
@@ -435,7 +444,10 @@ Proof.
   split.
   { destruct (check_own max_iterations sp cl (pointed cl p) f sg) eqn:CO; try discriminate G.
     - left. eapply check_own_sound; eauto. rewrite CO. reflexivity.
-    - right. destruct (runs_inside sp p id) eqn:RI; [left; unfold runs_inside in RI; apply andb_true_iff in RI; tauto | right]. destruct (runs_by_memory sp p id); [reflexivity | discriminate G]. }
+    - right. destruct (passes (Inplace.check_in_place max_iterations sp cl (pointed cl p) f sg)) eqn:IP.
+      { left. eapply Inplace.check_in_place_sound; eauto. }
+      right. destruct (runs_inside sp p id) eqn:RI; [left; unfold runs_inside in RI; apply andb_true_iff in RI; tauto | right]. destruct (runs_by_memory sp p id); [reflexivity | ].
+      destruct (Inplace.place_in _ _ _); [destruct (Inplace.check_in_place _ _ _ _ _ _) | ]; discriminate G. }
   clear G.
   unfold keeps_word in KW. apply andb_true_iff in KW. destruct KW as [KW K3].
   apply andb_true_iff in KW. destruct KW as [_ K2]. split.
@@ -501,6 +513,14 @@ Definition leaks_of_entry (w: option insight) (sp cl: spec) (p: program) : findi
 Definition leaks_of_container (sp cl: spec) (p: program) (id: ident) : finding :=
   match sp!id, (prog_defmap p)!id with
   | Some sg, Some (Gfun (Internal f)) => walk_own sp cl (pointed cl p) f sg
+  | _, _ => Leaky (mk_leak NotFollowed None None)
+  end.
+
+(** The same for the functions that are [ProvedInPlace]. *)
+
+Definition leaks_of_place (sp cl: spec) (p: program) (id: ident) : finding :=
+  match sp!id, (prog_defmap p)!id with
+  | Some sg, Some (Gfun (Internal f)) => Inplace.leaks_in_place sp cl p f sg
   | _, _ => Leaky (mk_leak NotFollowed None None)
   end.
 
@@ -631,7 +651,9 @@ Proof.
   apply in_map_iff in I. clear G. destruct I as (id1 & G & _). injection G as -> G. rewrite SP, D in G.
   repeat match type of G with (if ?x then _ else _) = _ => destruct x; try discriminate G end.
   destruct (check_own max_iterations sp cl (pointed cl p) f sg); try discriminate G; [reflexivity | ].
-  destruct (runs_inside sp p id); [ | destruct (runs_by_memory sp p id)]; discriminate G.
+  destruct (passes _); [destruct (stray_in _ _ _ _ _); discriminate G | ].
+  destruct (runs_inside sp p id); [ | destruct (runs_by_memory sp p id)]; try discriminate G.
+  destruct (Inplace.place_in _ _ _); [destruct (Inplace.check_in_place _ _ _ _ _ _) | ]; discriminate G.
 Qed.
 
 (** *** Reports that are wrong

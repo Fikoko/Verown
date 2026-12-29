@@ -352,7 +352,7 @@ free(b.data);
 - `if (!b.data) return 1;` after `b.data = malloc(n);` is understood if `data` is the first field. Otherwise the tool reports a leak there. Test
   the result before you store it: `char *t = malloc(n); if (!t) return 1; b.data = t;`.
 
-[`buffers.c`](../tests/cli/buffers.c) has examples, right and wrong. A structure that is reached through a pointer needs functions with signatures, as described next.
+[`buffers.c`](../tests/cli/buffers.c) has examples, right and wrong. A structure that is reached through a pointer needs functions with signatures, as described next. The tool can [check these, too](#functions-that-change-the-container-themselves).
 
 ### Structures that own memory
 
@@ -468,11 +468,48 @@ functions without a body, and that no other argument points to a variable that i
   monitor finds no violation with the resources that the function does not get from its caller. This second part is about the monitor's
   rules, as `report_sound` is, not about memory.
 - Leaks of the function's own resources are looked for and reported, with a [proof](#leaks) that none are missed.
-- A function that stores a new resource into the container by itself, as in `v->data = malloc(n)`, is rejected. So is one that calls `realloc` with a field of the container. These are
-  the container's own functions: use `trust`, and see what is proved.
+- A function can also store new memory in the container itself: see [the next section](#functions-that-change-the-container-themselves).
 - `claim append(update to, borrow from)` may read `from` during and after the updates of `to`, as in `push(to, from->data[i])` in a loop, also through a pointer
   that it read before, as in `const int *d = from->data;`. This is safe because a call such as `append(&v, &v)` is rejected. The `update` must come
   before the `borrow` in the list of parameters, or else this cannot be proved.
+
+#### Functions that change the container themselves
+
+The container's own functions often need no trust, either:
+
+```c
+struct buffer { char *data; size_t len, cap; };
+
+int buf_push(struct buffer *b, char c) {
+  if (b->len == b->cap) {
+    size_t cap = b->cap ? 2 * b->cap : 8;
+    char *t = realloc(b->data, cap);
+    if (!t) return 0;
+    b->data = t;
+    b->cap = cap;
+  }
+  b->data[b->len++] = c;
+  return 1;
+}
+```
+
+```
+claim buf_init(out b) -> owned
+claim buf_push(update b, untracked)
+claim buf_free(clear b)
+```
+
+With `--guess`, the tool finds these claims itself. If it finds none, write one down: then it says what is wrong.
+
+- What the function does with its caller's memory is proved as above: it uses only live memory, keeps no other copy, and releases what it replaces.
+- To check what it does with its own memory, the tool reads the function as if `*b` was a local variable `b`, so that `b->data = t` is `b.data = t`, as in [buffers](#buffers-in-a-local-structure).
+  At each `return`, what `b.data` holds must not have been released. `check_in_place_sound` says that a monitor that watches any call of the function in this way finds no violation.
+- With `update` or `out`, what is stored must be something that the caller can release. A string literal or `t + 1` is rejected. **Nothing is proved about this search**, so it can miss a mistake.
+- Leaks inside the function are looked for, but there is **no proof that none are missed**, unlike for other functions that get a container. The output says so.
+- The structure must have one pointer, at its start, and otherwise only numbers. The function may not change `b` itself, and may not store or release anything through a copy of `b`, as in `c = b; free(c->data);`.
+- For `realloc`, this assumes that it returns `NULL` or its argument, or has released it. `b->data = realloc(b->data, n);` is rejected: if `realloc` fails, the old memory is lost.
+
+[`pushing.c`](../tests/cli/pushing.c) has examples, right and wrong.
 
 `realloc` itself returns either new memory or the old, so its signature is `trust realloc(drop p, untracked) -> move p`, in
 `libc.sig`. This form, with `drop` and `move` for the same parameter, means **released or given back**.
@@ -492,7 +529,7 @@ memory did not move. [`resizing.c`](../tests/cli/resizing.c) has examples.
 - The result must go into a variable, and the function must have no body. A function of your own that returns either its argument or new memory has to say what it does if it fails: with `-> owned` and `drop p`,
   it has to release `p` then, or never return.
 - Trusted functions, and those that they call, are checked as described [below](#what-a-verdict-means), without this.
-- `realloc(b->data, n)`, where `b` is a parameter, is still rejected: see the containers above. With a local variable `b`, `realloc(b.data, n)` works: see [buffers](#buffers-in-a-local-structure).
+- `realloc(b->data, n)`, where `b` is a parameter, works in [functions that change a container](#functions-that-change-the-container-themselves), and `realloc(b.data, n)` with a local variable `b` in [buffers](#buffers-in-a-local-structure).
 
 That `realloc` keeps to its signature is assumed, and listed. So is that it has changed nothing if
 it returns `NULL`. **This is false for `realloc(p, 0)`** in some C libraries, such as glibc, which release `p` and return

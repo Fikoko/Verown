@@ -24,8 +24,23 @@ type roles = {
   reads : (ident * int, unit) Hashtbl.t      (* it gets the address of a container, and is not in [writes] *)
 }
 
+(* The function changes the only pointer of a structure that it gets the address of: `b->data = t`. *)
+let rec stores b x s = match s with
+  | Sassign (Efield (Ederef (Etempvar (b', _), _), x', _), _) -> b = b' && x = x'
+  | Ssequence (s, t) | Sifthenelse (_, s, t) | Sloop (s, t) -> stores b x s || stores b x t
+  | Slabel (_, s) -> stores b x s
+  | Sswitch (_, l) -> stores_in b x l
+  | _ -> false
+and stores_in b x l = match l with
+  | LSnil -> false | LScons (_, s, l) -> stores b x s || stores_in b x l
+
+let stored types (f : function0) =
+  let rec nat k = if k = 0 then O else S (nat (k - 1)) in
+  List.concat (List.mapi (fun j _ -> match container_field types f (nat j) with
+      | Some (b, x) when stores b x f.fn_body -> [j] | _ -> []) f.fn_params)
+
 (* [sp]: the signatures of the functions that are known to write to a variable of their caller. *)
-let roles sp defs =
+let roles types sp defs =
   let bodies = List.filter_map (function
       | (i, Gfun (Internal f)) -> Some (i, f, calls f.fn_body []) | _ -> None) defs in
   let writes = Hashtbl.create 17 and reads = Hashtbl.create 17 in
@@ -34,6 +49,8 @@ let roles sp defs =
   let is_write g i = out g = Some i || Hashtbl.mem writes (g, i) in
   let add t x changed = if not (Hashtbl.mem t x) then (Hashtbl.add t x (); changed := true) in
   let rec repeat step = let changed = ref false in step changed; if !changed then repeat step in
+  bodies |> List.iter (fun (id, f, _) ->
+      if PTree.get id sp = None then List.iter (fun j -> Hashtbl.replace writes (id, j) ()) (stored types f));
   repeat (fun changed ->
       bodies |> List.iter (fun (id, (f : function0), cs) ->
           if PTree.get id sp = None then
@@ -60,13 +77,13 @@ let concerns r id =
 let select sp claimed defs =
   let direct = List.filter (fun (_, sg) -> sg.sig_out <> None) claimed in
   let sp = List.fold_left (fun t (id, sg) -> PTree.set id sg t) sp direct in
-  let r = roles sp defs in
+  let r = roles PTree.empty sp defs in
   List.filter (fun (id, sg) ->
       sg.sig_out <> None
       || List.exists Fun.id (List.mapi (fun i m -> m = PBorrow && Hashtbl.mem r.reads (id, i)) sg.sig_params)) claimed
 
 (* What such a function may do, the likeliest first. *)
-let candidates r sp defs id (f : function0) =
+let candidates types r sp defs id (f : function0) =
   let params = List.mapi (fun i (_, ty) -> (i, ty)) f.fn_params in
   let written = List.filter (fun (i, _) -> Hashtbl.mem r.writes (id, i)) params in
   let rest = List.map (fun (i, ty) -> (i, match ty with Tpointer _ -> [PBorrow; PIgnore] | _ -> [PIgnore])) params in
@@ -85,8 +102,8 @@ let candidates r sp defs id (f : function0) =
           | RBorrowOf _ -> [sg; { sg with sig_echo = true }]
           | _ -> [sg]) (results l)) (all rest)
   | [(n, _)] ->
-      (* [out] only makes sense if something that this calls creates the container. *)
-      let creates = List.exists (function
+      (* [out] only makes sense if this or something that it calls creates the container. *)
+      let creates = stored types f <> [] || List.exists (function
           | (i, Gfun (Internal f)) when i = id ->
               List.exists (fun (g, _) -> match PTree.get g sp with
                   | Some { sig_out = Some k; sig_params; _ } -> List.nth_opt sig_params (int_of_nat k) = Some PIgnore

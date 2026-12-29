@@ -144,7 +144,7 @@ let () =
   (* Functions that release their argument or give it back, such as `realloc`: both outcomes are written into the functions of the
      program, with a second name for the first. Trusted functions, and what they call, stay as they are. See Resized.v. *)
   let followed = Reading.reached file.defs
-      (List.map (fun (_, id, _) -> id) trusted @ List.map fst containers) in
+      (List.map (fun (_, id, _) -> id) trusted) in
   let own = List.filter_map (fun (id, d) -> match d with
       | Gfun (Internal _) when not (List.mem id followed) -> Some id | _ -> None) file.defs in
   let resizing = List.filter_map (fun (_, id, (e : Signature_file.entry)) ->
@@ -209,6 +209,13 @@ let () =
   let untried = if attempts = [] then [] else not_tried rules reader_names resizers seconds own pairs file.types source.defs file.public entry in
   let sp = echoing sp cl p in
   let either f = match PTree.get f sp with Some sg -> not (fits_result sg) | None -> false in
+  (* How to print a statement of the function [id]. *)
+  let show_stmt id s = match PTree.get id sp, definition id with
+    | Some { sig_out = Some n; _ }, Some (Gfun (Internal f)) ->
+        (match List.nth_opt f.fn_params (Signature_file.int_of n) with
+         | Some (b, _) when not (List.mem_assoc b f.fn_vars) -> Show.placed_stmt file.names b s
+         | _ -> Show.stmt file.names s)
+    | _ -> Show.stmt file.names s in
   let print_verdict what id v =
     let reject m = Printf.printf "rejected  %s\n          %s\n" what m in
     match v with
@@ -224,7 +231,7 @@ let () =
         reject (Show.reason file.names either err);
         Printf.printf "          at: %s\n"
           (match err.at_stmt with
-           | Some s -> Show.stmt file.names s
+           | Some s -> show_stmt id s
            | None -> (match err.why with
                | WrongResult -> "the end of the function"
                | _ -> "a loop")) in
@@ -306,7 +313,7 @@ let () =
         incr leaking;
         Printf.printf "leak      %s\n          %s\n          at: %s\n" what (Show.leak file.names l)
           (match l.lost_at with
-           | Some s -> Show.stmt file.names s
+           | Some s -> show_stmt id s
            | None -> if l.kind = StillOwned then "the end of the function" else "a loop")
     | _ -> () in
   (* A guessed claim was found because it passes, so only a leak is news. *)
@@ -328,6 +335,9 @@ let () =
       | Proved ->
           if not (is_guessed i) then Printf.printf "ok        %s\n" x;
           print_leak x i Good (leaks_of_container sp cl p i)
+      | ProvedInPlace ->
+          if not (is_guessed i) then Printf.printf "ok        %s\n" x;
+          print_leak x i Good (leaks_of_place sp cl p i)
       | ProvedByRun | ProvedByMemory -> if not (is_guessed i) then Printf.printf "ok        %s\n" x
       | NoBody -> print_verdict x i NotDefined
       | OtherCount -> print_verdict x i WrongCount
@@ -607,6 +617,10 @@ let () =
          if on_containers <> [] && not plain then
            Printf.printf "Not proved: that this also holds inside these functions, whenever one of them returns: %s.\n"
              (list (List.map (fun (i, _) -> name i) on_containers));
+         let (in_place, on_containers) = List.partition (fun (_, v) -> v = ProvedInPlace) on_containers in
+         if in_place <> [] && plain then
+           Printf.printf "Looked for leaks inside these functions, which change a container themselves, but without a proof that none is missed: %s.\n"
+             (list (List.map (fun (i, _) -> name i) in_place));
          if on_containers <> [] && plain then
            Printf.printf "The same holds inside these functions, whenever one of them returns%s: %s.\n"
              (if List.exists (fun (i, _) -> match PTree.get i sp with
@@ -615,7 +629,10 @@ let () =
              (list (List.map (fun (i, _) -> name i) on_containers))
      | None ->
          Printf.printf "No leaks: the functions release, give away or return what they own%s.\n"
-           (if keepers = [] then "" else "; " ^ list keepers ^ " may keep it"));
+           (if keepers = [] then "" else "; " ^ list keepers ^ " may keep it");
+         let in_place = with_verdict ProvedInPlace in
+         if in_place <> [] then
+           Printf.printf "There is no proof that this misses no leak in these functions, which change a container themselves: %s.\n" (list in_place));
     (* Following memory instead of signatures. This is about [malloc] only, so what other
        functions without a body return as new still depends on the signatures. *)
     let freed = main <> None && (Lazy.force proof).main_frees in

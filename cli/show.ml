@@ -84,6 +84,33 @@ let stmt names s =
   | Slabel (l, _) -> x l ^ ": ..."
   | Sgoto l -> "goto " ^ x l ^ ";"
 
+(* A statement of a function that was read as if `*b` was the variable `b`, or that Inplace.v has added: see there. *)
+let placed_stmt names b s =
+  let same i = i = b in
+  let rec back a = match a with
+    | Evar (i, t) when same i -> Ederef (Etempvar (i, Tpointer (t, { attr_volatile = false; attr_alignas = None })), t)
+    | Eaddrof (Evar (i, _), t) when same i -> Etempvar (i, t)
+    | Ederef (a, t) -> Ederef (back a, t)
+    | Eaddrof (a, t) -> Eaddrof (back a, t)
+    | Eunop (o, a, t) -> Eunop (o, back a, t)
+    | Ebinop (o, a, c, t) -> Ebinop (o, back a, back c, t)
+    | Ecast (a, t) -> Ecast (back a, t)
+    | Efield (a, f, t) -> Efield (back a, f, t)
+    | _ -> a in
+  let known f = PTree.get f names <> None in
+  let field = function Efield (_, x, _) -> ident names b ^ "->" ^ ident names x | a -> expr names a in
+  match s with
+  | Sifthenelse (Ederef ((Efield (Evar (i, _), _, _) as a), _), Sskip, Sskip) when same i ->
+      "the end of the function, where `" ^ field a ^ "` still holds it"
+  | Scall (None, Evar (f, _), [a]) when not (known f) -> "`" ^ expr names (back a) ^ "`, which is stored in `" ^ ident names b ^ "`"
+  | Scall (Some _, Evar (f, _), []) when not (known f) -> "the start of the function"
+  | Sassign (a, c) -> stmt names (Sassign (back a, back c))
+  | Sset (i, a) -> stmt names (Sset (i, back a))
+  | Scall (o, f, al) -> stmt names (Scall (o, back f, List.map back al))
+  | Sreturn (Some a) -> stmt names (Sreturn (Some (back a)))
+  | Sifthenelse (a, t, e) -> stmt names (Sifthenelse (back a, t, e))
+  | _ -> stmt names s
+
 (* ---- Reasons ---- *)
 
 (* The variables that hold a handle; those that clightgen made only if there are no others. *)

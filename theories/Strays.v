@@ -336,7 +336,9 @@ Fixpoint at_start (params: list (ident * type)) (ml: list pmode) (w: way) : way 
 Definition no_body (p: program) (f: ident) : bool :=
   match (prog_defmap p)!f with Some (Gfun (External _ _ _ _)) => true | _ => false end.
 
-Definition releases_stray (sp cl: spec) (p: program) (f: function) (sg: fsig) : option (reason * statement) :=
+Definition releases_stray_to (without_body: ident -> bool) (sp cl: spec) (p: program) (f: function) (sg: fsig) : option (reason * statement) :=
   let w := fold_left (fun w x => PTree.set (fst x) Unset w) (fn_temps f) (PTree.empty _) in
-  mistake (follow sp cl (prog_comp_env p) (locals (fn_vars f) empty_env) (no_body p) (only_passes sg) (fn_body f)
+  mistake (follow sp cl (prog_comp_env p) (locals (fn_vars f) empty_env) without_body (only_passes sg) (fn_body f)
     (at_start (fn_params f) (sig_params sg) w :: nil)).
+
+Definition releases_stray (sp cl: spec) (p: program) : function -> fsig -> option (reason * statement) := releases_stray_to (no_body p) sp cl p.

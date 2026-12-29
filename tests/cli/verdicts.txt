@@ -8732,19 +8732,17 @@ no claim  bad_inside
 no claim  bad_use_old
           `p` is used after it was released or given away
           at: use(p);
-no claim  grow
-          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
-          at: t'1 = realloc(b->data, n);
 no claim  no_result
           this function releases its argument or gives it back. Outside of trusted functions and those that they call, this is only followed if it has no body, such as `realloc`, and its result goes into a variable
           at: realloc(p, n);
-guessed   16 claims
+guessed   17 claims
           claim bad_forget(untracked n)
           claim bad_lose_new(untracked n)
           claim bad_overwrite(untracked n)
           claim collect(untracked n)
           claim doubled(borrow s) -> owned
           claim from_nothing(untracked n)
+          claim grow(update b, untracked n)
           claim in_both(untracked n)
           claim in_condition(untracked n)
           claim in_field()
@@ -8771,7 +8769,7 @@ Assumed to keep no copies of pointers and release only what their signatures say
 Proved to release, return or store the resource as their signatures say: free.
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Assumed never to return: abort.
-Not examined: 6 functions without a signature: bad_after_free, bad_free_both, bad_inside, bad_use_old, grow, no_result.
+Not examined: 5 functions without a signature: bad_after_free, bad_free_both, bad_inside, bad_use_old, no_result.
 The functions fit their claims. This says nothing about a program that uses them.
 Leaks: 3 of the functions above may leak.
 exit 0
@@ -8857,6 +8855,128 @@ Assumed to change nothing if they return NULL, and otherwise to release what the
 Not examined: 6 functions without a signature (--verbose lists them).
 The functions fit their claims. This says nothing about a program that uses them.
 Leaks: 5 of the functions above may leak.
+exit 0
+
+$ verown --functions-only tests/cli/pushing.v signatures/libc.sig signatures/string.sig tests/cli/pushing.sig
+rejected  bad_after_push
+          `t` is used after it was released or given away
+          at: t[0] = 1;
+rejected  bad_dangling
+          `b` or `t` is used after it was released or given away
+          at: the end of the function, where `b->data` still holds it
+rejected  bad_literal
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: `__stringlit_1`, which is stored in `b`
+rejected  bad_not_set
+          it could not be proved to use only live memory that is given to it, because of: return 0;
+rejected  bad_old_new
+          `o` is used after it was released or given away
+          at: o[0] = 1;
+rejected  bad_part
+          this may release a pointer that is not at the start of what was allocated, because something was added to it
+          at: `t + 1`, which is stored in `b`
+rejected  bad_realloc
+          it could not be proved to release, return or store what its claim says
+rejected  bad_same_again
+          `b` may be in different states here, depending on how the program got here
+          at: free(b->data);
+rejected  bad_twice
+          `b` or `t` is released or given away a second time
+          at: free(b->data);
+rejected  bad_use_new
+          `b` or `t` is used after it was released or given away
+          at: t[0] = 1;
+ok        leak_cleared
+leak      leak_cleared
+          the resource from `malloc(8)` may never be released
+          at: return 0;
+ok        leak_other
+leak      leak_other
+          the resource from `malloc(8)` may never be released
+          at: return 1;
+ok        leak_replaced
+leak      leak_replaced
+          the resource from `malloc(8)` may never be released
+          at: return 1;
+ok        ok_append
+ok        ok_free
+ok        ok_free_new
+ok        ok_goto
+ok        ok_init
+ok        ok_init_with
+ok        ok_loop
+ok        ok_push
+ok        ok_push_copy
+ok        ok_through_new
+
+Trusted signatures: free, malloc, memcpy, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
+Not examined: 1 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --functions-only --verbose tests/cli/pushing.v signatures/libc.sig signatures/string.sig
+no claim  bad_after_push
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(b->data);
+no claim  bad_dangling
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(b->data);
+no claim  bad_not_set
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(b->data);
+no claim  bad_old_new
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(b->data);
+no claim  bad_part
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(b->data);
+no claim  bad_realloc
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: t'1 = realloc(b->data, 100);
+no claim  bad_same_again
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(b->data);
+no claim  bad_twice
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(b->data);
+no claim  bad_use_new
+          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
+          at: free(b->data);
+guessed   15 claims
+          claim bad_literal(clear b)
+          claim leak_cleared(update b)
+          claim leak_other(update b)
+          claim leak_replaced(out b) -> owned
+          claim ok_append(update b, borrow s)
+          claim ok_free(clear b)
+          claim ok_free_new(update b)
+          claim ok_goto(update b)
+          claim ok_init(out b) -> owned
+          claim ok_init_with(out b, untracked n) -> owned
+          claim ok_loop(update b, untracked n)
+          claim ok_push(update b, untracked c)
+          claim ok_push_copy(update b, untracked c)
+          claim ok_through_new(update b)
+          claim ok_use(untracked n)
+leak      leak_other
+          the resource from `malloc(8)` may never be released
+          at: return 1;
+leak      leak_replaced
+          the resource from `malloc(8)` may never be released
+          at: return 1;
+
+Trusted signatures: free, malloc, memcpy, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
+Not examined: 9 functions without a signature: bad_after_push, bad_dangling, bad_not_set, bad_old_new, bad_part, bad_realloc, bad_same_again, bad_twice, bad_use_new.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 2 of the functions above may leak.
 exit 0
 
 $ verown --guess --functions-only --verbose tests/cli/work.v signatures/libc.sig
@@ -12464,9 +12584,10 @@ rejected  bad_append_free
           it could not be proved to keep no copies of pointers and release only what its claim says, because of: free(from->data);
 rejected  bad_between
           it could not be proved to use only live memory that is given to it, because of: *p = 3;
-rejected  bad_done
-          a tracked pointer is stored outside a local variable
-          at: v->data = t'1;
+ok        bad_done
+leak      bad_done
+          the resource from `malloc(4)` may never be released
+          at: return;
 rejected  bad_free
           it could not be proved to use only live memory that is given to it, because its caller's variable may hold a pointer to released memory at the end
 rejected  bad_keep
@@ -13820,29 +13941,14 @@ no claim  bad_trusted
 no claim  bad_use
           `p` is used after it was released or given away
           at: switch (p[0]) ...
-no claim  clear
-          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
-          at: free(n->text);
-no claim  t_clear
-          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
-          at: free(n->text);
-no claim  t_grow
-          a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
-          at: t'1 = realloc(n->text, 32);
-no claim  t_init
-          a tracked pointer is stored outside a local variable
-          at: n->text = t'1;
-no claim  t_init2
-          a tracked pointer is stored outside a local variable
-          at: n->text = t'1;
 no claim  w_after
           a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
           at: free(p);
 no claim  w_clear
           a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
           at: free(n->text);
-no claim  1 functions that call these
-guessed   19 claims
+guessed   25 claims
+          claim clear(update n)
           claim drop(drop p, untracked kind)
           claim leak_case()
           claim leak_fall()
@@ -13855,7 +13961,12 @@ guessed   19 claims
           claim ok_loop()
           claim ok_machine()
           claim ok_nested()
+          claim ok_trusted()
+          claim t_clear(clear n)
           claim t_drop(drop p, untracked kind)
+          claim t_grow(update n, untracked kind)
+          claim t_init(out n, untracked kind) -> owned
+          claim t_init2(out n, untracked kind) -> owned
           claim t_make(untracked kind) -> owned
           claim w_drop(drop p, untracked kind)
           claim w_init1(borrow n, untracked kind)
@@ -13880,7 +13991,7 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: puts, read_kind, realloc.
 Proved to release, return or store the resource as their signatures say: free.
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
-Not examined: 15 functions without a signature: bad_after, bad_fall, bad_inner, bad_last, bad_loop, bad_trusted, bad_use, clear, ok_trusted, t_clear, t_grow, t_init, t_init2, w_after, w_clear.
+Not examined: 9 functions without a signature: bad_after, bad_fall, bad_inner, bad_last, bad_loop, bad_trusted, bad_use, w_after, w_clear.
 The functions fit their claims. This says nothing about a program that uses them.
 Leaks: 4 of the functions above may leak.
 exit 0

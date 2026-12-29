@@ -130,6 +130,7 @@ not carry over to compiled code.
 - [x] Two `if`s with the same condition, which go the same way, also if they read a field or an element of an array, or ask whether it is `NULL`, with calls such as `printf` in between
 - [x] `realloc` in any function, with both outcomes: new memory, or `NULL` and the old memory still there
 - [x] Buffers that grow in a local structure, next to their length, as in `b.data = t; b.cap = cap;`
+- [x] Checked claims, instead of trust, for a container's own functions, such as `buf_push(struct buffer *b, char c)` with `realloc`
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs
@@ -160,6 +161,8 @@ This is expected to take years, not months.
 | [`Contract.v`](theories/Contract.v) | What a function's signature means for the function and for its callers, and the proof that the two fit |
 | [`Strays.v`](theories/Strays.v) | Looks for `free` of what was never allocated, such as an array, or of a pointer that was moved. Nothing is proved about this: it only rejects more |
 | [`Checker.v`](theories/Checker.v) | The checker, and the proof that it is sound |
+| [`Outline.v`](theories/Outline.v) | The steps of a run, looking only at the control flow |
+| [`Inplace.v`](theories/Inplace.v) | Functions that store in a structure of their caller: checks them as if it was a local variable, and the proof that this misses no violation |
 | [`Numbers.v`](theories/Numbers.v) | Which bytes of a structure cannot belong to a pointer, and which expressions refer to them |
 | [`Provenance.v`](theories/Provenance.v), [`Frames.v`](theories/Frames.v) | Where pointer values come from, and what is known about them in memory and in the running functions |
 | [`Escape.v`](theories/Escape.v) | Proof that no pointer to a tracked resource escapes, so that no accepted program accesses the memory of a released one |

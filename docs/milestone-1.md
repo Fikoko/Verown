@@ -359,6 +359,13 @@ trusted ones are. But nothing is assumed of it. `judge_containers` in [`Tool.v`]
 `check_own_sound` says that then no run of a call reaches a violation, whatever the arguments and the memory are. Its proof is that of `check_sound`, for runs that
 start at any call instead of at `main`. `containers_proved` puts both together.
 
+**Functions that store in the container themselves.** For `b->data = t`, `check_own` fails, because a tracked pointer leaves the variables that the monitor knows. So
+`check_in_place`, in [`Inplace.v`](../theories/Inplace.v), checks another body: `*b` is written as a variable `b`, which owns something new at first if the function gets something in it, and before each `return` this is used once more.
+The function itself is not changed. It is not proved that both bodies do the same with memory. That is not needed for what the theorem says, because the monitor decides what to do from the statements only, never from memory. So a run of the
+function can be watched through the statements of the other body. [`Outline.v`](../theories/Outline.v) has the steps that a run can take if one only looks at the control flow, and `good_outline` in
+[`Checker.v`](../theories/Checker.v) says that the first checker's invariant holds along all of them. `seen_step` matches each step of the real run with one or more of the other, and
+`check_in_place_sound` puts this together: `watched_in_place` holds, in every call. `containers_proved` has it as another case of its second part. `stores_stray` and `leaks_in_place`, for wrong pointers and leaks, are only searches.
+
 If `check_own` fails for a function without parameters, there is one more way. `stays_inside`, in [`Exact.v`](../theories/Exact.v), runs it from an empty memory. If this run gets to its end, then
 `run_stays_inside` says that no call of the function, in any run of the program, gets to a function without a body or to a compiler builtin. So nothing is allocated or released during the call, except variables. It does not say that the call never gets stuck,
 for example at a null pointer: as elsewhere, that is not what Verown checks.
