@@ -121,6 +121,7 @@ run --guess tests/cli/cases.v signatures/libc.sig build/bad-input/use.sig
 run --guess --functions-only --verbose tests/cli/resizing.v signatures/libc.sig signatures/string.sig signatures/stdio.sig build/bad-input/use.sig
 run --guess tests/cli/resizing.v signatures/libc.sig signatures/string.sig signatures/stdio.sig build/bad-input/use.sig
 run --functions-only tests/cli/resizing.v signatures/libc.sig tests/cli/resizing.sig
+run --guess --functions-only tests/cli/buffers.v signatures/libc.sig signatures/string.sig
 run --guess --functions-only --verbose tests/cli/work.v signatures/libc.sig
 run --guess --functions-only --verbose tests/cli/saved.v signatures/libc.sig tests/cli/saved.sig
 run --guess --functions-only --verbose tests/cli/nulls.v $std

@@ -74,7 +74,7 @@ Definition stmt (s: statement) : list state := at_stmt s :: nil.
 Fixpoint drive (l: list state) (g: ghost) : M ghost :=
   match l with
   | nil => ret g
-  | s :: l' => bind (ghost_step specs g s) (drive l')
+  | s :: l' => bind (ghost_step (PTree.empty _) specs g s) (drive l')
   end.
 
 Inductive verdict : Type := Accept | Reject (v: violation).

@@ -113,6 +113,49 @@ Proof.
     intros RX. apply NO. eauto 8.
 Qed.
 
+(** The same, except for one pointer, which is at [lo]. *)
+
+Fixpoint sole (n: nat) (ty: type) (lo: Z) : bool :=
+  match n with
+  | O => false
+  | S n =>
+      match ty with
+      | Tpointer _ _ => lo =? 0
+      | Tstruct id a =>
+          match ce!id with
+          | Some co =>
+              forallb (fun m =>
+                match field_offset ce (name_member m) (co_members co), field_type (name_member m) (co_members co) with
+                | Errors.OK (d, Full), Errors.OK ty' =>
+                    (0 <=? d) && (d + sizeof ce ty' <=? sizeof ce (Tstruct id a)) && (numbers_only n ty' || sole n ty' (lo - d))
+                | _, _ => false end) (co_members co)
+          | None => false end
+      | _ => false end
+  end.
+
+Lemma sole_ok: forall n ty lo x, sole n ty lo = true -> 0 <= x < sizeof ce ty ->
+  number ty x \/ lo <= x < lo + 8.
+Proof.
+  induction n; intros ty lo x N R; [discriminate | ]. destruct ty; try discriminate N.
+- simpl in N, R. change Archi.ptr64 with true in R. apply Z.eqb_eq in N. right. lia.
+- cbn [sole] in N. destruct (ce!i) as [co | ] eqn:CO; [ | discriminate].
+  rewrite forallb_forall in N.
+  assert (Q: forall j d bf ty, field_offset ce j (co_members co) = Errors.OK (d, bf) ->
+    field_type j (co_members co) = Errors.OK ty ->
+    bf = Full /\ 0 <= d /\ d + sizeof ce ty <= sizeof ce (Tstruct i a)
+    /\ numbers_only n ty || sole n ty (lo - d) = true).
+  { intros j d bf ty FO FT. destruct (field_member _ _ _ FT) as (mb & I & <-). specialize (N _ I). simpl in N.
+    rewrite FO, FT in N. destruct bf; [ | discriminate]. rewrite !andb_true_iff, !Z.leb_le in N. tauto. }
+  destruct (classic (exists j d bf ty, field_offset ce j (co_members co) = Errors.OK (d, bf)
+    /\ field_type j (co_members co) = Errors.OK ty /\ d <= x < d + sizeof ce ty)) as [(j & d & bf & ty & FO & FT & RX) | NO].
+  + destruct (Q _ _ _ _ FO FT) as (-> & Q1 & Q2 & Q3).
+    assert (Z: number ty (x - d) \/ lo - d <= x - d < lo - d + 8).
+    { apply orb_true_iff in Q3. destruct Q3 as [Q3 | Q3]; [left; eapply numbers_only_ok; eauto; lia | apply (IHn _ _ _ Q3); lia]. }
+    destruct Z as [Z | Z]; [left | right; lia]. replace x with (d + (x - d)) by lia. eapply number_field; eauto.
+  + left. eapply number_gap; eauto. intros j d bf ty FO FT. split; [apply (Q _ _ _ _ FO FT) | ].
+    intros RX. apply NO. eauto 8.
+Qed.
+
 (** The part of a variable that [a] stands for: the expression for the whole variable, and an
   offset. The last component is false if the part is inside a union. *)
 
@@ -228,6 +271,24 @@ Proof.
     exfalso. rewrite <- Z.add_assoc in N. destruct (IHa _ _ _ (d' + x) eq_refl) as (_ & M); [lia | exact N | ].
     inv M; discriminate.
 Qed.
+
+(** An assignment to [a] replaces every pointer in the variable that [a] is a part of. So it is as good as an assignment
+  to the whole variable. *)
+
+Definition overwrites (a: expr) : bool :=
+  match a with
+  | Evar _ _ => true
+  | Efield _ _ _ =>
+      match path a with
+      | Some (Evar _ ty, d, true) => is_struct ty && is_pointer (typeof a) && sole 20 ty d
+      | _ => false end
+  | _ => false
+  end.
+
+(** The part [a] of a structure is a number. *)
+
+Definition number_place (a: expr) : bool :=
+  match path a with Some (Evar _ ty, _, true) => is_struct ty | _ => false end.
 
 (** Two types with their numbers at the same places. *)
 

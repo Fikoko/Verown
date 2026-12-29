@@ -217,17 +217,16 @@ Definition strange_result (sp cl: spec) (f: function) (r: rmode) (lp: list (opti
   end.
 
 (** A tracked pointer is stored only in a local variable, and not beside another
-  tracked pointer in the same structure. *)
+  tracked pointer in the same structure. If the structure has only one pointer, then the new one replaces it. *)
 
-Definition store_ok (E: penv) (e: env) (a1 a2: expr) : bool :=
+Definition store_ok (ce: composite_env) (E: penv) (e: env) (a1 a2: expr) : bool :=
   match stored_handle E a1 a2 with
   | None => true
   | oh =>
       local_base e a1 &&
-      match a1, var_base a1 with
-      | Evar _ _, _ => true
-      | _, Some p => match lookup E p with None => true | oh' => same_handle oh oh' end
-      | _, None => false
+      match var_base a1 with
+      | Some p => overwrites ce a1 || match lookup E p with None => true | oh' => same_handle oh oh' end
+      | None => false
       end
   end.
 
@@ -270,15 +269,19 @@ Fixpoint shows_pointers (E: penv) (targs: list type) (al: list expr) : bool :=
 Definition typed_addresses (E: penv) (a: expr) (al: list expr) : bool :=
   match typeof a with Tfunction targs _ _ => shows_pointers E targs al | _ => true end.
 
-(** The variables that [a] may access through a pointer to them. *)
+(** The variables that [a] may access through a pointer to them, or in a way that does not fit their type. [fits] says of
+  a field that it has the type that its structure gives it: a field that is taken for a number must be one. *)
 
-Fixpoint derefs (a: expr) : list ident :=
+Fixpoint derefs (fits: expr -> bool) (a: expr) : list ident :=
   match a with
-  | Ederef a _ => addrs false a ++ derefs a
-  | Efield a _ _ =>
-      match var_base a with Some _ => nil | None => addrs true a end ++ derefs a
-  | Eaddrof a _ | Eunop _ a _ | Ecast a _ => derefs a
-  | Ebinop _ a b _ => derefs a ++ derefs b
+  | Ederef a _ => addrs false a ++ derefs fits a
+  | Efield b _ ty =>
+      match var_base b with
+      | Some (PVar id) => if is_long ty && in_structs b && negb (fits a) then id :: nil else nil
+      | Some _ => nil
+      | None => addrs true b end ++ derefs fits b
+  | Eaddrof a _ | Eunop _ a _ | Ecast a _ => derefs fits a
+  | Ebinop _ a b _ => derefs fits a ++ derefs fits b
   | _ => nil
   end.
 
@@ -316,13 +319,13 @@ Definition gives_back (sg: fsig) (optid: option ident) : bool :=
 (** The variables whose address [s] may leak. Passing it to a primitive is no leak,
   unless the primitive stores that argument in the structure it returns, or returns it. *)
 
-Definition shown (sp: spec) (e: env) (s: statement) : list ident :=
+Definition shown (fits: expr -> bool) (sp: spec) (e: env) (s: statement) : list ident :=
   match s with
-  | Sset _ a | Sreturn (Some a) => derefs a ++ addrs false a
+  | Sset _ a | Sreturn (Some a) => derefs fits a ++ addrs false a
   | Sassign a1 a2 =>
-      derefs a1 ++ derefs a2 ++ (if copied (typeof a1) then nil else addrs false a2)
+      derefs fits a1 ++ derefs fits a2 ++ (if copied (typeof a1) then nil else addrs false a2)
   | Scall optid a al =>
-      derefs a ++ flat_map derefs al ++
+      derefs fits a ++ flat_map (derefs fits) al ++
       match callee sp e a with
       | Some sg =>
           match gives_back sg optid, source (sig_result sg) with
@@ -332,12 +335,12 @@ Definition shown (sp: spec) (e: env) (s: statement) : list ident :=
           end
       | None => flat_map (addrs false) al
       end
-  | Sifthenelse a _ _ | Sswitch a _ => derefs a
+  | Sifthenelse a _ _ | Sswitch a _ => derefs fits a
   | _ => nil
   end.
 
 Fixpoint shown_in (sp: spec) (e: env) (s: statement) (t: PTree.t unit) : PTree.t unit :=
-  let t := fold_left (fun t id => PTree.set id tt t) (shown sp e s) t in
+  let t := fold_left (fun t id => PTree.set id tt t) (shown (fun _ => true) sp e s) t in
   match s with
   | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 =>
       shown_in sp e s1 (shown_in sp e s2 t)
@@ -414,17 +417,14 @@ Definition unfollowed (hidden: ident -> bool) (E: penv) (a: expr) : bool :=
 
 (** Whether a tracked pointer stored by [a1 = a2] stays in sight. *)
 
-Definition store_hidden (hidden: ident -> bool) (E: penv) (L: ledger) (a1 a2: expr) : bool :=
+Definition store_hidden (ce: composite_env) (hidden: ident -> bool) (E: penv) (L: ledger) (a1 a2: expr) : bool :=
   match stored_handle E a1 a2 with
   | None => true
   | Some h =>
       match var_base a1 with
       | Some (PVar id) =>
           (hidden id || unfollowed hidden E a2) &&
-          match a1 with
-          | Evar _ _ => true
-          | _ => negb (is_tracked E (PVar id)) || usableb L h
-          end
+          (overwrites ce a1 || negb (is_tracked E (PVar id)) || usableb L h)
       | _ => false
       end
   end.
@@ -524,9 +524,6 @@ Definition copy_ok (ce: composite_env) (hidden: ident -> bool) (E: penv) (a: exp
 (** The 64-bit integer fields of a local structure never hold a tracked pointer: see [Numbers].
   So [v.len + 1] is a number, even if another field of [v] holds one. *)
 
-Definition number_place (ce: composite_env) (a: expr) : bool :=
-  match path ce a with Some (Evar _ ty, _, true) => is_struct ty | _ => false end.
-
 Fixpoint number_value (ce: composite_env) (hidden: ident -> bool) (E: penv) (a: expr) : bool :=
   match handle_of E a with None => none_hidden hidden (addrs false a) | Some _ => false end
   || match a with
@@ -617,11 +614,11 @@ Definition sources_unfollowed (hidden: ident -> bool) (E: penv) (sg: fsig) (al: 
 
 Definition contained (ce: composite_env) (sp: spec) (e: env) (hidden: ident -> bool) (E: penv) (L: ledger)
                      (s: statement) : bool :=
-  none_hidden hidden (shown sp e s) && forallb regular (exprs_of s) &&
+  none_hidden hidden (shown (number_place ce) sp e s) && forallb regular (exprs_of s) &&
   match s with
   | Sset _ a | Sreturn (Some a) => sure E L a
   | Sassign a1 a2 =>
-      sure E L a2 && store_hidden hidden E L a1 a2 &&
+      sure E L a2 && store_hidden ce hidden E L a1 a2 &&
       (negb (copied (typeof a1)) || copy_ok ce hidden E a2) &&
       match stored_handle E a1 a2 with None => true
       | Some _ => spares_numbers ce a1 a2 || negb (copied (typeof a1)) && number_value ce hidden E a2
@@ -983,9 +980,9 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) {
                    (fun h => K (set_temp id h E)))
   | Sassign a1 a2 =>
       guard (plain ce E false a2 && negb (found E a2)
-             && single E a2 && store_ok E e a1 a2) (bad (why_not_assign ce E a2))
+             && single E a2 && store_ok ce E e a1 a2) (bad (why_not_assign ce E a2))
       (check_after (use_places E (accessed a1 ++ uses true a1 ++ uses false a2 ++ copied_from a1 a2) L) s E L
-                   (fun _ => K (assign_place E e a1 a2)))
+                   (fun _ => K (assign_place ce E e a1 a2)))
   | Scall optid a al =>
       match callee (trusted J) e a with
       | Some sg =>
@@ -1185,10 +1182,10 @@ Proof.
   destruct (e!i), (e'!i); auto; exfalso; intuition discriminate.
 Qed.
 
-Lemma agree_assign_place: forall E e e' a1 a2,
-  agree e e' -> assign_place E e a1 a2 = assign_place E e' a1 a2.
+Lemma agree_assign_place: forall ce E e e' a1 a2,
+  agree e e' -> assign_place ce E e a1 a2 = assign_place ce E e' a1 a2.
 Proof.
-  intros E e e' a1 a2 A. unfold assign_place.
+  intros ce E e e' a1 a2 A. unfold assign_place.
   assert (X: forall id T (x y: T),
     match e!id with Some _ => x | None => y end = match e'!id with Some _ => x | None => y end).
   { intros. specialize (A id). destruct (e!id), (e'!id); auto; exfalso; intuition discriminate. }
@@ -1637,31 +1634,30 @@ Proof.
   exists y, L', rh', rr'; eauto 8.
 Qed.
 
-Lemma store_ok_fields: forall E e a1 a2 h id,
-  store_ok E e a1 a2 = true -> stored_handle E a1 a2 = Some h -> var_base a1 = Some (PVar id) ->
-  (exists ty, a1 = Evar id ty) \/ lookup E (PVar id) = None \/ lookup E (PVar id) = Some h.
+Lemma store_ok_fields: forall ce E e a1 a2 h id,
+  store_ok ce E e a1 a2 = true -> stored_handle E a1 a2 = Some h -> var_base a1 = Some (PVar id) ->
+  overwrites ce a1 = true \/ lookup E (PVar id) = None \/ lookup E (PVar id) = Some h.
 Proof.
   unfold store_ok; intros * S H B. rewrite H in S. apply andb_true_iff in S. destruct S as [_ S].
-  destruct a1; try discriminate B; [left | right; rewrite B in S].
-- simpl in B. inv B. eauto.
-- destruct (lookup E (PVar id)) as [h' | ]; auto. right.
+  rewrite B in S. apply orb_true_iff in S. destruct S as [S | S]; auto. right.
+  destruct (lookup E (PVar id)) as [h' | ]; auto. right.
   unfold same_handle in S. apply proj_sumbool_true in S. congruence.
 Qed.
 
 Lemma ghost_step_followed: forall E fl al res s,
-  ghost_step sp (mk_ghost (Followed E) fl al res) s
-  = followed_step sp (mk_ghost (Followed E) fl al res) E s.
+  ghost_step (globalenv p) sp (mk_ghost (Followed E) fl al res) s
+  = followed_step (globalenv p) sp (mk_ghost (Followed E) fl al res) E s.
 Proof. reflexivity. Qed.
 
 Lemma ghost_step_primitive: forall r fl al res s,
-  ghost_step sp (mk_ghost (Primitive r) fl al res) s
+  ghost_step (globalenv p) sp (mk_ghost (Primitive r) fl al res) s
   = ret (primitive_step (mk_ghost (Primitive r) fl al res) s).
 Proof. reflexivity. Qed.
 
 Lemma ghost_call: forall g E f optid a al k e le m sg L y L',
   callee sp e a = Some sg ->
   whole_effect (all_places f) E sg a al L = Ok (y, L') ->
-  followed_step sp g E (State f (Scall optid a al) k e le m) L =
+  followed_step (globalenv p) sp g E (State f (Scall optid a al) k e le m) L =
   Ok (enter (stay g (fst (deliver sg (snd y) e al (fst y)))) (Primitive (snd (deliver sg (snd y) e al (fst y)))) nil, L').
 Proof.
   intros * CE P. simpl. rewrite CE. unfold whole_effect, bind, ret in *.
@@ -1676,7 +1672,7 @@ Qed.
 Lemma ghost_follow: forall g E f optid a al k e le m L hl L',
   callee sp e a = None ->
   bind (use_places E (uses false a ++ flat_map (uses false) al)) (fun _ => fetch_all E al) L = Ok (hl, L') ->
-  followed_step sp g E (State f (Scall optid a al) k e le m) L =
+  followed_step (globalenv p) sp g E (State f (Scall optid a al) k e le m) L =
   Ok (enter g (Followed penv_empty) hl, L').
 Proof.
   intros * CE U. simpl. unfold bind in *. destruct (use_places _ _ L) as [[? ?] | ]; [ | discriminate]. rewrite U, CE. auto.
@@ -1787,7 +1783,7 @@ Proof. induction 1; constructor; auto. destruct x; auto. apply H. Qed.
 (** ** In a good state, the next step is not a violation *)
 
 Lemma good_no_violation: forall s g L v,
-  good_in (s, g, L) -> ghost_step sp g s L <> Bad v.
+  good_in (s, g, L) -> ghost_step (globalenv p) sp g s L <> Bad v.
 Proof.
   intros s g L v G. inv G;
     [ rewrite ghost_step_followed | rewrite ghost_step_followed; discriminate
@@ -1919,7 +1915,7 @@ Lemma good_step_in: forall ms t ms',
 Proof.
   intros ms t ms' G NB S. inv S. simpl in NB.
   match goal with X: loose_step _ _ _ _ |- _ => rename X into ST end.
-  match goal with X: ghost_step _ _ _ _ = _ |- _ => rename X into GS end.
+  match goal with X: ghost_step _ _ _ _ _ = _ |- _ => rename X into GS end.
   inv G; [ rewrite ghost_step_followed in GS | rewrite ghost_step_followed in GS
          | rewrite ghost_step_followed in GS | rewrite ghost_step_followed in GS
          | rewrite ghost_step_primitive in GS ].
@@ -1936,7 +1932,7 @@ Proof.
     simpl in GS. unfold bind, ret in GS. rewrite U in GS. inv GS.
     eapply good_body with (d := d); eauto. eapply stack_respects; eauto; apply R1.
     exists rh, rr; split; auto.
-    rewrite <- (agree_assign_place _ _ _ _ _ AG). apply erel_assign_place; auto.
+    rewrite <- (agree_assign_place _ _ _ _ _ _ AG). apply erel_assign_place; auto.
     intros; eapply store_ok_fields; eauto.
   + (* set *)
     split_checks. match goal with S: single_fetch _ _ = true |- _ => destruct (fetch_ok _ _ _ _ _ _ _ _ _ SF S ABS) as (y & L1 & rh & rr & U & R1 & X & V & RS) end.
@@ -2172,7 +2168,7 @@ Definition minds_its_own (sp: spec) (p: program) (f: function) : Prop :=
   forall k vargs m s g L v, is_call_cont k ->
     own_run sp (globalenv p) k
       (Callstate (Internal f) vargs k m, mk_ghost (Followed penv_empty) nil (map (fun _ => None) (fn_params f)) None, ledger_init)
-      (s, g, L) -> ghost_step sp g s L <> Bad v.
+      (s, g, L) -> ghost_step (globalenv p) sp g s L <> Bad v.
 
 Theorem check_own_sound: forall n sp cl p f sg, check_claims n sp cl p = true ->
   passes (check_own n sp cl (pointed cl p) f sg) = true -> minds_its_own sp p f.

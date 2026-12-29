@@ -12,7 +12,7 @@ From Stdlib Require Import Program.Equality.
 From compcert Require Import Coqlib Maps AST Integers Values Memory Memdata Globalenvs Events.
 From compcert Require Import Ctypes Cop Clight.
 From Verown Require Import Loose.
-From Verown Require Import Ownership ClightMonitor Checker.
+From Verown Require Import Numbers Ownership ClightMonitor Checker.
 
 (** ** Pointers in memory *)
 
@@ -603,9 +603,13 @@ Fixpoint loaded (lv: bool) (a: expr) : list expr :=
   | _ => nil
   end.
 
+Lemma counts_loads: forall b ty, counts b ty = true -> loads ty = true.
+Proof. unfold counts. intros b ty N. destruct ty as [ | [] [] | | [] | | | | | ]; auto; discriminate N. Qed.
+
 Lemma roots_lv: forall a, loads (typeof a) = false -> roots false a = roots true a.
 Proof.
-  destruct a; simpl; intros H; auto; rewrite H; auto.
+  destruct a; simpl; intros H; auto; try (rewrite H; auto; fail).
+  destruct (counts a t) eqn:N; [apply counts_loads in N; congruence | ]. rewrite H. auto.
 Qed.
 
 Lemma addrs_lv: forall a, loads (typeof a) = false -> addrs false a = addrs true a.
@@ -623,6 +627,8 @@ Hypothesis MEM: confined T P m.
 Hypothesis TEMPS: forall id b o, le!id = Some (Vptr b o) -> ~ P b.
 Hypothesis VARS: forall id b ty, e!id = Some (b, ty) -> ~ T b /\ (P b <-> hid id = true).
 Hypothesis GLOBALS: forall id b, Genv.find_symbol ge id = Some b -> ~ T b /\ ~ P b.
+Hypothesis NUMBERS: forall a loc ofs bf b, eval_lvalue ge e le m a loc ofs bf -> number_place ge a = true ->
+  is_long (typeof a) = true -> P loc -> ptr_at m loc b (Ptrofs.unsigned ofs) -> ~ T b.
 
 (** The variable or temporary [q] holds a pointer to [b]. *)
 
@@ -660,21 +666,21 @@ Proof.
 Qed.
 
 Theorem eval_origin:
-  (forall a v, eval_expr ge e le m a v -> open (derefs a) -> forall b o, v = Vptr b o ->
+  (forall a v, eval_expr ge e le m a v -> open (derefs (number_place ge) a) -> forall b o, v = Vptr b o ->
      from_roots (roots false a) b /\ from_addrs (addrs false a) b
      /\ (loads (typeof a) = false -> based a b))
-  /\ (forall a b o bf, eval_lvalue ge e le m a b o bf -> open (derefs a) ->
+  /\ (forall a b o bf, eval_lvalue ge e le m a b o bf -> open (derefs (number_place ge) a) ->
      from_roots (roots true a) b /\ from_addrs (addrs true a) b /\ based a b).
 Proof.
   assert (NB: forall a b, var_base a = None -> based a b)
     by (intros a b H q V; congruence).
   assert (BIN: forall op a1 a2 ty v1 v2 b o,
-    (open (derefs a1) -> forall b o, v1 = Vptr b o ->
+    (open (derefs (number_place ge) a1) -> forall b o, v1 = Vptr b o ->
        from_roots (roots false a1) b /\ from_addrs (addrs false a1) b /\ (loads (typeof a1) = false -> based a1 b)) ->
-    (open (derefs a2) -> forall b o, v2 = Vptr b o ->
+    (open (derefs (number_place ge) a2) -> forall b o, v2 = Vptr b o ->
        from_roots (roots false a2) b /\ from_addrs (addrs false a2) b /\ (loads (typeof a2) = false -> based a2 b)) ->
     computed ge op v1 (typeof a1) v2 (typeof a2) m (Vptr b o) ->
-    open (derefs (Ebinop op a1 a2 ty)) ->
+    open (derefs (number_place ge) (Ebinop op a1 a2 ty)) ->
     from_roots (roots false (Ebinop op a1 a2 ty)) b /\ from_addrs (addrs false (Ebinop op a1 a2 ty)) b
     /\ (loads (typeof (Ebinop op a1 a2 ty)) = false -> based (Ebinop op a1 a2 ty) b)).
   { intros * I1 I2 C H.
@@ -706,24 +712,39 @@ Proof.
   subst. destruct (H0 H2) as (A & B & C). inv H1.
   + (* from memory *)
     match goal with X: Mem.loadv _ _ _ = _ |- _ =>
-      apply loadv_load in X; apply load_ptr in X; rename X into L end.
+      pose proof (load_points _ _ _ _ _ _ _ ltac:(eassumption) X) as MP;
+      apply loadv_load in X; pose proof (load_ptr_at _ _ _ _ _ _ X) as LA; apply load_ptr in X; rename X into L end.
     assert (LD: loads (typeof a) = true) by (unfold loads; rewrite H3; auto).
     destruct (MEM _ _ L) as (_ & NP & TP).
     split; [ | split].
     * intros X. specialize (TP X).
-      inv H; simpl in LD |- *; rewrite ?LD; simpl.
+      pose proof H as LV0. inv H; simpl in LD |- *; rewrite ?LD; simpl.
       { exists (PVar id); simpl; split; auto. exists loc, ty; auto. }
       { exfalso. apply GLOBALS in H4. tauto. }
       { exfalso. simpl in H2. apply open_app in H2. destruct H2 as [O _].
         simpl in B. eapply open_not_hidden; eauto. }
-      { simpl in C, H2. unfold based in C. simpl in C. destruct (var_base a0) as [q | ] eqn:VB.
+      { simpl in C, H2, MP. unfold based in C. simpl in C. destruct (var_base a0) as [q | ] eqn:VB.
         - destruct (C _ eq_refl) as (x & -> & [(t & Y) | (_ & _ & Y)]); [ | contradiction].
-          exists (PVar x); simpl; split; auto. exists loc, t; auto.
+          destruct (counts a0 ty) eqn:NF; [exfalso | exists (PVar x); simpl; split; auto; exists loc, t; auto].
+          unfold counts in NF. apply orb_true_iff in NF.
+          destruct NF as [NF | NF]; [destruct ty; discriminate | ]. rewrite NF in H2.
+          apply andb_true_iff in NF. destruct NF as [NF _].
+          destruct (number_place ge (Efield a0 i ty)) eqn:NP'.
+          + eapply NUMBERS; [exact LV0 | exact NP' | exact NF | exact TP | exact LA | exact X].
+          + apply open_app in H2. destruct H2 as [O _]. apply VARS in Y. destruct Y as [_ Y].
+            apply Y in TP. rewrite (O x) in TP by (left; auto). discriminate.
         - exfalso. apply open_app in H2. destruct H2 as [O _].
           simpl in B. eapply open_not_hidden; eauto. }
-      { simpl in C, H2. unfold based in C. simpl in C. destruct (var_base a0) as [q | ] eqn:VB.
+      { simpl in C, H2, MP. unfold based in C. simpl in C. destruct (var_base a0) as [q | ] eqn:VB.
         - destruct (C _ eq_refl) as (x & -> & [(t & Y) | (_ & _ & Y)]); [ | contradiction].
-          exists (PVar x); simpl; split; auto. exists loc, t; auto.
+          destruct (counts a0 ty) eqn:NF; [exfalso | exists (PVar x); simpl; split; auto; exists loc, t; auto].
+          unfold counts in NF. apply orb_true_iff in NF.
+          destruct NF as [NF | NF]; [destruct ty; discriminate | ]. rewrite NF in H2.
+          apply andb_true_iff in NF. destruct NF as [NF _].
+          destruct (number_place ge (Efield a0 i ty)) eqn:NP'.
+          + eapply NUMBERS; [exact LV0 | exact NP' | exact NF | exact TP | exact LA | exact X].
+          + apply open_app in H2. destruct H2 as [O _]. apply VARS in Y. destruct Y as [_ Y].
+            apply Y in TP. rewrite (O x) in TP by (left; auto). discriminate.
         - exfalso. apply open_app in H2. destruct H2 as [O _].
           simpl in B. eapply open_not_hidden; eauto. }
     * intros X; contradiction.
@@ -782,7 +803,7 @@ Qed.
 (** An l-value of a tracked block is reached through a variable in [accessed]. *)
 
 Lemma access_seen: forall a b o bf, eval_lvalue ge e le m a b o bf ->
-  open (derefs a) -> regular a = true -> T b ->
+  open (derefs (number_place ge) a) -> regular a = true -> T b ->
   exists q, In q (accessed a) /\ holds q b.
 Proof.
   intros * EV O R X. destruct (proj2 eval_origin _ _ _ _ EV O) as (A & _ & C).
@@ -792,7 +813,7 @@ Proof.
   apply accessed_roots; auto. inv EV; auto.
 Qed.
 
-Lemma loads_seen: forall a lv, open (derefs a) -> regular a = true ->
+Lemma loads_seen: forall a lv, open (derefs (number_place ge) a) -> regular a = true ->
   forall a' b o bf, In a' (loaded lv a) -> eval_lvalue ge e le m a' b o bf -> T b ->
   exists q, In q (uses lv a) /\ holds q b.
 Proof.

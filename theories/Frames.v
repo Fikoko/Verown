@@ -772,7 +772,7 @@ Definition unique (E: penv) (a: expr) : Prop :=
   forall q h, In q (roots false a) -> lookup E q = Some h -> handle_of E a = Some h.
 
 Definition tight (ce: composite_env) (sp: spec) (hid: ident -> bool) (e: env) (E: penv) (s: statement) : Prop :=
-  open hid (shown sp e s)
+  open hid (shown (number_place ce) sp e s)
   /\ forallb regular (exprs_of s) = true
   /\ match s with
      | Sset _ a | Sreturn (Some a) => unique E a
@@ -780,7 +780,7 @@ Definition tight (ce: composite_env) (sp: spec) (hid: ident -> bool) (e: env) (E
          unique E a2
          /\ (forall h, stored_handle E a1 a2 = Some h -> exists id,
                var_base a1 = Some (PVar id) /\ (hid id = true \/ unfollowed hid E a2 = true) /\ e!id <> None
-               /\ ((exists ty, a1 = Evar id ty)
+               /\ (overwrites ce a1 = true
                    \/ lookup E (PVar id) = None \/ lookup E (PVar id) = Some h))
          /\ (copied (typeof a1) = true ->
                var_base a2 <> None \/ open hid (addrs false a2))
@@ -861,9 +861,9 @@ Proof.
   apply H in I. apply negb_true_iff in I. auto.
 Qed.
 
-Lemma agree_shown: forall sp e e' s, agree e e' -> shown sp e s = shown sp e' s.
+Lemma agree_shown: forall fits sp e e' s, agree e e' -> shown fits sp e s = shown fits sp e' s.
 Proof.
-  intros sp e e' s A. destruct s; auto. simpl. rewrite (agree_callee _ _ _ _ A). auto.
+  intros fits sp e e' s A. destruct s; auto. simpl. rewrite (agree_callee _ _ _ _ A). auto.
 Qed.
 
 Lemma agree_out_var: forall e e' al n, agree e e' -> out_var e al n = out_var e' al n.
@@ -941,7 +941,7 @@ Proof.
   assert (CO: contained (structures (by_pointer J)) (trusted J) (local_env J) (hidden J) Ea A s = true
               /\ exists a, a = Pass /\ a = match s with
                  | Sset _ a | Sreturn (Some a) => guard (single Ea a) (mk_error Leaks None Ea A) Pass
-                 | Sassign a1 a2 => guard (single Ea a2 && store_ok Ea (local_env J) a1 a2)
+                 | Sassign a1 a2 => guard (single Ea a2 && store_ok (structures (by_pointer J)) Ea (local_env J) a1 a2)
                                           (mk_error Leaks None Ea A) Pass
                  | Scall _ _ al => guard (forallb (single Ea) al) (mk_error Leaks None Ea A) Pass
                  | _ => Pass end).
@@ -962,13 +962,13 @@ Proof.
   clear CK. destruct CO as [CO (z & -> & CK)]. symmetry in CK.
   unfold contained in CO. apply andb_true_iff in CO. destruct CO as [CO CS].
   apply andb_true_iff in CO. destruct CO as [NH RG].
-  apply none_hidden_open in NH. rewrite (agree_shown _ _ _ _ AG) in NH.
+  apply none_hidden_open in NH. rewrite (agree_shown _ _ _ _ _ AG) in NH.
   unfold tight. split; [exact NH | split; [exact RG | ]].
   destruct s; auto.
 - (* assign *)
   split_checks.
-  match goal with Y: store_ok _ _ _ _ = true |- _ => rename Y into SO end.
-  match goal with Y: store_hidden _ _ _ _ _ = true |- _ => rename Y into SH end.
+  match goal with Y: store_ok _ _ _ _ _ = true |- _ => rename Y into SO end.
+  match goal with Y: store_hidden _ _ _ _ _ _ = true |- _ => rename Y into SH end.
   split; [ | split; [ | split]].
   + eapply sure_unique; eauto.
   + intros h HO.
@@ -984,11 +984,8 @@ Proof.
     { apply orb_true_iff in HI. destruct HI as [HI | HI]; [left; auto | right; eapply unfollowed_known; eauto]. }
     split.
     { intro Z. apply AG in Z. unfold is_local in LB. rewrite Z in LB. discriminate. }
-    destruct (store_ok_fields _ _ _ _ _ _ SO HA VB) as [Z | Z]; auto.
-    assert (SH': negb (is_tracked Ea (PVar id)) || usableb A ha = true
-                 \/ exists ty, e0 = Evar id ty).
-    { destruct e0; auto; right. simpl in VB. inv VB. eauto. }
-    destruct SH' as [SH' | ]; auto. right.
+    destruct (store_ok_fields _ _ _ _ _ _ _ SO HA VB) as [Z | Z]; auto.
+    rewrite <- orb_assoc in SH. apply orb_true_iff in SH. destruct SH as [SH | SH']; auto. right.
     pose proof (X (PVar id)) as W. destruct Z as [Z | Z]; rewrite Z in W.
     { left. exact W. }
     right. unfold is_tracked in SH'. rewrite Z in SH'. simpl in SH'.
@@ -1041,7 +1038,7 @@ Qed.
 Lemma good_stored: forall Base Inner n sp cl p f a1 a2 k e le m E fl al rs L h,
   good_in Base Inner n sp cl p (State f (Sassign a1 a2) k e le m, mk_ghost (Followed E) fl al rs, L) ->
   stored_handle E a1 a2 = Some h -> exists id, var_base a1 = Some (PVar id) /\ e!id <> None
-    /\ ((exists ty, a1 = Evar id ty) \/ lookup E (PVar id) = None \/ lookup E (PVar id) = Some h).
+    /\ (overwrites (prog_comp_env p) a1 = true \/ lookup E (PVar id) = None \/ lookup E (PVar id) = Some h).
 Proof.
   intros * G HO. inv G.
   match goal with Y: exec _ _ _ _ _ _ _ _ _ = Pass |- _ => rename Y into CK end.
@@ -1051,8 +1048,8 @@ Proof.
   unfold passes_place in CO. rewrite andb_false_r, orb_false_r in CO.
   unfold contained in CO. apply andb_true_iff in CO. destruct CO as [_ CS].
   split_checks.
-  match goal with Y: store_ok _ _ _ _ = true |- _ => rename Y into SO end.
-  match goal with Y: store_hidden _ _ _ _ _ = true |- _ => rename Y into SH end.
+  match goal with Y: store_ok _ _ _ _ _ = true |- _ => rename Y into SO end.
+  match goal with Y: store_hidden _ _ _ _ _ _ = true |- _ => rename Y into SH end.
   match goal with Y: single _ _ = true |- _ => pose proof (vrel_stored _ _ _ _ a1 _ X Y) as V end.
   destruct (stored_handle Ea a1 a2) as [ha | ] eqn:HA; [ | simpl in V; congruence].
   pose proof SO as SO'. unfold store_ok in SO'. rewrite HA in SO'.
@@ -1062,10 +1059,8 @@ Proof.
   apply andb_true_iff in SH. destruct SH as [HI SH].
   exists id; split; auto. split.
   { intro Z. apply AG in Z. unfold is_local in LB. simpl in LB. rewrite Z in LB. discriminate. }
-  destruct (store_ok_fields _ _ _ _ _ _ SO HA VB) as [Z | Z]; auto.
-  assert (SH': negb (is_tracked Ea (PVar id)) || usableb A ha = true \/ exists ty, a1 = Evar id ty).
-  { destruct a1; auto; right. simpl in VB. inv VB. eauto. }
-  destruct SH' as [SH' | ]; auto. right.
+  destruct (store_ok_fields _ _ _ _ _ _ _ SO HA VB) as [Z | Z]; auto.
+  rewrite <- orb_assoc in SH. apply orb_true_iff in SH. destruct SH as [SH | SH']; auto. right.
   pose proof (X (PVar id)) as W. destruct Z as [Z | Z]; rewrite Z in W.
   { left. exact W. }
   right. unfold is_tracked in SH'. rewrite Z in SH'. simpl in SH'.
@@ -1267,6 +1262,14 @@ Proof.
   intros I. pose proof (safe_fetch_all E al L I) as X. rewrite F in X. exact X.
 Qed.
 
+Lemma root_whole: forall e le m r l o, root_ok ge r = true -> (exists id ty, r = Evar id ty) ->
+  eval_lvalue ge e le m r l o Full ->
+  o = Ptrofs.zero /\ Ptrofs.unsigned o + sizeof ge (typeof r) <= Ptrofs.max_unsigned.
+Proof.
+  intros e le m r l o RO (id & ty & ->) EL. unfold root_ok in RO. apply Z.leb_le in RO.
+  assert (o = Ptrofs.zero) by (inv EL; auto). subst. rewrite Ptrofs.unsigned_zero. split; auto.
+Qed.
+
 Section EVAL.
 
 Variables (L: ledger) (B: block -> option resource) (H: homes) (m: mem) (K: cont).
@@ -1296,8 +1299,40 @@ Proof.
   split; [congruence | intros (d' & id' & Z); congruence].
 Qed.
 
+(** Where the numbers of a variable are, seen from one of its parts. *)
+
+Lemma place_numbers: forall a loc ofs bf, number_place ge a = true -> eval_lvalue ge e le m a loc ofs bf ->
+  private H loc -> Ptrofs.unsigned ofs + sizeof ge (typeof a) <= Ptrofs.max_unsigned
+  /\ forall x, number ge (typeof a) x -> places H loc (Ptrofs.unsigned ofs + x).
+Proof.
+  unfold number_place; intros a loc ofs bf NP LV PV.
+  destruct (path ge a) as [[[r1 d1] ex1] | ] eqn:P1; [ | discriminate].
+  destruct r1; try discriminate NP. destruct ex1; [ | discriminate NP].
+  destruct (path_eval _ _ _ _ _ _ _ _ LV _ _ _ P1) as (_ & o1 & L1 & OE).
+  assert (RO: root_ok ge (Evar i t) = true) by (destruct (path_root _ _ _ _ _ P1) as [[X _] | [X _]]; exact X).
+  destruct (root_whole _ _ _ _ _ _ RO ltac:(eauto) L1) as (-> & B1). specialize (OE B1).
+  rewrite Ptrofs.unsigned_zero in OE, B1. simpl in OE, B1. rewrite OE.
+  destruct (path_range _ _ _ _ _ P1) as (R1 & R2). simpl in R2. split; [lia | ].
+  intros x X. inv L1.
+- eapply f_places; eauto. split.
+  { match goal with X: e!i = Some _ |- _ => destruct (f_vars _ _ _ _ _ _ _ _ _ F _ _ _ X) as (HV & _) end.
+    destruct PV as (d' & i' & PV). congruence. }
+  split; auto. eapply (path_number _ _ _ _ _ _ P1 eq_refl). eauto.
+- match goal with X: Genv.find_symbol _ _ = Some _ |- _ => destruct (w_globals _ _ _ _ W _ _ X) as (_ & HG & _) end.
+  destruct PV as (d' & i' & PV). congruence.
+Qed.
+
+Lemma places_numbers: forall a loc ofs bf b, eval_lvalue ge e le m a loc ofs bf -> number_place ge a = true ->
+  is_long (typeof a) = true -> P loc -> ptr_at m loc b (Ptrofs.unsigned ofs) -> ~ T b.
+Proof.
+  intros a loc ofs bf b LV N LG PL PA TB. destruct (place_numbers _ _ _ _ N LV PL) as (_ & Q).
+  eapply (w_numbers _ _ _ _ W); [ | exact PA | exact TB].
+  rewrite <- (Z.add_0_r (Ptrofs.unsigned ofs)). apply Q. destruct (typeof a) as [ | | s a' | | | | | | ]; try discriminate LG.
+  apply number_long. change (sizeof ge (Tlong s a')) with 8. lia.
+Qed.
+
 Definition origin := eval_origin ge e le m T P hid (w_memory _ _ _ _ W)
-  temps_public vars_private globals_public.
+  temps_public vars_private globals_public places_numbers.
 
 Lemma eval_valid:
   (forall a v, eval_expr ge e le m a v -> forall b o, v = Vptr b o -> Mem.valid_block m b)
@@ -1336,7 +1371,7 @@ Proof.
   destruct (holds_handle _ _ _ HB X) as (h & LK & RS). eauto.
 Qed.
 
-Lemma eval_value: forall a v, eval_expr ge e le m a v -> open hid (derefs a) ->
+Lemma eval_value: forall a v, eval_expr ge e le m a v -> open hid (derefs (number_place ge) a) ->
   unique E a -> open hid (addrs false a) -> value_ok L B H m v (handle_of E a).
 Proof.
   intros a v EV O U OA b o ->.

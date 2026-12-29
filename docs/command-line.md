@@ -323,6 +323,37 @@ n->value = 2;                   /* accepted */
 
 [`parts.c`](../tests/cli/parts.c) has examples. How this works is [described here](milestone-1.md#functions-that-release-a-part).
 
+### Buffers in a local structure
+
+A buffer that grows is often kept in a structure with its length. The tool follows this if the structure is a local variable:
+
+```c
+struct buffer { char *data; size_t len, cap; };
+
+struct buffer b = { NULL, 0, 0 };
+for (int i = 0; i < n; i++) {
+    if (b.len == b.cap) {
+        size_t cap = b.cap ? 2 * b.cap : 8;
+        char *t = realloc(b.data, cap);
+        if (!t) { free(b.data); return 1; }   /* without free, this is a leak */
+        b.data = t;
+        b.cap = cap;
+    }
+    b.data[b.len++] = 'x';
+}
+free(b.data);
+```
+
+- The structure must have **only one pointer**, and otherwise numbers. It can be inside another structure. Then `b.data = t` replaces what `b` owned, as
+  an assignment to a variable does. If the old buffer still has to be released, this is reported as a leak.
+- With two pointers, `b.data = t` is rejected if `b` has held a pointer to something else before: the other pointer may still point there.
+  The same holds if there is a union, a bit-field or an array of pointers in the structure.
+- The number fields say nothing about ownership. So `b.len` can be used after `free(b.data)`.
+- `if (!b.data) return 1;` after `b.data = malloc(n);` is understood if `data` is the first field. Otherwise the tool reports a leak there. Test
+  the result before you store it: `char *t = malloc(n); if (!t) return 1; b.data = t;`.
+
+[`buffers.c`](../tests/cli/buffers.c) has examples, right and wrong. A structure that is reached through a pointer needs functions with signatures, as described next.
+
 ### Structures that own memory
 
 A structure such as `struct { int *items; size_t len, cap; }` can own memory through a field. For the checker, the
@@ -461,7 +492,7 @@ memory did not move. [`resizing.c`](../tests/cli/resizing.c) has examples.
 - The result must go into a variable, and the function must have no body. A function of your own that returns either its argument or new memory has to say what it does if it fails: with `-> owned` and `drop p`,
   it has to release `p` then, or never return.
 - Trusted functions, and those that they call, are checked as described [below](#what-a-verdict-means), without this.
-- `realloc(b->data, n)`, where `b` is a parameter, is still rejected: see the containers above. With a local variable `b`, `realloc(b.data, n)` works.
+- `realloc(b->data, n)`, where `b` is a parameter, is still rejected: see the containers above. With a local variable `b`, `realloc(b.data, n)` works: see [buffers](#buffers-in-a-local-structure).
 
 That `realloc` keeps to its signature is assumed, and listed. So is that it has changed nothing if
 it returns `NULL`. **This is false for `realloc(p, 0)`** in some C libraries, such as glibc, which release `p` and return

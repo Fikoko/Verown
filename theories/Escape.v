@@ -35,31 +35,28 @@ Notation frames := (frames sp ge).
 
 (** ** Assignments *)
 
-Lemma ptemps_assign: forall E e a1 a2, ptemps (assign_place E e a1 a2) = ptemps E.
+Lemma ptemps_assign: forall ce E e a1 a2, ptemps (assign_place ce E e a1 a2) = ptemps E.
 Proof.
-  intros. unfold assign_place.
-  destruct a1; auto; try (destruct (e!i); auto; fail);
-  destruct (var_base _) as [[] | ]; auto; destruct (e!_); auto; destruct (stored_handle _ _ _); auto.
+  intros. unfold assign_place. destruct (var_base _) as [[] | ]; auto. destruct (e!_); auto.
+  destruct (overwrites _ _); auto. destruct (stored_handle _ _ _); auto.
 Qed.
 
-Lemma assign_place_some: forall E e a1 a2 id h,
+Lemma assign_place_some: forall ce E e a1 a2 id h,
   stored_handle E a1 a2 = Some h -> var_base a1 = Some (PVar id) -> e!id <> None ->
-  assign_place E e a1 a2 = set_var id (Some h) E.
+  assign_place ce E e a1 a2 = set_var id (Some h) E.
 Proof.
-  intros * HO VB NE. unfold assign_place. rewrite HO.
-  destruct a1; try discriminate VB.
-- simpl in VB. inv VB. destruct (e!id); congruence.
-- rewrite VB. destruct (e!id); congruence.
+  intros * HO VB NE. unfold assign_place. rewrite HO, VB. destruct (e!id); [ | congruence].
+  destruct (overwrites _ _); auto.
 Qed.
 
-Lemma assign_place_none: forall E e a1 a2,
+Lemma assign_place_none: forall ce E e a1 a2,
   stored_handle E a1 a2 = None ->
-  assign_place E e a1 a2 = E
-  \/ exists id ty, a1 = Evar id ty /\ e!id <> None /\ assign_place E e a1 a2 = set_var id None E.
+  assign_place ce E e a1 a2 = E
+  \/ exists id, var_base a1 = Some (PVar id) /\ overwrites ce a1 = true /\ e!id <> None
+       /\ assign_place ce E e a1 a2 = set_var id None E.
 Proof.
-  intros * HO. unfold assign_place. rewrite HO.
-  destruct a1; auto; try (destruct (var_base _) as [[] | ]; auto; destruct (e!_); auto; fail).
-  destruct (e!i) eqn:X; auto. right. exists i, t; split; auto. split; auto. congruence.
+  intros * HO. unfold assign_place. rewrite HO. destruct (var_base a1) as [[ | id] | ]; auto.
+  destruct (e!id) eqn:X; auto. destruct (overwrites ce a1); auto. right. exists id. repeat split; auto. congruence.
 Qed.
 
 Lemma cast_copied: forall v2 t2 t1 m v,
@@ -98,14 +95,6 @@ Proof.
   match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end.
 Qed.
 
-Lemma root_whole: forall e le m r l o, root_ok ge r = true -> (exists id ty, r = Evar id ty) ->
-  eval_lvalue ge e le m r l o Full ->
-  o = Ptrofs.zero /\ Ptrofs.unsigned o + sizeof ge (typeof r) <= Ptrofs.max_unsigned.
-Proof.
-  intros e le m r l o RO (id & ty & ->) EL. unfold root_ok in RO. apply Z.leb_le in RO.
-  assert (o = Ptrofs.zero) by (inv EL; auto). subst. rewrite Ptrofs.unsigned_zero. split; auto.
-Qed.
-
 Lemma path_var: forall a id r d ex, var_base a = Some (PVar id) -> path ge a = Some (r, d, ex) ->
   exists ty, r = Evar id ty.
 Proof.
@@ -126,30 +115,7 @@ Variables (d: nat) (f: function) (e: env) (le: temp_env) (E: penv).
 Hypothesis W: world B H m K.
 Hypothesis F: frame_ok L B H m d f e le E.
 
-(** Where the numbers of a variable are, seen from one of its parts. *)
-
-Lemma place_numbers: forall a loc ofs bf, number_place ge a = true -> eval_lvalue ge e le m a loc ofs bf ->
-  private H loc -> Ptrofs.unsigned ofs + sizeof ge (typeof a) <= Ptrofs.max_unsigned
-  /\ forall x, number ge (typeof a) x -> places H loc (Ptrofs.unsigned ofs + x).
-Proof.
-  unfold number_place; intros a loc ofs bf NP LV PV.
-  destruct (path ge a) as [[[r1 d1] ex1] | ] eqn:P1; [ | discriminate].
-  destruct r1; try discriminate NP. destruct ex1; [ | discriminate NP].
-  destruct (path_eval _ _ _ _ _ _ _ _ LV _ _ _ P1) as (_ & o1 & L1 & OE).
-  assert (RO: root_ok ge (Evar i t) = true) by (destruct (path_root _ _ _ _ _ P1) as [[X _] | [X _]]; exact X).
-  destruct (root_whole _ _ _ _ _ _ RO ltac:(eauto) L1) as (-> & B1). specialize (OE B1).
-  rewrite Ptrofs.unsigned_zero in OE, B1. simpl in OE, B1. rewrite OE.
-  destruct (path_range _ _ _ _ _ P1) as (R1 & R2). simpl in R2. split; [lia | ].
-  intros x X. inv L1.
-- eapply f_places; eauto. split.
-  { match goal with X: e!i = Some _ |- _ => destruct (f_vars _ _ _ _ _ _ _ _ _ _ _ F _ _ _ X) as (HV & _) end.
-    destruct PV as (d' & i' & PV). congruence. }
-  split; auto. eapply (path_number _ _ _ _ _ _ P1 eq_refl). eauto.
-- match goal with X: Genv.find_symbol _ _ = Some _ |- _ => destruct (w_globals _ _ _ _ _ W _ _ X) as (_ & HG & _) end.
-  destruct PV as (d' & i' & PV). congruence.
-Qed.
-
-Lemma number_value_ok: forall a v, eval_expr ge e le m a v -> open (hidden_of sp f) (derefs a) ->
+Lemma number_value_ok: forall a v, eval_expr ge e le m a v -> open (hidden_of sp f) (derefs (number_place ge) a) ->
   number_value ge (hidden_of sp f) E a = true -> forall b o, v = Vptr b o -> ~ private H b /\ ~ tracked B b.
 Proof.
   assert (SMALL: forall a v, eval_expr ge e le m a v -> is_small (typeof a) = true ->
@@ -162,7 +128,7 @@ Proof.
     - match goal with X: Mem.loadv _ _ _ = _ |- _ => apply load_points with (ty := typeof a) in X; [ | assumption] end.
       destruct (typeof a); discriminate.
     - match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end. }
-  assert (BASE: forall a v, eval_expr ge e le m a v -> open (hidden_of sp f) (derefs a) ->
+  assert (BASE: forall a v, eval_expr ge e le m a v -> open (hidden_of sp f) (derefs (number_place ge) a) ->
     match handle_of E a with None => none_hidden (hidden_of sp f) (addrs false a) | Some _ => false end = true ->
     forall b o, v = Vptr b o -> ~ private H b /\ ~ tracked B b).
   { intros a v EV O N b o ->. destruct (handle_of E a) eqn:HO; [discriminate | ].
@@ -194,7 +160,7 @@ Proof.
   match goal with X: Mem.loadv _ _ _ = _ |- _ => apply loadv_load in X; pose proof (load_ptr_at _ _ _ _ _ _ X) as I end.
   assert (IN: ptr_in m loc b0) by (apply ptr_in_at; eauto).
   destruct (w_memory _ _ _ _ _ W _ _ IN) as (_ & NP & TP). split; auto. intros TB.
-  destruct (place_numbers _ _ _ _ N LV (TP TB)) as (_ & PL).
+  destruct (place_numbers sp ge L B H m K d f e le E W F _ _ _ _ N LV (TP TB)) as (_ & PL).
   eapply (w_numbers _ _ _ _ _ W); [ | exact I | exact TB].
   rewrite <- (Z.add_0_r (Ptrofs.unsigned ofs)). apply PL. apply number_long.
   change (sizeof ge (Tlong s a')) with 8. lia.
@@ -225,7 +191,7 @@ Proof.
   apply EB in TP; auto. congruence.
 Qed.
 
-Lemma unfollowed_value: forall x v b o, unfollowed (hidden_of sp f) E x = true -> open (hidden_of sp f) (derefs x) ->
+Lemma unfollowed_value: forall x v b o, unfollowed (hidden_of sp f) E x = true -> open (hidden_of sp f) (derefs (number_place ge) x) ->
   eval_expr ge e le m x v -> v = Vptr b o -> ~ tracked B b /\ ~ private H b.
 Proof.
   intros x v b o U O EX VE.
@@ -314,7 +280,7 @@ Proof. intros. eapply assign_ptr; eauto. Qed.
 Lemma target_var: forall h, stored_handle E a1 a2 = Some h -> exists id ty,
   var_base a1 = Some (PVar id) /\ e!id = Some (loc, ty)
   /\ (forall b, brings ge m (typeof a1) v b -> tracked B b -> hidden_of sp f id = true)
-  /\ ((exists ty, a1 = Evar id ty) \/ lookup E (PVar id) = None \/ lookup E (PVar id) = Some h).
+  /\ (overwrites ge a1 = true \/ lookup E (PVar id) = None \/ lookup E (PVar id) = Some h).
 Proof.
   intros h HO. destruct TI as (O & _ & _ & ST & _). simpl in O.
   apply open_app in O. destruct O as [O1 _].
@@ -366,7 +332,7 @@ Proof.
   destruct (path_eval _ _ _ _ _ _ _ _ LV _ _ _ P1) as (_ & o1 & L1 & OE).
   assert (V1: exists i t, r1 = Evar i t) by (destruct (path_var _ _ _ _ _ VB P1); eauto).
   assert (RO: root_ok ge r1 = true) by (destruct (path_root _ _ _ _ _ P1) as [[X _] | [X _]]; exact X).
-  destruct (root_whole _ _ _ _ _ _ RO V1 L1) as (-> & B1). specialize (OE B1).
+  destruct (root_whole _ _ _ _ _ _ _ RO V1 L1) as (-> & B1). specialize (OE B1).
   rewrite Ptrofs.unsigned_zero in OE. simpl in OE.
   rewrite <- (local_type _ _ _ _ _ _ _ _ _ VB LV EB), (whole_root _ _ _ _ P1) in N.
   replace x with (d1 + (x - Ptrofs.unsigned ofs)) in N by lia.
@@ -386,7 +352,7 @@ Proof.
   destruct P2 as (r2 & d2 & ex2 & P2).
   destruct (path_value _ _ _ _ _ _ _ (or_introl AM) ltac:(rewrite <- CV; exact RV) _ _ _ P2) as (bf2 & LV2).
   destruct (w_memory _ _ _ _ _ W _ _ Q') as (_ & _ & PV).
-  destruct (place_numbers _ _ _ _ _ _ _ _ _ _ W F _ _ _ _ S2 LV2 (PV TB)) as (_ & PL).
+  destruct (place_numbers sp ge L B H m K d f e le E W F _ _ _ _ S2 LV2 (PV TB)) as (_ & PL).
   eapply (w_numbers _ _ _ _ _ W); [ | exact Q | exact TB]. apply PL.
   rewrite alike_sym in AK. eapply alike_number; eauto.
 Qed.
@@ -412,7 +378,48 @@ Proof.
 - apply W.
 Qed.
 
-Lemma assign_frame: frame_ok L B H m' d f e le (assign_place E e a1 a2).
+(** After an assignment to the only pointer of a structure, all tracked pointers in it are new. *)
+
+Lemma replaced: forall id b0 ty0 b r, overwrites ge a1 = true -> var_base a1 = Some (PVar id) -> e!id = Some (b0, ty0) ->
+  ptr_in m' b0 b -> B b = Some r -> exists h, stored_handle E a1 a2 = Some h /\ has L h r.
+Proof.
+  intros id b0 ty0 b r OV VB X P BB.
+  destruct (f_vars _ _ _ _ _ _ _ _ _ _ _ F _ _ _ X) as (F1 & F2 & _).
+  assert (Q: brings ge m (typeof a1) v b).
+  2: { destruct (brought_ok _ Q) as (_ & _ & Y); auto. }
+  destruct (assign_perm _ _ _ _ _ _ _ _ AL) as [PE _].
+  assert (OC: (exists i t, a1 = Evar i t) \/ match path ge a1 with
+      | Some (Evar _ ty, d, true) => is_struct ty && Numbers.is_pointer (typeof a1) && sole ge 20 ty d
+      | _ => false end = true)
+    by (clear - OV; destruct a1; try discriminate OV; [left; eauto | right; exact OV]).
+  destruct OC as [(id1 & ty1 & EA) | OV'].
+- assert (Y: b0 = loc /\ ty0 = typeof a1 /\ ofs = Ptrofs.zero /\ bf = Full).
+  { pose proof LV as LV'. rewrite EA in LV', VB |- *. simpl in VB |- *. clear - LV' VB X. inv VB. inv LV'; [ | congruence]. repeat split; congruence. }
+  destruct Y as (Y1 & Y2 & Y3 & Y4). rewrite Y1 in P, F2. rewrite Y2 in F2. pose proof AL as AL'. rewrite Y3, Y4 in AL'.
+  eapply assign_whole; eauto.
+- clear OV. rename OV' into OV.
+  destruct (path ge a1) as [[[r1 d1] ex1] | ] eqn:P1; [ | discriminate].
+  destruct r1; try discriminate. destruct ex1; [ | discriminate]. rewrite !andb_true_iff in OV. destruct OV as [[ST IP] SO].
+  destruct (path_var _ _ _ _ _ VB P1) as (ty2 & Z). inv Z.
+  destruct (path_eval _ _ _ _ _ _ _ _ LV _ _ _ P1) as (-> & o1 & L1 & OE).
+  assert (RO: root_ok ge (Evar id ty2) = true) by (destruct (path_root _ _ _ _ _ P1) as [[Y _] | [Y _]]; exact Y).
+  destruct (root_whole _ _ _ _ _ _ _ RO ltac:(eauto) L1) as (-> & B1). specialize (OE B1).
+  rewrite Ptrofs.unsigned_zero in OE. simpl in OE.
+  assert (Y: loc = b0 /\ ty2 = ty0) by (clear - L1 X; inv L1; [split; congruence | congruence]).
+  destruct Y as (-> & ->).
+  apply ptr_in_at in P. destruct P as (x & P).
+  destruct (assign_at _ _ _ _ _ _ _ _ AL _ _ _ P) as [(O & NI) | (_ & BR)]; auto. exfalso.
+  assert (R: 0 <= x < sizeof ge ty0).
+  { apply F2. apply PE. destruct P as (? & ? & ? & P & _). eapply Mem.perm_max, Mem.perm_implies; [exact P | constructor]. }
+  assert (TB: tracked B b) by (unfold tracked; congruence).
+  destruct (sole_ok _ _ _ _ _ SO R) as [N | N].
+  + assert (PV: private H b0) by (eapply w_memory; eauto; apply ptr_in_at; eauto).
+    eapply (w_numbers _ _ _ _ _ W); [ | exact O | exact TB]. eapply f_places; eauto. split; [ | split; auto].
+    destruct PV as (d' & i' & PV). congruence.
+  + apply NI. split; auto. split; auto. destruct (typeof a1); try discriminate IP. simpl. change Archi.ptr64 with true. simpl. lia.
+Qed.
+
+Lemma assign_frame: frame_ok L B H m' d f e le (assign_place ge E e a1 a2).
 Proof.
   constructor.
 - intros id w X. rewrite ptemps_assign. eapply value_moves; eauto using assign_unchanged, moves_refl.
@@ -422,24 +429,16 @@ Proof.
   { intros x P. apply F2. eapply u_perm; eauto using assign_unchanged.
     eapply w_homes; eauto. congruence. }
   intros b r P BB.
-  (* a variable assigned as a whole *)
-  assert (WH: forall ty, a1 = Evar id0 ty -> b0 = loc /\ exists h, stored_handle E a1 a2 = Some h /\ has L h r).
-  { intros ty EA.
-    assert (Y: e!id0 = Some (loc, ty) /\ ofs = Ptrofs.zero /\ bf = Full).
-    { pose proof LV as LV'. rewrite EA in LV'. clear - LV' X. inv LV'; auto. congruence. }
-    destruct Y as (Y1 & Y2 & Y3).
-    assert (b0 = loc) by congruence. assert (TE: ty0 = typeof a1) by (rewrite EA; simpl; congruence).
-    split; auto. rewrite TE in F2. rewrite H0 in F2, P.
-    pose proof AL as AL'. rewrite Y2, Y3 in AL'.
-    pose proof (assign_whole _ _ _ _ _ _ AL' F2 _ P) as BR.
-    destruct (brought_ok _ BR) as (_ & _ & Y); auto. }
+  (* every pointer in the variable is replaced *)
+  assert (WH: overwrites ge a1 = true -> var_base a1 = Some (PVar id0) -> exists h, stored_handle E a1 a2 = Some h /\ has L h r)
+    by (intros OV VB; eapply replaced; eauto).
   destruct (stored_handle E a1 a2) as [h | ] eqn:HO.
   + destruct (target_var _ HO) as (id & ty & VB & Q & HI & C).
-    rewrite (assign_place_some _ _ _ _ _ _ HO VB) by congruence. simpl.
+    rewrite (assign_place_some _ _ _ _ _ _ _ HO VB) by congruence. simpl.
     destruct (peq id0 id).
     * subst id0. rewrite PTree.gss. exists h; split; auto.
-      destruct C as [(ty' & EA) | C].
-      { destruct (WH _ EA) as (_ & h' & Y & Z). congruence. }
+      destruct C as [OV | C].
+      { destruct (WH OV VB) as (h' & Y & Z). congruence. }
       destruct (stored_tracked _ _ _ P BB) as [O | (h' & _ & Y & Z)]; [ | congruence].
       destruct (F3 _ _ O BB) as (h0 & Y & Z). simpl in C. destruct C; congruence.
     * rewrite PTree.gso by auto.
@@ -447,9 +446,9 @@ Proof.
       destruct (f_vars _ _ _ _ _ _ _ _ _ _ _ F _ _ _ Q) as (Q1 & _). congruence.
   + assert (O: ptr_in m b0 b).
     { destruct (stored_tracked _ _ _ P BB) as [O | (h' & _ & Y & _)]; [auto | congruence]. }
-    destruct (assign_place_none E e a1 _ HO) as [-> | (id & ty & EA & _ & ->)]; eauto.
+    destruct (assign_place_none ge E e a1 _ HO) as [-> | (id & VB & OV & _ & ->)]; eauto.
     simpl. destruct (peq id0 id).
-    * subst id0. destruct (WH _ EA) as (_ & h' & Y & _). congruence.
+    * subst id0. destruct (WH OV VB) as (h' & Y & _). congruence.
     * rewrite PTree.gro by auto. eauto.
 - intros. eapply f_places; eauto.
 Qed.
@@ -1138,8 +1137,10 @@ Proof.
 - destruct (_ || _); [destruct I as [-> | []]; auto | contradiction].
 - destruct (_ || _); [auto | contradiction].
 - by_sources b; intuition auto.
-- destruct (_ || _); [ | contradiction]. destruct (var_base a) as [q | ] eqn:V; auto.
-  left. eapply base_addrs; eauto.
+- destruct (_ || _) eqn:O; [ | contradiction]. destruct (var_base a) as [q | ] eqn:V; auto.
+  destruct (negb lv && counts a t) eqn:N.
+  + apply andb_true_iff in N. destruct N as [N1 N2]. apply counts_loads in N2. rewrite N2 in O. destruct lv; discriminate.
+  + left. eapply base_addrs; eauto.
 Qed.
 
 Lemma cast_value: forall L B H m v oh t1 t2 v',
@@ -1163,7 +1164,7 @@ Hypothesis F: frame_ok L B H m d f e le E.
 
 Variables (al: list expr) (tl: list type) (vargs: list val).
 Hypothesis EV: eval_exprlist ge e le m al tl vargs.
-Hypothesis OD: open (hidden_of sp f) (flat_map derefs al).
+Hypothesis OD: open (hidden_of sp f) (flat_map (derefs (number_place ge)) al).
 Hypothesis UN: Forall (unique E) al.
 
 (** To a function that is followed. *)
@@ -1276,7 +1277,7 @@ Hypothesis NA: number_args ge (hidden_of sp f) E a al = true.
 Lemma arg_number: forall i v ty, nth_error vargs i = Some v -> nth_error tys i = Some ty ->
   exists aj v1, nth_error al i = Some aj /\ number_arg ge (hidden_of sp f) E ty aj = true
     /\ eval_expr ge e le m aj v1 /\ sem_cast v1 (typeof aj) ty m = Some v
-    /\ open (hidden_of sp f) (derefs aj) /\ unique E aj.
+    /\ open (hidden_of sp f) (derefs (number_place ge) aj) /\ unique E aj.
 Proof.
   intros i v ty N NT. destruct (eval_arg _ _ _ _ _ _ EV _ _ N) as (aj & ty' & v1 & N1 & N2 & EX & CV).
   apply TL in NT as NT'. assert (ty' = ty) by congruence. subst ty'. exists aj, v1. split; auto.
@@ -1352,7 +1353,7 @@ Proof.
       destruct P2 as (r2 & d2 & ex2 & P2).
       destruct (path_value _ _ _ _ _ _ _ (or_introl AM) EX _ _ _ P2) as (bf2 & LV2). eauto. }
   destruct Q as (q & bf0 & S1 & AK & LV0).
-  destruct (place_numbers _ _ _ _ _ _ _ _ _ _ W F _ _ _ _ S1 LV0 PV) as (Z1 & Z2).
+  destruct (place_numbers sp ge L B H m K d f e le E W F _ _ _ _ S1 LV0 PV) as (Z1 & Z2).
   rewrite (alike_size ge _ _ AK). split; auto. intros x X. apply Z2. eapply alike_number; eauto.
 Qed.
 
@@ -1668,7 +1669,7 @@ Lemma frames_keep: forall K L L' B H m k fl,
   world B H m K -> frames L B H m k fl -> moves L L' -> frames L' B H m k fl.
 Proof. intros. eapply frames_move; eauto using unchanged_refl. Qed.
 
-Lemma steady_ghost_step: forall g s, steady (ghost_step sp g s).
+Lemma steady_ghost_step: forall g s, steady (ghost_step ge sp g s).
 Proof.
   intros. unfold ghost_step. destruct (current g); [ | apply steady_ret ].
   unfold followed_step, use_places.
@@ -1678,7 +1679,7 @@ Proof.
     | match goal with |- steady (match ?x with _ => _ end) => destruct x end ].
 Qed.
 
-Lemma fading_ghost_step: forall g s, fading (ghost_step sp g s).
+Lemma fading_ghost_step: forall g s, fading (ghost_step ge sp g s).
 Proof.
   intros. unfold ghost_step. destruct (current g); [ | apply fading_ret ].
   unfold followed_step, use_places.
@@ -1765,11 +1766,11 @@ Lemma safe_step: forall (S: seen) ms t ms',
 Proof.
   intros [B FL] * SF G G' S. cbn [resource_of filling] in SF. inv S.
   match goal with X: loose_step _ _ _ _ |- _ => rename X into ST end.
-  match goal with X: ghost_step _ _ _ _ = _ |- _ => rename X into GS end.
-  pose proof (steady_ghost_step sp g s _ _ _ GS) as KP.
-  pose proof (fading_ghost_step sp g s _ _ _ GS) as FD.
+  match goal with X: ghost_step _ _ _ _ _ = _ |- _ => rename X into GS end.
+  pose proof (steady_ghost_step sp ge g s _ _ _ GS) as KP.
+  pose proof (fading_ghost_step sp ge g s _ _ _ GS) as FD.
   assert (IL: inv L -> inv L').
-  { intros I. pose proof (safe_ghost_step sp g s L I) as X. rewrite GS in X. exact X. }
+  { intros I. pose proof (safe_ghost_step ge sp g s L I) as X. rewrite GS in X. exact X. }
   inv SF.
 - (* in a function's body *)
   match goal with X: inv L |- _ => pose proof (IL X) as IL'; rename X into IL0 end.
@@ -2324,29 +2325,29 @@ Proof.
   destruct (observed_safe _ _ O) as [G _].
   inv FS. match goal with Z: Frames.frame_ok _ _ _ _ _ _ _ _ _ _ _ |- _ => rename Z into F end.
   set (g := mk_ghost (Followed E) fl al rs) in *.
-  assert (NB: exists g' L', ghost_step sp g (State f s k e le m) L = Ok (g', L')).
-  { destruct (ghost_step sp g (State f s k e le m) L) as [[g' L'] | v] eqn:GS; eauto.
+  assert (NB: exists g' L', ghost_step (globalenv p) sp g (State f s k e le m) L = Ok (g', L')).
+  { destruct (ghost_step (globalenv p) sp g (State f s k e le m) L) as [[g' L'] | v] eqn:GS; eauto.
     exfalso. eapply good_no_violation; eauto. }
   destruct NB as (g' & L' & GS). unfold ghost_step in GS; simpl in GS.
   assert (T: tracked B b) by (unfold tracked; congruence).
   (* an access through an expression goes through one of its [uses] *)
-  assert (LD: forall lv a a' o bf, open (hidden_of sp f) (derefs a) -> regular a = true ->
+  assert (LD: forall lv a a' o bf, open (hidden_of sp f) (derefs (number_place (globalenv p)) a) -> regular a = true ->
      In a' (loaded lv a) -> eval_lvalue (globalenv p) e le m a' b o bf ->
      exists q h, In q (uses lv a) /\ lookup E q = Some h /\ has L h r).
   { intros lv a a' o bf OP RG I EV.
     destruct (loads_seen (globalenv p) e le m (tracked B) (private H) (hidden_of sp f)
                 (w_memory _ _ _ _ _ W) (temps_public sp _ _ _ _ _ _ _ _ _ _ F)
-                (vars_private sp _ _ _ _ _ _ _ _ _ _ _ W F) (globals_public _ _ _ _ _ W)
+                (vars_private sp _ _ _ _ _ _ _ _ _ _ _ W F) (globals_public _ _ _ _ _ W) (places_numbers sp _ _ _ _ _ _ _ _ _ _ _ W F)
                 a lv OP RG _ _ _ _ I EV T) as (q & Q1 & Q2).
     destruct (holds_handle sp _ _ _ _ _ _ _ _ _ _ F _ _ _ Q2 X) as (h & Q3 & Q4). eauto 6. }
   destruct TI as (OP & RG & TS).
-  assert (AT: forall a o bf, open (hidden_of sp f) (derefs a) -> regular a = true ->
+  assert (AT: forall a o bf, open (hidden_of sp f) (derefs (number_place (globalenv p)) a) -> regular a = true ->
      eval_lvalue (globalenv p) e le m a b o bf ->
      exists q h, In q (accessed a) /\ lookup E q = Some h /\ has L h r).
   { intros a o bf OP' RG' EV.
     destruct (access_seen (globalenv p) e le m (tracked B) (private H) (hidden_of sp f)
                 (w_memory _ _ _ _ _ W) (temps_public sp _ _ _ _ _ _ _ _ _ _ F)
-                (vars_private sp _ _ _ _ _ _ _ _ _ _ _ W F) (globals_public _ _ _ _ _ W)
+                (vars_private sp _ _ _ _ _ _ _ _ _ _ _ W F) (globals_public _ _ _ _ _ W) (places_numbers sp _ _ _ _ _ _ _ _ _ _ _ W F)
                 a _ _ _ EV OP' RG' T) as (q & Q1 & Q2).
     destruct (holds_handle sp _ _ _ _ _ _ _ _ _ _ F _ _ _ Q2 X) as (h & Q3 & Q4). eauto 6. }
   assert (USE: forall l (c: M ghost), bind (use_places E l) (fun _ => c) L = Ok (g', L') ->

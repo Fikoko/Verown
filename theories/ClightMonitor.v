@@ -13,7 +13,7 @@
 
 From compcert Require Import Coqlib Maps AST Values Events Globalenvs Smallstep.
 From compcert Require Import Ctypes Cop Clight.
-From Verown Require Import Loose.
+From Verown Require Import Loose Numbers.
 From Verown Require Import Ownership.
 
 (** ** Ownership signatures *)
@@ -185,10 +185,22 @@ Fixpoint var_base (a: expr) : option place :=
   | _ => None
   end.
 
+(** A field that holds a number: a small one, or a 64-bit integer that is not in a union. [b] is the structure. The second
+  kind could hold a pointer, but [Escape] proves that it is never a tracked one. *)
+
+Fixpoint in_structs (b: expr) : bool :=
+  match b with
+  | Evar _ ty => is_struct ty
+  | Efield b _ ty => is_struct ty && in_structs b
+  | _ => false
+  end.
+
+Definition counts (b: expr) (ty: type) : bool := is_small ty || is_long ty && in_structs b.
+
 (** [roots lv a]: the variables whose pointer the value of [a] may be derived
   from. With [lv = true], [a] is taken as an l-value, that is, its address.
   A variable and its address are not distinguished: [&o] stands for the
-  resource that [o] holds. A pointer loaded through another one has no root, but an [read_from]. *)
+  resource that [o] holds. But [o.len] does not. A pointer loaded through another one has no root, but an [read_from]. *)
 
 Fixpoint roots (lv: bool) (a: expr) : list place :=
   match a with
@@ -197,7 +209,7 @@ Fixpoint roots (lv: bool) (a: expr) : list place :=
   | Ederef a ty => if lv || negb (loads ty) then roots false a else nil
   | Efield a _ ty =>
       match var_base a with
-      | Some p => p :: nil
+      | Some p => if negb lv && counts a ty then nil else p :: nil
       | None => if lv || negb (loads ty) then roots true a else nil
       end
   | Eaddrof a _ => roots true a
@@ -518,7 +530,7 @@ Definition keep_given (ps: list place) (sg: fsig) (E: penv) (al: list expr) (hl:
 
 (** ** One ghost step
 
-  [ghost_step sp g s] is the effect on the ghost state of the Clight step taken
+  [ghost_step ce sp g s] is the effect on the ghost state of the Clight step taken
   from [s]. It depends on the statement about to run, not on memory. *)
 
 Fixpoint bind_params (params: list (ident * type)) (hl: list (option handle))
@@ -528,19 +540,22 @@ Fixpoint bind_params (params: list (ident * type)) (hl: list (option handle))
   | _, _ => E
   end.
 
-Definition assign_place (E: penv) (e: env) (a1 a2: expr) : penv :=
-  match a1, var_base a1 with
-  | Evar id _, _ =>
-      match e!id with Some _ => set_var id (stored_handle E a1 a2) E | None => E end
-  | _, Some (PVar id) =>
-      match e!id, stored_handle E a1 a2 with
-      | Some _, Some h => set_var id (Some h) E
-      | _, _ => E
+(** What is stored in a variable replaces what it held. This also holds for a field if there can be no other pointer in
+  the structure. Other fields only add something. *)
+
+Definition assign_place (ce: composite_env) (E: penv) (e: env) (a1 a2: expr) : penv :=
+  match var_base a1 with
+  | Some (PVar id) =>
+      match e!id with
+      | Some _ =>
+          if overwrites ce a1 then set_var id (stored_handle E a1 a2) E
+          else match stored_handle E a1 a2 with Some h => set_var id (Some h) E | None => E end
+      | None => E
       end
-  | _, _ => E
+  | _ => E
   end.
 
-Definition followed_step (sp: spec) (g: ghost) (E: penv) (s: state) : M ghost :=
+Definition followed_step (ce: composite_env) (sp: spec) (g: ghost) (E: penv) (s: state) : M ghost :=
   match s with
   | State f (Sset id a) k e le m =>
       let* _ := use_places E (uses false a) in
@@ -548,7 +563,7 @@ Definition followed_step (sp: spec) (g: ghost) (E: penv) (s: state) : M ghost :=
       ret (stay g (set_temp id h E))
   | State f (Sassign a1 a2) k e le m =>
       let* _ := use_places E (accessed a1 ++ uses true a1 ++ uses false a2 ++ copied_from a1 a2) in
-      ret (stay g (assign_place E e a1 a2))
+      ret (stay g (assign_place ce E e a1 a2))
   | State f (Scall optid a al) k e le m =>
       let* _ := use_places E (uses false a ++ flat_map (uses false) al) in
       let* hl := fetch_all E al in
@@ -590,9 +605,9 @@ Definition primitive_step (g: ghost) (s: state) : ghost :=
   | _ => g
   end.
 
-Definition ghost_step (sp: spec) (g: ghost) (s: state) : M ghost :=
+Definition ghost_step (ce: composite_env) (sp: spec) (g: ghost) (s: state) : M ghost :=
   match current g with
-  | Followed E => followed_step sp g E s
+  | Followed E => followed_step ce sp g E s
   | Primitive _ => ret (primitive_step g s)
   end.
 
@@ -603,7 +618,7 @@ Definition mstate : Type := (state * ghost * ledger)%type.
 Inductive mstep (sp: spec) (ge: genv) : mstate -> trace -> mstate -> Prop :=
   | mstep_intro: forall s g L t s' g' L',
       loose_step ge s t s' ->
-      ghost_step sp g s L = Ok (g', L') ->
+      ghost_step ge sp g s L = Ok (g', L') ->
       mstep sp ge (s, g, L) t (s', g', L').
 
 Definition reachable (sp: spec) (p: program) (t: trace) (ms: mstate) : Prop :=
@@ -615,7 +630,7 @@ Definition reachable (sp: spec) (p: program) (t: trace) (ms: mstate) : Prop :=
   after free is stuck there, and counts as a violation all the same. *)
 
 Definition violates (sp: spec) (p: program) (v: violation) : Prop :=
-  exists t s g L, reachable sp p t (s, g, L) /\ ghost_step sp g s L = Bad v.
+  exists t s g L, reachable sp p t (s, g, L) /\ ghost_step (globalenv p) sp g s L = Bad v.
 
 Definition obeys (sp: spec) (p: program) : Prop := forall v, ~ violates sp p v.
 
@@ -646,11 +661,11 @@ Theorem monitor_lifting: forall sp ge s t s',
   (exists g' L', star (mstep sp) ge (s, g, L) t (s', g', L'))
   \/ (exists t1 s1 g1 L1 v,
         star (mstep sp) ge (s, g, L) t1 (s1, g1, L1)
-        /\ ghost_step sp g1 s1 L1 = Bad v).
+        /\ ghost_step ge sp g1 s1 L1 = Bad v).
 Proof.
   induction 1; intros g L.
 - left; exists g, L; apply star_refl.
-- destruct (ghost_step sp g s1 L) as [[g2 L2] | v] eqn:G.
+- destruct (ghost_step ge sp g s1 L) as [[g2 L2] | v] eqn:G.
   + destruct (IHstar g2 L2) as [(g' & L' & S) | (t' & s' & g' & L' & v & S & V)].
     * left; exists g', L'. eapply star_step; eauto. constructor; auto.
     * right; exists (t1 ** t'), s', g', L', v; split; auto.
@@ -882,7 +897,7 @@ Qed.
 Lemma safe_keep_given: forall ps sg E al hl, safe (keep_given ps sg E al hl).
 Proof. intros. unfold keep_given. destruct (keeper sg); auto using safe_ret, safe_rehome. Qed.
 
-Lemma safe_ghost_step: forall sp g s, safe (ghost_step sp g s).
+Lemma safe_ghost_step: forall ce sp g s, safe (ghost_step ce sp g s).
 Proof.
   intros. unfold ghost_step. destruct (current g); [ | apply safe_ret ].
   unfold followed_step, use_places.
@@ -901,8 +916,8 @@ Lemma star_inv: forall sp ge ms t ms',
   star (mstep sp) ge ms t ms' -> inv (snd ms) -> inv (snd ms').
 Proof.
   induction 1; intros I; auto. apply IHstar. inv H; simpl in *.
-  pose proof (safe_ghost_step sp g s L I) as S.
-  match goal with G: ghost_step _ _ _ _ = Ok _ |- _ => rewrite G in S end. exact S.
+  pose proof (safe_ghost_step ge sp g s L I) as S.
+  match goal with G: ghost_step _ _ _ _ _ = Ok _ |- _ => rewrite G in S end. exact S.
 Qed.
 
 (** The history of any monitored execution is accepted by [run], so the
@@ -920,7 +935,7 @@ Theorem never_malformed: forall sp p, ~ violates sp p Malformed.
 Proof.
   intros sp p (t & s & g & L & (s0 & _ & S) & V).
   apply star_inv in S; [ | apply inv_init ].
-  pose proof (safe_ghost_step sp g s L S) as X. rewrite V in X. auto.
+  pose proof (safe_ghost_step (globalenv p) sp g s L S) as X. rewrite V in X. auto.
 Qed.
 
 (** For example: in any execution of a program, up to a first violation, no

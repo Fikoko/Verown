@@ -114,6 +114,32 @@ Qed.
 
 (** A structure is copied, with its first bytes. *)
 
+(** What is written after the first pointer leaves it alone. *)
+
+Lemma assign_beside: forall ce ty m b1 o v m' c, assign_loc ce ty m b1 o Full v m' -> size_chunk Mptr <= Ptrofs.unsigned o ->
+  begins m b1 c -> begins m' b1 c.
+Proof using.
+  intros * A LT (x & ofs & q & n & R & PR & G). pose proof (proj1 (assign_perm _ _ _ _ _ _ _ _ A)) as PE.
+  exists x, ofs, q, n. split; auto. split; [apply PE; auto | ]. rewrite <- G.
+  inv A.
+- match goal with X: Mem.storev _ _ _ _ = _ |- _ => apply storev_store in X; rewrite (Mem.store_mem_contents _ _ _ _ _ _ X) end.
+  rewrite PMap.gss. apply Mem.setN_outside. lia.
+- match goal with X: Mem.storebytes _ _ _ _ = _ |- _ => rewrite (Mem.storebytes_mem_contents _ _ _ _ _ X) end.
+  rewrite PMap.gss. apply Mem.setN_outside. lia.
+Qed.
+
+Lemma store_begins: forall ce t a m b1 b o m', assign_loc ce (Tpointer t a) m b1 Ptrofs.zero Full (Vptr b o) m' -> begins m' b1 b.
+Proof using.
+  intros * A. inv A; try discriminate. match goal with X: access_mode _ = _ |- _ => inv X end.
+  match goal with X: Mem.storev _ _ _ _ = _ |- _ => apply storev_store in X; rename X into ST end.
+  rewrite Ptrofs.unsigned_zero in ST. exists 0, o, Q64, 7%nat. split; [change (size_chunk Mptr) with 8; lia | ]. split.
+- eapply Mem.perm_store_1; eauto. destruct (Mem.store_valid_access_3 _ _ _ _ _ _ ST) as [RP _].
+  eapply Mem.perm_implies; [apply RP | constructor]. change (size_chunk Mptr) with 8. lia.
+- rewrite (Mem.store_mem_contents _ _ _ _ _ _ ST), PMap.gss.
+  change (encode_val Mptr (Vptr b o)) with (inj_value Q64 (Vptr b o)).
+  rewrite setN_nth by (simpl; lia). reflexivity.
+Qed.
+
 Lemma copy_starts: forall ce ty m b1 v m' b2, assign_loc ce ty m b1 Ptrofs.zero Full v m' ->
   copied ty = true -> 8 <= sizeof ce ty -> v = Vptr b2 Ptrofs.zero ->
   forall c, begins m b2 c -> begins m' b1 c.
@@ -502,9 +528,18 @@ Lemma assign_stays: forall f a1 a2 k e le m E fl al rs L B t m' l c loc,
 Proof using CK HN PK.
   intros * O ST BE LO x I. destruct (body_here _ _ _ _ _ _ _ _ _ _ _ _ O) as (H & W & F).
   apply assign_step in ST. destruct ST as (l1 & ofs & bf & v2 & v & m1 & LV & EV & SC & AS & ES). inv ES.
-  assert (KEPT: In x (filter (fun x => negb (hot nobody (Pos.eqb x) true a1)) l) -> begins_at sp f e m1 x c).
-  { intros J. apply filter_In in J. destruct J as [J NH]. apply negb_true_iff in NH.
+  assert (KEPT: In x (filter (fun x => negb (hot nobody (Pos.eqb x) true a1) || beside (prog_comp_env p) x a1) l) -> begins_at sp f e m1 x c).
+  { intros J. apply filter_In in J. destruct J as [J NH].
     destruct (BE _ J) as (HI & b & ty & VA & BG). split; auto. exists b, ty. split; auto.
+    apply orb_true_iff in NH. destruct NH as [NH | NH].
+    2: { unfold beside in NH. destruct (path (prog_comp_env p) a1) as [[[r d] ex] | ] eqn:PA; [ | discriminate].
+         destruct r; try discriminate. apply andb_true_iff in NH. destruct NH as [XY LD]. apply Pos.eqb_eq in XY. subst i. apply Z.leb_le in LD.
+         destruct (path_eval ge _ _ _ _ _ _ _ LV _ _ _ PA) as (-> & o1 & L1 & OE).
+         assert (RO: root_ok (prog_comp_env p) (Evar x t0) = true) by (destruct (path_root _ _ _ _ _ PA) as [[Y _] | [Y _]]; exact Y).
+         destruct (root_whole ge _ _ _ _ _ _ RO ltac:(eauto) L1) as (-> & B1). specialize (OE B1).
+         rewrite Ptrofs.unsigned_zero in OE. simpl in OE.
+         assert (l1 = b) by (inv L1; congruence). subst l1. eapply assign_beside; eauto. lia. }
+    apply negb_true_iff in NH.
     destruct (alone _ _ _ _ _ _ _ _ _ _ _ _ W F _ _ _ VA HI) as (W1 & E1 & T1).
     destruct (eval_hot _ _ _ _ _ _ _ _ W1 T1 E1) as [_ HL]. destruct (HL _ _ _ _ LV) as [A _].
     destruct (A _ _ eq_refl) as (_ & _ & Z). eapply same_begins; [ | exact BG].
@@ -523,6 +558,33 @@ Proof using CK HN PK.
     inv EV. match goal with X: eval_lvalue _ _ _ _ (Evar i0 t1) _ _ _ |- _ => inv X end; [ | congruence].
     match goal with X: deref_loc _ _ _ _ _ _ |- _ => inv X end; simpl in *; try congruence. }
   eapply copy_starts; eauto.
+Qed.
+
+(** An assignment to the first field. *)
+
+Lemma assign_arrives: forall f a1 a2 k e le m E fl al rs L B t m' x y c o,
+  sees (State f (Sassign a1 a2) k e le m, mk_ghost (Followed E) fl al rs, L) B ->
+  loose_step ge (State f (Sassign a1 a2) k e le m) t (State f Sskip k e le m') ->
+  first_of (layout (insight_of sp p)) a1 = Some x -> exact a2 = Some y -> hidden_of sp f x = true -> e!x <> None ->
+  le!y = Some (Vptr c o) -> begins_at sp f e m' x c.
+Proof using.
+  intros * _ ST FO EX HI LO LE. split; auto.
+  apply assign_step in ST. destruct ST as (l1 & ofs & bf & v2 & v & m1 & LV & EV & SC & AS & ES). inv ES.
+  pose proof (exact_value _ _ _ _ _ _ _ _ _ EV EX LE) as V2. subst v2.
+  change (layout (insight_of sp p)) with (prog_comp_env p) in FO.
+  destruct a1 as [ | | | | | | | | | | a1 t0 | a1 g t0 | | ]; try discriminate FO; [destruct t0; try discriminate FO; inv LV | ].
+  destruct a1 as [ | | | | z t1 | | | | | | | | | ]; try discriminate FO. destruct t0 as [ | | | | tp ap | | | | ]; try discriminate FO.
+  cbn [first_of typeof] in FO. destruct t1 as [ | | | | | | | sid sa | ]; try discriminate FO.
+  match type of FO with context [PTree.get ?i ?t] => destruct (PTree.get i t) as [co | ] eqn:CO; [ | discriminate FO] end.
+  destruct (field_offset _ _ _) as [[[ | | ] []] | ] eqn:OF; try discriminate FO. inv FO.
+  simpl typeof in *. apply cast_pointer in SC. subst v.
+  inv LV; match goal with X: typeof _ = _ |- _ => simpl in X; inv X end.
+  match goal with X: _ ! _ = Some ?c0, Y: field_offset _ _ (co_members ?c0) = _ |- _ =>
+    change (genv_cenv ge) with (prog_comp_env p) in X, Y; assert (c0 = co) by congruence; subst c0; rewrite OF in Y; inv Y end.
+  match goal with X: eval_expr _ _ _ _ (Evar _ _) _ |- _ => inv X end.
+  match goal with X: eval_lvalue _ _ _ _ (Evar _ _) _ _ _ |- _ => inv X end; [ | congruence].
+  match goal with X: deref_loc _ _ _ _ _ _ |- _ => inv X end; try discriminate.
+  do 2 eexists. split; [eassumption | ]. eapply store_begins. exact AS.
 Qed.
 
 (** A call that does not get the address of a variable does not change it. *)
@@ -558,7 +620,7 @@ Proof using CK HN PK.
   destruct (observed_safe _ _ _ CK HN _ PK _ _ O) as [G _].
   assert (ST: loose_step ge (Returnstate v (Kcall optid f e le k) m) E0 (State f Sskip k e (set_opttemp optid v le) m))
     by (constructor; constructor).
-  destruct (ghost_step sp (mk_ghost (Primitive r) (Followed E :: fl) al rs) (Returnstate v (Kcall optid f e le k) m) L)
+  destruct (ghost_step (globalenv p) sp (mk_ghost (Primitive r) (Followed E :: fl) al rs) (Returnstate v (Kcall optid f e le k) m) L)
     as [[g' L'] | v0] eqn:GS; [ | exfalso; eapply good_no_violation; eauto].
   assert (O2: sees (State f Sskip k e (set_opttemp optid v le) m, g', L') (learn pk sp (Returnstate v (Kcall optid f e le k) m,
      mk_ghost (Primitive r) (Followed E :: fl) al rs, L) B)) by (eapply observed_step; [exact O | econstructor; eauto]).
@@ -658,6 +720,7 @@ Proof using CK HN PK AD.
   constructor.
 - reflexivity.
 - intros. eapply assign_stays; eauto.
+- intros. eapply assign_arrives; eauto.
 - intros. eapply call_stays; eauto.
 - intros. eapply init_empties; eauto.
 - intros. eapply fill_starts; eauto.

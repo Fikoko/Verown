@@ -129,6 +129,7 @@ not carry over to compiled code.
 - [x] The same for functions that call `malloc` and `free`, with a proof that they use nothing after its release
 - [x] Two `if`s with the same condition, which go the same way, also if they read a field or an element of an array, or ask whether it is `NULL`, with calls such as `printf` in between
 - [x] `realloc` in any function, with both outcomes: new memory, or `NULL` and the old memory still there
+- [x] Buffers that grow in a local structure, next to their length, as in `b.data = t; b.cap = cap;`
 - [ ] Optional integration with a first user,
       [Canon-C](https://github.com/eclipse-canon-c/Canon-C)
 - [ ] Larger subset of C and more APIs

@@ -19,7 +19,7 @@
 
 From compcert Require Import Coqlib Maps AST.
 From compcert Require Import Ctypes Cop Clight.
-From Verown Require Import Loose.
+From Verown Require Import Loose Numbers.
 From Verown Require Import Ownership ClightMonitor.
 
 Ltac positives := unfold Ple, Plt in *; lia.
@@ -1407,36 +1407,26 @@ Qed.
 (** Storing into a field leaves the handle of the structure alone if the stored
   value is not tracked. So the abstract handles must already agree. *)
 
-Lemma erel_assign_place: forall rh A Ea E e a1 a2,
+Lemma erel_assign_place: forall ce rh A Ea E e a1 a2,
   erel rh A Ea E -> single Ea a2 = true ->
   (forall h id, stored_handle Ea a1 a2 = Some h -> var_base a1 = Some (PVar id) ->
-     (exists ty, a1 = Evar id ty)
+     overwrites ce a1 = true
      \/ lookup Ea (PVar id) = None \/ lookup Ea (PVar id) = Some h) ->
-  erel rh A (assign_place Ea e a1 a2) (assign_place E e a1 a2).
+  erel rh A (assign_place ce Ea e a1 a2) (assign_place ce E e a1 a2).
 Proof.
   intros * X S OK. pose proof (vrel_stored _ _ _ _ a1 _ X S) as V.
-  unfold assign_place.
-  assert (FIELD: forall id, (forall h, stored_handle Ea a1 a2 = Some h ->
-       lookup Ea (PVar id) = None \/ lookup Ea (PVar id) = Some h) ->
-     erel rh A
-     match stored_handle Ea a1 a2 with Some h => set_var id (Some h) Ea | None => Ea end
-     match stored_handle E a1 a2 with Some h => set_var id (Some h) E | None => E end).
-  { intros id F. destruct (stored_handle Ea a1 a2) as [ha | ]; [ | rewrite V; auto].
-    destruct (stored_handle E a1 a2) as [h | ] eqn:HE. apply erel_set_var; auto.
-    destruct V as [K U]. intros [i | i]; simpl. apply (X (PTemp i)).
-    rewrite PTree.gsspec. destruct peq. 2: apply (X (PVar i)).
-    subst i. pose proof (X (PVar id)) as W. simpl in W. split; auto. intros US.
-    destruct (F _ eq_refl) as [Q | Q]; simpl in Q; rewrite Q in W.
-    rewrite W; auto. apply W; auto. }
-  destruct a1 as [ | | | | id0 ty0 | | | | | | | a1 i t | | ]; simpl; auto.
-- destruct (e!id0); auto using erel_set_var.
-- destruct (var_base a1) as [[ | id] | ] eqn:B; auto.
-  destruct (e!id); auto. specialize (FIELD id).
-  assert (Y: forall h, stored_handle Ea (Efield a1 i t) a2 = Some h ->
+  unfold assign_place. destruct (var_base a1) as [[ | id] | ] eqn:B; auto.
+  destruct (e!id); auto. destruct (overwrites ce a1) eqn:OV; [apply erel_set_var; auto | ].
+  assert (F: forall h, stored_handle Ea a1 a2 = Some h ->
        lookup Ea (PVar id) = None \/ lookup Ea (PVar id) = Some h).
-  { intros h Q. destruct (OK h id Q) as [[ty Z] | Z]; auto. discriminate. }
-  specialize (FIELD Y).
-  destruct (stored_handle Ea (Efield a1 i t) a2), (stored_handle E (Efield a1 i t) a2); auto.
+  { intros h Q. destruct (OK h id Q eq_refl) as [Z | Z]; auto. congruence. }
+  destruct (stored_handle Ea a1 a2) as [ha | ]; [ | rewrite V; auto].
+  destruct (stored_handle E a1 a2) as [h | ] eqn:HE. apply erel_set_var; auto.
+  destruct V as [K U]. intros [i | i]; simpl. apply (X (PTemp i)).
+  rewrite PTree.gsspec. destruct peq. 2: apply (X (PVar i)).
+  subst i. pose proof (X (PVar id)) as W. simpl in W. split; auto. intros US.
+  destruct (F _ eq_refl) as [Q | Q]; simpl in Q; rewrite Q in W.
+  rewrite W; auto. apply W; auto.
 Qed.
 
 Lemma erel_deliver: forall rh A sg Ea E e al oa o,

@@ -552,6 +552,20 @@ For the monitor, the result is new memory, and the old memory has been released.
 
 Trusted functions, and those that they call, keep their calls of `realloc`: the proofs about them follow [what they renew](#updates) in their own way.
 
+### Buffers in a structure
+
+For the monitor, a structure in a local variable has one handle. That was too coarse for a buffer that grows, in two ways:
+
+- *Numbers.* `n = b.len` gave `n` the handle of `b`. After `free(b.data)`, `n` was a name for released memory, and storing it was rejected. Now a number field has no handle (`roots`, in
+  [`ClightMonitor.v`](../theories/ClightMonitor.v)). In Clight, a 64-bit number can be a pointer, so this needs the invariant about [number fields](#trusted-bodies). `eval_origin`
+  uses it: a value that is read from such a field is not a tracked pointer. The field must have the type that the structure gives it. If the program reads it with another one, the checker does not let the variable hold
+  tracked pointers (`derefs`). Fields in a union keep the handle.
+- *Replacing the pointer.* `b.data = t` was only allowed if `b` had no handle, or that of `t`, because other fields may still have the old pointer. If all other bytes of the structure are numbers (`sole`, in
+  [`Numbers.v`](../theories/Numbers.v)), there are no other pointers, and the assignment is like one to a whole variable (`overwrites`). `replaced`, in [`Escape.v`](../theories/Escape.v), proves
+  that every tracked pointer in the structure is new afterwards. The monitor needs the types of the structures for this. For the leak check, the variable stops being a name for the old resource.
+
+The leak check also knows more about the start of a structure. After `b.data = t`, `b` starts with what `t` holds (`arrived`), and an assignment to `b.len` does not change that (`beside`). So a test of `b.data` says whether `malloc` failed.
+
 ### Conditions that are tested again
 
 The checker does not know what a condition says. So it would follow four paths through `if (on) p = malloc(10); ...; if (on) free(p);`, and two of them do not exist.
@@ -810,7 +824,8 @@ What limits it:
 - As before, it is about runs in which `main` returns, and about CompCert's semantics.
 - The pointer must be in a variable, or at the start of a structure in a local variable. A block that is stored elsewhere in a structure, or
   on the heap, is not followed.
-- After an assignment to the first field of a structure, or to a field of a structure inside it, the check no longer knows what is in that structure.
+- After an assignment to the first field of a structure, the check only knows what is in that structure if a variable was assigned, as in `b.data = t`. If the pointer is not at the start, a
+  test of it says nothing.
 - A function that returns 0 to say that it allocated nothing is not understood, unless the reason is a null argument.
 - `goto`s that are [not replaced](#goto), and the builtins that are [not supported](#volatile-variables), are reasons not to accept.
 

@@ -220,20 +220,17 @@ Definition held_in (oq: option place) (l: list place) : bool :=
 
 Definition stored_root (a1 a2: expr) : option place := if by_address a1 a2 then None else root a2.
 
-Definition assign_debts (e: env) (a1 a2: expr) (D: debts) : debts :=
-  match a1, var_base a1 with
-  | Evar id _, _ =>
+(** If the assignment replaces what the variable held, then the variable is no longer a name for that. *)
+
+Definition assign_debts (ce: composite_env) (e: env) (a1 a2: expr) (D: debts) : debts :=
+  match var_base a1 with
+  | Some (PVar id) =>
       if is_local e id
       then map_names (fun l =>
-             let l' := remove place_eq (PVar id) l in
-             if held_in (stored_root a1 a2) l then PVar id :: l' else l') D
+             if held_in (stored_root a1 a2) l then PVar id :: remove place_eq (PVar id) l
+             else if overwrites ce a1 then remove place_eq (PVar id) l else l) D
       else D
-  | _, Some (PVar id) =>
-      if is_local e id
-      then map_names (fun l => if held_in (stored_root a1 a2) l then PVar id :: remove place_eq (PVar id) l
-                               else l) D
-      else D
-  | _, _ => D
+  | _ => D
   end.
 
 (** Can the value of [a], or its address if [lv], be the address of a variable in [V], or what a
@@ -252,6 +249,11 @@ Fixpoint hot (X V: ident -> bool) (lv: bool) (a: expr) : bool :=
 
 Definition nobody : ident -> bool := fun _ => false.
 
+(** An assignment to [a1] does not change the first pointer of [x]: it is to another field. *)
+
+Definition beside (ce: composite_env) (x: ident) (a1: expr) : bool :=
+  match path ce a1 with Some (Evar y _, d, _) => Pos.eqb x y && (size_chunk AST.Mptr <=? d) | _ => false end.
+
 (** The structures that still start with the pointer after the assignment, if [l] did before. [hid] are the variables
   whose address is only used to read, write or call, and [loc] the local ones. *)
 
@@ -259,7 +261,7 @@ Definition moved (w: option insight) (hid loc: ident -> bool) (a1 a2: expr) (l: 
   match w with
   | None => nil
   | Some w =>
-      let kept := filter (fun x => negb (hot nobody (Pos.eqb x) true a1)) l in
+      let kept := filter (fun x => negb (hot nobody (Pos.eqb x) true a1) || beside (layout w) x a1) l in
       match a1, a2 with
       | Evar x t1, Evar y t2 =>
           if one_pointer (layout w) t1 && proj_sumbool (type_eq t1 t2) && (hid x && loc x) && mem_id y l then x :: kept else kept
@@ -267,7 +269,22 @@ Definition moved (w: option insight) (hid loc: ident -> bool) (a1 a2: expr) (l: 
       end
   end.
 
-(** The same for a call with these arguments. *)
+(** After [x.p = t], where [p] is the first field, [x] starts with what [t] holds. *)
+
+Definition arrived (w: option insight) (hid loc: ident -> bool) (a1 a2: expr) (D: debts) : debts :=
+  match w with
+  | None => D
+  | Some w =>
+      match first_of (layout w) a1, exact a2 with
+      | Some x, Some t =>
+          if hid x && loc x
+          then map (fun d => if among (PTemp t) (names d) then mk_debt (names d) (x :: starts d) (since d) else d) D
+          else D
+      | _, _ => D
+      end
+  end.
+
+(** The same as [moved] for a call with these arguments. *)
 
 Definition untouched (w: option insight) (al: list expr) (l: list ident) : list ident :=
   match w with None => nil | Some _ => filter (fun x => negb (existsb (hot nobody (Pos.eqb x) false) al)) l end.
@@ -467,7 +484,9 @@ Fixpoint walk (J: setting) (d: nat) (q: bool) (s: statement) (K Kb Kc: next_debt
   match s with
   | Sskip => K D
   | Sset id a => held_after s (set_debts id a D) K
-  | Sassign a1 a2 => held_after s (assign_debts e a1 a2 (map_starts (moved (sight J) (hid J) (is_local (vars J)) a1 a2) D)) K
+  | Sassign a1 a2 => held_after s (assign_debts (structures (via_pointer J)) e a1 a2
+                                (arrived (sight J) (hid J) (is_local (vars J)) a1 a2
+                                  (map_starts (moved (sight J) (hid J) (is_local (vars J)) a1 a2) D))) K
   | Scall optid a al =>
       match callee (prims J) e a with
       | Some sg =>
@@ -1262,6 +1281,21 @@ Proof.
   unfold map_starts. apply (in_map (fun d => mk_debt (names d) (f (starts d)) (since d))); auto.
 Qed.
 
+Lemma meets_arrived: forall (S: ident -> block -> Prop) E le D h b w hid loc a1 a2,
+  (forall i x t o, w = Some i -> first_of (layout i) a1 = Some x -> exact a2 = Some t -> hid x = true -> loc x = true ->
+     le!t = Some (Vptr b o) -> S x b) ->
+  meets S E le D h b -> meets S E le (arrived w hid loc a1 a2 D) h b.
+Proof.
+  intros * F M. unfold arrived. destruct w as [i | ]; auto.
+  destruct (first_of _ _) as [x | ] eqn:FO; auto. destruct (exact a2) as [t | ] eqn:EX; auto.
+  destruct (_ && _) eqn:HL; auto. apply andb_true_iff in HL. destruct HL as [HI LO].
+  destruct M as (d & I & X & Y).
+  exists (if among (PTemp t) (names d) then mk_debt (names d) (x :: starts d) (since d) else d).
+  split; [apply (in_map (fun d => if among (PTemp t) (names d) then mk_debt (names d) (x :: starts d) (since d) else d)); auto | ].
+  destruct (among (PTemp t) (names d)) eqn:A; [ | auto]. simpl. split; auto. intros y [<- | J]; auto.
+  apply among_in, X in A. destruct A as [_ (o & LE & _)]. eapply F; eauto.
+Qed.
+
 Lemma meets_same: forall (S S': ident -> block -> Prop) E le D h b, (forall x, S x b -> S' x b) ->
   meets S E le D h b -> meets S' E le D h b.
 Proof. intros * F (d & I & X & Y). exists d; auto. Qed.
@@ -1373,42 +1407,25 @@ Proof.
   destruct (by_address a1 a2); [discriminate | eapply held_in_handle; eauto].
 Qed.
 
-Lemma meets_assign: forall S E e le D h b a1 a2,
+Lemma meets_assign: forall ce S E e le D h b a1 a2,
   (forall h', stored_handle E a1 a2 = Some h' -> exists id, var_base a1 = Some (PVar id)
-     /\ ((exists ty, a1 = Evar id ty) \/ lookup E (PVar id) = None \/ lookup E (PVar id) = Some h')) ->
+     /\ (overwrites ce a1 = true \/ lookup E (PVar id) = None \/ lookup E (PVar id) = Some h')) ->
   meets S E le D h b ->
-  meets S (assign_place E e a1 a2) le (assign_debts e a1 a2 D) h b.
+  meets S (assign_place ce E e a1 a2) le (assign_debts ce e a1 a2 D) h b.
 Proof.
-  intros * ST M.
-  assert (FIELD: forall id, var_base a1 = Some (PVar id) -> (forall ty, a1 <> Evar id ty) ->
-    assign_place E e a1 a2 =
-      (match e!id, stored_handle E a1 a2 with Some _, Some h => set_var id (Some h) E | _, _ => E end) ->
-    meets S (assign_place E e a1 a2) le
-      (if is_local e id
-       then map_names (fun l => if held_in (stored_root a1 a2) l then PVar id :: remove place_eq (PVar id) l
-                                else l) D else D) h b).
-  { intros id VB NV ->. unfold is_local. destruct (e!id); auto. eapply meets_map; eauto.
-    intros l X q I. destruct (held_in (stored_root a1 a2) l) eqn:HI.
-    - rewrite (stored_in_handle _ _ _ _ _ _ _ HI X). destruct I as [<- | I]; [apply held_var_new | ].
-      apply in_remove in I. destruct I. apply held_var; auto.
-    - specialize (X _ I). destruct (stored_handle E a1 a2) as [h' | ] eqn:HO; auto.
-      destruct (place_eq q (PVar id)); [ | apply held_var; auto]. subst q.
-      destruct (ST _ eq_refl) as (id' & VB' & [(ty & Y) | Y]).
-      + rewrite VB in VB'. inv VB'. exfalso; eapply NV; eauto.
-      + rewrite VB in VB'. inv VB'. destruct X as [X _].
-        replace h' with h by (destruct Y; congruence). apply held_var_new. }
-  unfold assign_debts. destruct a1; try (simpl; exact M); try (apply M; fail).
-- (* a variable *)
-  simpl. unfold is_local. destruct (e!i); auto. eapply meets_map; eauto. intros l X q I.
-  assert (OLD: In q (remove place_eq (PVar i) l) -> held_by (set_var i (stored_handle E (Evar i t) a2) E) le h b q).
-  { intros J. apply in_remove in J. destruct J. apply held_var; auto. }
-  destruct (held_in (stored_root (Evar i t) a2) l) eqn:HI; auto. destruct I as [<- | I]; auto.
-  rewrite (stored_in_handle _ _ _ _ _ _ _ HI X). apply held_var_new.
-- (* a field *)
-  destruct (var_base (Efield a1 i t)) as [[id | id] | ] eqn:VB.
-  + unfold assign_place. rewrite VB. auto.
-  + apply FIELD; auto. discriminate. unfold assign_place. rewrite VB. auto.
-  + unfold assign_place. rewrite VB. auto.
+  intros * ST M. unfold assign_place, assign_debts.
+  destruct (var_base a1) as [[ | id] | ] eqn:VB; auto. unfold is_local. destruct (e!id); auto.
+  eapply meets_map; eauto. intros l X q I.
+  assert (OLD: forall oh, In q (remove place_eq (PVar id) l) -> held_by (set_var id oh E) le h b q).
+  { intros oh J. apply in_remove in J. destruct J. apply held_var; auto. }
+  destruct (held_in (stored_root a1 a2) l) eqn:HI.
+- rewrite (stored_in_handle _ _ _ _ _ _ _ HI X).
+  destruct (overwrites ce a1); (destruct I as [<- | I]; [apply held_var_new | auto]).
+- destruct (overwrites ce a1) eqn:OV; auto.
+  specialize (X _ I). destruct (stored_handle E a1 a2) as [h' | ] eqn:HO; auto.
+  destruct (place_eq q (PVar id)); [ | apply held_var; auto]. subst q.
+  destruct (ST _ eq_refl) as (id' & VB' & Y). inv VB'. destruct X as [X _].
+  replace h' with h by (destruct Y as [Y | [Y | Y]]; congruence). apply held_var_new.
 Qed.
 
 (** The debts that are left when a primitive is called. *)
@@ -1588,6 +1605,12 @@ Record informed (sp: spec) (p: program) (sees: mstate -> seen -> Prop) (i: insig
     loose_step (globalenv p) (State f (Sassign a1 a2) k e le m) t (State f Sskip k e le m') ->
     (forall y, In y l -> begins_at sp f e m y c) -> (forall x, loc x = true -> e!x <> None) ->
     forall x, In x (moved (Some i) (hidden_of sp f) loc a1 a2 l) -> begins_at sp f e m' x c;
+  (* the start of a variable is assigned *)
+  in_arrive: forall f a1 a2 k e le m E fl al rs L B t m' x y c o,
+    sees (State f (Sassign a1 a2) k e le m, mk_ghost (Followed E) fl al rs, L) B ->
+    loose_step (globalenv p) (State f (Sassign a1 a2) k e le m) t (State f Sskip k e le m') ->
+    first_of (layout i) a1 = Some x -> exact a2 = Some y -> hidden_of sp f x = true -> e!x <> None ->
+    le!y = Some (Vptr c o) -> begins_at sp f e m' x c;
   (* a call does not change a variable that it does not get *)
   in_call: forall f optid a al k e le m E fl al0 rs L B t s1 sg m',
     sees (State f (Scall optid a al) k e le m, mk_ghost (Followed E) fl al0 rs, L) B ->
@@ -2070,7 +2093,7 @@ Lemma settled_step: forall B G ms t ms',
 Proof.
   intros * OB GD NB ST S. inv S. simpl in NB.
   match goal with X: loose_step _ _ _ _ |- _ => rename X into STEP end.
-  match goal with X: ghost_step _ _ _ _ = _ |- _ => rename X into GS end.
+  match goal with X: ghost_step _ _ _ _ _ = _ |- _ => rename X into GS end.
   assert (MORE: forall ms, settled B G ms ->
     settled B (fun r => G r \/ handed sp (s, g, L) r) ms) by (intros; eapply settled_more; eauto).
   inv ST; [ rewrite ghost_step_followed in GS | rewrite ghost_step_followed in GS
@@ -2091,9 +2114,12 @@ Proof.
     apply held_after_fine in WK. eapply settled_body with (d := d); eauto.
     eapply accounted_imp; [eapply accounted_uses; eauto | auto | ].
     intros h b X. eapply here_same; [ | exact X].
-    intros M. rewrite <- (agree_assign_place _ _ _ _ _ AG).
+    intros M. rewrite <- (agree_assign_place _ _ _ _ _ _ AG).
     apply meets_assign.
     { intros h' HO. edestruct good_stored as (id & Y1 & _ & Y2); [exact GD | exact HO | eauto]. }
+    apply meets_arrived.
+    { intros i x y o W1 FO EX HI LO LE. simpl in W1, HI, LO.
+      eapply in_arrive; eauto. apply local_some in LO. intros N. apply AG in N. contradiction. }
     eapply meets_starts; [ | exact M]. intros l Y x I. simpl in I. destruct w as [i | ] eqn:W1; [ | contradiction].
     eapply in_assign; eauto. intros z Z. simpl in Z. apply local_some in Z. intros N. apply AG in N. contradiction.
   + (* set *)
@@ -2683,7 +2709,7 @@ Proof.
     - do 4 eexists. apply own_giving_start.
     - destruct IH as (g & L & B & G & O).
       destruct (own_settled _ _ _ _ _ _ _ KC CC CF CO WO (GB k KC) _ _ _ O) as [GD _].
-      destruct (ghost_step sp g s1 L) as [[g' L'] | v0] eqn:GS; [ | exfalso; eapply good_no_violation; eauto].
+      destruct (ghost_step (globalenv p) sp g s1 L) as [[g' L'] | v0] eqn:GS; [ | exfalso; eapply good_no_violation; eauto].
       do 4 eexists. eapply own_giving_step; [exact O | exact NB | econstructor; eauto]. }
   destruct (X _ R) as (g & L & B & G & O). exists g, L, B, G. split; auto. split.
 - intros. eapply own_nothing_leaks; eauto.

@@ -2126,7 +2126,7 @@ Proof.
   assert (I0: inv L) by (inv SF; auto).
   inv FS. match goal with Z: Frames.frame_ok _ _ _ _ _ _ _ _ _ _ _ |- _ => rename Z into F end.
   set (g := mk_ghost (Followed E) fl al0 rs) in *.
-  destruct (ghost_step sp g (State f (Scall optid a al) k e le m) L) as [[g' L'] | v] eqn:GS;
+  destruct (ghost_step (globalenv p) sp g (State f (Scall optid a al) k e le m) L) as [[g' L'] | v] eqn:GS;
     [ | exfalso; eapply good_no_violation; eauto].
   destruct TI as (OP & _ & UN & TC). simpl in OP. apply open_app in OP. destruct OP as [_ OP].
   apply open_app in OP. destruct OP as [OD OA].

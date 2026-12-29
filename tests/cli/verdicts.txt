@@ -3382,19 +3382,13 @@ Leaks: 1 of the functions above may leak.
 exit 0
 
 $ verown --guess tests/cli/texts.v signatures/libc.sig signatures/stdio.sig tests/cli/texts.sig
-no claim  leak_caller
-          what is returned does not fit the claim
-          at: return o.some;
-no claim  leak_join
-          what is returned does not fit the claim
-          at: return o.some;
-no claim  leak_rest
-          what is returned does not fit the claim
-          at: return o.some;
-guessed   16 claims (--verbose lists them)
+guessed   19 claims (--verbose lists them)
 leak      leak_beyond
           the resource from `word(s + 5)` may never be released
           at: return p == 0;
+leak      leak_caller
+          the resource from `from_caller(&_res, places, __stringlit_4)` may never be released
+          at: return o.some;
 leak      leak_changing
           the resource from `word(changing)` may never be released
           at: return p == 0;
@@ -3404,18 +3398,22 @@ leak      leak_copied
 leak      leak_counted
           the resource from `word(__stringlit_4)` may never be released
           at: return p == 0;
+leak      leak_join
+          the resource from `join(&_res, parts, 2)` may never be released
+          at: return o.some;
 leak      leak_pool
           the resource from `from_pool(__stringlit_4)` may never be released
           at: return p == 0;
+leak      leak_rest
+          the resource from `rest(&_res, __stringlit_2, 4)` may never be released
+          at: return o.some;
 leak      leak_where
           the resource from `word(t'1)` may never be released
           at: return p == 0;
 leak      leak_word
           the resource from `word(__stringlit_7)` may never be released
           at: return p == 0;
-rejected  main (entry point)
-          `leak_rest` has no signature
-          at: t'2 = leak_rest();
+ok        main (entry point)
 
 Trusted signatures: free, from_caller, from_pool, join, malloc, puts, rest, word.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, join, malloc, rest, word.
@@ -3433,12 +3431,13 @@ Could not be proved to leave new memory only where their signatures say, so the 
           from_caller, not checked because of the failure above
           That it is never accessed after its release relies on the signatures.
 Proved to release, return or store the resource as their signatures say: free.
-Accepted because of what happens in memory when they run, not because of the signatures of what they call: ok_counted, ok_empty, ok_join, ok_puts, ok_rest.
-          No call of them uses memory after its release, or releases memory that it did not get itself. When it returns, free has taken back everything that malloc and realloc returned during the call.
-          This assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, puts).
-Not examined: 4 functions without a signature (--verbose lists them).
-Rejected.
-exit 1
+Not examined: 1 functions without a signature (--verbose lists them).
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 10 of the functions above may leak.
+Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_constant, ok_copied, ok_counted, ok_empty, ok_join, ok_puts, ok_rest, ok_word, ok_words.
+What is proved for these assumes that functions without a body leave string literals readable: ok_constant, ok_copied, ok_counted, ok_empty, ok_join, ok_rest, ok_word.
+What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, puts): ok_puts, ok_words.
+exit 0
 
 $ verown --guess --entry ok_emptied tests/cli/emptied.v signatures/libc.sig signatures/stdio.sig signatures/string.sig signatures/stdarg.sig tests/cli/emptied.sig
 guessed   0 claims
@@ -5972,7 +5971,8 @@ Could not be proved to release, return or store the resource as their signatures
           named_free, to release argument 1
 Not examined: 20 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
-No leaks. Proved without trusting any signature: when ok_other_fields returns, free has taken back everything that malloc returned.
+No leaks: when ok_other_fields returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when ok_other_fields returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --entry leak_test_wrong tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
@@ -8811,6 +8811,52 @@ Assumed never to return: abort.
 Not examined: 20 functions without a signature (--verbose lists them).
 The functions fit their claims. This says nothing about a program that uses them.
 No leaks: the functions release, give away or return what they own.
+exit 0
+
+$ verown --guess --functions-only tests/cli/buffers.v signatures/libc.sig signatures/string.sig
+no claim  bad_number
+          a tracked pointer could be reached without being seen, for example because the address of its variable leaks
+          at: w.bits = p;
+no claim  bad_old_pointer
+          `first` is used after it was released or given away
+          at: *first = 120;
+no claim  bad_other
+          a tracked pointer is stored outside a local variable
+          at: b.data = t;
+no claim  bad_twice
+          `b` is released or given away a second time
+          at: free(b.data);
+no claim  bad_union
+          `m` or `n` is used after it was released or given away
+          at: *n = 120;
+no claim  bad_use
+          `b` is used after it was released or given away
+          at: b.data[b.len] = 0;
+guessed   13 claims (--verbose lists them)
+leak      bad_again
+          the resource from `malloc(8)` may be lost: the last variable that holds it gets another value
+          at: b.data = t'1;
+leak      bad_early_exit
+          the resource from `realloc(b.data, b.len + 1)` may never be released
+          at: return 1;
+leak      bad_lost
+          the resource from `realloc(b.data, b.len + 1)` may be lost: the last variable that holds it gets another value
+          at: b.data = t'1;
+leak      bad_null
+          the resource from `malloc(8)` may never be released
+          at: return 0;
+leak      bad_replaced
+          the resource from `malloc(8)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc, memcpy, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
+Not examined: 6 functions without a signature (--verbose lists them).
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 5 of the functions above may leak.
 exit 0
 
 $ verown --guess --functions-only --verbose tests/cli/work.v signatures/libc.sig

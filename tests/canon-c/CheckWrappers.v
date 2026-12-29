@@ -81,7 +81,7 @@ Fixpoint first_violation (sp: spec) (e: env) (s: statement)
   | Ssequence s1 s2 => first_violation sp e s1 (first_violation sp e s2 K) E L
   | Sset _ _ | Sassign _ _ | Scall _ _ _ | Sreturn _ =>
       let g := mk_ghost (Followed E) nil nil None in
-      match followed_step sp g E (State (mkfunction Tvoid cc_default nil nil nil Sskip)
+      match followed_step (prog_comp_env prog) sp g E (State (mkfunction Tvoid cc_default nil nil nil Sskip)
                                         s Kstop e (PTree.empty _) Memory.Mem.empty) L with
       | Bad v => Some v
       | Ok (g', L') =>
