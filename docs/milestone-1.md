@@ -215,6 +215,8 @@ theorems about memory follow the new resource is the subject of [New memory in s
   leaves behind is `settles`, in `Known.v`. For functions without a definition it is assumed.
   After a function with `clear`, or one that fills the variable (`out`, `-> owned`), nothing more is needed: by the first pass, no tracked pointer is left there, as the signature names
   no argument that one could come from. So all pointer fields are valid (`refreshes`), and the variable can go to the next function.
+  In the other order, a function with `clear` calls one that updates the variable. What that leaves there is new, or was in the same variable before, if the callee is given nothing else that it could keep (`only_itself`, in `Bodies.v`). So no pointer is
+  copied. Whether an old pointer is still there at the end is checked as before: the last call must clear the variable.
 
 - *A part with only numbers.* In `point_init(&d->at, x, y); buf_init(&d->body);`, the first call gets a pointer into a structure whose pointer field may still hold anything. The
   second pass normally asks that everything that the callee could reach from there is live, as a signature does not say which part it uses. [`Direct.v`](../theories/Direct.v)
@@ -314,6 +316,9 @@ it does not look at the branch where a precondition fails. The result of `t && t
 trusted, not even for `abort`. The proof does use two axioms of CompCert that the other theorems do not
 need, `external_functions_properties` and `inline_assembly_properties`. They say that functions without a body
 respect CompCert's memory model, so that memory that was freed does not come back.
+
+Once the resource has been released, the first promise is kept, whatever happens next. So where a path that has released it meets one that has not, only what is known on the second one matters (`merge`): after
+`if (n > 0) buf_set(b, n);`, the old memory is gone, or still in `b`. Then `buf_clear(b)` completes the promise on both paths.
 
 `owned_Widget_drop` calls a function that it is given. So its promise has a condition: that
 function must release its argument. `drop_releases` in

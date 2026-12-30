@@ -156,6 +156,19 @@ Definition meet (a b: know) : know :=
 Definition omeet (a b: option know) : option know :=
   match a, b with Some a, Some b => Some (meet a b) | None, x | x, None => x end.
 
+(** If the promise is to release the resource, then it is kept as soon as that has happened, whatever comes next. So where a path that has released it meets another one, only what is known on
+  the other one matters: [merge] uses this. *)
+
+Definition releasing (pr: promise) : bool := act_eq (does pr) Releases.
+
+Definition merge (pr: promise) (a b: know) : know :=
+  if releasing pr && gone a then b else if releasing pr && gone b then a else meet a b.
+
+Definition omerge (pr: promise) (a b: option know) : option know :=
+  match a, b with Some a, Some b => Some (merge pr a b) | None, x | x, None => x end.
+
+Definition implies (pr: promise) (a b: know) : bool := releasing pr && gone a || entails a b.
+
 (** What is known when a statement ends normally, with [break], with [continue]. *)
 
 Record ending : Type := ends { nrm: option know; brk: option know; cnt: option know }.
@@ -366,12 +379,12 @@ Fixpoint repeat_until (n: nat) (turn: know -> option (option know * option know)
   | None => None
   | Some (out, None) => Some (ends out None None)
   | Some (out, Some again) =>
-      if entails again I then Some (ends out None None)
-      else match n with O => None | S n => repeat_until n turn (meet I again) end
+      if implies pr again I then Some (ends out None None)
+      else match n with O => None | S n => repeat_until n turn (merge pr I again) end
   end.
 
 Definition joined (r1 r2: ending) : ending :=
-  ends (omeet (nrm r1) (nrm r2)) (omeet (brk r1) (brk r2)) (omeet (cnt r1) (cnt r2)).
+  ends (omerge pr (nrm r1) (nrm r2)) (omerge pr (brk r1) (brk r2)) (omerge pr (cnt r1) (cnt r2)).
 
 Fixpoint exec (s: statement) (st: know) {struct s} : option ending :=
   let next st := Some (ends (Some st) None None) in
@@ -395,7 +408,7 @@ Fixpoint exec (s: statement) (st: know) {struct s} : option ending :=
           match nrm r1 with
           | None => Some r1
           | Some st1 => match exec s2 st1 with
-                        | Some r2 => Some (ends (nrm r2) (omeet (brk r1) (brk r2)) (omeet (cnt r1) (cnt r2)))
+                        | Some r2 => Some (ends (nrm r2) (omerge pr (brk r1) (brk r2)) (omerge pr (cnt r1) (cnt r2)))
                         | None => None end
           end
       | None => None
@@ -407,7 +420,7 @@ Fixpoint exec (s: statement) (st: know) {struct s} : option ending :=
       | None =>
           match exec s1 st, exec s2 st with
           | Some r1, Some r2 =>
-              Some (ends (omeet (nrm r1) (nrm r2)) (omeet (brk r1) (brk r2)) (omeet (cnt r1) (cnt r2)))
+              Some (ends (omerge pr (nrm r1) (nrm r2)) (omerge pr (brk r1) (brk r2)) (omerge pr (cnt r1) (cnt r2)))
           | _, _ => None end
       end
   | Sloop s1 s2 =>
@@ -415,16 +428,16 @@ Fixpoint exec (s: statement) (st: know) {struct s} : option ending :=
         match exec s1 I with
         | None => None
         | Some r1 =>
-            match omeet (nrm r1) (cnt r1) with
+            match omerge pr (nrm r1) (cnt r1) with
             | None => Some (brk r1, None)
             | Some M => match exec s2 M with
-                        | Some r2 => Some (omeet (brk r1) (brk r2), nrm r2)
+                        | Some r2 => Some (omerge pr (brk r1) (brk r2), nrm r2)
                         | None => None end
             end
         end) st
   | Sswitch _ sl =>
       match exec_entries sl false st with
-      | Some r => Some (ends (omeet (nrm r) (brk r)) None (cnt r))
+      | Some r => Some (ends (omerge pr (nrm r) (brk r)) None (cnt r))
       | None => None end
   | _ => None
   end
@@ -438,7 +451,7 @@ with exec_cases (sl: labeled_statements) (st: know) {struct sl} : option ending 
           match nrm r1 with
           | None => Some r1
           | Some st1 => match exec_cases sl st1 with
-                        | Some r2 => Some (ends (nrm r2) (omeet (brk r1) (brk r2)) (omeet (cnt r1) (cnt r2)))
+                        | Some r2 => Some (ends (nrm r2) (omerge pr (brk r1) (brk r2)) (omerge pr (cnt r1) (cnt r2)))
                         | None => None end
           end
       | None => None
@@ -454,7 +467,7 @@ with exec_entries (sl: labeled_statements) (dflt: bool) (st: know) {struct sl} :
                 match nrm r1 with
                 | None => Some r1
                 | Some st1 => match exec_cases sl st1 with
-                              | Some r2 => Some (ends (nrm r2) (omeet (brk r1) (brk r2)) (omeet (cnt r1) (cnt r2)))
+                              | Some r2 => Some (ends (nrm r2) (omerge pr (brk r1) (brk r2)) (omerge pr (cnt r1) (cnt r2)))
                               | None => None end
                 end
             | None => None
@@ -793,6 +806,8 @@ Local Notation look := (look (prog_comp_env p) pr (declared f)).
 Local Notation truth := (truth (prog_comp_env p) pr (declared f)).
 Local Notation nonnull := (nonnull (prog_comp_env p) pr (declared f)).
 Local Notation exec := (exec (prog_comp_env p) facts pr (fn_return f) (declared f)).
+Local Notation repeat_until := (repeat_until pr).
+Local Notation joined := (joined pr).
 
 Definition at_cell (c: cell) (v: val) : Prop :=
   match c with
@@ -1043,7 +1058,7 @@ End EXPR.
 
 Lemma true_entails: forall st1 st2 le m, entails st1 st2 = true -> true_in st1 le m -> true_in st2 le m.
 Proof.
-  unfold entails; intros * E T. rewrite !andb_true_iff in E. destruct E as [[E1 E2] E3].
+  unfold entails; simpl; intros * E T. rewrite !andb_true_iff in E. destruct E as [[E1 E2] E3].
   rewrite forallb_forall in E1, E2. destruct T. constructor; auto.
 - intros x v LE. unfold get. destruct ((tmp st2)!x) as [a | ] eqn:G; [ | exact I].
   apply PTree.elements_correct in G as G'. apply E1 in G'. apply proj_sumbool_true in G'. simpl in G'.
@@ -1072,13 +1087,36 @@ Proof.
 - intros G. apply andb_true_iff in G. tauto.
 Qed.
 
-Definition may (st: option know) (le: temp_env) (m: mem) : Prop :=
-  match st with Some st => true_in st le m | None => False end.
+(** The promise is kept already, or this is known. *)
 
-Lemma may_l: forall a c le m, may a le m -> may (omeet a c) le m.
-Proof. destruct a, c; simpl; intros; auto; try contradiction. apply true_meet_l; auto. Qed.
-Lemma may_r: forall a c le m, may c le m -> may (omeet a c) le m.
-Proof. destruct a, c; simpl; intros; auto; try contradiction. apply true_meet_r; auto. Qed.
+Definition finished (m: mem) : Prop := releasing pr = true /\ freed m b o /\ Mem.valid_block m b.
+
+Definition holds (st: know) (le: temp_env) (m: mem) : Prop := finished m \/ true_in st le m.
+
+Lemma holds_implies: forall st1 st2 le m, implies pr st1 st2 = true -> holds st1 le m -> holds st2 le m.
+Proof.
+  unfold implies; intros * E [F | T]; [left; exact F | ]. apply orb_true_iff in E. destruct E as [E | E].
+- apply andb_true_iff in E. destruct E as [E1 E2]. left. split; auto. split; [eapply t_gone; eauto | eapply t_old; eauto].
+- right. eapply true_entails; [ | exact T]. exact E.
+Qed.
+
+Lemma holds_merge: forall a c le m, holds a le m \/ holds c le m -> holds (merge pr a c) le m.
+Proof.
+  unfold merge; intros a c le m H.
+  assert (G: forall st, holds st le m -> releasing pr && gone st = true -> finished m).
+  { intros st [F | T] E; [exact F | ]. apply andb_true_iff in E. destruct E. split; auto. split; [eapply t_gone; eauto | eapply t_old; eauto]. }
+  destruct (releasing pr && gone a) eqn:A; [destruct H as [H | H]; [left; eauto | exact H] | ].
+  destruct (releasing pr && gone c) eqn:C; [destruct H as [H | H]; [exact H | left; eauto] | ].
+  destruct H as [[F | T] | [F | T]]; try (left; exact F); right; [apply true_meet_l | apply true_meet_r]; exact T.
+Qed.
+
+Definition may (st: option know) (le: temp_env) (m: mem) : Prop :=
+  match st with Some st => holds st le m | None => False end.
+
+Lemma may_l: forall a c le m, may a le m -> may (omerge pr a c) le m.
+Proof. destruct a, c; simpl; intros; auto; try contradiction. apply holds_merge; auto. Qed.
+Lemma may_r: forall a c le m, may c le m -> may (omerge pr a c) le m.
+Proof. destruct a, c; simpl; intros; auto; try contradiction. apply holds_merge; auto. Qed.
 
 (** The state of the memory only gets older. *)
 
@@ -1346,6 +1384,16 @@ Definition good (n: nat) (st: option know) (s: statement) (k: cont) : Prop :=
   forall i le m v m', (i <= n)%nat -> may st le m ->
     runs ge K i (State f s k e le m) (Returnstate v K m') -> done pr vargs v m' b o.
 
+(** Memory that was released stays released, so nothing can break the promise then. *)
+
+Lemma good_true: forall n st s k, (forall i le m v m', (i <= n)%nat -> true_in st le m ->
+    runs ge K i (State f s k e le m) (Returnstate v K m') -> done pr vargs v m' b o) -> good n (Some st) s k.
+Proof.
+  intros * G i le m v m' LI [(F & FR & V) | T] R; [ | eauto].
+  unfold releasing in F. apply proj_sumbool_true in F. unfold done. rewrite F.
+  eapply older_freed; [exact (older_runs _ _ _ _ _ R) | exact V | exact FR].
+Qed.
+
 Lemma good_less: forall n n' st s k, good n st s k -> (n' <= n)%nat -> good n' st s k.
 Proof. intros * G L i le m v m' LI. eapply G; lia. Qed.
 
@@ -1355,27 +1403,27 @@ Proof. intros * G H i le m v m' LI M. eapply G; eauto. Qed.
 
 Lemma repeat_until_found: forall turn n I0 r, repeat_until n turn I0 = Some r ->
   exists I out back, turn I = Some (out, back) /\ r = ends out None None
-    /\ (forall le m, may back le m -> true_in I le m)
-    /\ (forall le m, true_in I0 le m -> true_in I le m).
+    /\ (forall le m, may back le m -> holds I le m)
+    /\ (forall le m, holds I0 le m -> holds I le m).
 Proof.
   assert (X: forall turn n I0 r, repeat_until n turn I0 = Some r ->
     exists out back, turn I0 = Some (out, back) /\
-      (r = ends out None None /\ (back = None \/ exists again, back = Some again /\ entails again I0 = true)
-       \/ exists again n', back = Some again /\ n = S n' /\ repeat_until n' turn (meet I0 again) = Some r)).
+      (r = ends out None None /\ (back = None \/ exists again, back = Some again /\ implies pr again I0 = true)
+       \/ exists again n', back = Some again /\ n = S n' /\ repeat_until n' turn (merge pr I0 again) = Some r)).
   { intros * R. destruct n; simpl in R; destruct (turn I0) as [[out [again | ]] | ]; try discriminate;
     exists out; eexists; (split; [reflexivity | ]); try (inv R; left; split; auto; fail);
-    destruct (entails again I0) eqn:EN; try discriminate;
+    destruct (implies pr again I0) eqn:EN; try discriminate;
     try (inv R; left; split; eauto; fail). right; eauto. }
   induction n as [n IH] using (well_founded_induction lt_wf). intros I0 r R.
   destruct (X _ _ _ _ R) as (out & back & TU & [[-> B] | (again & n' & -> & -> & R')]).
 - exists I0, out, back. split; [exact TU | split; [reflexivity | split; [ | auto]]]. intros le m M.
-  destruct B as [-> | (again & -> & EN)]; [contradiction | ]. eapply true_entails; eauto.
+  destruct B as [-> | (again & -> & EN)]; [contradiction | ]. eapply holds_implies; eauto.
 - destruct (IH n' ltac:(lia) _ _ R') as (I & out1 & back & A & B & C & D).
   exists I, out1, back. split; [exact A | split; [exact B | split; [exact C | ]]].
-  intros. apply D. apply true_meet_l; auto.
+  intros. apply D. apply holds_merge; auto.
 Qed.
 
-Local Arguments repeat_until : simpl never.
+Local Arguments Promises.repeat_until : simpl never.
 
 Ltac first_step R :=
   inv R; match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end;
@@ -1430,36 +1478,36 @@ Proof.
   try (apply fine_seq; assumption); unfold fine in *; intros n k st r LN EX OV CC G1 G2 G3; simpl in EX; try discriminate.
 - (* skip *) inv EX. exact G1.
 - (* assignment *)
-  inv EX. intros j le m v m' LJ T R. first_step R. eapply G1; [ | | eassumption]; [lia | ].
-  simpl. eapply store_ok; eauto.
+  inv EX. apply good_true. intros j le m v m' LJ T R. first_step R. eapply G1; [ | | eassumption]; [lia | ].
+  simpl. right. eapply store_ok; eauto.
 - (* set *)
-  inv EX. intros j le m v m' LJ T R. first_step R. eapply G1; [ | | eassumption]; [lia | ].
-  simpl in T |- *. destruct (proj1 (look_ok _ _ _ T) _ _ ltac:(eassumption)) as [V _].
+  inv EX. apply good_true. intros j le m v m' LJ T R. first_step R. eapply G1; [ | | eassumption]; [lia | ].
+  simpl. right. destruct (proj1 (look_ok _ _ _ T) _ _ ltac:(eassumption)) as [V _].
   destruct T. constructor; auto. intros x w. unfold get; simpl. rewrite !PTree.gsspec.
   destruct (peq x i); [ | apply t_tmp0]. intros X; inv X. exact V.
 - (* call *)
   destruct (classify_fun (typeof e0)) as [tys tres cc | ] eqn:CF; inv EX.
-  intros j le m v m' LJ T R. first_step R.
+  apply good_true. intros j le m v m' LJ T R. first_step R.
   match goal with X: classify_fun _ = fun_case_f _ _ _ |- _ => rewrite CF in X; inv X end.
   match goal with X: runs _ _ _ _ _ |- _ => rename X into R end.
   destruct (runs_split ge K _ _ _ _ R o0 f e le k OV) as (n1 & n2 & v1 & m1 & R1 & R2 & LEN).
   { constructor. }
   destruct (runs_return _ _ _ _ _ _ _ _ _ _ _ _ R2 OV) as (n3 & -> & R3).
-  eapply G1; [ | | exact R3]; [lia | ]. simpl. eapply call_ok with (n := n1) (k := Kcall o0 f e le k); eauto; [lia | exact I].
+  eapply G1; [ | | exact R3]; [lia | ]. simpl. right. eapply call_ok with (n := n1) (k := Kcall o0 f e le k); eauto; [lia | exact I].
 - (* if *)
-  intros j le m v m' LJ T R. first_step R. simpl in T.
+  apply good_true. intros j le m v m' LJ T R. first_step R.
   assert (B1: truth st e0 = None \/ truth st e0 = Some b0).
   { destruct (truth st e0) eqn:TR; auto. right. f_equal. symmetry. eapply truth_ok; eauto. }
   destruct B1 as [B1 | B1]; rewrite B1 in EX.
   + destruct (exec s1 st) as [r1 | ] eqn:E1; [ | discriminate].
     destruct (exec s2 st) as [r2 | ] eqn:E2; inv EX. simpl in *. destruct b0.
-    * eapply (IHs1 n) with (k := k); [auto | exact E1 | auto | auto | | | | | exact T | eassumption]; [ | | | lia];
+    * eapply (IHs1 n) with (k := k); [auto | exact E1 | auto | auto | | | | | right; exact T | eassumption]; [ | | | lia];
       (eapply good_may; [eassumption | intros; apply may_l; auto]).
-    * eapply (IHs2 n) with (k := k); [auto | exact E2 | auto | auto | | | | | exact T | eassumption]; [ | | | lia];
+    * eapply (IHs2 n) with (k := k); [auto | exact E2 | auto | auto | | | | | right; exact T | eassumption]; [ | | | lia];
       (eapply good_may; [eassumption | intros; apply may_r; auto]).
   + destruct b0.
-    * eapply (IHs1 n) with (k := k); [auto | exact EX | auto | auto | auto | auto | auto | | exact T | eassumption]. lia.
-    * eapply (IHs2 n) with (k := k); [auto | exact EX | auto | auto | auto | auto | auto | | exact T | eassumption]. lia.
+    * eapply (IHs1 n) with (k := k); [auto | exact EX | auto | auto | auto | auto | auto | | right; exact T | eassumption]. lia.
+    * eapply (IHs2 n) with (k := k); [auto | exact EX | auto | auto | auto | auto | auto | | right; exact T | eassumption]. lia.
 - (* loop *)
   destruct (repeat_until_found _ _ _ _ EX) as (I & out & back & TU & -> & BACK & INIT). simpl in *.
   clear EX G2 G3. eapply good_may with (st := Some I); [ | exact INIT]. clear INIT.
@@ -1470,8 +1518,8 @@ Proof.
   assert (OUT: forall j1 le1 m1 v1 m2, (j1 <= n')%nat -> may out le1 m1 ->
     runs ge K j1 (State f Sskip k e le1 m1) (Returnstate v1 K m2) -> done pr vargs v1 m2 b o).
   { intros. eapply G1; [ | | eassumption]; [lia | auto]. }
-  assert (SECOND: forall M r2, omeet (nrm r1) (cnt r1) = Some M -> exec s2 M = Some r2 ->
-    out = omeet (brk r1) (brk r2) -> back = nrm r2 -> good n' (Some M) s2 (Kloop2 s1 s2 k)).
+  assert (SECOND: forall M r2, omerge pr (nrm r1) (cnt r1) = Some M -> exec s2 M = Some r2 ->
+    out = omerge pr (brk r1) (brk r2) -> back = nrm r2 -> good n' (Some M) s2 (Kloop2 s1 s2 k)).
   { intros M r2 OM E2 -> ->.
     eapply IHs2; [lia | exact E2 | constructor; auto | auto | | | ].
     - intros j1 le1 m1 v1 m2 L1 T1 R1. first_step R1.
@@ -1482,15 +1530,15 @@ Proof.
     (j1 <= n')%nat -> runs ge K j1 (State f s0 (Kloop1 s1 s2 k) e le1 m1) (Returnstate v1 K m2) ->
     done pr vargs v1 m2 b o).
   { intros * M1 L1 R1.
-    assert (M2: may (omeet (nrm r1) (cnt r1)) le1 m1).
+    assert (M2: may (omerge pr (nrm r1) (cnt r1)) le1 m1).
     { destruct M1 as [[_ M1] | [_ M1]]; [apply may_l | apply may_r]; auto. }
-    destruct (omeet (nrm r1) (cnt r1)) as [M | ] eqn:OM; [ | contradiction].
+    destruct (omerge pr (nrm r1) (cnt r1)) as [M | ] eqn:OM; [ | contradiction].
     destruct (exec s2 M) as [r2 | ] eqn:E2; inv TU.
     assert (X: exists j2, (j2 <= n')%nat /\ runs ge K j2 (State f s2 (Kloop2 s1 s2 k) e le1 m1) (Returnstate v1 K m2)).
     { destruct M1 as [[-> _] | [-> _]]; first_step R1; eexists; (split; [ | eassumption]); lia. }
     destruct X as (j2 & L2 & R2). eapply (SECOND M r2); eauto. }
   assert (OB: forall le1 m1, may (brk r1) le1 m1 -> may out le1 m1).
-  { intros. destruct (omeet (nrm r1) (cnt r1)) as [M | ]; [ | congruence].
+  { intros. destruct (omerge pr (nrm r1) (cnt r1)) as [M | ]; [ | congruence].
     destruct (exec s2 M) as [r2 | ]; inv TU. apply may_l; auto. }
   eapply (IHs1 n') with (k := Kloop1 s1 s2 k); [lia | exact E1 | constructor; auto | auto | | | | | exact T | eassumption]; [ | | | lia].
   + intros j1 le1 m1 v1 m2 L1 T1 R1. eapply AFTER; eauto.
@@ -1499,13 +1547,13 @@ Proof.
 - (* break *) inv EX. exact G2.
 - (* continue *) inv EX. exact G3.
 - (* return *)
-  destruct o0 as [a | ]; intros j le m v m' LJ T R; first_step R;
+  destruct o0 as [a | ]; apply good_true; intros j le m v m' LJ T R; first_step R;
   match goal with X: runs _ _ _ _ _ |- _ => rename X into R end; rewrite CC in R;
   apply runs_returned in R; inv R.
   + destruct (fulfilled _ _ _) eqn:FU in EX; inv EX. eapply at_return; [exact T | | exact FU | eassumption].
     destruct (plain_cast (typeof a) (fn_return f)) eqn:PC; [ | exact I].
     match goal with X: sem_cast _ _ _ _ = _ |- _ => rewrite (plain_cast_same _ _ _ _ _ PC X) end.
-    simpl in T. apply (proj1 (look_ok _ _ _ T)); auto.
+    apply (proj1 (look_ok _ _ _ T)); auto.
   + destruct (fulfilled _ _ _) eqn:FU in EX; inv EX. eapply at_return; [exact T | | exact FU | eassumption]. exact I.
 - (* switch *)
   destruct (Promises.exec_entries (prog_comp_env p) facts pr (fn_return f) (declared f) sl false st) as [r1 | ] eqn:EE; inv EX. simpl in *.
@@ -1585,6 +1633,9 @@ Proof.
     assert (s = Sskip) as ->. { destruct S as [S | [S | S]]; auto; specialize (F2 ltac:(congruence)); discriminate. }
     inv R1. match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end; try contradiction.
     match goal with X: runs _ _ _ _ _ |- _ => apply runs_returned in X; inv X end.
+    destruct M as [(F & FD & V9) | M].
+    { unfold releasing in F. apply proj_sumbool_true in F. unfold done. rewrite F.
+      eapply older_freed; [eapply older_free_list; eauto | exact V9 | exact FD]. }
     eapply at_return with (rv := Unk); eauto. intros; eapply FRESH; eauto. exact I. }
   assert (NE: given_frees (globalenv p) N (needs pr) vargs).
   { intros x IN. destruct (NEED _ IN) as (v0 & fd & A & B & C). exists v0, fd; split; auto. split; auto.
@@ -1601,7 +1652,7 @@ Proof.
 - apply GOOD; auto. intros _ st0 E. rewrite E in K1. auto. congruence.
 - apply GOOD; auto. discriminate. intros _. destruct (brk r); auto; discriminate.
 - apply GOOD; auto. discriminate. intros _. destruct (cnt r); auto; discriminate.
-- simpl. constructor; simpl; try discriminate.
+- simpl. right. constructor; simpl; try discriminate.
   + intros x w LE. unfold get; simpl. destruct ((start pr O (fn_params f) (PTree.empty aval))!x) eqn:ST; [ | exact I].
     eapply (start_ok pr vargs b o e) with (le0 := create_undef_temps (fn_temps f)) (i := O); eauto.
     * intros a1 N1 HP. rewrite HP in CA. simpl in CA. congruence.

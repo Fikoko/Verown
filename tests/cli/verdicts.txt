@@ -6469,14 +6469,12 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_print returns, everything that a trusted function returned as new has been released, except what is given to item_new for good.
-This relies on the signatures. It could not be proved from what happens in memory.
+Proved without trusting any signature: when ok_print returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --entry ok_null tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
@@ -6494,14 +6492,12 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_null returns, everything that a trusted function returned as new has been released, except what is given to item_new for good.
-This relies on the signatures. It could not be proved from what happens in memory.
+Proved without trusting any signature: when ok_null returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --entry ok_deep tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
@@ -6519,9 +6515,7 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
@@ -6544,9 +6538,7 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
@@ -6569,9 +6561,7 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
@@ -6594,14 +6584,12 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_named returns, everything that a trusted function returned as new has been released, except what is given to item_new for good.
-This relies on the signatures. It could not be proved from what happens in memory.
+Proved without trusting any signature: when ok_named returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --entry ok_last tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
@@ -6619,9 +6607,7 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
@@ -6644,9 +6630,7 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
@@ -6669,9 +6653,7 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
@@ -6694,14 +6676,12 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_order returns, everything that a trusted function returned as new has been released, except what is given to item_new for good.
-This relies on the signatures. It could not be proved from what happens in memory.
+Proved without trusting any signature: when ok_order returns, free has taken back everything that malloc returned.
 exit 0
 
 $ verown --entry bad_after tests/cli/inner.v signatures/libc.sig signatures/string.sig signatures/stdio.sig tests/cli/inner.sig
@@ -6721,9 +6701,7 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
@@ -6746,9 +6724,7 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
@@ -6771,9 +6747,7 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
@@ -6796,9 +6770,7 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
@@ -6821,9 +6793,7 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
@@ -6846,9 +6816,7 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
@@ -6871,9 +6839,7 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
@@ -6896,9 +6862,7 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
@@ -6921,9 +6885,7 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
@@ -6946,9 +6908,7 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
@@ -6971,9 +6931,7 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
@@ -6996,9 +6954,7 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
@@ -7021,9 +6977,7 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
@@ -7046,9 +7000,7 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature (--verbose lists them).
 Rejected.
@@ -7070,9 +7022,7 @@ Could not be proved to keep no copies of pointers and release only what their si
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           item_free, not checked because of the failure above
           item_new, not checked because of the failure above
-Proved to release, return or store the resource as their signatures say: free.
-Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
-          item_free, to release argument 1
+Proved to release, return or store the resource as their signatures say: free, item_free.
 Assumed never to return: abort.
 Not examined: 24 functions without a signature: bad_after, bad_deep, bad_last, bad_moved, bad_name, bad_print, bad_read_released, bad_release, bad_release_name, bad_walk, main, ok_array, ok_deep, ok_last, ok_named, ok_null, ok_order, ok_pass, ok_print, ok_write, strict_field, strict_global, strict_pair, strict_taken.
 Accepted: the program respects ownership, if the trusted signatures are right.
@@ -9365,7 +9315,7 @@ ok        doc_again
 rejected  late_pair
           it could not be proved to keep no copies of pointers and release only what its claim says, because of: buf_set(&p->right, n);
 rejected  leak_clear
-          it could not be proved to keep no copies of pointers and release only what its claim says, because of: buf_set(&d->body, n);
+          it could not be proved to keep no copies of pointers and release only what its claim says, because the variable that it writes to may keep an old pointer
 rejected  leak_lost
           it could not be proved to release, return or store what its claim says
 rejected  leak_some
@@ -9607,8 +9557,10 @@ ok        buf_twice
 ok        doc_again
 ok        doc_clear
 ok        doc_refill
-rejected  leak_clear
-          it could not be proved to keep no copies of pointers and release only what its claim says, because of: buf_set(&d->body, n);
+ok        leak_clear
+leak      leak_clear
+          the resource from `buf_set(&d.body, n)` may never be released
+          at: return;
 rejected  leak_refill
           it could not be proved to release, return or store what its claim says
 ok        leak_twice
@@ -9622,7 +9574,7 @@ rejected  wrong_drop
 rejected  wrong_free
           it could not be proved to use only live memory that is given to it, because of: buf_set(b, n);
 rejected  wrong_later
-          it could not be proved to keep no copies of pointers and release only what its claim says, because of: buf_set(b, n);
+          it could not be proved to use only live memory that is given to it, because of: buf_clear(b);
 rejected  wrong_part
           it could not be proved to use only live memory that is given to it, because of: buf_clear(&d->body);
 rejected  wrong_some
@@ -9632,6 +9584,50 @@ Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
 Proved to release, return or store the resource as their signatures say: free.
 Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: buf_fill, buf_init, buf_set, buf_store.
+Rejected.
+exit 1
+
+$ verown --functions-only tests/cli/set_then_clear.v signatures/libc.sig tests/cli/set_then_clear.sig
+ok        buf_len
+ok        ok_all
+ok        both_clear
+ok        buf_clear
+ok        buf_fill
+ok        buf_init
+ok        buf_set
+ok        leak_after
+leak      leak_after
+          the resource from `buf_set(&b, n)` may never be released
+          at: return;
+ok        leak_fill
+leak      leak_fill
+          the resource from `buf_set(&b, n)` may be lost: the last variable that holds it gets another value
+          at: buf_fill(b, n);
+rejected  leak_set
+          it could not be proved to keep no copies of pointers and release only what its claim says, because the variable that it writes to may keep an old pointer
+rejected  leak_some
+          it could not be proved to keep no copies of pointers and release only what its claim says, because the variable that it writes to may keep an old pointer
+ok        loop_clear
+ok        own_clear
+ok        part_clear
+ok        set_clear
+ok        some_clear
+ok        use_clear
+rejected  wrong_copy
+          it could not be proved to keep no copies of pointers and release only what its claim says, because of: c->data = b->data;
+rejected  wrong_drop
+          it could not be proved to keep no copies of pointers and release only what its claim says, because the variable that it writes to may keep an old pointer
+rejected  wrong_new
+          it could not be proved to use only live memory that is given to it, because of: return t[0];
+rejected  wrong_old
+          it could not be proved to use only live memory that is given to it, because of: return t[0];
+rejected  wrong_twice
+          it could not be proved to use only live memory that is given to it, because of: buf_clear(b);
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: buf_fill, buf_init, buf_set.
 Rejected.
 exit 1
 
