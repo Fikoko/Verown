@@ -9273,9 +9273,6 @@ rejected  bad_middle
 rejected  bad_twice
           it could not be proved to use only live memory that is given to it, because of: free(d->body.data);
 ok        late_put_back
-leak      late_put_back
-          the resource from `malloc(n + 1)` may never be released
-          at: return 0;
 rejected  leak_clear
           it could not be proved to release, return or store what its claim says
 rejected  leak_replace
@@ -9648,6 +9645,50 @@ Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
 Proved to release, return or store the resource as their signatures say: free.
 Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: deep, empty, maybe.
+Rejected.
+exit 1
+
+$ verown --functions-only tests/cli/put_back.v signatures/libc.sig tests/cli/put_back.sig
+ok        bad_again
+leak      bad_again
+          the resource from `malloc(n)` may never be released
+          at: return 0;
+ok        bad_cleared
+leak      bad_cleared
+          the resource from `malloc(n)` may never be released
+          at: return 0;
+ok        bad_label
+leak      bad_label
+          the resource from `malloc(n)` may never be released
+          at: return 0;
+rejected  bad_old
+          it could not be proved to release, return or store what its claim says
+ok        bad_or
+leak      bad_or
+          the resource from `malloc(n)` may never be released
+          at: return 0;
+rejected  bad_released
+          it could not be proved to use only live memory that is given to it, because of: return 0;
+ok        bad_side
+leak      bad_side
+          the resource from `malloc(n)` may never be released
+          at: return 0;
+ok        bad_test
+leak      bad_test
+          the resource from `malloc(n)` may never be released
+          at: return 0;
+ok        both_ways
+ok        compared
+ok        jumps
+ok        nested
+ok        other_way
+ok        replace
+ok        reversed
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: bad_again, bad_cleared, bad_label, bad_or, bad_side, bad_test, both_ways, compared, jumps, nested, other_way, replace, reversed.
 Rejected.
 exit 1
 

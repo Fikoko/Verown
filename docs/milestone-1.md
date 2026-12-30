@@ -614,6 +614,17 @@ keeps two facts: whether the field is known to be `NULL`, and which variables ca
 function that passes the check, that if it returns 0, there is a null pointer in the field. [`Failed.v`](../theories/Failed.v) adds the tests. `told_covers` proves that every run of the original is a run of the new
 program, with the same variables and the same memory: when the call returns 0, the new program reads `NULL` and goes on.
 
+### Tests of a field that was just stored
+
+If there is no memory, a function may put the old pointer back:
+
+| In C | What is checked |
+|---|---|
+| `b->data = malloc(n);`<br>`if (!b->data) {`<br>`  b->data = old;`<br>`  return 0;`<br>`}` | `t = malloc(n);`<br>`b->data = t;`<br>`if (!b->data) {`<br>`  if (t) for (;;) ;`<br>`  b->data = old;`<br>`  return 0;`<br>`}` |
+
+The check for leaks follows variables, but not the memory of the caller. So it did not see that nothing is lost there. The added test says that `t` is `NULL`, too. [`Echoes.v`](../theories/Echoes.v) adds it to conditions that come directly
+after the assignment, or after other conditions, in functions that read the field into a variable and store that variable there again. `echoed_covers` proves that every run of the original is a run of the new program, with the same variables and the same memory.
+
 ### Functions that release their argument or give it back
 
 After `t = realloc(p, n)`, it depends on `t` whether `p` still has to be released. No signature can say that to the monitor. [`Resized.v`](../theories/Resized.v) writes both cases into the functions of the program:

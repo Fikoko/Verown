@@ -149,6 +149,7 @@ This is expected to take years, not months.
 | [`Switches.v`](theories/Switches.v) | Writes a `switch` as a chain of `if`s if a later condition can learn from it, with the same proof |
 | [`Failures.v`](theories/Failures.v) | Functions that leave a null pointer behind whenever they return 0: a check that is proved right for all their runs |
 | [`Failed.v`](theories/Failed.v) | Writes that into the functions that call them, with the proof that this covers the runs of the program |
+| [`Echoes.v`](theories/Echoes.v) | Writes into a function that `t` is null where a field is, if `t` was just stored there, with the proof that this covers the runs of the program |
 | [`Resized.v`](theories/Resized.v) | `realloc` in functions of the program: writes both outcomes, new memory or `NULL` and nothing changed, with the proof that this covers its runs if `realloc` does one or the other |
 | [`Outcomes.v`](theories/Outcomes.v) | Functions that take something only if they succeed, and conditions that are tested again: writes both ways into the program, with the proof that this covers its runs |
 | [`Twins.v`](theories/Twins.v) | Functions that return one of several arguments: writes each possible result into the program where they are called, with the proof that this covers its runs |

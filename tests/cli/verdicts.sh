@@ -142,6 +142,7 @@ run --functions-only tests/cli/field_copies.v signatures/libc.sig signatures/str
 run --functions-only tests/cli/replaced_old.v signatures/libc.sig tests/cli/replaced_old.sig
 run --functions-only tests/cli/store_first.v signatures/libc.sig tests/cli/store_first.sig
 run --functions-only tests/cli/left_behind.v signatures/libc.sig tests/cli/left_behind.sig
+run --functions-only tests/cli/put_back.v signatures/libc.sig tests/cli/put_back.sig
 run --functions-only tests/cli/fill_result.v signatures/libc.sig signatures/string.sig tests/cli/fill_result.sig
 run tests/cli/two_update.v signatures/libc.sig signatures/stdio.sig tests/cli/two_update.sig
 run --functions-only tests/cli/local_inner.v signatures/libc.sig tests/cli/local_inner.sig

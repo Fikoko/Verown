@@ -60,7 +60,7 @@ void ok_use_clear(int n) {
 /* The structure inside is given to a function that updates it. */
 void ok_inner(struct doc *d, int n) { ok_flat_replace(&d->body, n); d->pages = n; }
 
-/* Right, but reported as a leak. The old pointer is kept in a variable, and put back if there is no memory. */
+/* Right. The old pointer is kept in a variable, and put back if there is no memory. */
 int late_put_back(struct doc *d, int n) {
   char *old = d->body.data;
   d->body.data = malloc(n + 1);
