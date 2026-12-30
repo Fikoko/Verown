@@ -400,6 +400,12 @@ Definition reads_ok (K: know) (lv: bool) (a: expr) : bool := forallb (allowed K 
 
 Definition gives (a: expr) : cls := through sg vars (class sg vars temps false a).
 
+(** [a] is released although the signature does not let the function release what it may point to. Then [Bodies] has proved that the function
+  stored it itself, in a field of the variable for the result: see [releases_now]. So it is not tracked. *)
+
+Definition self_stored (a: expr) : bool := fills_new sg && negb (release_ok sg vars temps a).
+Definition dropped (a: expr) : cls := if self_stored a then Clean else gives a.
+
 (** All pointers in the variable for the result are valid. *)
 
 Definition firm (K: know) : bool :=
@@ -420,7 +426,7 @@ Definition lent_still (K: know) (a: expr) : bool :=
 Definition hands_ok (K: know) (al: list expr) (sg': fsig) : bool :=
   forallb (fun x => match fst x with
                     | PIgnore => true
-                    | _ => access_ok (rel K) (gives (snd x))
+                    | md => match md with PDrop => self_stored (snd x) | _ => false end || access_ok (rel K) (gives (snd x))
                            || (access_ok Whole (gives (snd x)) && cle (class sg vars temps false (snd x)) Any
                                && alive K false (snd x))
                            || lent_still K (snd x) end)
@@ -462,7 +468,7 @@ Definition passes_ok (al: list expr) (sg': fsig) : bool :=
 
 Definition freed (M: mode) (al: list expr) (sg': fsig) : mode :=
   fold_right (fun x M => match fst x with
-                         | PDrop => match gives (snd x) with
+                         | PDrop => match dropped (snd x) with
                                     | Clean => M | Inner => mmax InnerGone M | _ => Gone end
                          | _ => M end) M (combine (sig_params sg') al).
 
@@ -484,7 +490,7 @@ Definition calm (al: list expr) (sg': fsig) : bool :=
 (** It releases nothing, or only what is not tracked, such as memory that this function allocated. *)
 
 Definition releases_none (al: list expr) (sg': fsig) : bool :=
-  forallb (fun x => match fst x with PDrop => cle (gives (snd x)) Clean | _ => true end) (combine (sig_params sg') al).
+  forallb (fun x => match fst x with PDrop => cle (dropped (snd x)) Clean | _ => true end) (combine (sig_params sg') al).
 
 Definition not_set (optid: option ident) (x: ident) : bool :=
   match optid with Some y => negb (Pos.eqb x y) | None => true end.

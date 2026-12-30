@@ -220,6 +220,36 @@ with bad_case (ok: statement -> bool) (sl: labeled_statements) : option statemen
   | LScons _ s sl => match first_bad ok s with Some r => Some r | None => bad_case ok sl end
   end.
 
+(** The first call that releases what a field held at first, or may hold on some path: see [releases_now]. *)
+
+Section RELEASE.
+
+Variables (sg: fsig) (parms: list type) (vars: locals) (temps: ident -> cls).
+Variables (callees: expr -> option (list entry)) (ce: composite_env) (vp: option ident) (still: expr -> bool).
+
+Fixpoint bad_release (s: statement) (w: written_part) : option statement :=
+  match s with
+  | Scall _ a al => if releases_now sg parms vars temps callees ce w a al then None else Some s
+  | Ssequence s1 s2 =>
+      match bad_release s1 w with
+      | Some r => Some r
+      | None => match writes sg parms vars temps callees ce vp still false s1 w with Some w1 => bad_release s2 w1 | None => None end end
+  | Sifthenelse a s1 s2 =>
+      match bad_release s1 (match tested vp a with Some false => All | _ => refine sg parms vars temps ce true a w end) with
+      | Some r => Some r
+      | None => bad_release s2 (match tested vp a with Some true => All | _ => refine sg parms vars temps ce false a w end) end
+  | Sloop s1 s2 => match bad_release s1 (base w) with Some r => Some r | None => bad_release s2 (base w) end
+  | Sswitch _ sl => bad_releases sl w
+  | _ => None
+  end
+with bad_releases (sl: labeled_statements) (w: written_part) : option statement :=
+  match sl with
+  | LSnil => None
+  | LScons _ s sl => match bad_release s w with Some r => Some r | None => bad_releases sl w end
+  end.
+
+End RELEASE.
+
 (** The first statement that is not allowed. If there is none, whether the variable for the result
   may keep an old pointer. *)
 
@@ -237,7 +267,12 @@ Definition explain (sp cl: spec) (p: program) (id: ident) : reason :=
       let vars := known (prog_comp_env p) f st in
       match first_bad (body_ok sg (type_of_params (fn_params f)) vars (get_temp st) (callees_in tab p vars)) (fn_body f) with
       | Some s => Statement s
-      | None => if fully_written sg vars (get_temp st) (callees_in tab p vars) p f then Unknown else Unwritten
+      | None =>
+          if fully_written sg vars (get_temp st) (callees_in tab p vars) p f then Unknown
+          else match bad_release sg (type_of_params (fn_params f)) vars (get_temp st) (callees_in tab p vars) (prog_comp_env p)
+                       (out_param sg f) (plain_primitive p vars) (fn_body f) (Part nil None) with
+               | Some s => Statement s
+               | None => Unwritten end
       end
   | _, _ => Unknown
   end.

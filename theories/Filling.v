@@ -842,7 +842,7 @@ Proof.
   { eapply HF; [exact LN1 | | exact R1 | | exact PA]. exact I. eapply recent_called; eauto. }
   assert (CF: confines nums sg' (result_type fd0) args0 m v1 m1).
   { eapply FF; [exact LN1 | | exact R1 | exact WC' | exact PA | ]. exact I. eapply callee_arrival; eauto. }
-  edestruct (call_keeps ge nothing P sg vargs m0 vars temps e) with (m := m) (le := le) (f := f) as (A & B & _); eauto.
+  edestruct (call_keeps ge nothing P sg vargs m0 vars temps e) with (m := m) (le := le) (f := f) as (A & B & _); eauto; [intros ? _ [] | ].
   destruct (runs_return _ _ _ _ _ _ _ _ _ _ _ _ R2 (fill_over _ CK)) as (n3 & -> & X3).
   eapply IH; [ | | exact X3 | | | | exact A | exact B | eapply call_fresh with (m := m); eauto]; auto; lia.
 - (* sequence *)

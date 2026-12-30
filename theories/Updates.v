@@ -499,6 +499,7 @@ Hypothesis APART: forall x y b tx ty, e!x = Some (b, tx) -> e!y = Some (b, ty) -
 Hypothesis PARTS: part_right ge vars temps fd.
 Hypothesis SIMPLE: forall x b ty, not_struct vars x = true -> e!x = Some (b, ty) -> is_struct ty = false.
 Hypothesis KC: is_call_cont K.
+Hypothesis NONE: forall b, ~ T b.
 Hypothesis CALLEES: forall a l le m vf fd' tys tres cc,
   callees a = Some l -> eval_expr ge e le m a vf -> Genv.find_funct ge vf = Some fd' ->
   classify_fun (typeof a) = fun_case_f tys tres cc -> type_of_fundef fd' = Tfunction tys tres cc ->
@@ -1126,7 +1127,7 @@ Proof.
   { eapply HF; [exact LN1 | | exact R1 | exact WC' | exact PA]. exact Logic.I. }
   assert (FC: framed (private_here P e) args0 m m1).
   { eapply QU; [exact LN1 | | exact R1 | exact WC' | exact PA]. exact Logic.I. }
-  edestruct (call_keeps ge T P sg vargs m0 vars temps e) with (m := m) (le := le) (f := f) as (A & B & _); eauto.
+  edestruct (call_keeps ge T P sg vargs m0 vars temps e) with (m := m) (le := le) (f := f) as (A & B & _); eauto; [intros ? _ TB; destruct (NONE _ TB) | ].
   eapply G1; [ | exact A | exact B | eapply framed_call with (m := m) (le := le); eauto | | exact R3]; [lia | ].
   simpl. apply may_tidy.
   assert (AC: may (after_call sg vars temps ce facts updates u (declared f) o0 e0 l tyargs st) (set_opttemp o0 v1 le) m1).

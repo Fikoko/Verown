@@ -68,7 +68,8 @@ Theorem function_upholds: forall p tab facts updates N x f st u,
   shape_ok p tab updates x f st = true -> outcome_ok p facts updates x f st u = true ->
   upholds (globalenv p) (S N) (Internal f) x u.
 Proof.
-  intros * FACTS HON UPS SH OUT T P Nu k vargs m v m' j LJ KC R WC PA. set (ge := globalenv p) in *.
+  intros * FACTS HON UPS SH OUT T0 P Nu k vargs m v m' j LJ KC R WC PA. set (ge := globalenv p) in *.
+  apply called_nothing in WC. clear T0. set (T := Frames.nothing) in WC.
   assert (MAIN: forall b o, Mem.valid_block m b -> (u = Quiet \/ ready u P vargs m b o) -> over u P vargs m b o m' v).
   2: { destruct (update_eq u Quiet) as [-> | NQ]; [ | destruct u; [congruence | intros b o VB RD; eapply MAIN; eauto ..]].
        intros b c ofs w PB NA L. eapply (MAIN b Ptrofs.zero); eauto. eapply co_private; eauto. }
@@ -124,7 +125,7 @@ Proof.
     - exact (D _ _ _ _ _ NE' A B). }
   eapply (follow_ok p facts updates u T P Nu sg vargs m vars temps (callees_in (calm updates tab) p vars) f e k N b o)
     with (n := N) (k := k) (l := first_states u (fn_params f));
-    [exact V | exact WC | exact FR | exact AP | apply known_right; reflexivity | | | | exact FACTS | exact LOCAL | exact VB
+    [exact V | exact WC | exact FR | exact AP | apply known_right; reflexivity | | intros ? [] | | | exact FACTS | exact LOCAL | exact VB
      | exact MINE | exact DIST | apply Nat.le_refl | exact O1 | exact EX | constructor | apply call_cont_id; auto
      | | | | | | | | | eassumption].
 - intros x b0 ty NS X. simpl in NS. unfold not_a_struct in NS. rewrite forallb_forall in NS.

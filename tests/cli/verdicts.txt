@@ -9457,6 +9457,40 @@ Proved: every pointer that these functions store in a container themselves is NU
 Rejected.
 exit 1
 
+$ verown tests/cli/failed_fill.v signatures/libc.sig tests/cli/failed_fill.sig
+ok        again
+ok        by_temporary
+ok        forgotten
+leak      forgotten
+          the resource from `malloc(n)` may never be released
+          at: return 0;
+rejected  from_caller
+          it could not be proved to keep no copies of pointers and release only what its claim says, because of: b->data = s;
+ok        nested
+rejected  not_set
+          it could not be proved to keep no copies of pointers and release only what its claim says, because of: free(b->data);
+ok        one
+rejected  other_not_set
+          it could not be proved to keep no copies of pointers and release only what its claim says, because of: free(p->mail);
+rejected  set_sometimes
+          it could not be proved to keep no copies of pointers and release only what its claim says, because of: free(b->data);
+rejected  still_there
+          `b` is used after it was released or given away
+          at: the end of the function, where `b->data` still holds it
+rejected  twice
+          `p->name` is released or given away a second time
+          at: free(p->name);
+ok        two
+ok        two_goto
+ok        main (entry point)
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: again, by_temporary, forgotten, nested, one, two, two_goto.
+Rejected.
+exit 1
+
 $ verown tests/cli/two_update.v signatures/libc.sig signatures/stdio.sig tests/cli/two_update.sig
 ok        after
 ok        use

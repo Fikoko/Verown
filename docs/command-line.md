@@ -548,6 +548,10 @@ void person_clear(struct person *p) {
 - **The function must fill and replace field by field.** `p->name = malloc(n); p->mail = malloc(n);` in a function with `out`, and `free(p->mail); p->mail = t;` in one with `update`, are checked as if each field was a variable of its own. That only works if the function uses `p` in
   no other way than `p->name`, or to compare it with `NULL`. If it also passes `p` to another function, copies `*p` or stores `p` in a variable, then only one of the fields may get new memory. [`two_fill.c`](../tests/cli/two_fill.c) and [`two_update.c`](../tests/cli/two_update.c) have examples.
 - **An `out` function must set every pointer**, on every path, to new memory or `NULL`. Otherwise the caller could release something that was never set.
+- **If a later step fails**, an `out` function may release what it stored itself: `if (!p->mail) { free(p->name); p->name = NULL; return 0; }`. The tool shows that the field was assigned on every path to that `free`, so that it does not release what was in the variable
+  before the call. It must then set the field to `NULL` or to new memory. This also works with one pointer, after `goto fail`, and in a loop, but not if the function has a parameter that it could store in the structure. [`failed_fill.c`](../tests/cli/failed_fill.c) has examples, right and wrong.
+- **An `out` function cannot yet write to the memory that it has stored**, as in `b->data = malloc(n); b->data[0] = 0;`. Use a variable: `char *t = malloc(n); t[0] = 0; b->data = t;`.
+- **A `char **` parameter with `out`** is not supported for functions with a body.
 - **Swapping the fields**, as in `t = p->name; p->name = p->mail; p->mail = t;`, is rejected.
 - **Local structures** may only hold one pointer to release that is stored directly, as in `p.name = malloc(n)`: see [buffers](#buffers-in-a-local-structure). With a function such as `person_fill(&p, n)`, both work.
 - Between the assignments of the fields, there may be calls of `malloc` and `free`. After a call of another function, the tool forgets which fields were already assigned.
