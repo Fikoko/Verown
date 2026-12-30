@@ -596,6 +596,21 @@ no assumption. `untried` lists the functions for which this does not work, becau
 
 What is trusted is the signature. For the theorems about memory, a function that keeps the item is not `honest`, as with [`into`](#things-that-are-put-into-others): the tool says that this could not be proved.
 
+### Functions that return 0 if they stored nothing
+
+A caller may only release what a function stored if the function says that it succeeded. If this is not known, each such caller looks as if it had a leak:
+
+| In C | What is checked |
+|---|---|
+| `ok = fill(&b, n);`<br>`if (ok) free(b.data);` | `ok = fill(&b, n);`<br>`if (ok) ;`<br>`else if (b.data) for (;;) ;`<br>`if (ok) free(b.data);` |
+
+The added test says that `b.data` is `NULL` if `ok` is 0. The rest is as for [conditions that are tested again](#conditions-that-are-tested-again), and a path that ends in the endless loop is never taken.
+
+That is not assumed. [`Failures.v`](../theories/Failures.v) has a check for the function that is called: on each path to a `return`, either the result is not 0, or the field holds `NULL`. It goes through the body once and
+keeps two facts: whether the field is known to be `NULL`, and which variables can only be 0 if it is. Both are forgotten in loops, and after calls and assignments that could write to the field. `enter_right` proves, for all runs of a
+function that passes the check, that if it returns 0, there is a null pointer in the field. [`Failed.v`](../theories/Failed.v) adds the tests. `told_covers` proves that every run of the original is a run of the new
+program, with the same variables and the same memory: when the call returns 0, the new program reads `NULL` and goes on.
+
 ### Functions that release their argument or give it back
 
 After `t = realloc(p, n)`, it depends on `t` whether `p` still has to be released. No signature can say that to the monitor. [`Resized.v`](../theories/Resized.v) writes both cases into the functions of the program:
@@ -888,7 +903,7 @@ What limits it:
 - As before, it is about runs in which `main` returns, and about CompCert's semantics.
 - The pointer must be in a local variable, or in a structure in one. A block that is stored on the heap or in an array is not followed.
 - After an assignment to a field, the check only knows what is in it if a variable was assigned, as in `b.data = t`, or a structure was copied.
-- A function that returns 0 to say that it allocated nothing is not understood, unless the reason is a null argument.
+- A function that returns 0 to say that it allocated nothing is only understood in the [cases described above](#functions-that-return-0-if-they-stored-nothing), or if the reason is a null argument.
 - `goto`s that are [not replaced](#goto), and the builtins that are [not supported](#volatile-variables), are reasons not to accept.
 
 ### Functions
