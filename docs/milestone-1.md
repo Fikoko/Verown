@@ -273,6 +273,8 @@ theorems about memory follow the new resource is the subject of [New memory in s
 - *Using what was just stored.* After `b->data = malloc(n)`, `b->data[0] = 0` writes to memory that no signature mentions. The second pass has a fact for this, `Fresh`: these bytes of the variable for the result hold no pointer that is tracked for the caller. It holds after storing something new or `NULL`
   there, and after a call that leaves only new memory there (`refreshes`). It is lost when something else is stored through the variable, or if another function could change it. An access through such a field is not one to the caller's memory (`mine_ok`). A loop that does not keep
   these facts is checked again without them.
+  After `t = b->data`, the same is known of the variable `t` (`Ours`), until it gets another value. `lasts_set` and `lasts_called` prove this. It is not lost when `b->data` changes, because it only says that `t` does not point to the caller's memory.
+  That `t` is not used after `free(b->data)` is checked by the first checker, or by `Inplace.v`, as above.
 
 - *Handing out the old memory.* A helper like `grow(t, n, &old)` releases nothing. It puts new memory into `t`, and the old pointer
   into `old`, which the caller frees later. If `grow` left the pointer in `t` as well, `free(old)` would release

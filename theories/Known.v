@@ -52,6 +52,7 @@ Inductive fact : Type :=
   | Emptied             (**r in a helper: neither does the structure that the pointers were moved from *)
   | Split (x: ident)    (**r the variable [x] of this function or that for the result holds none *)
   | Lasts (x: ident)    (**r the temporary [x] holds a pointer to memory that the function does not release *)
+  | Ours (x: ident)     (**r the temporary [x] holds no tracked pointer: it may hold one to memory that the function has allocated *)
   | Distinct            (**r no two fields of the variable for the result hold the same tracked pointer *)
   | Fresh (i: Z * Z).   (**r these bytes of the variable for the result hold no tracked pointer: what the function stored there is new, or [NULL] *)
 
@@ -371,6 +372,7 @@ Definition stored_fresh (l: list fact) (a: expr) : bool :=
 Fixpoint mine (l: list fact) (lv: bool) (a: expr) : bool :=
   cle (class sg vars temps lv a) Clean ||
   match a with
+  | Etempvar x _ => has l (Ours x)
   | Ederef b ty | Efield b _ ty => if lv || negb (loads ty) then mine l false b else stored_fresh l a
   | Eaddrof b _ => mine l true b
   | Ecast b _ => mine l false b
@@ -539,7 +541,7 @@ Definition stays (optid: option ident) (al: list expr) (sg': fsig) (c: fact) : b
   | Bare => far (fun _ => true)
   | Split x => far (fun y => negb (Pos.eqb x y))
   | Emptied => calm al sg'
-  | Lasts x => not_set optid x
+  | Lasts x | Ours x => not_set optid x
   | Distinct | Fresh _ => calm al sg'
   end.
 
@@ -682,8 +684,8 @@ Definition after_call (optid: option ident) (a: expr) (al: list expr) (l: list e
 
 (** What is stored is certainly not a tracked pointer. *)
 
-Definition tidy (a1 a2: expr) : bool :=
-  negb (copied (typeof a1)) && cle (class sg vars temps false a2) Clean.
+Definition tidy (l: list fact) (a1 a2: expr) : bool :=
+  negb (copied (typeof a1)) && mine l false a2.
 
 (** [a1] is the only field of the structure that can hold a pointer. *)
 
@@ -711,14 +713,14 @@ Definition fresh_store (a1: expr) (l: list fact) : list fact :=
   | None => nil end.
 
 Definition notes_assign (a1 a2: expr) (K: know) : list fact :=
-  if tidy a1 a2 then
+  if tidy (notes K) a1 a2 then
     (if whole sg parms vars temps a1 then Bare :: nil else nil)
     ++ (if empties a1 then Emptied :: nil else nil)
     ++ fresh_store a1 (notes K)
     ++ match a1 with Evar x _ => match vars x with Some _ => Split x :: nil | None => nil end | _ => nil end
     ++ notes K
   else filter (fun c => match class sg vars temps true a1 with
-                        | At _ | Within _ | Echo _ | Mixed _ | Top => match c with Lasts _ => true | _ => false end
+                        | At _ | Within _ | Echo _ | Mixed _ | Top => match c with Lasts _ | Ours _ => true | _ => false end
                         | Local y => match c with Split x => negb (Pos.eqb x y) | _ => true end
                         | _ => true end) (notes K).
 
@@ -726,7 +728,7 @@ Definition after_assign (a1 a2: expr) (K: know) : know :=
   noted (notes_assign a1 a2 K)
   match class sg vars temps true a1 with
   | At _ | Within _ | Echo _ | Mixed _ | Top =>
-      let good := negb (copied (typeof a1)) && alive K false a2 in
+      let good := negb (copied (typeof a1)) && (alive K false a2 || mine (notes K) false a2) in
       let bytes := match field sg parms vars temps ce a1 with
                    | Some (i, _) => if good then i :: sound K else filter (disjoint i) (sound K)
                    | None => if good then sound K else nil end in
@@ -736,7 +738,8 @@ Definition after_assign (a1 a2: expr) (K: know) : know :=
 
 Definition notes_set (id: ident) (a: expr) (l: list fact) : list fact :=
   (if lasts l false a then Lasts id :: nil else nil)
-  ++ filter (fun c => match c with Lasts x => negb (Pos.eqb x id) | _ => true end) l.
+  ++ (if mine l false a && negb (cle (temps id) Clean) then Ours id :: nil else nil)
+  ++ filter (fun c => match c with Lasts x | Ours x => negb (Pos.eqb x id) | _ => true end) l.
 
 Definition after_set (id: ident) (a: expr) (K: know) : know :=
   let old := filter (fun x => negb (Pos.eqb x id)) (valid K) in
@@ -769,11 +772,13 @@ Definition ends_loop (I: know) (r1 r2: outcome) : option outcome :=
 Definition middle (r: outcome) : know :=
   match omax (nrm r) (cnt r) with Some m => m | None => start end.
 
-Definition is_fresh (c: fact) : bool := match c with Fresh _ => true | _ => false end.
+Definition is_ours (c: fact) : bool := match c with Ours _ => true | _ => false end.
+Definition is_fresh (c: fact) : bool := match c with Fresh _ | Ours _ => true | _ => false end.
 
-(** If the loop does not keep them, what is known of the new pointers is given up first. *)
+(** If the loop does not keep them, what is known of the new pointers is given up first: that of the variables of this function, and then that of the fields. *)
 
-Definition older (K: know) : know := noted (filter (fun c => negb (is_fresh c)) (notes K)) K.
+Definition without (which: fact -> bool) (K: know) : know := noted (filter (fun c => negb (which c)) (notes K)) K.
+Definition older : know -> know := without is_fresh.
 
 Fixpoint flow (s: statement) (M: know) {struct s} : option outcome :=
   let on (b: bool) (r: outcome) := if b then Some r else None in
@@ -822,6 +827,8 @@ Fixpoint flow (s: statement) (M: know) {struct s} : option outcome :=
         else None in
       match try M with
       | Some r => Some r
+      | None => match (if existsb is_ours (notes M) then try (without is_ours M) else None) with
+      | Some r => Some r
       | None => match (if existsb is_fresh (notes M) then try (older M) else None) with
       | Some r => Some r
       | None => let M := older M in match try (mk_know InnerGone nil nil None (notes M)) with
@@ -832,7 +839,7 @@ Fixpoint flow (s: statement) (M: know) {struct s} : option outcome :=
       | Some r => Some r
       | None => match try (mk_know Gone nil own_slots None (notes M)) with
       | Some r => Some r
-      | None => try (mk_know Gone nil nil None nil) end end end end end
+      | None => try (mk_know Gone nil nil None nil) end end end end end end
       end
   | Sswitch a sl =>
       if reads_ok M false a
