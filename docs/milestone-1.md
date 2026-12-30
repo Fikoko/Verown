@@ -420,7 +420,7 @@ gave it to functions that do not write through it. Otherwise the signature must 
 
 Leaks need a little about values: a copy of a temporary has the same value, a tested temporary is not null, and what is passed or returned is what the temporary holds. `told`, in [`Leaks.v`](../theories/Leaks.v), is a step with
 only that, and it is all that the invariant for leaks needs (`settled_step`). These facts are the same for both bodies, because `b` itself is never one of these temporaries (`seen_step`). So the search for leaks goes
-through the other body. It owes what the container holds at first, if the function gets that, and the variable may still hold something at a `return` if the claim has `-> owned`. `leaks_in_place_sound` says that this misses nothing: `nothing_lost` is
+through the other body. It owes what the container holds at first, if the claim is `clear`, and the variable may still hold something at a `return` if the claim has `-> owned`. For `update`, `renewals_sound` already says that every pointer in the container is still there at the end, or was released, and `keeps_word` rejects a function without this proof. `place_no_leaks` says both. `leaks_in_place_sound` says that this misses nothing: `nothing_lost` is
 about the moment when the call is about to return. For `if (!b->data)`, memory matters after all: `still_held` says that the container still has the pointer that the caller left there. This is so until the first assignment or call, because the function does not change `b`
 (`kept_step`), so the test cannot find null then (`way_kept`). `place_no_leaks` is the same for the tool.
 

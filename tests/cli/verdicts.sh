@@ -139,6 +139,7 @@ run tests/cli/failed_fill.v signatures/libc.sig tests/cli/failed_fill.sig
 run --functions-only tests/cli/stored_writes.v signatures/libc.sig signatures/string.sig tests/cli/stored_writes.sig
 run tests/cli/stored_main.v signatures/libc.sig tests/cli/stored_main.sig
 run --functions-only tests/cli/field_copies.v signatures/libc.sig signatures/string.sig tests/cli/field_copies.sig
+run --functions-only tests/cli/replaced_old.v signatures/libc.sig tests/cli/replaced_old.sig
 run --functions-only tests/cli/fill_result.v signatures/libc.sig signatures/string.sig tests/cli/fill_result.sig
 run tests/cli/two_update.v signatures/libc.sig signatures/stdio.sig tests/cli/two_update.sig
 run --functions-only tests/cli/local_inner.v signatures/libc.sig tests/cli/local_inner.sig

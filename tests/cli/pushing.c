@@ -232,8 +232,8 @@ int leak_lazy(struct buffer *b) {
   return 1;
 }
 
-/* ---- Right, but reported as a leak ----
-   After the first assignment, the search does not know that b->data is null here. */
+/* ---- Right ----
+   The first assignment is to another field, so b->data is still null here. */
 
 int ok_late(struct buffer *b) {
   b->len = 0;

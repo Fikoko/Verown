@@ -359,14 +359,16 @@ Definition stores_stray (sp cl: spec) (p: program) (f: function) (sg: fsig) : op
 
 (** ** Leaks
 
-  What the function allocates, and does not release or leave in the container, is a leak. The same for what the container holds at first, if the function gets it.
+  What the function allocates, and does not release or leave in the container, is a leak. The same for what the container holds at first, if the function gets it and does not give
+  anything back there. If its claim is [update], then [Renewals] has to prove that the function releases what it replaces, or the function is rejected. That proof follows the memory,
+  so it also understands [old = b->data; free(old); b->data = t]. This search does not repeat it.
   For that, the structure must be one variable: see [held_before]. If the claim does not give it back, then nothing may stay in the container.
   Before the first assignment and the first call, the container still has the pointer that its caller left there. So [if (!b->data)] says that it held nothing then. [leaks_in_place_sound] says that this misses nothing. *)
 
 Definition first_debts (ce: composite_env) (w: place_of_caller) (sg: fsig) : debts :=
-  match apart w, (pvars (fst (held_at_first w sg)))!(called w) with
-  | nil, Some _ => mk_debt (PVar (called w) :: nil) (match slot_of ce (held w) with Some x => x :: nil | None => nil end) (Param (called w)) :: nil
-  | _, _ => nil end.
+  match apart w, renews sg, (pvars (fst (held_at_first w sg)))!(called w) with
+  | nil, false, Some _ => mk_debt (PVar (called w) :: nil) (match slot_of ce (held w) with Some x => x :: nil | None => nil end) (Param (called w)) :: nil
+  | _, _, _ => nil end.
 
 (** What may stay in the container, by variable. *)
 
@@ -1157,11 +1159,11 @@ Qed.
 
 (** ** Nothing leaks *)
 
-(** What the container holds at first, if the function gets it: the resource that its pointer to [c] stands for. If its fields are variables of their own, then this says nothing about
-  what they hold at first. [Renewals] and [Promises] prove that the function releases what it replaces there. *)
+(** What the container holds at first, if the function gets it: the resource that its pointer to [c] stands for. If its fields are variables of their own, or the claim is [update], then this says
+  nothing about what they hold at first. [Renewals] and [Promises] prove that the function releases what it replaces there. *)
 
 Definition held_before (w: place_of_caller) (sg: fsig) (c: block) (b: block) (r: resource) : Prop :=
-  b = c /\ apart w = nil /\ exists h, lookup (fst (held_at_first w sg)) (PVar (called w)) = Some h /\ owner (snd (held_at_first w sg)) h r.
+  b = c /\ apart w = nil /\ renews sg = false /\ exists h, lookup (fst (held_at_first w sg)) (PVar (called w)) = Some h /\ owner (snd (held_at_first w sg)) h r.
 
 (** The pointer in the container, as the function has it. *)
 
@@ -1287,8 +1289,8 @@ Proof.
       + rewrite call_cont_id by auto. constructor.
       + apply proceeds_end. auto.
       + exact LK.
-      + intros b r [Z | Z]; [discriminate Z | ]. right; right. destruct (OB _ _ Z) as (c & o & (E9 & AN & h & LH & OW) & EV). subst c. exists h. split; [exact OW | ].
-        left. unfold first_debts. simpl in LH. rewrite AN, LH. eexists. split; [left; reflexivity | ]. simpl. split; [intros q [<- | []]; split; [exact LH | exact I] | ].
+      + intros b r [Z | Z]; [discriminate Z | ]. right; right. destruct (OB _ _ Z) as (c & o & (E9 & AN & RN & h & LH & OW) & EV). subst c. exists h. split; [exact OW | ].
+        left. unfold first_debts. simpl in LH. rewrite AN, RN, LH. eexists. split; [left; reflexivity | ]. simpl. split; [intros q [<- | []]; split; [exact LH | exact I] | ].
         intros x X0. destruct (slot_of _ _) as [y | ] eqn:FO; [ | contradiction]. destruct X0 as [<- | []]. unfold begun. rewrite call_cont_id by auto. unfold still_held. rewrite EC. eapply first_held; [exact PL0 | | rewrite <- EH; exact FO]. unfold asked in *. rewrite <- EC, <- ES, <- EH. exact EV.
     - destruct IH as [GD [(v0 & m0 & E) | IH]]; [exfalso; eapply NBx; exact E | ]. split.
       + destruct TOx as [TOx _]. eapply good_outline; eauto.

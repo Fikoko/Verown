@@ -8861,9 +8861,6 @@ ok        ok_goto
 ok        ok_init
 ok        ok_init_with
 ok        ok_late
-leak      ok_late
-          what `b` holds when the function is called may be lost: the last variable that holds it gets another value
-          at: b->data = t'1;
 ok        ok_lazy
 ok        ok_loop
 ok        ok_push
@@ -8941,9 +8938,6 @@ leak      leak_other
 leak      leak_replaced
           the resource from `malloc(8)` may never be released
           at: return 1;
-leak      ok_late
-          what `b` holds when the function is called may be lost: the last variable that holds it gets another value
-          at: b->data = t'1;
 
 Trusted signatures: free, malloc, memcpy, realloc.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
@@ -8953,7 +8947,7 @@ Proved: every pointer that these functions store in a container themselves is NU
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 9 functions without a signature: bad_after_push, bad_dangling, bad_not_set, bad_old_new, bad_part, bad_realloc, bad_same_again, bad_twice, bad_use_new.
 The functions fit their claims. This says nothing about a program that uses them.
-Leaks: 5 of the functions above may leak.
+Leaks: 4 of the functions above may leak.
 exit 0
 
 $ verown --functions-only tests/cli/storing.v signatures/libc.sig signatures/string.sig tests/cli/storing.sig
@@ -9571,6 +9565,38 @@ Assumed to keep no copies of pointers and release only what their signatures say
 Proved to release, return or store the resource as their signatures say: free.
 Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: both, copied, empty, grown, moving, nested, renewed, tested, zeros.
 Not examined: 1 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --functions-only tests/cli/replaced_old.v signatures/libc.sig tests/cli/replaced_old.sig
+ok        drop
+rejected  bad_cleared
+          it could not be proved to release, return or store what its claim says
+rejected  bad_never
+          it could not be proved to release, return or store what its claim says
+rejected  bad_sometimes
+          it could not be proved to release, return or store what its claim says
+rejected  bad_tested
+          it could not be proved to release, return or store what its claim says
+ok        before
+ok        first
+ok        helper
+ok        later
+ok        leak_new
+leak      leak_new
+          the resource from `malloc(n)` may never be released
+          at: return 0;
+ok        leak_twice
+leak      leak_twice
+          the resource from `malloc(n)` may never be released
+          at: return 1;
+ok        nested
+ok        tested
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: before, first, helper, later, leak_new, leak_twice, nested, tested.
 Rejected.
 exit 1
 
