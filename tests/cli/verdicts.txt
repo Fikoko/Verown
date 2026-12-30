@@ -9225,10 +9225,10 @@ ok        ok_shelf
 ok        ok_test
 rejected  bad_copy
           `_res__1` or `d` is used after it was released or given away
-          at: if (*_res->body.data) ...
+          at: the end of the function, where `_res->body.data` still holds it
 rejected  bad_dangling
           `d` or `x` is used after it was released or given away
-          at: if (*d->body.data) ...
+          at: the end of the function, where `d->body.data` still holds it
 rejected  bad_literal
           whoever has the container releases what is stored here. It could not be proved that this can be released
           at: *d = x;
@@ -9490,6 +9490,62 @@ Proved to release, return or store the resource as their signatures say: free.
 Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: again, by_temporary, forgotten, nested, one, two, two_goto.
 Rejected.
 exit 1
+
+$ verown --functions-only tests/cli/stored_writes.v signatures/libc.sig signatures/string.sig tests/cli/stored_writes.sig
+rejected  after_release
+          `b` is used after it was released or given away
+          at: b->data[0] = 0;
+ok        copied
+ok        empty
+rejected  in_loop
+          `b` may be in different states here, depending on how the program got here
+          at: b->data[i] = 0;
+ok        nested
+rejected  nested_after
+          `o` is used after it was released or given away
+          at: o->in.data[0] = 0;
+rejected  nested_left
+          `o` is used after it was released or given away
+          at: the end of the function, where `o->in.data` still holds it
+rejected  nested_twice
+          `o` is released or given away a second time
+          at: free(o->in.data);
+rejected  not_set
+          it could not be proved to use only live memory that is given to it, because of: b->data[0] = 0;
+rejected  old_memory
+          it could not be proved to use only live memory that is given to it, because of: b->data[0] = 0;
+ok        released_later
+ok        renewed
+rejected  same_twice
+          `b` is released or given away a second time
+          at: free(b->data);
+rejected  set_sometimes
+          it could not be proved to keep no copies of pointers and release only what its claim says, because the variable that it writes to may keep an old pointer
+ok        zeros
+
+Trusted signatures: free, malloc, strcpy.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: strcpy.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: copied, empty, released_later, renewed, zeros.
+Rejected.
+exit 1
+
+$ verown tests/cli/stored_main.v signatures/libc.sig tests/cli/stored_main.sig
+ok        empty
+ok        nested
+ok        main (entry point)
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: empty.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks were found.
+Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: main (entry point).
+What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start): main.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
 
 $ verown tests/cli/two_update.v signatures/libc.sig signatures/stdio.sig tests/cli/two_update.sig
 ok        after

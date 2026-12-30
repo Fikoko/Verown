@@ -104,9 +104,11 @@ let placed_stmt names b s =
     | _ -> a in
   let known f = PTree.get f names <> None in
   let field = function Efield (Evar (i, _), x, _) when is_piece i -> ident names i ^ "." ^ ident names x | Efield (_, x, _) -> ident names b ^ "->" ^ ident names x | a -> expr names a in
+  let rec inside = function Efield (Evar (i, _), _, _) -> same i | Efield (a, _, _) -> inside a | _ -> false in
+  let held = function Efield (Evar _, _, _) as a -> field a | a -> expr names (back a) in
   match s with
-  | Sifthenelse (Ederef ((Efield (Evar (i, _), _, _) as a), _), Sskip, Sskip) when same i ->
-      "the end of the function, where `" ^ field a ^ "` still holds it"
+  | Sifthenelse (Ederef ((Efield _ as a), _), Sskip, Sskip) when inside a ->
+      "the end of the function, where `" ^ held a ^ "` still holds it"
   | Sifthenelse (Ederef (((Evar (i, _) | Efield (Evar (i, _), _, _)) as a), _), Sskip, Sskip) when is_piece i ->
       "the end of the function, where `" ^ field a ^ "` still holds it"
   | Scall (None, Evar (f, _), [a]) when not (known f) -> "`" ^ expr names (back a) ^ "`, which is stored in `" ^ ident names b ^ "`"

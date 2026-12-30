@@ -52,10 +52,11 @@ Inductive fact : Type :=
   | Emptied             (**r in a helper: neither does the structure that the pointers were moved from *)
   | Split (x: ident)    (**r the variable [x] of this function or that for the result holds none *)
   | Lasts (x: ident)    (**r the temporary [x] holds a pointer to memory that the function does not release *)
-  | Distinct.           (**r no two fields of the variable for the result hold the same tracked pointer *)
+  | Distinct            (**r no two fields of the variable for the result hold the same tracked pointer *)
+  | Fresh (i: Z * Z).   (**r these bytes of the variable for the result hold no tracked pointer: what the function stored there is new, or [NULL] *)
 
 Definition fact_eq: forall a b: fact, {a = b} + {a <> b}.
-Proof. decide equality; apply peq. Defined.
+Proof. decide equality; try apply peq. decide equality; apply Z.eq_dec. Defined.
 
 Record know : Type := mk_know {
   rel : mode;                  (**r how much may have been released *)
@@ -361,6 +362,21 @@ Fixpoint lasts (l: list fact) (lv: bool) (a: expr) : bool :=
   | Ebinop op b c _ => summed op (typeof b) (typeof c) (lasts l false b) (lasts l false c) (lasts l false b && lasts l false c) false
   | _ => false end.
 
+(** The value of [a], or its address if [lv], is not a tracked pointer. It may be one to memory that this function has allocated and stored in a field
+  of the variable for the result. *)
+
+Definition stored_fresh (l: list fact) (a: expr) : bool :=
+  match field sg parms vars temps ce a with Some (i, _) => has l Bare || has l (Fresh i) | None => false end.
+
+Fixpoint mine (l: list fact) (lv: bool) (a: expr) : bool :=
+  cle (class sg vars temps lv a) Clean ||
+  match a with
+  | Ederef b ty | Efield b _ ty => if lv || negb (loads ty) then mine l false b else stored_fresh l a
+  | Eaddrof b _ => mine l true b
+  | Ecast b _ => mine l false b
+  | Ebinop op b c _ => summed op (typeof b) (typeof c) (mine l false b) (mine l false c) (mine l false b && mine l false c) false
+  | _ => false end.
+
 (** The value of [a], or its address if [lv], is a valid pointer. *)
 
 Fixpoint alive (K: know) (lv: bool) (a: expr) : bool :=
@@ -392,7 +408,7 @@ Definition access_ok (M: mode) (c: cls) : bool :=
   end.
 
 Definition allowed (K: know) (lv: bool) (a: expr) : bool :=
-  let c := class sg vars temps lv a in access_ok (rel K) c || (access_ok Whole c && alive K lv a).
+  let c := class sg vars temps lv a in access_ok (rel K) c || (access_ok Whole c && alive K lv a) || mine (notes K) lv a.
 
 Definition reads_ok (K: know) (lv: bool) (a: expr) : bool := forallb (allowed K true) (loaded lv a).
 
@@ -429,7 +445,8 @@ Definition hands_ok (K: know) (al: list expr) (sg': fsig) : bool :=
                     | md => match md with PDrop => self_stored (snd x) | _ => false end || access_ok (rel K) (gives (snd x))
                            || (access_ok Whole (gives (snd x)) && cle (class sg vars temps false (snd x)) Any
                                && alive K false (snd x))
-                           || lent_still K (snd x) end)
+                           || lent_still K (snd x)
+                           || (cle (class sg vars temps false (snd x)) Any && mine (notes K) false (snd x)) end)
     (combine (sig_params sg') al).
 
 (** A function that only uses what the arguments themselves point to can also be given a part of a structure whose
@@ -449,7 +466,7 @@ Definition parts_ok (K: know) (al: list expr) (sg': fsig) : bool :=
   forallb (fun x => match nth_error (sig_params sg') (fst x) with
                     | Some PBorrow =>
                         negb (drops_before sg' (fst x)) || cle (gives (snd x)) Clean
-                        || (cle (class sg vars temps false (snd x)) Any && lasts (notes K) false (snd x))
+                        || (cle (class sg vars temps false (snd x)) Any && (lasts (notes K) false (snd x) || mine (notes K) false (snd x)))
                         || match class sg vars temps false (snd x) with
                            | At k | Within k =>
                                untaken k && separate
@@ -523,7 +540,7 @@ Definition stays (optid: option ident) (al: list expr) (sg': fsig) (c: fact) : b
   | Split x => far (fun y => negb (Pos.eqb x y))
   | Emptied => calm al sg'
   | Lasts x => not_set optid x
-  | Distinct => calm al sg'
+  | Distinct | Fresh _ => calm al sg'
   end.
 
 (** The callee moved pointers from the variable for the result of this function to one of its own. *)
@@ -560,8 +577,11 @@ Definition own_slots : list (Z * Z) :=
 Definition parts_again (a: expr) (al: list expr) (sg': fsig) : list fact :=
   if refreshes sg' && Nat.ltb 1 (length own_slots) && forallb (range_in (renewed_slots a al sg')) own_slots then Distinct :: nil else nil.
 
+Definition fresh_again (a: expr) (al: list expr) (sg': fsig) : list fact :=
+  if refreshes sg' then map Fresh (renewed_slots a al sg') else nil.
+
 Definition notes_call (optid: option ident) (a: expr) (al: list expr) (l: list entry) (K: know) : list fact :=
-  match l with (sg', _) :: nil => splits a al sg' ++ parts_again a al sg' | _ => nil end
+  match l with (sg', _) :: nil => splits a al sg' ++ parts_again a al sg' ++ fresh_again a al sg' | _ => nil end
   ++ filter (fun c => forallb (fun x => stays optid al (fst x) c) l) (notes K).
 
 (** All that the callee releases is what the variable [x] holds. *)
@@ -685,10 +705,16 @@ Definition empties (a1: expr) : bool :=
   | _ => false
   end.
 
+Definition fresh_store (a1: expr) (l: list fact) : list fact :=
+  match field sg parms vars temps ce a1 with
+  | Some (i, _) => if is_pointer (typeof a1) && negb (has l (Fresh i)) then Fresh i :: nil else nil
+  | None => nil end.
+
 Definition notes_assign (a1 a2: expr) (K: know) : list fact :=
   if tidy a1 a2 then
     (if whole sg parms vars temps a1 then Bare :: nil else nil)
     ++ (if empties a1 then Emptied :: nil else nil)
+    ++ fresh_store a1 (notes K)
     ++ match a1 with Evar x _ => match vars x with Some _ => Split x :: nil | None => nil end | _ => nil end
     ++ notes K
   else filter (fun c => match class sg vars temps true a1 with
@@ -743,6 +769,12 @@ Definition ends_loop (I: know) (r1 r2: outcome) : option outcome :=
 Definition middle (r: outcome) : know :=
   match omax (nrm r) (cnt r) with Some m => m | None => start end.
 
+Definition is_fresh (c: fact) : bool := match c with Fresh _ => true | _ => false end.
+
+(** If the loop does not keep them, what is known of the new pointers is given up first. *)
+
+Definition older (K: know) : know := noted (filter (fun c => negb (is_fresh c)) (notes K)) K.
+
 Fixpoint flow (s: statement) (M: know) {struct s} : option outcome :=
   let on (b: bool) (r: outcome) := if b then Some r else None in
   match s with
@@ -790,7 +822,9 @@ Fixpoint flow (s: statement) (M: know) {struct s} : option outcome :=
         else None in
       match try M with
       | Some r => Some r
-      | None => match try (mk_know InnerGone nil nil None (notes M)) with
+      | None => match (if existsb is_fresh (notes M) then try (older M) else None) with
+      | Some r => Some r
+      | None => let M := older M in match try (mk_know InnerGone nil nil None (notes M)) with
       | Some r => Some r
       | None => match try (mk_know InnerGone nil own_slots None (notes M)) with
       | Some r => Some r
@@ -798,7 +832,7 @@ Fixpoint flow (s: statement) (M: know) {struct s} : option outcome :=
       | Some r => Some r
       | None => match try (mk_know Gone nil own_slots None (notes M)) with
       | Some r => Some r
-      | None => try (mk_know Gone nil nil None nil) end end end end
+      | None => try (mk_know Gone nil nil None nil) end end end end end
       end
   | Sswitch a sl =>
       if reads_ok M false a

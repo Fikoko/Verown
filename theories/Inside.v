@@ -211,6 +211,9 @@ Definition distinct (m: mem) : Prop := forall b' o i j x y b, target_at sg vargs
   In i (own_slots sg ps ge) -> In j (own_slots sg ps ge) -> i <> j -> covers x i = true -> covers y j = true ->
   ptr_at m b' b (Ptrofs.unsigned o + x) -> ptr_at m b' b (Ptrofs.unsigned o + y) -> ~ T b.
 
+Definition fresh_in (i: Z * Z) (m: mem) : Prop := forall b' o x b, target_at sg vargs b' o -> covers x i = true ->
+  ptr_at m b' b (Ptrofs.unsigned o + x) -> ~ T b.
+
 Definition fact_ok (c: fact) (m: mem) : Prop :=
   match c with
   | Bare => bare m
@@ -218,6 +221,7 @@ Definition fact_ok (c: fact) (m: mem) : Prop :=
   | Split x => (forall b' ty b z, e!x = Some (b', ty) -> ptr_at m b' b z -> ~ T b) \/ bare m
   | Lasts _ => True
   | Distinct => distinct m
+  | Fresh i => fresh_in i m
   end.
 
 Definition lasts_ok (l: list fact) (le: temp_env) : Prop := forall x b o, In (Lasts x) l ->
@@ -236,14 +240,19 @@ Definition about (c: fact) (b': block) : Prop :=
   | Emptied => exists j o, nth_error vargs j = Some (Vptr b' o)
   | Split x => target sg vargs b' \/ exists ty, e!x = Some (b', ty)
   | Lasts _ => False
-  | Distinct => target sg vargs b'
+  | Distinct | Fresh _ => target sg vargs b'
   end.
+
+(** Whether it matters where in that memory. *)
+
+Definition placed (c: fact) : bool := match c with Emptied | Distinct | Fresh _ => true | _ => false end.
 
 Lemma fact_kept: forall c m m', fact_ok c m ->
   (forall b' b x, about c b' -> ptr_at m' b' b x -> T b ->
-     ptr_in m b' b /\ (c = Emptied \/ c = Distinct -> ptr_at m b' b x)) -> fact_ok c m'.
+     ptr_in m b' b /\ (placed c = true -> ptr_at m b' b x)) -> fact_ok c m'.
 Proof using.
   intros c m m' F H. destruct c; simpl in *.
+6: { intros b' o x b TA C PT TB. pose proof (at_target _ _ _ _ TA) as TG. eapply F; eauto. eapply H; eauto. }
 5: { intros b' o i j x y b TA I J NE C1 C2 P1 P2 TB. pose proof (at_target _ _ _ _ TA) as TG.
   eapply (F b' o i j x y b); eauto; eapply H; eauto. }
 - intros b' b x TG PT TB. destruct (H _ _ _ TG PT TB) as [I _]. apply ptr_in_at in I. destruct I as (z & I). eapply F; eauto.
@@ -387,6 +396,84 @@ Proof.
   destruct SB as [((o1 & ->) & [SB | SB]) | ((o2 & ->) & [SB | SB])]; rewrite SB in L; try (apply andb_true_iff in L; destruct L); eauto.
 - (* from outside *) exfalso. match goal with X: forall b o, v = Vptr b o -> _, Y: v = Vptr _ _ |- _ => destruct (X _ _ Y) as (id & G) end.
   destruct (co_globals _ _ _ _ _ _ _ _ WC _ _ G) as (_ & NT & _). contradiction.
+- eauto.
+- eauto.
+- eauto.
+Qed.
+
+(** What the function stored in the variable for the result itself is not tracked. *)
+
+Theorem mine_ok: forall Q m le, mem_ok m -> tmp_ok m le -> notes_ok Q m ->
+  (forall a v, eval_expr ge e le m a v -> forall b o, v = Vptr b o -> mine sg ps vars temps ge (notes Q) false a = true -> ~ T b)
+  /\ (forall a b o bf, eval_lvalue ge e le m a b o bf -> mine sg ps vars temps ge (notes Q) true a = true -> ~ T b).
+Proof.
+  intros Q m le MO TO NK.
+  pose proof (class_ok ge T P sg vargs m0 vars temps e VARS Nu fd WC FRESH APART PARTS m le MO TO) as [CE CL].
+  pose (more := fun lv a => match a with
+    | Ederef b ty | Efield b _ ty => if lv || negb (loads ty) then mine sg ps vars temps ge (notes Q) false b else stored_fresh sg ps vars temps ge (notes Q) a
+    | Eaddrof b _ => mine sg ps vars temps ge (notes Q) true b
+    | Ecast b _ => mine sg ps vars temps ge (notes Q) false b
+    | Ebinop op b c _ => summed op (typeof b) (typeof c) (mine sg ps vars temps ge (notes Q) false b) (mine sg ps vars temps ge (notes Q) false c)
+                           (mine sg ps vars temps ge (notes Q) false b && mine sg ps vars temps ge (notes Q) false c) false
+    | _ => false end).
+  assert (CASES: forall lv a, mine sg ps vars temps ge (notes Q) lv a = true -> cle (cl lv a) Clean = true \/ more lv a = true).
+  { intros lv a L. rewrite <- orb_true_iff. destruct a; exact L. }
+  assert (X: (forall a v, eval_expr ge e le m a v -> eval_expr ge e le m a v /\
+        forall b o, v = Vptr b o -> mine sg ps vars temps ge (notes Q) false a = true -> ~ T b)
+    /\ (forall a b o bf, eval_lvalue ge e le m a b o bf -> eval_lvalue ge e le m a b o bf /\
+        (mine sg ps vars temps ge (notes Q) true a = true -> ~ T b))).
+  2: { destruct X as [X Y]. split; intros; [eapply X | eapply Y]; eauto. }
+  assert (V: forall a v b o, eval_expr ge e le m a v -> v = Vptr b o -> mine sg ps vars temps ge (notes Q) false a = true ->
+    (more false a = true -> ~ T b) -> ~ T b).
+  { intros a v b o EV -> L R. apply CASES in L. destruct L as [L | L]; auto.
+    destruct (CE _ _ EV _ _ eq_refl) as [_ F]. apply (cle_fits _ _ _ _ _ _ _ _ _ _ L) in F. simpl in F. tauto. }
+  assert (W: forall a b o bf, eval_lvalue ge e le m a b o bf -> mine sg ps vars temps ge (notes Q) true a = true ->
+    (more true a = true -> ~ T b) -> ~ T b).
+  { intros a b o bf EV L R. apply CASES in L. destruct L as [L | L]; auto.
+    destruct (CL _ _ _ _ EV) as [_ F]. apply (cle_fits _ _ _ _ _ _ _ _ _ _ L) in F. simpl in F. tauto. }
+  apply eval_expr_lvalue_ind; intros;
+  repeat match goal with X: _ /\ _ |- _ => destruct X end;
+  match goal with |- ?G /\ _ => assert (EV: G) by (econstructor; eauto) end; (split; [exact EV | ]);
+  intros; try discriminate;
+  match goal with
+  | L: mine _ _ _ _ _ _ false ?a = true |- _ => refine (V a _ _ _ EV ltac:(first [eassumption | reflexivity]) L _)
+  | L: mine _ _ _ _ _ _ true ?a = true |- _ => refine (W a _ _ _ EV L _) end;
+  let R := fresh "L" in intros R; cbn [more orb andb] in R;
+  try discriminate.
+- (* address *) match goal with X: Vptr _ _ = Vptr _ _ |- _ => inv X end; eauto.
+- (* binary *)
+  subst. match goal with X: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => rename X into SB end.
+  apply or_introl with (B := any_answer op (typeof a1) (typeof a2) v1 v2 (Vptr b o)) in SB. unfold more in *.
+  eapply summed_ptr in SB.
+  destruct SB as [((o1 & ->) & [SB | SB]) | ((o2 & ->) & [SB | SB])]; rewrite SB in L; try (apply andb_true_iff in L; destruct L); eauto.
+- (* cast *) subst. match goal with X: sem_cast _ _ _ _ = _ |- _ => apply cast_ptr in X; subst end. eauto.
+- (* l-value *)
+  assert (REF: loads (typeof a) = false -> mine sg ps vars temps ge (notes Q) true a = true).
+  { match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => clear - L X; inv X end; intros LD; unfold more in L;
+    cbn [typeof] in L, LD; try discriminate; rewrite LD in L; cbn [negb orb andb] in L; cbn [mine orb andb]; rewrite L; apply orb_true_r. }
+  match goal with X: deref_loc _ _ _ _ _ _ |- _ => rename X into DL end.
+  unfold loads in REF. inv DL; try (match goal with X: access_mode _ = _ |- _ => rewrite X in REF end); auto.
+  + match goal with X: Mem.loadv _ _ _ = _, Y: access_mode _ = _ |- _ => rename X into LV; rename Y into AM end.
+    assert (FA: stored_fresh sg ps vars temps ge (notes Q) a = true).
+    { match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => clear - X L AM; inv X end; unfold more in L;
+      cbn [typeof] in L, AM; try discriminate; unfold loads in L; rewrite AM in L; exact L. }
+    unfold stored_fresh in FA. destruct (field sg ps vars temps ge a) as [[i1 t1] | ] eqn:FD; [ | discriminate].
+    match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => destruct (field_place _ _ _ _ _ _ _ _ MO TO X FD) as (_ & o1 & d1 & TG & -> & OE) end.
+    apply load_at in LV. apply orb_true_iff in FA. destruct FA as [FA | FA]; apply has_true, NK in FA.
+    { eapply FA; [eapply at_target; exact TG | exact LV]. }
+    rewrite OE in LV. eapply FA; [exact TG | | exact LV].
+    unfold covers. cbn [fst snd]. rewrite <- (by_value_size ge _ _ AM). pose proof (size_chunk_pos chunk).
+    apply andb_true_iff. rewrite Z.leb_le, Z.ltb_lt. lia.
+  + match goal with X: Vptr _ _ = Vptr _ _ |- _ => inv X end. auto.
+  + match goal with X: Vptr _ _ = Vptr _ _ |- _ => inv X end. auto.
+  + match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end.
+- (* an answer *)
+  subst. match goal with X: any_answer _ _ _ _ _ _ |- _ => rename X into SB end.
+  apply or_intror with (A := sem_binary_operation ge op v1 (typeof a1) v2 (typeof a2) m = Some (Vptr b o)) in SB. unfold more in *.
+  eapply summed_ptr in SB.
+  destruct SB as [((o1 & ->) & [SB | SB]) | ((o2 & ->) & [SB | SB])]; rewrite SB in L; try (apply andb_true_iff in L; destruct L); eauto.
+- (* from outside *) match goal with X: forall b o, v = Vptr b o -> _, Y: v = Vptr _ _ |- _ => destruct (X _ _ Y) as (id & G) end.
+  destruct (co_globals _ _ _ _ _ _ _ _ WC _ _ G) as (_ & NT & _). exact NT.
 - eauto.
 - eauto.
 - eauto.
@@ -561,9 +648,9 @@ Qed.
 
 Lemma allowed_fine: forall Q m le lv a b o, mem_ok m -> tmp_ok m le -> knows Q m le ->
   allowed sg ps vars temps ge Q lv a = true -> fit (cl lv a) b o ->
-  (alive sg ps vars temps ge Q lv a = true -> T b -> kept m0 m b) -> T b -> fine m b.
+  (alive sg ps vars temps ge Q lv a = true -> T b -> kept m0 m b) -> (mine sg ps vars temps ge (notes Q) lv a = true -> ~ T b) -> T b -> fine m b.
 Proof.
-  unfold allowed; intros * MO TO KN A F AL TB. apply orb_true_iff in A. destruct A as [A | A].
+  unfold allowed; intros * MO TO KN A F AL MI TB. rewrite !orb_true_iff in A. destruct A as [[A | A] | A]; [ | | exfalso; apply MI; auto].
 - eapply access_fine; eauto using mem_steadfast. apply KN.
 - apply andb_true_iff in A. destruct A as [A1 A2]. split; auto.
   assert (X: fine m0 b). { eapply access_fine; [exact A1 | | | exact F | exact TB]; intros b1 _ _ x k q PE; exact PE. }
@@ -573,10 +660,10 @@ Qed.
 (** Every access of a statement that passes. *)
 
 Lemma statement_fine: forall s M r k le m b,
-  mem_ok m -> tmp_ok m le -> knows M m le -> lasts_ok (notes M) le -> flw s M = Some r ->
+  mem_ok m -> tmp_ok m le -> knows M m le -> notes_ok M m -> lasts_ok (notes M) le -> flw s M = Some r ->
   accesses ge (State f s k e le m) b -> T b -> fine m b.
 Proof.
-  intros * MO TO MD LK FL AC TB.
+  intros * MO TO MD NK LK FL AC TB. pose proof (mine_ok M m le MO TO NK) as [ME MR].
   pose proof (class_ok ge T P sg vargs m0 vars temps e VARS Nu fd WC FRESH APART PARTS m le MO TO) as [CE CL].
   pose proof (alive_ok M m le MO TO MD LK) as [AE AL].
   assert (RD: forall lv a a' o bf, reads_ok sg ps vars temps ge M lv a = true -> In a' (loaded lv a) ->
@@ -601,12 +688,12 @@ Proof.
 - cbn [flow] in FL. match type of FL with (if ?c then _ else _) = _ => destruct c eqn:C; [ | discriminate] end.
   rewrite !andb_true_iff in C. eapply RD; eauto. tauto.
 - cbn [flow] in FL. match type of FL with (if ?c then _ else _) = _ => destruct c eqn:C; [ | discriminate] end.
-  rewrite !andb_true_iff in C. eapply allowed_fine; [exact MO | exact TO | exact MD | apply C | eapply CL; eauto | intros; eapply AL; eauto | auto].
+  rewrite !andb_true_iff in C. eapply allowed_fine; [exact MO | exact TO | exact MD | apply C | eapply CL; eauto | intros; eapply AL; eauto | eapply MR; eauto | auto].
 - cbn [flow] in FL. match type of FL with (if ?c then _ else _) = _ => destruct c eqn:C; [ | discriminate] end.
   rewrite !andb_true_iff in C. destruct C as [_ C].
   match goal with X: copied _ = true |- _ => rewrite X in C end. simpl in C.
   match goal with X: sem_cast _ _ _ _ = _ |- _ => apply cast_ptr in X; subst end.
-  eapply allowed_fine; [exact MO | exact TO | exact MD | exact C | eapply CE; eauto | intros; eapply AE; eauto | auto].
+  eapply allowed_fine; [exact MO | exact TO | exact MD | exact C | eapply CE; eauto | intros; eapply AE; eauto | eapply ME; eauto | auto].
 Qed.
 
 (** *** Pointers in the variables of others
@@ -841,7 +928,7 @@ Proof.
   { intros b B. unfold brings in B. rewrite NC in B. destruct B as (o & ->). apply cast_ptr in CV. subst v2.
     destruct (proj1 (class_ok ge T P sg vargs m0 vars temps e VARS Nu fd WC FRESH APART PARTS m le MO TO) _ _ EV _ _ eq_refl) as (_ & F).
     apply (cle_fits _ _ _ _ _ _ _ _ _ _ CC) in F. simpl in F. tauto. }
-  rewrite !in_app_iff in I. destruct I as [I | [I | [I | I]]].
+  rewrite !in_app_iff in I. destruct I as [I | [I | [I | [I | I]]]].
   + destruct (whole _ _ _ _ a1) eqn:WH; [ | contradiction]. destruct I as [<- | []].
     intros b' b x TG PT TB.
     destruct a1; try discriminate. simpl in WH.
@@ -858,6 +945,12 @@ Proof.
     apply NR. split; auto. split; auto. cbn [typeof]. lia.
   + destruct (empties _ _ _ _ _ a1) eqn:EM; [ | contradiction]. destruct I as [<- | []].
     exact (empties_ok _ _ _ _ _ _ _ _ _ _ MO TO MO' LV EV CV AL NB EM).
+  + unfold fresh_store in I. destruct (field sg ps vars temps ge a1) as [[i t] | ] eqn:FD; [ | contradiction].
+    destruct (_ && _); [ | contradiction]. destruct I as [<- | []].
+    destruct (field_place _ _ _ _ _ _ _ _ MO TO LV FD) as (-> & o1 & d & TG & -> & OE).
+    intros b' o x b TA C PT TB. destruct (target_at_one _ _ _ _ TA TG) as [-> ->].
+    destruct (assign_at _ _ _ _ _ _ _ _ AL _ _ _ PT) as [[_ NR] | [_ B]]; [ | exact (NB _ B TB)].
+    apply NR. split; auto. split; auto. unfold covers in C. cbn [fst snd] in C. rewrite andb_true_iff, Z.leb_le, Z.ltb_lt in C. lia.
   + destruct a1; try contradiction. destruct (vars i) as [d | ] eqn:VX; [ | contradiction]. destruct I as [<- | []].
     left. intros b' ty b z EX PT. apply NB.
     inv LV; [ | match goal with X: e!i = None |- _ => apply VARS in X; congruence end].
@@ -886,6 +979,7 @@ Proof.
     apply negb_true_iff, Pos.eqb_neq in KP. apply KP. eapply APART; eauto.
   + contradiction.
   + eapply NOWN; eauto.
+  + eapply NOWN; eauto.
 Qed.
 
 Lemma notes_test: forall Q m a x, notes_ok Q m -> notes_ok (after_test x a Q) m.
@@ -904,6 +998,7 @@ Hypothesis MO: mem_ok m.
 Hypothesis TO: tmp_ok m le.
 Hypothesis KN: knows Q m le.
 Hypothesis LK: lasts_ok (notes Q) le.
+Hypothesis NK: notes_ok Q m.
 Hypothesis EA: eval_exprlist ge e le m al tl args.
 Hypothesis TL: extends tys tl.
 Hypothesis OWN: forall j aj b1 o b,
@@ -1017,9 +1112,13 @@ Proof.
   assert (A: access_ok sg (rel Q) (gives sg vars temps aj) = true
     \/ (access_ok sg Whole (gives sg vars temps aj) = true /\ cle (cl false aj) Any = true
         /\ alive sg ps vars temps ge Q false aj = true)
-    \/ lent_still sg ps vars temps ge Q aj = true)
+    \/ lent_still sg ps vars temps ge Q aj = true \/ (cle (cl false aj) Any = true /\ mine sg ps vars temps ge (notes Q) false aj = true))
     by (destruct md; try congruence; rewrite ?OW in H; cbn [orb] in H; rewrite !orb_true_iff, !andb_true_iff in H; tauto).
-  destruct A as [A | [(A1 & A2 & A3) | A]].
+  destruct A as [A | [(A1 & A2 & A3) | [A | [A2 A3]]]].
+4: { exfalso. destruct (arg_value _ _ _ _ N2 N3) as (F & v2 & ty2 & EV & CV).
+  apply (cle_fits _ _ _ _ _ _ _ _ _ _ A2) in F. simpl in F.
+  destruct R as [-> | [PR _]]; [ | unfold private_here in PR; tauto].
+  apply cast_ptr in CV. subst v2. eapply (proj1 (mine_ok Q m le MO TO NK)); eauto. }
 - eapply flat_access; eauto using gives_flat, gives_ok. apply KN.
 - split.
   + assert (X: fine m0 b).
@@ -1056,7 +1155,8 @@ Proof.
   intros j b o H N2 TB. destruct (arg_expr _ _ _ N2) as (aj & N3).
   rewrite forallb_forall in H. specialize (H _ (nth_error_In _ _ N3)).
   destruct (arg_value _ _ _ _ N2 N3) as (F & v2 & ty2 & EV & CV). apply cast_ptr in CV. subst v2.
-  eapply allowed_fine; eauto. intros A _. eapply (proj1 (alive_ok Q m le MO TO KN LK)); eauto.
+  eapply allowed_fine; eauto. { intros A _. eapply (proj1 (alive_ok Q m le MO TO KN LK)); eauto. }
+  eapply (proj1 (mine_ok Q m le MO TO NK)); eauto.
 Qed.
 
 Lemma freed_ge: mle (rel Q) (freed sg vars temps (rel Q) al sg') = true.
@@ -1090,7 +1190,7 @@ Qed.
 
 (** The arguments of a call that passes are parted, too. *)
 
-Lemma call_parted: parts_ok sg vars temps Q al sg' = true ->
+Lemma call_parted: parts_ok sg ps vars temps ge Q al sg' = true ->
   (forall b, droppable (private_here P e) sg' args m b -> T b -> may_drop P sg vargs m0 b) ->
   parted T (private_here P e) sg' args m.
 Proof.
@@ -1113,10 +1213,11 @@ Proof.
   apply (cle_fits _ _ _ _ _ _ _ _ _ _ A2) in F. simpl in F.
   destruct R2 as [-> | [PR _]]; [ | unfold private_here in PR; tauto].
   destruct EV as (v2 & ty2 & EV & CV). apply cast_ptr in CV. subst v2.
+  apply orb_true_iff in A3. destruct A3 as [A3 | A3]; [ | exact (proj1 (mine_ok Q m le MO TO NK) _ _ EV _ _ eq_refl A3 TB)].
   exact (proj1 (lasts_ok_expr (notes Q) m le MO TO LK) _ _ EV _ _ eq_refl A3 TB MD).
 - assert (KEY: forall k, (exists o', nth_error vargs k = Some (Vptr b2 o')) -> untaken sg k && separate sg = true -> False).
-  { intros k (o' & NK) U. apply andb_true_iff in U. destruct U as [U1 U2].
-    refine (untaken_safe k b2 o' b U1 NK _ TB MD).
+  { intros k (o' & NK0) U. apply andb_true_iff in U. destruct U as [U1 U2].
+    refine (untaken_safe k b2 o' b U1 NK0 _ TB MD).
     destruct R2 as [E | (_ & PI)]; auto. right. eapply was_there; eauto. }
   destruct (cl false aj); try discriminate; simpl in F; eapply KEY; eauto.
 Qed.
@@ -1161,9 +1262,9 @@ Proof.
 Qed.
 
 Lemma call_singled: forall a fd' tres cc, classify_fun (typeof a) = fun_case_f tys tres cc ->
-  type_of_fundef fd' = Tfunction tys tres cc -> notes_ok Q m -> apart_ok sg ps vars temps ge Q a al sg' = true -> singled ge T fd' sg' args m.
+  type_of_fundef fd' = Tfunction tys tres cc -> apart_ok sg ps vars temps ge Q a al sg' = true -> singled ge T fd' sg' args m.
 Proof.
-  intros a fd' tres cc CF TF NK AP n targs tres' cc' ty at1 b' o i j x y b SO PD TF' NT NV I J NE C1 C2 P1 P2 TB.
+  intros a fd' tres cc CF TF AP n targs tres' cc' ty at1 b' o i j x y b SO PD TF' NT NV I J NE C1 C2 P1 P2 TB.
   rewrite TF in TF'. inv TF'. unfold apart_ok in AP. rewrite CF, SO in AP. apply orb_true_iff in AP. destruct AP as [AP | AP].
   { apply negb_true_iff in AP. unfold twofold, drops_at in AP. rewrite SO, PD, NT in AP. apply NE. eapply one_slot; eauto. }
   destruct (arg_expr _ _ _ NV) as (an & AN). rewrite AN, NT in AP. destruct (arg_value _ _ _ _ NV AN) as (F & _).
@@ -1225,8 +1326,8 @@ Proof.
 - intros j o AN. destruct (arg_private _ _ _ AN PB) as (aj & _ & I & C).
   unfold passes_ok in PA. rewrite forallb_forall in PA. specialize (PA _ I). cbn [fst snd] in PA.
   assert (KO: forall k, (exists o', nth_error vargs k = Some (Vptr b' o')) -> usable sg k || is_out sg k = true -> False).
-  { intros k (o' & NK) U. apply orb_true_iff in U. destruct U as [U | U].
-    - unfold usable in U. rewrite (ID _ _ NK) in U. discriminate.
+  { intros k (o' & NK0) U. apply orb_true_iff in U. destruct U as [U | U].
+    - unfold usable in U. rewrite (ID _ _ NK0) in U. discriminate.
     - apply NT. exists k, o'. split; auto. apply is_out_true; auto. }
   destruct (nth_error (sig_params sg') j) as [[] | ]; auto; exfalso;
   destruct (cl false aj); try contradiction; try discriminate; eauto.
@@ -1286,8 +1387,6 @@ Proof.
     try (unfold loads in LD; simpl in LD; match goal with X: access_mode _ = _ |- _ => simpl in X; rewrite X in LD; discriminate end).
   eexists. split; [assumption | eapply load_at; eauto].
 Qed.
-
-Hypothesis NK: notes_ok Q m.
 
 Lemma unharmed_ok: unharmed vars al sg' Q = true ->
   forall b' b x, target sg vargs b' -> ptr_at m1 b' b x -> T b -> kept m0 m1 b.
@@ -1414,7 +1513,10 @@ Proof.
   intros h l IN MO1 c I. unfold after_call, notes_call in I. cbn [noted notes] in I. apply in_app_iff in I.
   destruct I as [I | I].
 - destruct l as [ | [sg0 h0] [ | ]]; try contradiction. destruct IN as [E | []]. inv E.
-  apply in_app_iff in I. destruct I as [I | I]; [apply splits_ok; auto | ].
+  rewrite !in_app_iff in I. destruct I as [I | [I | I]]; [apply splits_ok; auto | | ].
+  2: { unfold fresh_again in I. destruct (refreshes sg') eqn:RF; [ | contradiction]. apply in_map_iff in I. destruct I as (i & <- & I1).
+    intros b' o x b TA C1 P1. destruct (renewed_place _ _ _ _ I1 C1 TA) as (n & o3 & i1 & x1 & ty & att & SO & NA & _).
+    exact (refreshed_ok RF b' b _ (ex_intro _ n (ex_intro _ o3 (conj SO NA))) P1). }
   unfold parts_again in I. destruct (_ && _) eqn:PA; [ | contradiction]. destruct I as [<- | []].
   rewrite !andb_true_iff in PA. destruct PA as [[RF _] CV]. rewrite forallb_forall in CV.
   intros b' o i j x y b TA I1 _ _ C1 _ P1 _. apply CV, range_in_true in I1.
@@ -1434,16 +1536,19 @@ Proof.
   assert (NOWN: (exists y ty, e!y = Some (b', ty)) -> ~ target sg vargs b').
   { intros L TG. eapply FRESH; [exact L | ]. eapply target_valid; eauto. }
   destruct c; simpl in ST, AB.
-  + split; [ | intros [E9 | E9]; discriminate]. destruct (Z TB) as [[_ O] | [TG _]]; auto. exfalso.
+  + split; [ | discriminate]. destruct (Z TB) as [[_ O] | [TG _]]; auto. exfalso.
     destruct (FAR _ ST TG) as (y & ty & _ & EY). eapply NOWN; eauto.
   + destruct AB as (j & o & N1).
     assert (NO: ~ own_var e b') by (intros L; eapply FRESH; eauto; eapply co_args; eauto).
     assert (PB: P b') by (eapply holder_private; [exact MO1 | exact PT | exact TB | exact NO]).
     assert (X: ptr_at m b' b x) by (eapply calm_call; eauto). split; auto. apply ptr_in_at; eauto.
-  + split; [ | intros [E9 | E9]; discriminate]. destruct (Z TB) as [[_ O] | [TG _]]; auto. exfalso.
+  + split; [ | discriminate]. destruct (Z TB) as [[_ O] | [TG _]]; auto. exfalso.
     destruct (FAR _ ST TG) as (y & ty & NE & EY). destruct AB as [TG2 | (ty2 & EX)]; [eapply NOWN; eauto | ].
     apply negb_true_iff, Pos.eqb_neq in NE. apply NE. eapply APART; eauto.
   + contradiction.
+  + assert (NO: ~ own_var e b') by (intros L; eapply NOWN; eauto).
+    assert (PB: P b') by (eapply holder_private; [exact MO1 | exact PT | exact TB | exact NO]).
+    assert (X: ptr_at m b' b x) by (eapply calm_call; eauto). split; auto. apply ptr_in_at; eauto.
   + assert (NO: ~ own_var e b') by (intros L; eapply NOWN; eauto).
     assert (PB: P b') by (eapply holder_private; [exact MO1 | exact PT | exact TB | exact NO]).
     assert (X: ptr_at m b' b x) by (eapply calm_call; eauto). split; auto. apply ptr_in_at; eauto.
@@ -1455,11 +1560,12 @@ Proof.
   intros h l IN x b o I X TB. unfold after_call, notes_call in I. cbn [noted notes] in I. apply in_app_iff in I.
   destruct I as [I | I].
 - exfalso. destruct l as [ | [sg0 h0] [ | ]]; try contradiction.
-  { apply in_app_iff in I. destruct I as [I | I].
+  { rewrite !in_app_iff in I. destruct I as [I | [I | I]].
     - unfold splits in I.
       repeat match type of I with In _ (match ?x with _ => _ end) => destruct x; try contradiction end.
       destruct I as [I | []]; discriminate.
-    - unfold parts_again in I. destruct (_ && _); [destruct I as [I | []]; discriminate | contradiction]. }
+    - unfold parts_again in I. destruct (_ && _); [destruct I as [I | []]; discriminate | contradiction].
+    - unfold fresh_again in I. destruct (refreshes _); [ | contradiction]. apply in_map_iff in I. destruct I as (i & I & _). discriminate. }
 - apply filter_In in I. destruct I as [I ST]. rewrite forallb_forall in ST. specialize (ST _ IN). simpl in ST.
   eapply LK; [exact I | | exact TB]. rewrite <- X. destruct optid as [y | ]; simpl in *; auto.
   apply negb_true_iff, Pos.eqb_neq in ST. symmetry. apply PTree.gso; auto.
@@ -1687,6 +1793,8 @@ Proof.
   cbn [flow] in FL.
   match type of FL with match ?a with _ => _ end = _ => destruct a eqn:X1 end.
   { inv FL. exact (TRY _ X1). }
+  match type of FL with match ?a with _ => _ end = _ => destruct a eqn:X0 end.
+  { inv FL. destruct (existsb _ _); [exact (TRY _ X0) | discriminate]. }
   match type of FL with match ?a with _ => _ end = _ => destruct a eqn:X2 end.
   { inv FL. exact (TRY _ X2). }
   match type of FL with match ?a with _ => _ end = _ => destruct a eqn:X3 end.
@@ -1762,9 +1870,10 @@ Lemma lasts_assigned: forall Q le a1 a2, lasts_ok (notes Q) le ->
 Proof using.
   intros * LK x b o I. apply (LK x b o). unfold after_assign, notes_assign in I. cbn [noted notes] in I.
   destruct (tidy _ _ _ a1 a2).
-- rewrite !in_app_iff in I. destruct I as [I | [I | [I | I]]]; auto; exfalso.
+- rewrite !in_app_iff in I. destruct I as [I | [I | [I | [I | I]]]]; auto; exfalso.
   + destruct (whole _ _ _ _ a1); [destruct I as [I | []]; discriminate | contradiction].
   + destruct (empties _ _ _ _ _ a1); [destruct I as [I | []]; discriminate | contradiction].
+  + unfold fresh_store in I. destruct (field _ _ _ _ _ a1) as [[i t] | ]; [ | contradiction]. destruct (_ && _); [destruct I as [I | []]; discriminate | contradiction].
   + destruct a1; try contradiction. destruct (vars i); [destruct I as [I | []]; discriminate | contradiction].
 - apply filter_In in I. tauto.
 Qed.

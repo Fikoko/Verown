@@ -268,7 +268,11 @@ theorems about memory follow the new resource is the subject of [New memory in s
 - *Releasing what was just stored.* A function with `out` may only release what its signature gives it, but if its second allocation fails, it has to release the first, and by then that is in `p->name`. `writes`, in `Bodies.v`, knows which bytes of
   the variable for the result were written on every path. If the function gets nothing that it could store there (`fills_new`), what a written field holds is new or `NULL`, never a pointer that is tracked for the caller, and it may be released (`releases_now`, `filled_right`).
   The second pass uses this, too: such a release does not change what it knows about the caller's memory (`self_stored`, in `Known.v`). That the function does not use the memory afterwards, release it twice or leave the pointer behind is checked by the reading of `Inplace.v`, as for its
-  other resources.
+  other resources. The first two passes only speak about memory of the caller, so they cannot see this. If another function did the storing, then `check_own` does not see it either: it takes what is in the caller's variable for the caller's. So a function that calls such a function, and reads
+  a pointer from memory itself, has to pass the check of `Inplace.v` (`others_fill` and `fetches_in`, in `Tool.v`). This is a part of `containers_proved`.
+- *Using what was just stored.* After `b->data = malloc(n)`, `b->data[0] = 0` writes to memory that no signature mentions. The second pass has a fact for this, `Fresh`: these bytes of the variable for the result hold no pointer that is tracked for the caller. It holds after storing something new or `NULL`
+  there, and after a call that leaves only new memory there (`refreshes`). It is lost when something else is stored through the variable, or if another function could change it. An access through such a field is not one to the caller's memory (`mine_ok`). A loop that does not keep
+  these facts is checked again without them.
 
 - *Handing out the old memory.* A helper like `grow(t, n, &old)` releases nothing. It puts new memory into `t`, and the old pointer
   into `old`, which the caller frees later. If `grow` left the pointer in `t` as well, `free(old)` would release

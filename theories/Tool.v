@@ -395,12 +395,31 @@ Definition stray_in (T: Stores.tables) (sp cl: spec) (p: program) (f: function) 
             else Some (mk_error UnsureStore (Stores.not_released T sp cl (prog_comp_env p) f sg) penv_empty ledger_init) end.
 
 (** Whether another function that [f] calls may leave something new in a variable. The check of the function's own resources takes that for the caller's, if it is
-  the caller's variable. So it does not see that a second call loses it. [Inplace] does. This only chooses the check. *)
+  the caller's variable. So it does not see that a second call loses it, or that the function uses it after releasing it. [Inplace] does, so then that has to pass, too.
+  Only a function that never reads a pointer from memory is accepted without it: it cannot use or release what the other function left there. *)
 
 Definition others_fill (sp: spec) (f: function) : bool :=
   existsb (fun a => match a with
     | Evar id _ => match sp!id with Some sg => match sig_out sg with Some _ => Inplace.gives_new sg | None => false end | None => false end
     | _ => true end) (Once.calls (fn_body f)).
+
+Fixpoint fetches (a: expr) : bool :=
+  match a with
+  | Ederef a ty | Efield a _ ty => is_pointer ty || fetches a
+  | Eaddrof a _ | Eunop _ a _ | Ecast a _ => fetches a
+  | Ebinop _ a1 a2 _ => fetches a1 || fetches a2
+  | _ => false end.
+
+Fixpoint fetches_in (s: statement) : bool :=
+  existsb fetches (exprs_of s) ||
+  match s with
+  | Sbuiltin _ _ _ al => existsb fetches al
+  | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 => fetches_in s1 || fetches_in s2
+  | Sswitch _ sl => fetches_cases sl
+  | Slabel _ s => fetches_in s
+  | _ => false end
+with fetches_cases (sl: labeled_statements) : bool :=
+  match sl with LSnil => false | LScons _ s sl => fetches_in s || fetches_cases sl end.
 
 Definition judge_containers (sp cl: spec) (p: program) (l: list ident) : list (ident * container_verdict) :=
   match l with nil => nil | _ =>
@@ -426,7 +445,13 @@ Definition judge_containers (sp cl: spec) (p: program) (l: list ident) : list (i
         else match check_own max_iterations sp cl (pointed cl p) f sg with
              | Pass => match stray_in T sp cl p f sg with
                        | Some e => OwnFault e
-                       | None => if others_fill sp f && passes (Inplace.check_in_place max_iterations sp cl (pointed cl p) f sg) then ProvedInPlace else Proved end
+                       | None =>
+                           if others_fill sp f then
+                             match Inplace.check_in_place max_iterations sp cl (pointed cl p) f sg with
+                             | Pass => ProvedInPlace
+                             | Fail e => if fetches_in (fn_body f) then OwnFault e else Proved
+                             | _ => OwnFault (mk_error NoInvariant None penv_empty ledger_init) end
+                           else Proved end
              | Fail e =>
                  if passes (Inplace.check_in_place max_iterations sp cl (pointed cl p) f sg)
                  then match stray_in T sp cl p f sg with Some e => OwnFault e | None => ProvedInPlace end
@@ -458,6 +483,7 @@ Theorem containers_proved: forall sp cl p l,
   /\ exists sg f, sp!id = Some sg /\ (prog_defmap p)!id = Some (Gfun (Internal f))
      /\ (sig_result sg = ROwned -> sig_out sg <> None -> followed_in sp cl p id = true)
      /\ (minds_its_own sp p f \/ Inplace.watched_in_place sp p f sg \/ Exact.stays_inside p id = true \/ runs_by_memory sp p id = true)
+     /\ (others_fill sp f = true -> fetches_in (fn_body f) = true -> Inplace.watched_in_place sp p f sg \/ Exact.stays_inside p id = true \/ runs_by_memory sp p id = true)
      /\ (renews sg = true -> In id (Renewals.renewed_in sp cl p))
      /\ (forall ds d o, In (id, ds) (Promises.delivery sp p) -> In (d, o) ds ->
            (forall pr, o = Some pr -> Promises.needs pr = nil) /\ exists pr, In (d, Some pr) ds /\ Promises.needs pr = nil).
@@ -482,14 +508,18 @@ Proof.
   split; [tauto | ]. split; [tauto | ]. split; [auto | ]. split; [auto | ]. exists sg, f. split; auto. split; auto. split.
 - intros RO SO. rewrite RO in L5. destruct (sig_out sg); [ | congruence]. apply negb_false_iff in L5. exact L5.
 - destruct (keeps_word sp cl p id sg) eqn:KW; [ | discriminate]. simpl negb in G. cbv iota in G.
-  split.
+  assert (IN: passes (Inplace.check_in_place max_iterations sp cl (pointed cl p) f sg) = true -> Inplace.watched_in_place sp p f sg)
+    by (intros; eapply Inplace.check_in_place_sound; eauto).
+  assert (W: (minds_its_own sp p f /\ (others_fill sp f = true -> fetches_in (fn_body f) = true -> Inplace.watched_in_place sp p f sg))
+    \/ Inplace.watched_in_place sp p f sg \/ Exact.stays_inside p id = true \/ runs_by_memory sp p id = true).
   { destruct (check_own max_iterations sp cl (pointed cl p) f sg) eqn:CO; try discriminate G.
-    - left. eapply check_own_sound; eauto. rewrite CO. reflexivity.
+    - left. split; [eapply check_own_sound; eauto; rewrite CO; reflexivity | ]. intros OF FT. rewrite OF, FT in G. apply IN.
+      destruct (stray_in _ _ _ _ _ _); [discriminate G | ]. destruct (Inplace.check_in_place _ _ _ _ _ _); [reflexivity | discriminate G ..].
     - right. destruct (passes (Inplace.check_in_place max_iterations sp cl (pointed cl p) f sg)) eqn:IP.
-      { left. eapply Inplace.check_in_place_sound; eauto. }
+      { left. auto. }
       right. destruct (runs_inside sp p id) eqn:RI; [left; unfold runs_inside in RI; apply andb_true_iff in RI; tauto | right]. destruct (runs_by_memory sp p id); [reflexivity | ].
       destruct (Inplace.place_in _ _ _); [destruct (Inplace.check_in_place _ _ _ _ _ _) | ]; discriminate G. }
-  clear G.
+  clear G. split; [tauto | ]. split; [tauto | ].
   unfold keeps_word in KW. apply andb_true_iff in KW. destruct KW as [KW K3].
   apply andb_true_iff in KW. destruct KW as [_ K2]. split.
   + intros RN. rewrite RN in K2. simpl in K2. unfold listed in K2. eapply proj_sumbool_true; eauto.
@@ -723,7 +753,7 @@ Proof.
   repeat match type of G with (if ?x then _ else _) = _ => destruct x eqn:?; try discriminate G end.
   destruct (check_own max_iterations sp cl (pointed cl p) f sg); try discriminate G.
   - destruct (stray_in _ _ _ _ _ _); [discriminate G | ]. destruct (others_fill sp f); [ | discriminate G].
-    destruct (passes (Inplace.check_in_place _ _ _ _ _ _)); [reflexivity | discriminate G].
+    destruct (Inplace.check_in_place _ _ _ _ _ _); [reflexivity | destruct (fetches_in _); discriminate G | discriminate G ..].
   - destruct (passes (Inplace.check_in_place _ _ _ _ _ _)) eqn:IP; [reflexivity | ].
     destruct (runs_inside sp p id); [destruct (stray_in _ _ _ _ _ _); discriminate G | destruct (runs_by_memory sp p id)]; try discriminate G.
     destruct (Inplace.place_in _ _ _); [destruct (Inplace.check_in_place _ _ _ _ _ _) | ]; discriminate G.

@@ -550,7 +550,9 @@ void person_clear(struct person *p) {
 - **An `out` function must set every pointer**, on every path, to new memory or `NULL`. Otherwise the caller could release something that was never set.
 - **If a later step fails**, an `out` function may release what it stored itself: `if (!p->mail) { free(p->name); p->name = NULL; return 0; }`. The tool shows that the field was assigned on every path to that `free`, so that it does not release what was in the variable
   before the call. It must then set the field to `NULL` or to new memory. This also works with one pointer, after `goto fail`, and in a loop, but not if the function has a parameter that it could store in the structure. [`failed_fill.c`](../tests/cli/failed_fill.c) has examples, right and wrong.
-- **An `out` function cannot yet write to the memory that it has stored**, as in `b->data = malloc(n); b->data[0] = 0;`. Use a variable: `char *t = malloc(n); t[0] = 0; b->data = t;`.
+- **Writing to memory that was just stored** works, as in `b->data = malloc(n); if (!b->data) return 0; b->data[0] = 0;`, also in functions with `update`, in loops, with `strcpy(b->data, s)`, and if another function with `out` did the storing. The field must have been
+  assigned on every path. [`stored_writes.c`](../tests/cli/stored_writes.c) has examples, right and wrong. A copy of the field in a variable, `char *t = b->data; t[0] = 0;`, is not followed yet, so this is rejected. If the function calls one without a body after it has stored the memory, such as
+  `strcpy`, then the tool no longer sees that the function stores nothing if it returns 0. The program is still accepted, but a caller with `if (fill(&b)) free(b.data);` gets a leak report that is wrong.
 - **A `char **` parameter with `out`** is not supported for functions with a body.
 - **Swapping the fields**, as in `t = p->name; p->name = p->mail; p->mail = t;`, is rejected.
 - **Local structures** may only hold one pointer to release that is stored directly, as in `p.name = malloc(n)`: see [buffers](#buffers-in-a-local-structure). With a function such as `person_fill(&p, n)`, both work.
