@@ -8,7 +8,7 @@ claim ok_program(untracked)
 claim ok_deep(untracked)
 claim ok_loop(untracked)
 claim ok_early(untracked)
-claim late_early(untracked)
+claim ok_fields(untracked)
 claim ok_free(untracked)
 claim ok_return(untracked) -> owned
 claim ok_both(update out, untracked)

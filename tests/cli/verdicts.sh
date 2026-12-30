@@ -132,6 +132,7 @@ run --functions-only tests/cli/nested.v signatures/libc.sig tests/cli/nested.sig
 run --functions-only tests/cli/nested_updates.v signatures/libc.sig tests/cli/nested_updates.sig
 run --functions-only tests/cli/inner_updates.v signatures/libc.sig tests/cli/inner_updates.sig
 run --functions-only tests/cli/local_inner.v signatures/libc.sig tests/cli/local_inner.sig
+run --functions-only tests/cli/init_fields.v signatures/libc.sig tests/cli/init_fields.sig
 run --guess --functions-only --verbose tests/cli/storing.v signatures/libc.sig signatures/string.sig
 run --guess --functions-only --verbose tests/cli/work.v signatures/libc.sig
 run --guess --functions-only --verbose tests/cli/saved.v signatures/libc.sig tests/cli/saved.sig

@@ -1045,19 +1045,22 @@ variable directly: `p`, `!p`, `p == NULL` or `p != NULL`, alone or first in a ch
 It would report a leak that is not there for `if (n > 0 && p == NULL) return 1;`, for a test whose result is
 kept in a variable, and for a pointer whose address is taken. That two `if`s go the same way is known only [in some cases](#repeated-conditions).
 
-It also knows two things about structures that start with the pointer they own, like `struct { char *data; size_t len, cap; }`,
+It also knows three things about structures that start with the pointer they own, like `struct { char *data; size_t len, cap; }`,
 if their other fields are numbers:
 
 - After `if (s.data == NULL) return 1;`, nothing is owned on the way out. This holds from the call that filled `s` until something may have changed
   that pointer: an assignment to it or to all of `s`, or a call that gets the address of `s`, also from a function that only borrows it.
 - A trusted function that always returns such a structure empty, like `vec v; v.data = NULL; v.len = 0; v.cap = 0; return v;`, returns nothing to
   release. Its body may only assign constants to the fields, copy the structure and call empty functions.
+- A function that gets the address of the structure may also write its fields one by one, as in `v->len = 0; v->data = NULL; v->cap = n;`. The pointer has to
+  get a constant, and the other fields may get anything. Then `vec_init(&v); if (n < 0) return 0;` is not reported. This is not known
+  if the function has a condition, or calls another one that does the work, as in `doc_init(d)` with `vec_init(&d->items);`.
 
-[`Untouched.v`](../theories/Untouched.v) proves both. It uses what the tool lists as assumed about the trusted functions: that they keep no copies, and leave new
+[`Untouched.v`](../theories/Untouched.v) proves all three. It uses what the tool lists as assumed about the trusted functions: that they keep no copies, and leave new
 memory only where their signatures say. A test of the length instead, as in `if (s.len == 0) return 1;`, says nothing to the tool. Examples are in
-[`starting.c`](../tests/cli/starting.c).
+[`starting.c`](../tests/cli/starting.c) and [`init_fields.c`](../tests/cli/init_fields.c).
 
-Inside functions that get a container, neither is used. If the program is only free of leaks because of them, the tool says that this is not proved for the
+Inside functions that get a container, none of them is used. If the program is only free of leaks because of them, the tool says that this is not proved for the
 inside of those functions.
 
 So before it prints a report, it asks the [check that follows memory](#leaks-without-trusting-signatures). That check knows,

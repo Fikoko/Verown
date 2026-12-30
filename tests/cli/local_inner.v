@@ -100,7 +100,6 @@ Definition _free : ident := $"free".
 Definition _i : ident := $"i".
 Definition _id : ident := $"id".
 Definition _kind : ident := $"kind".
-Definition _late_early : ident := $"late_early".
 Definition _late_pair : ident := $"late_pair".
 Definition _late_union : ident := $"late_union".
 Definition _leak_again : ident := $"leak_again".
@@ -120,6 +119,7 @@ Definition _numbers : ident := $"numbers".
 Definition _ok_both : ident := $"ok_both".
 Definition _ok_deep : ident := $"ok_deep".
 Definition _ok_early : ident := $"ok_early".
+Definition _ok_fields : ident := $"ok_fields".
 Definition _ok_free : ident := $"ok_free".
 Definition _ok_loop : ident := $"ok_loop".
 Definition _ok_program : ident := $"ok_program".
@@ -454,6 +454,49 @@ Definition f_ok_early := {|
         (Sreturn (Some (Etempvar _n tint)))))))
 |}.
 
+Definition f_ok_fields := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := ((_n, tint) :: nil);
+  fn_vars := ((_s, (Tstruct _shelf noattr)) :: nil);
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Scall None
+    (Evar _buf_init (Tfunction ((tptr (Tstruct _buf noattr)) :: nil) tvoid
+                      cc_default))
+    ((Eaddrof
+       (Efield
+         (Efield (Evar _s (Tstruct _shelf noattr)) _doc
+           (Tstruct _doc noattr)) _body (Tstruct _buf noattr))
+       (tptr (Tstruct _buf noattr))) :: nil))
+  (Ssequence
+    (Sifthenelse (Ebinop Olt (Etempvar _n tint)
+                   (Econst_int (Int.repr 0) tint) tint)
+      (Sreturn (Some (Econst_int (Int.repr 0) tint)))
+      Sskip)
+    (Ssequence
+      (Scall None
+        (Evar _buf_set (Tfunction
+                         ((tptr (Tstruct _buf noattr)) :: tint :: nil) tvoid
+                         cc_default))
+        ((Eaddrof
+           (Efield
+             (Efield (Evar _s (Tstruct _shelf noattr)) _doc
+               (Tstruct _doc noattr)) _body (Tstruct _buf noattr))
+           (tptr (Tstruct _buf noattr))) :: (Etempvar _n tint) :: nil))
+      (Ssequence
+        (Scall None
+          (Evar _buf_clear (Tfunction ((tptr (Tstruct _buf noattr)) :: nil)
+                             tvoid cc_default))
+          ((Eaddrof
+             (Efield
+               (Efield (Evar _s (Tstruct _shelf noattr)) _doc
+                 (Tstruct _doc noattr)) _body (Tstruct _buf noattr))
+             (tptr (Tstruct _buf noattr))) :: nil))
+        (Sreturn (Some (Etempvar _n tint)))))))
+|}.
+
 Definition f_ok_free := {|
   fn_return := tint;
   fn_callconv := cc_default;
@@ -546,49 +589,6 @@ Definition f_ok_both := {|
         ((Eaddrof
            (Efield (Evar _d (Tstruct _doc noattr)) _body
              (Tstruct _buf noattr)) (tptr (Tstruct _buf noattr))) :: nil)))))
-|}.
-
-Definition f_late_early := {|
-  fn_return := tint;
-  fn_callconv := cc_default;
-  fn_params := ((_n, tint) :: nil);
-  fn_vars := ((_s, (Tstruct _shelf noattr)) :: nil);
-  fn_temps := nil;
-  fn_body :=
-(Ssequence
-  (Scall None
-    (Evar _buf_init (Tfunction ((tptr (Tstruct _buf noattr)) :: nil) tvoid
-                      cc_default))
-    ((Eaddrof
-       (Efield
-         (Efield (Evar _s (Tstruct _shelf noattr)) _doc
-           (Tstruct _doc noattr)) _body (Tstruct _buf noattr))
-       (tptr (Tstruct _buf noattr))) :: nil))
-  (Ssequence
-    (Sifthenelse (Ebinop Olt (Etempvar _n tint)
-                   (Econst_int (Int.repr 0) tint) tint)
-      (Sreturn (Some (Econst_int (Int.repr 0) tint)))
-      Sskip)
-    (Ssequence
-      (Scall None
-        (Evar _buf_set (Tfunction
-                         ((tptr (Tstruct _buf noattr)) :: tint :: nil) tvoid
-                         cc_default))
-        ((Eaddrof
-           (Efield
-             (Efield (Evar _s (Tstruct _shelf noattr)) _doc
-               (Tstruct _doc noattr)) _body (Tstruct _buf noattr))
-           (tptr (Tstruct _buf noattr))) :: (Etempvar _n tint) :: nil))
-      (Ssequence
-        (Scall None
-          (Evar _buf_clear (Tfunction ((tptr (Tstruct _buf noattr)) :: nil)
-                             tvoid cc_default))
-          ((Eaddrof
-             (Efield
-               (Efield (Evar _s (Tstruct _shelf noattr)) _doc
-                 (Tstruct _doc noattr)) _body (Tstruct _buf noattr))
-             (tptr (Tstruct _buf noattr))) :: nil))
-        (Sreturn (Some (Etempvar _n tint)))))))
 |}.
 
 Definition f_late_pair := {|
@@ -1453,10 +1453,10 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_ok_deep, Gfun(Internal f_ok_deep)) ::
  (_ok_loop, Gfun(Internal f_ok_loop)) ::
  (_ok_early, Gfun(Internal f_ok_early)) ::
+ (_ok_fields, Gfun(Internal f_ok_fields)) ::
  (_ok_free, Gfun(Internal f_ok_free)) ::
  (_ok_return, Gfun(Internal f_ok_return)) ::
  (_ok_both, Gfun(Internal f_ok_both)) ::
- (_late_early, Gfun(Internal f_late_early)) ::
  (_late_pair, Gfun(Internal f_late_pair)) ::
  (_late_union, Gfun(Internal f_late_union)) ::
  (_leak_end, Gfun(Internal f_leak_end)) ::
@@ -1477,27 +1477,27 @@ Definition public_idents : list ident :=
 (_bad_both :: _bad_copy :: _bad_twice :: _bad_old :: _bad_use ::
  _leak_pair :: _leak_other :: _leak_field :: _leak_again :: _leak_full ::
  _buf_full :: _leak_early :: _leak_end :: _late_union :: _late_pair ::
- _late_early :: _ok_both :: _ok_return :: _ok_free :: _ok_early ::
- _ok_loop :: _ok_deep :: _ok_program :: _buf_first :: _buf_set ::
- _buf_clear :: _buf_empty :: _buf_init :: _free :: _malloc ::
- ___builtin_debug :: ___builtin_write32_reversed ::
- ___builtin_write16_reversed :: ___builtin_read32_reversed ::
- ___builtin_read16_reversed :: ___builtin_fnmsub :: ___builtin_fnmadd ::
- ___builtin_fmsub :: ___builtin_fmadd :: ___builtin_fmin ::
- ___builtin_fmax :: ___builtin_expect :: ___builtin_unreachable ::
- ___builtin_va_end :: ___builtin_va_copy :: ___builtin_va_arg ::
- ___builtin_va_start :: ___builtin_membar :: ___builtin_annot_intval ::
- ___builtin_annot :: ___builtin_sel :: ___builtin_memcpy_aligned ::
- ___builtin_sqrt :: ___builtin_fsqrt :: ___builtin_fabsf ::
- ___builtin_fabs :: ___builtin_ctzll :: ___builtin_ctzl :: ___builtin_ctz ::
- ___builtin_clzll :: ___builtin_clzl :: ___builtin_clz ::
- ___builtin_bswap16 :: ___builtin_bswap32 :: ___builtin_bswap ::
- ___builtin_bswap64 :: ___builtin_ais_annot :: ___compcert_i64_umulh ::
- ___compcert_i64_smulh :: ___compcert_i64_sar :: ___compcert_i64_shr ::
- ___compcert_i64_shl :: ___compcert_i64_umod :: ___compcert_i64_smod ::
- ___compcert_i64_udiv :: ___compcert_i64_sdiv :: ___compcert_i64_utof ::
- ___compcert_i64_stof :: ___compcert_i64_utod :: ___compcert_i64_stod ::
- ___compcert_i64_dtou :: ___compcert_i64_dtos :: ___compcert_va_composite ::
+ _ok_both :: _ok_return :: _ok_free :: _ok_fields :: _ok_early :: _ok_loop ::
+ _ok_deep :: _ok_program :: _buf_first :: _buf_set :: _buf_clear ::
+ _buf_empty :: _buf_init :: _free :: _malloc :: ___builtin_debug ::
+ ___builtin_write32_reversed :: ___builtin_write16_reversed ::
+ ___builtin_read32_reversed :: ___builtin_read16_reversed ::
+ ___builtin_fnmsub :: ___builtin_fnmadd :: ___builtin_fmsub ::
+ ___builtin_fmadd :: ___builtin_fmin :: ___builtin_fmax ::
+ ___builtin_expect :: ___builtin_unreachable :: ___builtin_va_end ::
+ ___builtin_va_copy :: ___builtin_va_arg :: ___builtin_va_start ::
+ ___builtin_membar :: ___builtin_annot_intval :: ___builtin_annot ::
+ ___builtin_sel :: ___builtin_memcpy_aligned :: ___builtin_sqrt ::
+ ___builtin_fsqrt :: ___builtin_fabsf :: ___builtin_fabs ::
+ ___builtin_ctzll :: ___builtin_ctzl :: ___builtin_ctz :: ___builtin_clzll ::
+ ___builtin_clzl :: ___builtin_clz :: ___builtin_bswap16 ::
+ ___builtin_bswap32 :: ___builtin_bswap :: ___builtin_bswap64 ::
+ ___builtin_ais_annot :: ___compcert_i64_umulh :: ___compcert_i64_smulh ::
+ ___compcert_i64_sar :: ___compcert_i64_shr :: ___compcert_i64_shl ::
+ ___compcert_i64_umod :: ___compcert_i64_smod :: ___compcert_i64_udiv ::
+ ___compcert_i64_sdiv :: ___compcert_i64_utof :: ___compcert_i64_stof ::
+ ___compcert_i64_utod :: ___compcert_i64_stod :: ___compcert_i64_dtou ::
+ ___compcert_i64_dtos :: ___compcert_va_composite ::
  ___compcert_va_float64 :: ___compcert_va_int64 :: ___compcert_va_int32 ::
  nil).
 

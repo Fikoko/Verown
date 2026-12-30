@@ -49,6 +49,15 @@ int ok_early(int n) {
   buf_clear(&s.doc.body);
   return n;
 }
+/* The same, where the fields are written one by one. */
+int ok_fields(int n) {
+  struct shelf s;
+  buf_init(&s.doc.body);
+  if (n < 0) return 0;
+  buf_set(&s.doc.body, n);
+  buf_clear(&s.doc.body);
+  return n;
+}
 /* What the structure inside holds is released, or returned. */
 int ok_free(int n) {
   struct doc d;
@@ -72,15 +81,6 @@ void ok_both(struct buf *out, int n) {
   buf_clear(&d.body);
 }
 
-/* Right, but reported. This is only known for an empty structure that is written as a whole, as in [buf_empty]. */
-int late_early(int n) {
-  struct shelf s;
-  buf_init(&s.doc.body);
-  if (n < 0) return 0;
-  buf_set(&s.doc.body, n);
-  buf_clear(&s.doc.body);
-  return n;
-}
 /* Right, but not supported. A structure with two pointers. */
 int late_pair(int n) {
   struct pair p;

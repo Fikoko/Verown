@@ -9400,10 +9400,6 @@ rejected  bad_use
           `p` is used after it was released or given away
           at: return p[0];
 ok        buf_first
-ok        late_early
-leak      late_early
-          the resource from `buf_init(&s.doc.body)` may never be released
-          at: return 0;
 rejected  late_pair
           a tracked pointer could be reached without being seen, for example because the address of its variable leaks
           at: buf_init(&p.left);
@@ -9439,6 +9435,7 @@ rejected  leak_pair
           at: buf_init(&p.left);
 ok        ok_deep
 ok        ok_early
+ok        ok_fields
 ok        ok_free
 ok        ok_loop
 ok        ok_program
@@ -9460,6 +9457,49 @@ Proved: what these functions return is NULL, or was returned or given to them to
 Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: buf_empty, buf_full, buf_init, buf_set.
 Rejected.
 exit 1
+
+$ verown --functions-only tests/cli/init_fields.v signatures/libc.sig tests/cli/init_fields.sig
+ok        leak_again
+leak      leak_again
+          the resource from `buf_set(&b, 5)` may be lost: the last variable that holds it gets another value
+          at: one_init(&b);
+ok        leak_full
+leak      leak_full
+          the resource from `full_init(&b)` may never be released
+          at: return 0;
+ok        leak_late
+leak      leak_late
+          the resource from `late_init(&b)` may never be released
+          at: return 0;
+ok        leak_set
+leak      leak_set
+          the resource from `buf_set(&b, 5)` may never be released
+          at: return 0;
+ok        ok_again
+ok        ok_both
+ok        ok_cap
+ok        ok_chain
+ok        ok_doc
+ok        ok_inside
+ok        ok_one
+ok        both_init
+ok        buf_clear
+ok        buf_set
+ok        cap_init
+ok        chain_init
+ok        doc_clear
+ok        doc_init
+ok        full_init
+ok        late_init
+ok        one_init
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: both_init, buf_set, cap_init, chain_init, doc_init, full_init, late_init, one_init.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 4 of the functions above may leak.
+exit 0
 
 $ verown --guess --functions-only --verbose tests/cli/storing.v signatures/libc.sig signatures/string.sig
 no claim  bad_borrowed

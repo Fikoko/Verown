@@ -145,9 +145,9 @@ Fixpoint variable_if (b: bool) (a: expr) : option ident :=
 (** *** Pointers in structures *)
 
 (** What the search is told: the layout of structures, and which functions never leave a pointer at
-  this offset of the structure that they fill. *)
+  this offset of the structure that they fill, if it has this size. *)
 
-Record insight : Type := mk_insight { layout : composite_env; leaves_nothing : ident -> Z -> bool }.
+Record insight : Type := mk_insight { layout : composite_env; leaves_nothing : ident -> Z -> Z -> bool }.
 
 (** The place in a variable that the pointer [a] is read from. *)
 
@@ -338,16 +338,15 @@ Definition gains (sg: fsig) : bool :=
 Definition filled_type (al: list expr) (i: nat) : type :=
   match nth_error al i with Some (Eaddrof q _) => match var_base q with Some _ => whole_type q | None => Tvoid end | _ => Tvoid end.
 
-(** Where in the variable it is, if the call gets a structure in it. *)
+(** Where in the variable it is, if the call gets a structure in it, and its size. *)
 
-Definition filled_at (ce: composite_env) (al: list expr) (i: nat) : option Z :=
+Definition filled_at (ce: composite_env) (al: list expr) (i: nat) : option (Z * Z) :=
   match nth_error al i with
-  | Some (Eaddrof (Evar _ _) _) => Some 0
-  | Some (Eaddrof q _) => match path ce q with Some (Evar _ _, d, _) => Some d | _ => None end
+  | Some (Eaddrof q _) => match path ce q with Some (Evar _ _, d, _) => Some (d, sizeof ce (typeof q)) | _ => None end
   | _ => None end.
 
 Definition leaves_there (w: insight) (g: ident) (d: Z) (al: list expr) (i: nat) : bool :=
-  match filled_at (layout w) al i with Some o => (o <=? d) && leaves_nothing w g (d - o) | None => false end.
+  match filled_at (layout w) al i with Some (o, n) => (o <=? d) && leaves_nothing w g (d - o) n | None => false end.
 
 Definition arrives (w: option insight) (hid: ident -> bool) (sg: fsig) (a: expr) (al: list expr) (i: nat)
     (id: ident) (o: origin) : debts :=
