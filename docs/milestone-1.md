@@ -214,6 +214,12 @@ theorems about memory follow the new resource is the subject of [New memory in s
   valid pointers in all pointer fields, or without having released anything. Its callers rely on that. What a function
   leaves behind is `settles`, in `Known.v`. For functions without a definition it is assumed.
 
+- *A part with only numbers.* In `point_init(&d->at, x, y); buf_init(&d->body);`, the first call gets a pointer into a structure whose pointer field may still hold anything. The
+  second pass normally asks that everything that the callee could reach from there is live, as a signature does not say which part it uses. [`Direct.v`](../theories/Direct.v)
+  finds functions that dereference only their arguments and their own variables, never a pointer that they read from memory or got from a call, and that call only functions like that. By `direct_touches`,
+  they access no block but those that their arguments point to, and global variables. So for these, it is enough that the arguments themselves are valid.
+  That such a function leaves the pointer beside its part alone is proved by the third check: see `clear_of`, in `Promises.v`.
+
 - *Appending from a pointer.* `extend(v, src, n)` copies from `src` after `v` may have moved. If `src` pointed to the old items, that
   would be a use after release. But the monitor looks at the arguments from left to right. It sees that the
   call may release what `v` holds, and then that `src` is used. So it stops if both are the same resource, and the first checker accepts no program in which
@@ -319,9 +325,10 @@ back there, so the resource cannot be released again.
 These theorems speak of the pointer that is in the structure when the wrapper is called. That it is the
 one that was wrapped is a matter of the whole program: see [Leaks in memory](#leaks-in-memory).
 
-The check knows little about memory. After an assignment, it only remembers what was written there, so
-a wrapper that first stores the pointer in its result and then changes something else
-cannot be proved. Nor can one with a `goto` that is [not replaced](#goto).
+The check knows little about memory. After an assignment, it only remembers what was written there, and what is beside that place in the same structure, at
+a known offset (`clear_of`). So a wrapper that first stores the pointer in its result and then changes another structure
+cannot be proved. The place can also be outside of what the function was given: in `point_init(&d->at, 0, 0)`, the pointer `d->body.data` is 8 bytes after `d->at`, and
+`distances` collects such numbers from all calls in the program, to know what to try. Nor can one with a `goto` that is [not replaced](#goto).
 
 #### Updates
 

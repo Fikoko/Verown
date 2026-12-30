@@ -13,6 +13,7 @@
 From Stdlib Require Import Program.Equality Classical.
 From compcert Require Import Coqlib Maps AST Integers Values Memory Memdata Globalenvs Events.
 From compcert Require Import Smallstep Ctypes Cop Clight.
+From Verown Require Import Direct.   (* first: its names are also used elsewhere *)
 From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Simulation Invariant Contract Checker
   Numbers Provenance Frames Escape Primitives Runs Bodies.
@@ -138,6 +139,7 @@ Variable temps: ident -> cls.
 Variable callees: expr -> option (list entry).
 Variables (fd: fundef) (f: function) (e: env) (K: cont) (N: nat).
 Variable vp: option ident.
+Variable direct: expr -> bool.
 
 Hypothesis VARS: forall x, e!x = None <-> vars x = None.
 Hypothesis WC: well_called ge T P Nu fd sg vargs m0.
@@ -154,9 +156,13 @@ Hypothesis CALLEES: forall a l le m vf fd' tys tres cc,
   classify_fun (typeof a) = fun_case_f tys tres cc -> type_of_fundef fd' = Tfunction tys tres cc ->
   exists x, In x l /\ honest_for ge N fd' x /\ careful_for tab p N fd' x /\ settled_for p N fd' x.
 
+Hypothesis DIRECT: forall a le m vf fd', direct a = true -> eval_expr ge e le m a vf -> Genv.find_funct ge vf = Some fd' ->
+  forall vargs' k m1 n s b, is_call_cont k -> runs ge k n (Callstate fd' vargs' k m1) s -> touches tab p s b ->
+  Mem.valid_block m1 b -> (exists j o, nth_error vargs' j = Some (Vptr b o)) \/ exists g, Genv.find_symbol ge g = Some b.
+
 Local Notation ps := (type_of_params (fn_params f)).
 Local Notation ok := (body_ok sg ps vars temps callees).
-Local Notation flw := (flow sg ps vars temps ge callees vp).
+Local Notation flw := (flow sg ps vars temps ge callees vp direct).
 Local Notation mem_ok := (memory_ok ge T P sg vargs m0 vars e Nu).
 Local Notation tmp_ok := (temps_ok T P sg vargs m0 temps e).
 Local Notation fit := (fits T P sg vargs m0 e).
@@ -1027,6 +1033,17 @@ Proof.
       apply cast_ptr in CV. subst v2. eapply (proj1 (alive_ok Q m le MO TO KN LK)); eauto.
 Qed.
 
+(** The same if the function only uses what the arguments themselves point to. *)
+
+Lemma direct_fine: forall j b o, forallb (allowed sg ps vars temps ge Q false) al = true ->
+  nth_error args j = Some (Vptr b o) -> T b -> fine m b.
+Proof.
+  intros j b o H N2 TB. destruct (arg_expr _ _ _ N2) as (aj & N3).
+  rewrite forallb_forall in H. specialize (H _ (nth_error_In _ _ N3)).
+  destruct (arg_value _ _ _ _ N2 N3) as (F & v2 & ty2 & EV & CV). apply cast_ptr in CV. subst v2.
+  eapply allowed_fine; eauto. intros A _. eapply (proj1 (alive_ok Q m le MO TO KN LK)); eauto.
+Qed.
+
 Lemma freed_ge: mle (rel Q) (freed sg vars temps (rel Q) al sg') = true.
 Proof using.
   unfold freed. induction (combine _ _) as [ | [md a] l]; simpl. apply mle_refl.
@@ -1293,10 +1310,16 @@ Proof.
   apply negb_true_iff, Pos.eqb_neq in ST. symmetry. apply PTree.gso; auto.
 Qed.
 
-Lemma knows_call: forall h l, In (sg', h) l -> mem_ok m1 -> hands_ok sg ps vars temps ge Q al sg' = true ->
+Lemma knows_call: forall h l, In (sg', h) l -> mem_ok m1 -> hands_ok sg ps vars temps ge Q al sg' = true \/ drops_any sg' = false ->
   knows (after_call sg ps vars temps ge vp optid a al l Q) m1 (set_opttemp optid v le).
 Proof.
-  intros h l IN MO1 HO. pose proof (after_mode _ _ IN) as MD. pose proof (lasts_called _ _ IN) as LS.
+  intros h l IN MO1 HO.
+  assert (NEED: forall j, nth_error (sig_params sg') j = Some PDrop -> hands_ok sg ps vars temps ge Q al sg' = true).
+  { intros j N1. destruct HO as [HO | HO]; [exact HO | exfalso]. unfold drops_any in HO.
+    assert (Z: existsb (fun m => match m with PDrop => true | _ => false end) (sig_params sg') = true)
+      by (apply existsb_exists; exists PDrop; split; [eapply nth_error_In; eauto | reflexivity]).
+    congruence. }
+  pose proof (after_mode _ _ IN) as MD. pose proof (lasts_called _ _ IN) as LS.
   unfold after_call in *. cbn [noted notes] in LS. apply knows_noted. apply knows_and_valid.
   2: { intros x b o I X TB. apply mem_steadfast; auto. eapply LS; eauto. apply lasting_in; exact I. }
   clear LS.
@@ -1394,6 +1417,7 @@ Proof.
     destruct X as (o3 & i1 & x1 & ty & att & NA & TN & I1 & C1 & OX). rewrite <- OX in PT. clear I C.
     assert (TG': target sg' args b') by (exists n, o3; auto).
     eapply kept_trans; [ | eapply se_sound; eauto].
+    destruct (renews_out _ RW) as (n0 & _ & _ & ND).
     eapply lent_valid; eauto.
     * destruct (rp_memory _ _ _ _ _ _ _ _ RP b' b) as (_ & _ & Z); [apply ptr_in_at; eauto | ].
       destruct (Z TB) as [[Z1 _] | [_ Z1]]; [contradiction | exact Z1].
@@ -1653,7 +1677,13 @@ Proof.
     split.
     * intros b TT TB.
       destruct (CF T (private_here P e) (numbers_here ge e Nu) (Kcall optid f e le k) _ _ _ _ b LN' I R1 WC' PA DJ TT TB) as [LE KE].
-      assert (FI: fine m b) by (eapply handed_fine; eauto). destruct FI as [F1 F2].
+      assert (FI: fine m b).
+      { unfold given_ok in HO. apply orb_true_iff in HO. destruct HO as [HO | HO]; [eapply handed_fine; eauto | ].
+        rewrite !andb_true_iff in HO. destruct HO as [[DA _] HO].
+        destruct (co_tracked _ _ _ _ _ _ _ _ WC' _ TB) as [VB _].
+        match goal with X: eval_expr _ _ _ _ a ?vf, Y: Genv.find_funct _ ?vf = Some fd0 |- _ =>
+          destruct (DIRECT _ _ _ _ _ DA X Y _ (Kcall optid f e le k) _ _ _ b I R1 TT VB) as [(j & o & NA) | (g & G)] end; [eapply direct_fine; eauto | exfalso].
+        destruct (co_globals _ _ _ _ _ _ _ _ WC' _ _ G) as (_ & NT & _). contradiction. } destruct FI as [F1 F2].
       split; auto. intros x kd q PE. apply KE, F2; auto.
     * intros v m' ->. exfalso. apply runs_over in R1; [ | constructor]. apply cont_over in CK.
       apply over_height in R1. apply over_height in CK. simpl in R1. lia.
@@ -1663,7 +1693,8 @@ Proof.
     { eapply SF; [ | | exact R1 | | | ]; eauto. lia. exact I. }
     assert (ST1: still m1) by (eapply still_call; eauto).
     assert (CM: knows (after_call sg ps vars temps ge vp optid a al l M) m1 (set_opttemp optid v1 le))
-      by (eapply knows_call; eauto; eapply call_keeps with (m := m) (le := le); eauto).
+      by (eapply knows_call; eauto; first [eapply call_keeps with (m := m) (le := le); eauto; fail | 
+        unfold given_ok in HO; rewrite orb_true_iff, !andb_true_iff, negb_true_iff in HO; tauto]).
     assert (CL: lasts_ok (notes (after_call sg ps vars temps ge vp optid a al l M)) (set_opttemp optid v1 le)) by (eapply lasts_called; eauto).
     edestruct (call_keeps ge T P sg vargs m0 vars temps e) with (m := m) (le := le) as (A & B & C); eauto.
     assert (CN: notes_ok (after_call sg ps vars temps ge vp optid a al l M) m1) by (eapply notes_called with (m := m) (le := le) (args := vargs0) (v := v1); eauto).
@@ -1746,9 +1777,9 @@ Proof.
   eapply END; eauto. destruct K; try contradiction; exact A.
 - (* switch *)
   rewrite flow_switch in FL. destruct (reads_ok _ _ _ _ _ _ _ _); [ | discriminate].
-  destruct (flow_entries sg ps vars temps ge callees vp sl false M) as [r1 | ] eqn:FE; [injection FL as <- | discriminate].
+  destruct (flow_entries sg ps vars temps ge callees vp direct sl false M) as [r1 | ] eqn:FE; [injection FL as <- | discriminate].
   match goal with X: sem_switch_arg _ _ = Some ?z |- _ =>
-    destruct (flow_entries_ok sg ps vars temps ge callees vp _ _ _ FE z) as (r2 & F2 & PO) end.
+    destruct (flow_entries_ok sg ps vars temps ge callees vp direct _ _ _ FE z) as (r2 & F2 & PO) end.
   eapply GO; [reflexivity | | constructor; auto | exact MO | exact TO | exact MD | exact NK | exact LK | exact ST | exact PK | exact F2 | ].
   + apply (select_switch_all (fun s => ok s = true)); auto.
     * intros s1 s3 X Y. simpl. rewrite X; auto.
@@ -1773,25 +1804,28 @@ End RUN.
 
 (** ** Functions, and tables of signatures *)
 
-Definition inside_with (tab: table) (p: program) (x: entry) (f: function) (vp: option ident) : bool :=
+Definition shadows (vars: locals) (x: ident) : bool := match vars x with Some _ => true | None => false end.
+
+Definition inside_with (d: PTree.t unit) (tab: table) (p: program) (x: entry) (f: function) (vp: option ident) : bool :=
   let (sg, helper) := x in
   let st := infer_function sg helper (prog_comp_env p) f (callees_in tab p) in
   let vars := known (prog_comp_env p) f st in
   let parms := type_of_params (fn_params f) in
-  match flow sg parms vars (get_temp st) (prog_comp_env p) (callees_in tab p vars) vp
+  match flow sg parms vars (get_temp st) (prog_comp_env p) (callees_in tab p vars) vp (calls_direct d (shadows vars))
           (fn_body f) (first_know sg (fn_params f)) with
   | Some r => match nrm r with Some K => done sg parms (prog_comp_env p) K | None => true end
   | None => false end.
 
-Definition inside_ok (tab: table) (p: program) (x: entry) (f: function) : bool :=
-  negb (either (fst x)) && (inside_with tab p x f (out_param (fst x) f) || inside_with tab p x f None).
+Definition inside_ok (d: PTree.t unit) (tab: table) (p: program) (x: entry) (f: function) : bool :=
+  negb (either (fst x)) && (inside_with d tab p x f (out_param (fst x) f) || inside_with d tab p x f None).
 
 (** Functions of the table with a body that fails, or that [Bodies] has not checked. *)
 
 Definition careless (assumed: ident -> bool) (tab: table) (p: program) : list ident :=
+  let d := direct_set p in
   flat_map (fun x => match snd x, tab (fst x) with
                      | Gfun (Internal f), Some y =>
-                         if negb (assumed (fst x)) && inside_ok tab p y f then nil else fst x :: nil
+                         if negb (assumed (fst x)) && inside_ok d tab p y f then nil else fst x :: nil
                      | _, _ => nil end) (prog_defs p).
 
 (** The function uses tracked memory as it should, in every run. *)
@@ -1835,7 +1869,7 @@ Qed.
 Lemma internal_run: forall N x f,
   (forall id fd x, In (id, Gfun fd) (prog_defs p) -> tab id = Some x ->
      honest_for ge N fd x /\ careful_for tab p N fd x /\ settled_for p N fd x) ->
-  function_ok tab p x f = true -> inside_ok tab p x f = true ->
+  function_ok tab p x f = true -> inside_ok (direct_set p) tab p x f = true ->
   forall T P Nu k vargs m j s, (j <= S N)%nat -> is_call_cont k ->
     runs ge k j (Callstate (Internal f) vargs k m) s ->
     well_called ge T P Nu (Internal f) (fst x) vargs m -> (snd x = true -> plain_args P (fst x) vargs) -> parted T P (fst x) vargs m ->
@@ -1848,10 +1882,10 @@ Proof.
   set (vars := known (prog_comp_env p) f st) in *. set (temps := get_temp st) in *.
   rewrite !andb_true_iff in OK. destruct OK as [[[[[O1 O2] O3] O4] O5] O6].
   apply andb_true_iff in IOK. destruct IOK as [EI IOK]. apply negb_true_iff in EI. cbn [fst] in EI, IOK.
-  assert (W: exists vp, inside_with tab p (sg, helper) f vp = true /\ (vp = None \/ vp = out_param sg f)).
+  assert (W: exists vp, inside_with (direct_set p) tab p (sg, helper) f vp = true /\ (vp = None \/ vp = out_param sg f)).
   { apply orb_true_iff in IOK. destruct IOK as [IOK | IOK]; eauto. }
   clear IOK. destruct W as (vp & IOK & VP). unfold inside_with in IOK. fold st in IOK. fold vars temps in IOK.
-  destruct (flow sg _ vars temps _ (callees_in tab p vars) vp (fn_body f) (first_know sg (fn_params f))) as [r | ] eqn:FL;
+  destruct (flow sg _ vars temps _ (callees_in tab p vars) vp _ (fn_body f) (first_know sg (fn_params f))) as [r | ] eqn:FL;
     [ | discriminate].
   inv R. { split; [ | discriminate]. intros b TT. inv TT. match goal with X: accesses _ _ _ |- _ => inv X end. }
   match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end.
@@ -1880,8 +1914,8 @@ Proof.
     intros n0 b' o targs tres cc ty a i x b RW SO NV TF NT I C PT1 TB.
     simpl in TF. unfold type_of_function in TF. injection TF as TF _ _. subst targs.
     eapply L2; eauto; [ | exists n0; auto]. unfold own_slots. rewrite SO, NT. exact I. }
-  refine (body_careful tab p T P Nu sg vargs m vars temps (callees_in tab p vars) (Internal f) f e k N vp
-    V WC DJ FR AP _ _ eq_refl KC _ n _ _ _ _ _ _ (first_know sg (fn_params f)) r R O1 _ _ _ _ _ _ _ _ FL _).
+  refine (body_careful tab p T P Nu sg vargs m vars temps (callees_in tab p vars) (Internal f) f e k N vp (calls_direct (direct_set p) (shadows vars))
+    V WC DJ FR AP _ _ eq_refl KC _ _ n _ _ _ _ _ _ (first_know sg (fn_params f)) r R O1 _ _ _ _ _ _ _ _ FL _).
 - apply known_right. reflexivity.
 - intros x b0 ty NS X. simpl in NS. unfold not_a_struct in NS. rewrite forallb_forall in NS.
   destruct (alloc_types _ _ _ _ _ _ AL _ _ _ X) as [Y | Y]; [unfold empty_env in Y; rewrite PTree.gempty in Y; discriminate | ].
@@ -1889,6 +1923,15 @@ Proof.
 - intros a l le1 m2 vf fd' tys tres cc C EV FF CF TF.
   destruct (callees_found _ _ _ _ V _ _ _ _ _ _ _ _ _ C EV FF CF TF) as (id & sg' & A & B & D).
   exists sg'; split; auto. eapply IH; eauto.
+- intros a le1 m2 vf fd' DA EV FF vargs' k1 m3 n1 s1 b0 KC1 R1 TT VB. unfold calls_direct in DA.
+  destruct a as [ | | | | i t0 | | | | | | | | | ]; try discriminate. destruct t0; try discriminate. apply andb_true_iff in DA. destruct DA as [SH DA].
+  assert (EN: e!i = None) by (apply V; unfold shadows in SH; destruct (vars i); [discriminate | reflexivity]).
+  destruct (named_function _ _ _ _ _ _ _ _ _ _ EV EN FF) as (b1 & FS & FP).
+  assert (DM: (prog_defmap p)!i = Some (Gfun fd')).
+  { apply (proj2 (Genv.find_def_symbol (program_of_program p) i (Gfun fd'))). exists b1. split; [exact FS | ].
+    apply Genv.find_funct_ptr_iff. exact FP. }
+  destruct (direct_touches _ _ _ _ _ _ _ _ DA DM KC1 R1) as [X Y]. inv TT; [eapply X; eauto | ].
+  exfalso. eapply Y. reflexivity.
 - lia.
 - constructor.
 - constructor; auto.
@@ -1979,7 +2022,7 @@ Proof.
   + intros T P Nu k vargs m j s b LJ KC R WC PA _ TT _. apply not_run in R; auto. subst s.
     inv TT. match goal with X: accesses _ _ _ |- _ => inv X end.
   + intros T P Nu k vargs m j v m' LJ KC R. apply not_run in R; auto. discriminate.
-- destruct (negb (assumed id) && inside_ok tab p x f) eqn:C.
+- destruct (negb (assumed id) && inside_ok (direct_set p) tab p x f) eqn:C.
   + apply andb_true_iff in C. destruct C as [C1 C2]. apply negb_true_iff in C1. destruct x as [sg h].
     pose proof (CK _ _ _ _ IN TB C1) as FO. unfold definition_ok in FO. simpl in FO. rewrite TB in FO.
     assert (IR := internal_run N (sg, h) f). split.

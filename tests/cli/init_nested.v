@@ -89,10 +89,10 @@ Definition _doc : ident := $"doc".
 Definition _doc_clear : ident := $"doc_clear".
 Definition _doc_full : ident := $"doc_full".
 Definition _doc_init : ident := $"doc_init".
+Definition _doc_place : ident := $"doc_place".
 Definition _doc_reset : ident := $"doc_reset".
 Definition _free : ident := $"free".
 Definition _id : ident := $"id".
-Definition _late_place : ident := $"late_place".
 Definition _leak_again : ident := $"leak_again".
 Definition _leak_filled : ident := $"leak_filled".
 Definition _leak_full : ident := $"leak_full".
@@ -103,6 +103,7 @@ Definition _n : ident := $"n".
 Definition _ok_doc : ident := $"ok_doc".
 Definition _ok_filled : ident := $"ok_filled".
 Definition _ok_inside : ident := $"ok_inside".
+Definition _ok_place : ident := $"ok_place".
 Definition _ok_reset : ident := $"ok_reset".
 Definition _ok_shelf : ident := $"ok_shelf".
 Definition _p : ident := $"p".
@@ -175,6 +176,40 @@ Definition f_doc_init := {|
     (Efield
       (Ederef (Etempvar _d (tptr (Tstruct _doc noattr)))
         (Tstruct _doc noattr)) _pages tint) (Econst_int (Int.repr 0) tint)))
+|}.
+
+Definition f_doc_place := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_d, (tptr (Tstruct _doc noattr))) :: (_x, tint) :: nil);
+  fn_vars := nil;
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Scall None
+    (Evar _point_init (Tfunction
+                        ((tptr (Tstruct _point noattr)) :: tint :: tint ::
+                         nil) tvoid cc_default))
+    ((Eaddrof
+       (Efield
+         (Ederef (Etempvar _d (tptr (Tstruct _doc noattr)))
+           (Tstruct _doc noattr)) _at (Tstruct _point noattr))
+       (tptr (Tstruct _point noattr))) :: (Etempvar _x tint) ::
+     (Ebinop Oadd (Etempvar _x tint) (Econst_int (Int.repr 1) tint) tint) ::
+     nil))
+  (Ssequence
+    (Sassign
+      (Efield
+        (Ederef (Etempvar _d (tptr (Tstruct _doc noattr)))
+          (Tstruct _doc noattr)) _pages tint) (Econst_int (Int.repr 1) tint))
+    (Scall None
+      (Evar _buf_init (Tfunction ((tptr (Tstruct _buf noattr)) :: nil) tvoid
+                        cc_default))
+      ((Eaddrof
+         (Efield
+           (Ederef (Etempvar _d (tptr (Tstruct _doc noattr)))
+             (Tstruct _doc noattr)) _body (Tstruct _buf noattr))
+         (tptr (Tstruct _buf noattr))) :: nil))))
 |}.
 
 Definition f_shelf_init := {|
@@ -344,6 +379,33 @@ Definition f_ok_doc := {|
                       cc_default))
     ((Eaddrof (Evar _d (Tstruct _doc noattr)) (tptr (Tstruct _doc noattr))) ::
      nil))
+  (Ssequence
+    (Sifthenelse (Ebinop Olt (Etempvar _n tint)
+                   (Econst_int (Int.repr 0) tint) tint)
+      (Sreturn (Some (Econst_int (Int.repr 0) tint)))
+      Sskip)
+    (Ssequence
+      (Scall None
+        (Evar _doc_clear (Tfunction ((tptr (Tstruct _doc noattr)) :: nil)
+                           tvoid cc_default))
+        ((Eaddrof (Evar _d (Tstruct _doc noattr))
+           (tptr (Tstruct _doc noattr))) :: nil))
+      (Sreturn (Some (Etempvar _n tint))))))
+|}.
+
+Definition f_ok_place := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := ((_n, tint) :: nil);
+  fn_vars := ((_d, (Tstruct _doc noattr)) :: nil);
+  fn_temps := nil;
+  fn_body :=
+(Ssequence
+  (Scall None
+    (Evar _doc_place (Tfunction ((tptr (Tstruct _doc noattr)) :: tint :: nil)
+                       tvoid cc_default))
+    ((Eaddrof (Evar _d (Tstruct _doc noattr)) (tptr (Tstruct _doc noattr))) ::
+     (Etempvar _n tint) :: nil))
   (Ssequence
     (Sifthenelse (Ebinop Olt (Etempvar _n tint)
                    (Econst_int (Int.repr 0) tint) tint)
@@ -568,40 +630,6 @@ Definition f_leak_again := {|
       ((Eaddrof (Evar _d (Tstruct _doc noattr)) (tptr (Tstruct _doc noattr))) ::
        nil))
     (Sreturn (Some (Etempvar _n tint)))))
-|}.
-
-Definition f_late_place := {|
-  fn_return := tvoid;
-  fn_callconv := cc_default;
-  fn_params := ((_d, (tptr (Tstruct _doc noattr))) :: (_x, tint) :: nil);
-  fn_vars := nil;
-  fn_temps := nil;
-  fn_body :=
-(Ssequence
-  (Scall None
-    (Evar _point_init (Tfunction
-                        ((tptr (Tstruct _point noattr)) :: tint :: tint ::
-                         nil) tvoid cc_default))
-    ((Eaddrof
-       (Efield
-         (Ederef (Etempvar _d (tptr (Tstruct _doc noattr)))
-           (Tstruct _doc noattr)) _at (Tstruct _point noattr))
-       (tptr (Tstruct _point noattr))) :: (Etempvar _x tint) ::
-     (Ebinop Oadd (Etempvar _x tint) (Econst_int (Int.repr 1) tint) tint) ::
-     nil))
-  (Ssequence
-    (Sassign
-      (Efield
-        (Ederef (Etempvar _d (tptr (Tstruct _doc noattr)))
-          (Tstruct _doc noattr)) _pages tint) (Econst_int (Int.repr 1) tint))
-    (Scall None
-      (Evar _buf_init (Tfunction ((tptr (Tstruct _buf noattr)) :: nil) tvoid
-                        cc_default))
-      ((Eaddrof
-         (Efield
-           (Ederef (Etempvar _d (tptr (Tstruct _doc noattr)))
-             (Tstruct _doc noattr)) _body (Tstruct _buf noattr))
-         (tptr (Tstruct _buf noattr))) :: nil))))
 |}.
 
 Definition composites : list composite_definition :=
@@ -883,6 +911,7 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_buf_init, Gfun(Internal f_buf_init)) ::
  (_point_init, Gfun(Internal f_point_init)) ::
  (_doc_init, Gfun(Internal f_doc_init)) ::
+ (_doc_place, Gfun(Internal f_doc_place)) ::
  (_shelf_init, Gfun(Internal f_shelf_init)) ::
  (_doc_reset, Gfun(Internal f_doc_reset)) ::
  (_buf_full, Gfun(Internal f_buf_full)) ::
@@ -891,21 +920,21 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_doc_clear, Gfun(Internal f_doc_clear)) ::
  (_shelf_clear, Gfun(Internal f_shelf_clear)) ::
  (_ok_doc, Gfun(Internal f_ok_doc)) ::
+ (_ok_place, Gfun(Internal f_ok_place)) ::
  (_ok_shelf, Gfun(Internal f_ok_shelf)) ::
  (_ok_reset, Gfun(Internal f_ok_reset)) ::
  (_ok_inside, Gfun(Internal f_ok_inside)) ::
  (_ok_filled, Gfun(Internal f_ok_filled)) ::
  (_leak_full, Gfun(Internal f_leak_full)) ::
  (_leak_filled, Gfun(Internal f_leak_filled)) ::
- (_leak_again, Gfun(Internal f_leak_again)) ::
- (_late_place, Gfun(Internal f_late_place)) :: nil).
+ (_leak_again, Gfun(Internal f_leak_again)) :: nil).
 
 Definition public_idents : list ident :=
-(_late_place :: _leak_again :: _leak_filled :: _leak_full :: _ok_filled ::
- _ok_inside :: _ok_reset :: _ok_shelf :: _ok_doc :: _shelf_clear ::
+(_leak_again :: _leak_filled :: _leak_full :: _ok_filled :: _ok_inside ::
+ _ok_reset :: _ok_shelf :: _ok_place :: _ok_doc :: _shelf_clear ::
  _doc_clear :: _buf_clear :: _doc_full :: _buf_full :: _doc_reset ::
- _shelf_init :: _doc_init :: _point_init :: _buf_init :: _free :: _malloc ::
- ___builtin_debug :: ___builtin_write32_reversed ::
+ _shelf_init :: _doc_place :: _doc_init :: _point_init :: _buf_init ::
+ _free :: _malloc :: ___builtin_debug :: ___builtin_write32_reversed ::
  ___builtin_write16_reversed :: ___builtin_read32_reversed ::
  ___builtin_read16_reversed :: ___builtin_fnmsub :: ___builtin_fnmadd ::
  ___builtin_fmsub :: ___builtin_fmadd :: ___builtin_fmin ::

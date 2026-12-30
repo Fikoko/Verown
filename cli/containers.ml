@@ -6,6 +6,12 @@ open Core
 
 let rec int_of_nat = function O -> 0 | S n -> 1 + int_of_nat n
 
+(* What a place is a part of: `d` for `d.body.data`, and `*d` for `d->body.data`. *)
+let rec root a = match a with
+  | Evar _ | Ederef (Etempvar _, _) -> Some a
+  | Efield (a, _, _) -> root a
+  | _ -> None
+
 (* All calls by name in a statement. *)
 let rec calls s acc = match s with
   | Scall (_, Evar (f, Tfunction _), al) -> (f, al) :: acc
@@ -16,6 +22,16 @@ let rec calls s acc = match s with
 and cases l acc = match l with
   | LSnil -> acc
   | LScons (_, s, l) -> calls s (cases l acc)
+
+(* The variables that get a pointer in one of their fields: `d.body.data = malloc(n)`. *)
+let rec filled s acc = match s with
+  | Sassign (a, _) -> (match a, typeof a with Efield _, Tpointer _ -> (match root a with Some (Evar (x, _)) -> x :: acc | _ -> acc) | _ -> acc)
+  | Ssequence (a, b) | Sifthenelse (_, a, b) | Sloop (a, b) -> filled a (filled b acc)
+  | Slabel (_, a) -> filled a acc
+  | Sswitch (_, l) -> filled_in l acc
+  | _ -> acc
+and filled_in l acc = match l with
+  | LSnil -> acc | LScons (_, s, l) -> filled s (filled_in l acc)
 
 let rec bare = function Ecast (a, _) -> bare a | a -> a
 
@@ -60,13 +76,21 @@ let roles types sp defs =
                 | _ -> ()))));
   let borrows g i = match PTree.get g sp with
     | Some sg -> List.nth_opt sg.sig_params i = Some PBorrow | None -> false in
-  bodies |> List.iter (fun (_, _, cs) ->
-      let taken p = List.concat_map (fun (g, al) ->
+  bodies |> List.iter (fun (id, (f : function0), cs) ->
+      (* The place [at] is in the variable [x], or in what the parameter [x] points to. An array field is an address without `&`. *)
+      let taken p at = List.concat_map (fun (g, al) ->
           List.mapi (fun i a -> match bare a with
-              | Eaddrof (Evar (x, _), _) when p g i -> [(x, g, i)] | _ -> []) al |> List.concat) cs in
-      let vars = List.map (fun (x, _, _) -> x) (taken (fun g i -> is_write g i || borrows g i)) in
-      taken (fun g i -> PTree.get g sp = None && not (is_write g i))
-      |> List.iter (fun (x, g, i) -> if List.mem x vars then Hashtbl.replace reads (g, i) ()));
+              | Eaddrof (q, _) | (Efield (_, _, Tarray _) as q) when p g i ->
+                  (match root q with Some r -> (match at r with Some x -> [(x, g, i)] | None -> []) | None -> [])
+              | _ -> []) al |> List.concat) cs in
+      let var = function Evar (x, _) -> Some x | _ -> None
+      and behind = function Ederef (Etempvar (x, _), _) -> Some x | _ -> None in
+      let vars = filled f.fn_body [] @ List.map (fun (x, _, _) -> x) (taken (fun g i -> is_write g i || borrows g i) var)
+      and params = List.concat (List.mapi (fun j (x, _) -> if is_write id j then [x] else []) f.fn_params) in
+      let read g i = PTree.get g sp = None && not (is_write g i) in
+      let add among = List.iter (fun (x, g, i) -> if List.mem x among then Hashtbl.replace reads (g, i) ()) in
+      add vars (taken read var);
+      add params (taken read behind));
   { writes; reads }
 
 let concerns r id =

@@ -282,6 +282,9 @@ Variable callees: expr -> option (list entry).
 (** The parameter that points to the variable for the result, if the body never assigns it. *)
 Variable vp: option ident.
 
+(** The calls of functions that only use what their arguments point to: see [Direct]. *)
+Variable direct: expr -> bool.
+
 (** Argument [j] is given to be used, and a call would be rejected if an argument that the function may release
   gave access to the same resource. The monitor looks at the arguments from left to right, so that one comes first. *)
 
@@ -387,6 +390,14 @@ Definition hands_ok (K: know) (al: list expr) (sg': fsig) : bool :=
                                && alive K false (snd x))
                            || lent_still K (snd x) end)
     (combine (sig_params sg') al).
+
+(** A function that only uses what the arguments themselves point to can also be given a part of a structure whose
+  pointers may not be used now. *)
+
+Definition drops_any (sg': fsig) : bool := existsb (fun m => match m with PDrop => true | _ => false end) (sig_params sg').
+
+Definition given_ok (K: know) (a: expr) (al: list expr) (sg': fsig) : bool :=
+  hands_ok K al sg' || (direct a && negb (drops_any sg') && forallb (allowed K false) al).
 
 (** If the callee may release what an argument gives access to, a later argument that it may use gives no access to that. *)
 
@@ -640,7 +651,7 @@ Fixpoint flow (s: statement) (M: know) {struct s} : option outcome :=
   | Scall optid a al =>
       match callees a with
       | Some l => on (forallb (reads_ok M false) (a :: al)
-                      && forallb (fun x => hands_ok M al (fst x) && passes_ok al (fst x) && parts_ok M al (fst x)) l
+                      && forallb (fun x => given_ok M a al (fst x) && passes_ok al (fst x) && parts_ok M al (fst x)) l
                       && match optid with Some id => may_set vp id | None => true end)
                      (ends (Some (after_call optid a al l M)) None None)
       | None => None

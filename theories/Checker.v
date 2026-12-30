@@ -253,21 +253,32 @@ Fixpoint addrs (lv: bool) (a: expr) : list ident :=
 (** [memcpy(&o2, &o, sizeof o)] would copy a tracked pointer from [o] out of sight. It breaks what
   is assumed of trusted functions, but that is easy to overlook. So the address of a variable
   that holds a tracked pointer is only given to parameters that point to pointers, or to
-  structures, according to their type. This is not needed by any proof either. *)
+  structures, according to their type. The address of a field that has only numbers, such as [&d.pages], may also be given to a parameter that
+  points to numbers, but not to [void] or [char], as these can stand for anything. This is not needed by any proof either. *)
 
-Fixpoint shows_pointers (E: penv) (targs: list type) (al: list expr) : bool :=
+Fixpoint number_part (ce: composite_env) (a: expr) : bool :=
+  match a with
+  | Ecast a _ => number_part ce a
+  | Eaddrof (Efield _ _ ty) _ | Efield _ _ (Tarray _ _ _ as ty) => numbers_only ce 20 ty
+  | _ => false
+  end.
+
+Definition plain_number (ty: type) : bool :=
+  match ty with Tint I8 _ _ => false | Tint _ _ _ | Tlong _ _ | Tfloat _ _ => true | _ => false end.
+
+Fixpoint shows_pointers (ce: composite_env) (E: penv) (targs: list type) (al: list expr) : bool :=
   match targs, al with
   | ty :: targs, a :: al =>
       match addrs false a, handle_of E a with
-      | _ :: _, Some _ => match ty with Tpointer ty' _ => holds_pointer ty' | _ => true end
+      | _ :: _, Some _ => match ty with Tpointer ty' _ => holds_pointer ty' || plain_number ty' && number_part ce a | _ => true end
       | _, _ => true
       end
-      && shows_pointers E targs al
+      && shows_pointers ce E targs al
   | _, _ => true
   end.
 
-Definition typed_addresses (E: penv) (a: expr) (al: list expr) : bool :=
-  match typeof a with Tfunction targs _ _ => shows_pointers E targs al | _ => true end.
+Definition typed_addresses (ce: composite_env) (E: penv) (a: expr) (al: list expr) : bool :=
+  match typeof a with Tfunction targs _ _ => shows_pointers ce E targs al | _ => true end.
 
 (** The variables that [a] may access through a pointer to them, or in a way that does not fit their type. [fits] says of
   a field that it has the type that its structure gives it: a field that is taken for a number must be one. *)
@@ -995,7 +1006,7 @@ Fixpoint exec (J: job) (d: nat) (q: bool) (s: statement) (K Kb Kc: check_cont) {
                                 || match out_var e al i with Some _ => true | None => false end
                                 || inner J
                     end) (bad (why_not_call ce E sg al))
-          (guard (typed_addresses E a al) (bad Leaks)
+          (guard (typed_addresses ce E a al) (bad Leaks)
           (guard (inner J || gives_known e (strangers J) E (sig_params sg) al) (bad UnknownPointer)
           (check_after (strict_effect (variables J) E sg a al L) s E L
                        (fun x => K (set_opt optid (snd (deliver sg (snd x) e al (fst x)))

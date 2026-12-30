@@ -269,12 +269,23 @@ Definition copy_places (ty: type) (c c2 c0: cell) : list cell :=
               then further k c :: nil else nil
   | None => nil end.
 
-(** After storing, only the place that was written is still known to hold the pointer. *)
+(** The place [c] is before or after a place at [c0] with the type [ty], and not far from it. It need not be in the same structure: a caller
+  may give the function a part of a larger one. *)
+
+Definition clear_of (c0: cell) (ty: type) (c: cell) : bool :=
+  let sz := sizeof ce ty in
+  let far := 4294967296 in
+  match between c0 c with
+  | Some k => (sz <=? far) && (((sz <=? k) && (k <=? far)) || ((k + size_chunk Mptr <=? 0) && (- far <=? k)))
+  | None => false end.
+
+(** After storing, only the place that was written is still known to hold the pointer, and those beside it. *)
 
 Definition store (st: know) (a1 a2: expr) : know :=
   mk_know (tmp st)
     match look st true a1 with
     | Addr c =>
+        filter (clear_of c (typeof a1)) (cells st) ++
         if is_pointer (typeof a1) then
           if plain_cast (typeof a2) (typeof a1) && aval_eq (look st false a2) Item then c :: nil else nil
         else match typeof a1, typeof a2, look st true a2 with
@@ -519,7 +530,55 @@ Definition slot_in (ce: composite_env) (ty: type) : Z :=
 Definition slot_of_arg (ce: composite_env) (tys: list type) (j: nat) : Z :=
   match nth_error tys j with Some ty => slot_in ce ty | None => 0 end.
 
-Definition candidates (ce: composite_env) (fd: fundef) : list promise :=
+(** A function can be given a part of a structure, such as [&d->at], and the pointer is in another part. Then it is at some
+  distance from the place that the function gets. These are the distances that the calls in the program lead to: [((g, j), k)] says that a pointer
+  can be [k] bytes after what argument [j] of [g] points to, where [k] may be negative. It is only what to try, so nothing has to be proved of it. *)
+
+Definition distance : Type := (ident * nat) * Z.
+Definition distance_eq (x y: distance) : {x = y} + {x <> y}.
+Proof. decide equality; [apply Z.eq_dec | decide equality; [apply Nat.eq_dec | apply peq]]. Defined.
+
+Fixpoint passes (s: statement) : list (ident * list expr) :=
+  match s with
+  | Scall _ (Evar g (Tfunction _ _ _)) al => (g, al) :: nil
+  | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 => passes s1 ++ passes s2
+  | Sswitch _ sl => passes_in sl
+  | Slabel _ s => passes s
+  | _ => nil
+  end
+with passes_in (sl: labeled_statements) : list (ident * list expr) :=
+  match sl with LSnil => nil | LScons _ s sl => passes s ++ passes_in sl end.
+
+Definition param_distances (id: ident) (f: function) (l: list distance) (x: ident) : list Z :=
+  flat_map (fun y : distance => if Pos.eqb (fst (fst y)) id
+                     && match nth_error (fn_params f) (snd (fst y)) with Some z => Pos.eqb (fst z) x | None => false end
+                     then snd y :: nil else nil) l.
+
+Definition arg_distances (ce: composite_env) (id: ident) (f: function) (l: list distance) (a: expr) : list Z :=
+  let whole r := match r with Ederef (Etempvar x _) _ => param_distances id f l x | _ => nil end in
+  match a with
+  | Etempvar x _ => param_distances id f l x
+  | Eaddrof q _ | Efield _ _ _ as q =>
+      match Numbers.path ce q with
+      | Some (r, d, _) => map (fun k => k - d) (match Numbers.pointer_slot ce (typeof r) with Some s => s :: nil | None => nil end ++ whole r)
+      | None => nil end
+  | _ => nil end.
+
+Definition more_distances (p: program) (l: list distance) : list distance :=
+  nodup distance_eq (l ++ flat_map (fun x => match snd x with
+    | Gfun (Internal f) =>
+        flat_map (fun c => flat_map (fun y => map (fun k => ((fst c, fst y), k)) (arg_distances (prog_comp_env p) (fst x) f l (snd y)))
+                             (combine (seq O (length (snd c))) (snd c))) (passes (fn_body f))
+    | _ => nil end) (prog_defs p)).
+
+Definition distances (p: program) : list distance := more_distances p (more_distances p (more_distances p nil)).
+
+Definition distances_to (id: ident) (l: list distance) : list (nat * Z) :=
+  flat_map (fun y => if Pos.eqb (fst (fst y)) id then (snd (fst y), snd y) :: nil else nil) l.
+
+(** What to try for one function. *)
+
+Definition candidates (ce: composite_env) (away: list (nat * Z)) (fd: fundef) : list promise :=
   match fd with
   | External EF_free _ _ _ => frees :: nil
   | External _ _ _ _ => nil
@@ -538,10 +597,13 @@ Definition candidates (ce: composite_env) (fd: fundef) : list promise :=
              ++ match h with Boxed _ => Keeps :: nil | Direct => nil end
              ++ map (fun n => Stores n (slot_of_arg ce tys n)) (filter (fun n => negb (Nat.eqb n j)) data)))
           (Direct :: Boxed (slot_of_arg ce tys j) :: nil)) data
+      ++ map (fun x => mk_promise Keeps (fst x) (Boxed (snd x)) nil)
+           (filter (fun x => existsb (Nat.eqb (fst x)) data && negb (Z.eqb (snd x) (slot_of_arg ce tys (fst x)))) away)
   end.
 
 Definition promises (p: program) : PTree.t (list promise) :=
-  let t := fold_left (fun t x => match snd x with Gfun fd => PTree.set (fst x) (candidates (prog_comp_env p) fd) t | _ => t end)
+  let far := distances p in
+  let t := fold_left (fun t x => match snd x with Gfun fd => PTree.set (fst x) (candidates (prog_comp_env p) (distances_to (fst x) far) fd) t | _ => t end)
              (prog_defs p) (PTree.empty _) in
   prune_promises (S (length (flat_map snd (PTree.elements t)))) p t.
 
@@ -687,6 +749,26 @@ Proof.
   unfold plain_cast; intros * P C. apply andb_true_iff in P. destruct P as [P1 P2].
   destruct t2; try discriminate P2. destruct t1; try discriminate P1;
   unfold sem_cast in C; simpl in C; change Archi.ptr64 with true in C; destruct v; simpl in C; congruence.
+Qed.
+
+(** *** Storing beside it *)
+
+Lemma load_before: forall ce ty m loc ofs v m' c b o v1, assign_loc ce ty m loc ofs Full v m' ->
+  o + size_chunk c <= Ptrofs.unsigned ofs -> Mem.load c m b o = Some v1 -> Mem.load c m' b o = Some v1.
+Proof.
+  intros * A N L. inv A.
+- apply storev_store in H0. erewrite Mem.load_store_other; eauto.
+- erewrite Mem.load_storebytes_other; eauto.
+Qed.
+
+Lemma load_after: forall ce ty m loc ofs v m' c b o v1, assign_loc ce ty m loc ofs Full v m' ->
+  Ptrofs.unsigned ofs + sizeof ce ty <= o -> Mem.load c m b o = Some v1 -> Mem.load c m' b o = Some v1.
+Proof.
+  intros * A N L. inv A.
+- apply storev_store in H0. pose proof (by_value_size ce _ _ H) as SZ. erewrite Mem.load_store_other; eauto. right. right. lia.
+- erewrite Mem.load_storebytes_other; eauto. right. right.
+  match goal with X: Mem.loadbytes _ _ _ _ = Some _ |- _ => rewrite (Mem.loadbytes_length _ _ _ _ _ X) end.
+  pose proof (sizeof_pos ce ty). rewrite Z2Nat.id by lia. lia.
 Qed.
 
 (** *** One call *)
@@ -1011,6 +1093,29 @@ Qed.
 
 (** *** Assignment *)
 
+Lemma clear_ok: forall c0 ty c b1 ofs v, clear_of (prog_comp_env p) c0 ty c = true -> at_cell c0 (Vptr b1 ofs) -> at_cell c v ->
+  exists o1, v = Vptr b1 o1
+    /\ (Ptrofs.unsigned o1 + size_chunk Mptr <= Ptrofs.unsigned ofs \/ Ptrofs.unsigned ofs + sizeof (prog_comp_env p) ty <= Ptrofs.unsigned o1).
+Proof.
+  unfold clear_of; intros * BY A AC.
+  destruct (between c0 c) as [k | ] eqn:BT; [ | discriminate]. apply between_further in BT. subst c.
+  pose proof (at_cell_fun _ _ _ AC (at_further _ k _ A)) as ->. simpl. eexists. split; [reflexivity | ].
+  change (size_chunk Mptr) with 8 in *. pose proof (sizeof_pos (prog_comp_env p) ty) as SP.
+  pose proof (Ptrofs.unsigned_range ofs) as R. unfold Ptrofs.add. rewrite Ptrofs.unsigned_repr_eq.
+  change Ptrofs.modulus with 18446744073709551616 in *.
+  rewrite andb_true_iff, orb_true_iff, !andb_true_iff, !Z.leb_le in BY. destruct BY as [B1 B2].
+  assert (KK: Ptrofs.unsigned (Ptrofs.repr k) = k \/ (k < 0 /\ Ptrofs.unsigned (Ptrofs.repr k) = k + 18446744073709551616)).
+  { rewrite Ptrofs.unsigned_repr_eq. change Ptrofs.modulus with 18446744073709551616. destruct (zlt k 0).
+    - right. split; auto. symmetry. apply Z.mod_unique with (-1); lia.
+    - left. apply Z.mod_small. lia. }
+  assert (MM: forall x, 0 <= x < 2 * 18446744073709551616 ->
+    x mod 18446744073709551616 = x \/ x mod 18446744073709551616 = x - 18446744073709551616 /\ x >= 18446744073709551616).
+  { intros x X. destruct (zlt x 18446744073709551616); [left; apply Z.mod_small; lia | ].
+    right. split; [symmetry; apply Z.mod_unique with 1; lia | lia]. }
+  pose proof (Ptrofs.unsigned_range (Ptrofs.repr k)) as RK. change Ptrofs.modulus with 18446744073709551616 in RK.
+  specialize (MM (Ptrofs.unsigned ofs + Ptrofs.unsigned (Ptrofs.repr k)) ltac:(lia)). lia.
+Qed.
+
 Lemma store_ok: forall st le m a1 a2 loc ofs bf v2 v m', true_in st le m ->
   eval_lvalue ge e le m a1 loc ofs bf -> eval_expr ge e le m a2 v2 ->
   sem_cast v2 (typeof a2) (typeof a1) m = Some v ->
@@ -1025,6 +1130,12 @@ Proof.
     true_in (mk_know (tmp st) (c :: nil) (gone st)) le m').
   { intros L. destruct T'. constructor; auto. simpl. intros c0 [<- | []]. eauto. }
   rewrite F in AS by discriminate. clear F.
+  match goal with |- true_in (mk_know _ (_ ++ ?l) _) _ _ => assert (WR: true_in (mk_know (tmp st) l (gone st)) le m') end.
+  2: { destruct WR. constructor; auto. simpl in *. intros c1 IC. apply in_app_iff in IC. destruct IC as [IC | IC]; [ | auto].
+    apply filter_In in IC. destruct IC as [IC CL]. destruct (t_cells _ _ _ T _ IC) as (v1 & C1 & L).
+    destruct (clear_ok _ _ _ _ _ _ CL A C1) as (o1 & -> & LE). exists (Vptr loc o1). split; auto.
+    unfold Mem.loadv in L |- *. match type of L with context [zle ?x ?y] => destruct (zle x y); [ | discriminate L] end.
+    destruct LE; [eapply load_before | eapply load_after]; eauto. }
   destruct (is_pointer (typeof a1)) eqn:PT.
 - destruct (plain_cast (typeof a2) (typeof a1)) eqn:PC; [ | exact T']. simpl.
   destruct (aval_eq (look st false a2) Item) as [IT | ]; [ | exact T']. apply ONE.

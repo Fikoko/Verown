@@ -17,6 +17,9 @@ void point_init(struct point *p, int x, int y) { p->x = x; p->y = y; }
 /* A part of the structure is made empty by another function. */
 void doc_init(struct doc *d) { buf_init(&d->body); d->pages = 0; }
 
+/* Another part, that has no pointer, is given to a function too. */
+void doc_place(struct doc *d, int x) { point_init(&d->at, x, x + 1); d->pages = 1; buf_init(&d->body); }
+
 /* Two levels. */
 void shelf_init(struct shelf *s, int id) { s->id = id; doc_init(&s->doc); s->count = 0; }
 
@@ -34,6 +37,13 @@ void shelf_clear(struct shelf *s) { doc_clear(&s->doc); }
 int ok_doc(int n) {
   struct doc d;
   doc_init(&d);
+  if (n < 0) return 0;
+  doc_clear(&d);
+  return n;
+}
+int ok_place(int n) {
+  struct doc d;
+  doc_place(&d, n);
   if (n < 0) return 0;
   doc_clear(&d);
   return n;
@@ -94,6 +104,3 @@ int leak_again(int n) {
   doc_init(&d);
   return n;
 }
-
-/* Right, but not proved: another part, that has no pointer, is given to a function too. */
-void late_place(struct doc *d, int x) { point_init(&d->at, x, x + 1); d->pages = 1; buf_init(&d->body); }

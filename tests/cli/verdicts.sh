@@ -134,6 +134,7 @@ run --functions-only tests/cli/inner_updates.v signatures/libc.sig tests/cli/inn
 run --functions-only tests/cli/local_inner.v signatures/libc.sig tests/cli/local_inner.sig
 run --functions-only tests/cli/init_fields.v signatures/libc.sig tests/cli/init_fields.sig
 run --functions-only tests/cli/init_nested.v signatures/libc.sig tests/cli/init_nested.sig
+run --functions-only tests/cli/number_parts.v signatures/libc.sig tests/cli/number_parts.sig
 run --guess --functions-only --verbose tests/cli/storing.v signatures/libc.sig signatures/string.sig
 run --guess --functions-only --verbose tests/cli/work.v signatures/libc.sig
 run --guess --functions-only --verbose tests/cli/saved.v signatures/libc.sig tests/cli/saved.sig

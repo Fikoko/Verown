@@ -9399,7 +9399,6 @@ rejected  bad_twice
 rejected  bad_use
           `p` is used after it was released or given away
           at: return p[0];
-ok        buf_first
 rejected  late_pair
           a tracked pointer could be reached without being seen, for example because the address of its variable leaks
           at: buf_init(&p.left);
@@ -9445,6 +9444,7 @@ rejected  bad_both
           at: the end of the function, where `out->data` still holds it
 ok        buf_clear
 ok        buf_empty
+ok        buf_first
 ok        buf_full
 ok        buf_init
 ok        buf_set
@@ -9517,18 +9517,18 @@ leak      leak_full
 ok        ok_doc
 ok        ok_filled
 ok        ok_inside
+ok        ok_place
 ok        ok_reset
 ok        ok_shelf
-ok        point_init
 ok        buf_clear
 ok        buf_full
 ok        buf_init
 ok        doc_clear
 ok        doc_full
 ok        doc_init
+ok        doc_place
 ok        doc_reset
-rejected  late_place
-          it could not be proved to use only live memory that is given to it, because of: point_init(&d->at, x, x + 1);
+ok        point_init
 ok        shelf_clear
 ok        shelf_init
 
@@ -9536,6 +9536,60 @@ Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
 Proved to release, return or store the resource as their signatures say: free.
 Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: buf_full, buf_init.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 3 of the functions above may leak.
+exit 0
+
+$ verown --functions-only tests/cli/number_parts.v signatures/libc.sig tests/cli/number_parts.sig
+rejected  late_sum
+          `d` is used after it was released or given away
+          at: t'2 = point_sum(&d.at);
+ok        leak_again
+leak      leak_again
+          the resource from `doc_fill(&d, n)` may be lost: the last variable that holds it gets another value
+          at: doc_init(&d, n);
+ok        leak_doc
+leak      leak_doc
+          the resource from `doc_fill(&d, 8)` may never be released
+          at: return 0;
+ok        ok_direct
+ok        ok_doc
+ok        ok_shelf
+rejected  wrong_direct
+          `d` is used after it was released or given away
+          at: t'2 = point_peek(&d.at);
+ok        count_up
+ok        doc_clear
+ok        doc_fill
+ok        doc_init
+ok        doc_next
+ok        doc_page
+ok        doc_sum
+rejected  late_marks
+          it could not be proved to release, return or store what its claim says
+ok        marks_loop
+ok        peek_text
+ok        point_init
+ok        point_next
+ok        point_peek
+ok        point_sum
+ok        point_wide
+ok        shelf_clear
+ok        shelf_fill
+ok        shelf_init
+rejected  wrong_clear
+          it could not be proved to use only live memory that is given to it, because of: t'1 = peek_text(&d->body);
+rejected  wrong_fill
+          it could not be proved to release, return or store what its claim says
+rejected  wrong_lost
+          it could not be proved to release, return or store what its claim says
+rejected  wrong_peek
+          it could not be proved to use only live memory that is given to it, because of: t'1 = point_peek(&d->at);
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: doc_fill, doc_init, doc_next, doc_page, shelf_fill.
 Rejected.
 exit 1
 
@@ -14017,7 +14071,7 @@ Assumed to keep no copies of pointers and release only what their signatures say
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: contract_fail_, cstr_alloc_concat, cstr_alloc_copy, option_charp_is_none, option_charp_is_some, option_charp_some, option_charp_unwrap.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           cstr_alloc_join, because of: t'2 = cstr_len(sp);
-          cstr_join, because of: t'2 = cstr_len(sp);
+          cstr_join, because of: mem_copy(dest + pos, sp, sep_len);
           option_charp_none, because of: *_res = __compound;
 Assumed to leave only valid pointers behind: abort, cstr_alloc_join, cstr_join, memcpy, option_charp_none, printf, puts.
 Proved to leave new memory only where their signatures say, if the next ones do: cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join.
@@ -14046,7 +14100,7 @@ Assumed to keep no copies of pointers and release only what their signatures say
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: contract_fail_, cstr_alloc_concat, cstr_alloc_copy, option_charp_is_none, option_charp_is_some, option_charp_some, option_charp_unwrap.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           cstr_alloc_join, because of: t'2 = cstr_len(sp);
-          cstr_join, because of: t'2 = cstr_len(sp);
+          cstr_join, because of: mem_copy(dest + pos, sp, sep_len);
           option_charp_none, because of: *_res = __compound;
 Assumed to leave only valid pointers behind: abort, cstr_alloc_join, cstr_join, memcpy, option_charp_none, printf, puts.
 Proved to leave new memory only where their signatures say, if the next ones do: cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join.
@@ -14080,7 +14134,7 @@ Assumed to keep no copies of pointers and release only what their signatures say
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: contract_fail_, cstr_alloc_concat, cstr_alloc_copy, option_charp_is_none, option_charp_is_some, option_charp_some, option_charp_unwrap.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           cstr_alloc_join, because of: t'2 = cstr_len(sp);
-          cstr_join, because of: t'2 = cstr_len(sp);
+          cstr_join, because of: mem_copy(dest + pos, sp, sep_len);
           option_charp_none, because of: *_res = __compound;
 Assumed to leave only valid pointers behind: abort, cstr_alloc_join, cstr_join, memcpy, option_charp_none, printf, puts.
 Proved to leave new memory only where their signatures say, if the next ones do: cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join.
@@ -14119,7 +14173,7 @@ Assumed to keep no copies of pointers and release only what their signatures say
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: contract_fail_, cstr_alloc_concat, cstr_alloc_copy, option_charp_is_none, option_charp_is_some, option_charp_some, option_charp_unwrap.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           cstr_alloc_join, because of: t'2 = cstr_len(sp);
-          cstr_join, because of: t'2 = cstr_len(sp);
+          cstr_join, because of: mem_copy(dest + pos, sp, sep_len);
           option_charp_none, because of: *_res = __compound;
 Assumed to leave only valid pointers behind: abort, cstr_alloc_join, cstr_join, memcpy, option_charp_none, printf, puts.
 Proved to leave new memory only where their signatures say, if the next ones do: cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join.
@@ -14155,7 +14209,7 @@ Assumed to keep no copies of pointers and release only what their signatures say
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: contract_fail_, cstr_alloc_concat, cstr_alloc_copy, option_charp_is_none, option_charp_is_some, option_charp_some, option_charp_unwrap.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           cstr_alloc_join, because of: t'2 = cstr_len(sp);
-          cstr_join, because of: t'2 = cstr_len(sp);
+          cstr_join, because of: mem_copy(dest + pos, sp, sep_len);
           option_charp_none, because of: *_res = __compound;
 Assumed to leave only valid pointers behind: abort, cstr_alloc_join, cstr_join, memcpy, option_charp_none, printf, puts.
 Proved to leave new memory only where their signatures say, if the next ones do: cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join.
@@ -14185,7 +14239,7 @@ Assumed to keep no copies of pointers and release only what their signatures say
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: contract_fail_, cstr_alloc_concat, cstr_alloc_copy, option_charp_is_none, option_charp_is_some, option_charp_some, option_charp_unwrap.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           cstr_alloc_join, because of: t'2 = cstr_len(sp);
-          cstr_join, because of: t'2 = cstr_len(sp);
+          cstr_join, because of: mem_copy(dest + pos, sp, sep_len);
           option_charp_none, because of: *_res = __compound;
 Assumed to leave only valid pointers behind: abort, cstr_alloc_join, cstr_join, memcpy, option_charp_none, printf, puts.
 Proved to leave new memory only where their signatures say, if the next ones do: cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join.
@@ -14217,7 +14271,7 @@ Assumed to keep no copies of pointers and release only what their signatures say
 Proved to access a resource only if it is given to them to use, and not after releasing it, if the next ones do: contract_fail_, cstr_alloc_concat, cstr_alloc_copy, option_charp_is_none, option_charp_is_some, option_charp_some, option_charp_unwrap.
 Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
           cstr_alloc_join, because of: t'2 = cstr_len(sp);
-          cstr_join, because of: t'2 = cstr_len(sp);
+          cstr_join, because of: mem_copy(dest + pos, sp, sep_len);
           option_charp_none, because of: *_res = __compound;
 Assumed to leave only valid pointers behind: abort, cstr_alloc_join, cstr_join, memcpy, option_charp_none, printf, puts.
 Proved to leave new memory only where their signatures say, if the next ones do: cstr_alloc_concat, cstr_alloc_copy, cstr_alloc_join.

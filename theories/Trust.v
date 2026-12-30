@@ -6,6 +6,7 @@
   not verified, and need not be: [ok_except] checks what it finds. *)
 
 From compcert Require Import Coqlib Maps AST Globalenvs Ctypes Cop Clight.
+From Verown Require Import Direct.
 From Verown Require Import Loose.
 From Verown Require Import ClightMonitor Checker Provenance Frames Primitives Bodies Filling Inside.
 
@@ -283,11 +284,12 @@ Variable temps: ident -> cls.
 Variable ce: composite_env.
 Variable callees: expr -> option (list entry).
 Variable vp: option ident.
+Variable direct: expr -> bool.
 
 Fixpoint blame (s: statement) (M: know) : option statement :=
   match s with
   | Ssequence s1 s2 =>
-      match flow sg parms vars temps ce callees vp s1 M with
+      match flow sg parms vars temps ce callees vp direct s1 M with
       | None => blame s1 M
       | Some r => match nrm r with Some M1 => blame s2 M1 | None => None end
       end
@@ -299,7 +301,7 @@ Fixpoint blame (s: statement) (M: know) : option statement :=
   | Sloop s1 s2 =>
       let try (I: know) := match blame s1 I with
                            | Some r => Some r
-                           | None => match flow sg parms vars temps ce callees vp s1 I with
+                           | None => match flow sg parms vars temps ce callees vp direct s1 I with
                                      | Some r => blame s2 (middle r) | None => None end
                            end in
       match try M with Some r => Some r | None => try (mk_know Gone nil nil None nil) end
@@ -307,9 +309,9 @@ Fixpoint blame (s: statement) (M: know) : option statement :=
       if reads_ok sg parms vars temps ce M false a
       then match blame_cases sl M with
            | Some r => Some r
-           | None => match flow sg parms vars temps ce callees vp s M with Some _ => None | None => Some s end end
+           | None => match flow sg parms vars temps ce callees vp direct s M with Some _ => None | None => Some s end end
       else Some (Sswitch a LSnil)
-  | _ => match flow sg parms vars temps ce callees vp s M with Some _ => None | None => Some s end
+  | _ => match flow sg parms vars temps ce callees vp direct s M with Some _ => None | None => Some s end
   end
 with blame_cases (sl: labeled_statements) (M: know) : option statement :=
   match sl with
@@ -328,7 +330,7 @@ Definition explain_inside (sp cl: spec) (p: program) (id: ident) : option statem
       let st := infer_function sg h (prog_comp_env p) f (callees_in tab p) in
       let vars := known (prog_comp_env p) f st in
       blame sg (type_of_params (fn_params f)) vars (get_temp st) (prog_comp_env p)
-        (callees_in tab p vars) (out_param sg f) (fn_body f) (first_know sg (fn_params f))
+        (callees_in tab p vars) (out_param sg f) (calls_direct (direct_set p) (shadows vars)) (fn_body f) (first_know sg (fn_params f))
   | _, _ => None
   end.
 

@@ -240,7 +240,7 @@ Fixpoint prune_updates (n: nat) (shapes: PTree.t (classes * classes)) (t: PTree.
 
 (** What a function might do, from the types of its parameters. *)
 
-Definition possible (ce: composite_env) (fd: fundef) (sg: fsig) : list update :=
+Definition possible (ce: composite_env) (away: list (nat * Z)) (fd: fundef) (sg: fsig) : list update :=
   match fd with
   | External _ _ _ _ => Quiet :: match mover sg with Some j => Move j :: nil | None => nil end
   | Internal f =>
@@ -252,6 +252,8 @@ Definition possible (ce: composite_env) (fd: fundef) (sg: fsig) : list update :=
       let pointers := at_ (fun ty => match ty with Tpointer _ _ => true | _ => false end) in
       let slot := slot_of_arg ce tys in
       Quiet :: map (fun j => Keep j (slot j)) boxes
+      ++ map (fun x => Keep (fst x) (snd x))
+           (filter (fun x => negb (existsb (Nat.eqb (fst x)) boxes && Z.eqb (snd x) (slot (fst x)))) away)
       ++ flat_map (fun j => map (fun n => Detach j n (slot j)) (filter (fun n => negb (Nat.eqb n j)) slots)) boxes
       ++ map (fun j => Renew j (slot j)) boxes
       ++ match fn_return f with Tpointer _ _ => map Move pointers | _ => nil end
@@ -262,8 +264,9 @@ Definition update_table : PTree.t (list update) :=
       | Gfun (Internal f), Some e =>
           PTree.set (fst x) (infer_function (fst e) (snd e) (prog_comp_env p) f (callees_in tab p)) t
       | _, _ => t end) (prog_defs p) (PTree.empty _) in
+  let far := distances p in
   let t := fold_left (fun t x => match snd x, tab (fst x) with
-      | Gfun fd, Some e => PTree.set (fst x) (possible (prog_comp_env p) fd (fst e)) t
+      | Gfun fd, Some e => PTree.set (fst x) (possible (prog_comp_env p) (distances_to (fst x) far) fd (fst e)) t
       | _, _ => t end) (prog_defs p) (PTree.empty _) in
   prune_updates (S (length (flat_map snd (PTree.elements t)))) shapes t.
 

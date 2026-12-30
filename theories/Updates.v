@@ -472,24 +472,6 @@ Proof.
   match goal with X: Mem.storev _ _ _ _ = _ |- _ => apply storev_store in X end. erewrite Mem.load_store_other; eauto.
 Qed.
 
-Lemma load_before: forall ce ty m loc ofs v m' c b o v1, assign_loc ce ty m loc ofs Full v m' ->
-  o + size_chunk c <= Ptrofs.unsigned ofs -> Mem.load c m b o = Some v1 -> Mem.load c m' b o = Some v1.
-Proof.
-  intros * A N L. inv A.
-- apply storev_store in H0. erewrite Mem.load_store_other; eauto.
-- erewrite Mem.load_storebytes_other; eauto.
-Qed.
-
-Lemma load_after: forall ce ty m loc ofs v m' c b o v1, assign_loc ce ty m loc ofs Full v m' ->
-  Ptrofs.unsigned ofs + sizeof ce ty <= o -> Mem.load c m b o = Some v1 -> Mem.load c m' b o = Some v1.
-Proof.
-  intros * A N L. inv A.
-- apply storev_store in H0. pose proof (by_value_size ce _ _ H) as SZ. erewrite Mem.load_store_other; eauto. right. right. lia.
-- erewrite Mem.load_storebytes_other; eauto. right. right.
-  match goal with X: Mem.loadbytes _ _ _ _ = Some _ |- _ => rewrite (Mem.loadbytes_length _ _ _ _ _ X) end.
-  pose proof (sizeof_pos ce ty). rewrite Z2Nat.id by lia. lia.
-Qed.
-
 Lemma in_pairs: forall A B (l1: list A) (l2: list B) j x y,
   nth_error l1 j = Some x -> nth_error l2 j = Some y -> In (x, y) (combine l1 l2).
 Proof.

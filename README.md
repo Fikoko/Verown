@@ -171,6 +171,7 @@ This is expected to take years, not months.
 | [`Runs.v`](theories/Runs.v), [`Bodies.v`](theories/Bodies.v) | A check of the bodies of trusted functions, and the proof that those it accepts keep no copies of tracked pointers and release only what their signatures say |
 | [`Filling.v`](theories/Filling.v) | A check of the functions that leave new memory in a structure, and the proof that for those it accepts, nothing else points to it |
 | [`Known.v`](theories/Known.v), [`Inside.v`](theories/Inside.v) | A second check of these bodies, that follows the order of statements, and the proof that those it accepts access a resource only if it is given to them to use, and not after releasing it |
+| [`Direct.v`](theories/Direct.v) | Functions that only use memory that their arguments point to directly, and never follow a pointer that they read, with a proof. Such a function can get a part of a structure that is not ready yet |
 | [`Promises.v`](theories/Promises.v) | A third check of these bodies, for what they must do, and the proof that those it accepts release, return or store the pointer they take, as promised |
 | [`Reach.v`](theories/Reach.v) | Proof that a call does not change a variable whose address it was not given, or only to read |
 | [`Untouched.v`](theories/Untouched.v) | Proof that a structure still has the pointer that a function left there, that some functions leave it empty, and that memory from `malloc` is not a variable. The leak check uses this |
