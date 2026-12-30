@@ -89,9 +89,9 @@ Definition _buf_set : ident := $"buf_set".
 Definition _d : ident := $"d".
 Definition _data : ident := $"data".
 Definition _doc : ident := $"doc".
+Definition _doc_again : ident := $"doc_again".
 Definition _free : ident := $"free".
 Definition _id : ident := $"id".
-Definition _late_again : ident := $"late_again".
 Definition _late_pair : ident := $"late_pair".
 Definition _leak_clear : ident := $"leak_clear".
 Definition _leak_lost : ident := $"leak_lost".
@@ -442,7 +442,7 @@ Definition f_ok_direct := {|
         (Sreturn (Some (Etempvar _n tint)))))))
 |}.
 
-Definition f_late_again := {|
+Definition f_doc_again := {|
   fn_return := tvoid;
   fn_callconv := cc_default;
   fn_params := ((_d, (tptr (Tstruct _doc noattr))) :: (_n, tint) :: nil);
@@ -1028,7 +1028,7 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_ok_deep, Gfun(Internal f_ok_deep)) ::
  (_ok_use, Gfun(Internal f_ok_use)) ::
  (_ok_direct, Gfun(Internal f_ok_direct)) ::
- (_late_again, Gfun(Internal f_late_again)) ::
+ (_doc_again, Gfun(Internal f_doc_again)) ::
  (_late_pair, Gfun(Internal f_late_pair)) ::
  (_leak_lost, Gfun(Internal f_leak_lost)) ::
  (_leak_clear, Gfun(Internal f_leak_clear)) ::
@@ -1044,7 +1044,7 @@ Definition global_definitions : list (ident * globdef fundef type) :=
 Definition public_idents : list ident :=
 (_bad_look :: _bad_shift :: _bad_use :: _bad_after :: _bad_copy ::
  _bad_before :: _leak_use :: _leak_some :: _leak_clear :: _leak_lost ::
- _late_pair :: _late_again :: _ok_direct :: _ok_use :: _ok_deep ::
+ _late_pair :: _doc_again :: _ok_direct :: _ok_use :: _ok_deep ::
  _ok_shelf :: _ok_shelf_clear :: _ok_then_free :: _ok_if :: _ok_set ::
  _ok_clear :: _buf_set :: _buf_clear :: _free :: _malloc ::
  ___builtin_debug :: ___builtin_write32_reversed ::

@@ -1310,6 +1310,67 @@ Proof.
   apply negb_true_iff, Pos.eqb_neq in ST. symmetry. apply PTree.gso; auto.
 Qed.
 
+(** The callee gets a pointer to the variable that this function updates, or to a part of it. *)
+
+Lemma renewed_place: forall i x b' o, In i (renewed_slots sg ps ge vp a al sg') -> covers x i = true -> target_at sg vargs b' o ->
+  exists n o4 i1 x1 ty att, sig_out sg' = Some n /\ nth_error args n = Some (Vptr b' o4) /\ nth_error tys n = Some (Tpointer ty att)
+              /\ In i1 (slots ge ty) /\ covers x1 i1 = true /\ Ptrofs.unsigned o4 + x1 = Ptrofs.unsigned o + x.
+Proof.
+  intros i x b' o I C TA. unfold renewed_slots in I.
+  destruct (sig_out sg') as [n | ] eqn:SO; [ | contradiction].
+  destruct (typeof a) as [ | | | | | | targs tres0 cc0 | | ] eqn:TY; try contradiction.
+  simpl in CF. inv CF. exists n.
+    destruct (nth_error al n) as [an | ] eqn:AN; [ | contradiction].
+      destruct an as [ | | | | | y ty0 | | q ty0 | | | | | | ]; try contradiction;
+      destruct ty0 as [ | | | | ty0 at0 | | | | ]; try contradiction;
+      destruct (nth_error tys n) as [[ | | | | ty att | | | | ] | ] eqn:TN; try contradiction;
+      (destruct vp as [z | ] eqn:VP; [ | contradiction]);
+      destruct (eval_arg' _ _ _ _ _ _ _ EA _ _ _ AN (TL _ _ TN)) as (v2 & v3 & N2 & EX & CV).
+      - destruct (Pos.eqb_spec y z); [ | contradiction]. subst z.
+        pose proof (PK y eq_refl _ _ TA) as LY.
+        inv EX; [ | match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
+        match goal with X: _ ! y = Some _ |- _ => rewrite LY in X; inv X end.
+        exists o, i, x, ty, att. split; auto. split; [ | auto].
+        rewrite N2. f_equal. unfold sem_cast in CV; simpl in CV; destruct Archi.ptr64; inv CV; reflexivity.
+      - destruct (path ge q) as [[[r d] ex] | ] eqn:PT0; [ | contradiction].
+        destruct r as [ | | | | | | r t1 | | | | | | | ]; try contradiction. destruct r as [ | | | | | y t2 | | | | | | | | ]; try contradiction.
+        destruct (out_type sg ps) as [t' | ] eqn:OT; [ | contradiction].
+        destruct (_ && _) eqn:Q0; [ | contradiction]. apply andb_true_iff in Q0. destruct Q0 as [Q1 Q2].
+        apply Pos.eqb_eq in Q1. subst z. apply proj_sumbool_true in Q2. subst t'.
+        pose proof (PK y eq_refl _ _ TA) as LY.
+        inv EX; [ | match goal with X: eval_lvalue _ _ _ _ (Eaddrof _ _) _ _ _ |- _ => inv X end].
+        match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ =>
+          destruct (path_eval ge e le m _ _ _ _ X _ _ _ PT0) as (_ & o4 & LR & OE) end.
+        inv LR. match goal with X: eval_expr _ _ _ _ _ _ |- _ => inv X end;
+          [ | match goal with X: eval_lvalue _ _ _ _ (Etempvar _ _) _ _ _ |- _ => inv X end].
+        match goal with X: _ ! y = Some _ |- _ => rewrite LY in X; inv X end.
+        apply in_map_iff in I. destruct I as ([i1 i2] & <- & I).
+        exists ofs, (i1, i2), (x - d), ty, att. split; auto.
+        split; [rewrite N2; f_equal; unfold sem_cast in CV; simpl in CV; destruct Archi.ptr64; inv CV; reflexivity | ].
+        split; auto. split; auto. split.
+        + unfold covers in *. cbn [fst snd] in *. rewrite andb_true_iff, Z.leb_le, Z.ltb_lt in *. lia.
+        + rewrite OE; [lia | ]. cbn [typeof].
+          assert (RO: root_ok ge (Ederef (Etempvar y t2) t1) = true) by (destruct (path_root _ _ _ _ _ PT0) as [[X _] | [X _]]; exact X).
+          unfold root_ok in RO. simpl in RO. apply Z.leb_le in RO.
+          destruct TA as (n9 & SO9 & N9). unfold out_type in OT. rewrite SO9 in OT.
+          destruct (nth_error ps n9) as [[ | | | | t9 a9 | | | | ] | ] eqn:NT; inv OT.
+          destruct (co_target _ _ _ _ _ _ _ _ WC _ SO9) as [QN | (b1 & o1 & targs & tres1 & cc1 & ty0' & a'' & N1 & _ & FT & N3 & H1 & _)];
+            [exfalso; eapply QN; eauto | ].
+          rewrite BODY in FT. inv FT. rewrite NT in N3. inv N3. rewrite N9 in N1. inv N1.
+          destruct H1 as [-> | H1]; [rewrite Ptrofs.unsigned_zero, Z.add_0_l; exact RO | exact H1].
+Qed.
+
+(** If what the callee leaves there comes from none of its arguments, no tracked pointer is left. *)
+
+Lemma refreshed_ok: refreshes sg' = true -> forall b' b x, target sg' args b' -> ptr_at m1 b' b x -> ~ T b.
+Proof.
+  intros RF b' b x TG PT TB. destruct (rp_memory _ _ _ _ _ _ _ _ RP b' b) as (_ & _ & Z); [apply ptr_in_at; eauto | ].
+  destruct (Z TB) as [[Z1 _] | [_ (j & b1 & o & C & _)]]; [contradiction | ].
+  unfold refreshes in RF. destruct (sig_out sg'); [ | discriminate].
+  destruct (comes_from_cases _ _ C) as [SR | (SR & md & N1 & H)]; rewrite SR in RF; [discriminate | ].
+  rewrite forallb_forall in RF. specialize (RF _ (nth_error_In _ _ N1)). rewrite H in RF. discriminate.
+Qed.
+
 Lemma knows_call: forall h l, In (sg', h) l -> mem_ok m1 -> hands_ok sg ps vars temps ge Q al sg' = true \/ drops_any sg' = false ->
   knows (after_call sg ps vars temps ge vp optid a al l Q) m1 (set_opttemp optid v le).
 Proof.
@@ -1337,7 +1398,13 @@ Proof.
   constructor; cbn [rel valid sound spared]; auto.
   + intros x b o I X TB. apply filter_In in I. destruct I as [I NS]. rewrite OTHER in X by auto.
     eapply kept_trans; [ | apply KE; auto]. eapply kn_valid; eauto.
-  + intros i x b' o b I C TA PT TB. pose proof (at_target _ _ _ _ TA) as TG. destruct (_ || _) eqn:CA; [ | contradiction].
+  + intros i x b' o b I C TA PT TB. pose proof (at_target _ _ _ _ TA) as TG.
+    apply in_app_iff in I. destruct I as [I | I].
+    2: { exfalso. unfold refreshed in I. destruct l as [ | [sg0 h0] [ | ]]; try contradiction. destruct IN as [E | []]. inv E.
+      destruct (refreshes sg') eqn:RF; [ | contradiction].
+      destruct (renewed_place _ _ _ _ I C TA) as (n & o3 & i1 & x1 & ty & att & SO & NA & _).
+      exact (refreshed_ok RF b' b _ (ex_intro _ n (ex_intro _ o3 (conj SO NA))) PT TB). }
+    destruct (_ || _) eqn:CA; [ | contradiction].
     apply orb_true_iff in CA. eapply kept_trans; [ | apply KE; auto]. destruct CA as [CA | CA].
     * rewrite forallb_forall in CA. specialize (CA _ IN). cbn [fst] in CA.
       eapply kn_sound; eauto. eapply calm_call; eauto.
@@ -1366,55 +1433,17 @@ Proof.
     * intros x E NP b TB. destruct (whole_in Q) eqn:W; inv E.
       eapply kept_trans; [eapply knows_whole; eauto; unfold whole_in in W; destruct (rel Q); congruence | ].
       eapply se_null; eauto. intros b0 o0 ->. eapply NP. cbn [set_opttemp]. apply PTree.gss.
-  + destruct (renews sg') eqn:RW.
+  + destruct (refreshes sg') eqn:RF.
+    { rewrite orb_true_r. constructor; cbn [rel valid sound spared]; auto; try (intros; first [contradiction | discriminate]).
+      intros i x b' o b I C TA PT TB. exfalso.
+      destruct (renewed_place _ _ _ _ I C TA) as (n & o3 & i1 & x1 & ty & att & SO & NA & _).
+      exact (refreshed_ok RF b' b _ (ex_intro _ n (ex_intro _ o3 (conj SO NA))) PT TB). }
+    rewrite orb_false_r. destruct (renews sg') eqn:RW.
     2: { constructor; cbn [rel valid sound spared]; auto; try (intros; first [contradiction | discriminate]).
       intros i x b' o b I C TA PT TB. destruct (unharmed _ _ _ _) eqn:UH; [ | contradiction]. eapply unharmed_ok; eauto. eapply at_target; eauto. }
     constructor; cbn [rel valid sound spared]; auto; try (intros; first [contradiction | discriminate]).
-    intros i x b' o b I C TA PT TB. pose proof (at_target _ _ _ _ TA) as TG. unfold renewed_slots in I.
-    destruct (sig_out sg') as [n | ] eqn:SO; [ | contradiction].
-    destruct (typeof a) as [ | | | | | | targs tres0 cc0 | | ] eqn:TY; try contradiction.
-    simpl in CF. inv CF.
-    assert (X: exists o4 i1 x1 ty att, nth_error args n = Some (Vptr b' o4) /\ nth_error tys n = Some (Tpointer ty att)
-              /\ In i1 (slots ge ty) /\ covers x1 i1 = true /\ Ptrofs.unsigned o4 + x1 = Ptrofs.unsigned o + x).
-    { destruct (nth_error al n) as [an | ] eqn:AN; [ | contradiction].
-      destruct an as [ | | | | | y ty0 | | q ty0 | | | | | | ]; try contradiction;
-      destruct ty0 as [ | | | | ty0 at0 | | | | ]; try contradiction;
-      destruct (nth_error tys n) as [[ | | | | ty att | | | | ] | ] eqn:TN; try contradiction;
-      (destruct vp as [z | ] eqn:VP; [ | contradiction]);
-      destruct (eval_arg' _ _ _ _ _ _ _ EA _ _ _ AN (TL _ _ TN)) as (v2 & v3 & N2 & EX & CV).
-      - destruct (Pos.eqb_spec y z); [ | contradiction]. subst z.
-        pose proof (PK y eq_refl _ _ TA) as LY.
-        inv EX; [ | match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
-        match goal with X: _ ! y = Some _ |- _ => rewrite LY in X; inv X end.
-        exists o, i, x, ty, att. split; [ | auto].
-        rewrite N2. f_equal. unfold sem_cast in CV; simpl in CV; destruct Archi.ptr64; inv CV; reflexivity.
-      - destruct (path ge q) as [[[r d] ex] | ] eqn:PT0; [ | contradiction].
-        destruct r as [ | | | | | | r t1 | | | | | | | ]; try contradiction. destruct r as [ | | | | | y t2 | | | | | | | | ]; try contradiction.
-        destruct (out_type sg ps) as [t' | ] eqn:OT; [ | contradiction].
-        destruct (_ && _) eqn:Q0; [ | contradiction]. apply andb_true_iff in Q0. destruct Q0 as [Q1 Q2].
-        apply Pos.eqb_eq in Q1. subst z. apply proj_sumbool_true in Q2. subst t'.
-        pose proof (PK y eq_refl _ _ TA) as LY.
-        inv EX; [ | match goal with X: eval_lvalue _ _ _ _ (Eaddrof _ _) _ _ _ |- _ => inv X end].
-        match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ =>
-          destruct (path_eval ge e le m _ _ _ _ X _ _ _ PT0) as (_ & o4 & LR & OE) end.
-        inv LR. match goal with X: eval_expr _ _ _ _ _ _ |- _ => inv X end;
-          [ | match goal with X: eval_lvalue _ _ _ _ (Etempvar _ _) _ _ _ |- _ => inv X end].
-        match goal with X: _ ! y = Some _ |- _ => rewrite LY in X; inv X end.
-        apply in_map_iff in I. destruct I as ([i1 i2] & <- & I).
-        exists ofs, (i1, i2), (x - d), ty, att.
-        split; [rewrite N2; f_equal; unfold sem_cast in CV; simpl in CV; destruct Archi.ptr64; inv CV; reflexivity | ].
-        split; auto. split; auto. split.
-        + unfold covers in *. cbn [fst snd] in *. rewrite andb_true_iff, Z.leb_le, Z.ltb_lt in *. lia.
-        + rewrite OE; [lia | ]. cbn [typeof].
-          assert (RO: root_ok ge (Ederef (Etempvar y t2) t1) = true) by (destruct (path_root _ _ _ _ _ PT0) as [[X _] | [X _]]; exact X).
-          unfold root_ok in RO. simpl in RO. apply Z.leb_le in RO.
-          destruct TA as (n9 & SO9 & N9). unfold out_type in OT. rewrite SO9 in OT.
-          destruct (nth_error ps n9) as [[ | | | | t9 a9 | | | | ] | ] eqn:NT; inv OT.
-          destruct (co_target _ _ _ _ _ _ _ _ WC _ SO9) as [QN | (b1 & o1 & targs & tres1 & cc1 & ty0' & a'' & N1 & _ & FT & N3 & H1 & _)];
-            [exfalso; eapply QN; eauto | ].
-          rewrite BODY in FT. inv FT. rewrite NT in N3. inv N3. rewrite N9 in N1. inv N1.
-          destruct H1 as [-> | H1]; [rewrite Ptrofs.unsigned_zero, Z.add_0_l; exact RO | exact H1]. }
-    destruct X as (o3 & i1 & x1 & ty & att & NA & TN & I1 & C1 & OX). rewrite <- OX in PT. clear I C.
+    intros i x b' o b I C TA PT TB. pose proof (at_target _ _ _ _ TA) as TG.
+    destruct (renewed_place _ _ _ _ I C TA) as (n & o3 & i1 & x1 & ty & att & SO & NA & TN & I1 & C1 & OX). rewrite <- OX in PT. clear I C.
     assert (TG': target sg' args b') by (exists n, o3; auto).
     eapply kept_trans; [ | eapply se_sound; eauto].
     destruct (renews_out _ RW) as (n0 & _ & _ & ND).

@@ -384,6 +384,14 @@ Definition stray_in (T: Stores.tables) (sp cl: spec) (p: program) (f: function) 
   | None => if stores_right T sp cl p f sg then None
             else Some (mk_error UnsureStore (Stores.not_released T sp cl (prog_comp_env p) f sg) penv_empty ledger_init) end.
 
+(** Whether another function that [f] calls may leave something new in a variable. The check of the function's own resources takes that for the caller's, if it is
+  the caller's variable. So it does not see that a second call loses it. [Inplace] does. This only chooses the check. *)
+
+Definition others_fill (sp: spec) (f: function) : bool :=
+  existsb (fun a => match a with
+    | Evar id _ => match sp!id with Some sg => match sig_out sg with Some _ => Inplace.gives_new sg | None => false end | None => false end
+    | _ => true end) (Once.calls (fn_body f)).
+
 Definition judge_containers (sp cl: spec) (p: program) (l: list ident) : list (ident * container_verdict) :=
   match l with nil => nil | _ =>
   let spaced := spaced_spec sp cl p in
@@ -406,7 +414,9 @@ Definition judge_containers (sp cl: spec) (p: program) (l: list ident) : list (i
              then LosesTrack (explain_filling sp cl p id)
         else if negb (keeps_word sp cl p id sg) then MayNotRelease
         else match check_own max_iterations sp cl (pointed cl p) f sg with
-             | Pass => match stray_in T sp cl p f sg with Some e => OwnFault e | None => Proved end
+             | Pass => match stray_in T sp cl p f sg with
+                       | Some e => OwnFault e
+                       | None => if others_fill sp f && passes (Inplace.check_in_place max_iterations sp cl (pointed cl p) f sg) then ProvedInPlace else Proved end
              | Fail e =>
                  if passes (Inplace.check_in_place max_iterations sp cl (pointed cl p) f sg)
                  then match stray_in T sp cl p f sg with Some e => OwnFault e | None => ProvedInPlace end
@@ -673,7 +683,7 @@ Proof.
   apply in_map_iff in I. clear G. destruct I as (id1 & G & _). injection G as -> G. rewrite SP, D in G.
   repeat match type of G with (if ?x then _ else _) = _ => destruct x; try discriminate G end.
   destruct (check_own max_iterations sp cl (pointed cl p) f sg); try discriminate G; [reflexivity | ].
-  destruct (passes _); [destruct (stray_in _ _ _ _ _ _); discriminate G | ].
+  destruct (passes (Inplace.check_in_place _ _ _ _ _ _)); [destruct (stray_in _ _ _ _ _ _); discriminate G | ].
   destruct (runs_inside sp p id); [destruct (stray_in _ _ _ _ _ _); discriminate G | destruct (runs_by_memory sp p id)]; try discriminate G.
   destruct (Inplace.place_in _ _ _); [destruct (Inplace.check_in_place _ _ _ _ _ _) | ]; discriminate G.
 Qed.
@@ -698,7 +708,8 @@ Proof.
   apply in_map_iff in I. destruct I as (id1 & G & _). injection G as -> G. rewrite SP, D in G.
   repeat match type of G with (if ?x then _ else _) = _ => destruct x eqn:?; try discriminate G end.
   destruct (check_own max_iterations sp cl (pointed cl p) f sg); try discriminate G.
-  - destruct (stray_in _ _ _ _ _ _); discriminate G.
+  - destruct (stray_in _ _ _ _ _ _); [discriminate G | ]. destruct (others_fill sp f); [ | discriminate G].
+    destruct (passes (Inplace.check_in_place _ _ _ _ _ _)); [reflexivity | discriminate G].
   - destruct (passes (Inplace.check_in_place _ _ _ _ _ _)) eqn:IP; [reflexivity | ].
     destruct (runs_inside sp p id); [destruct (stray_in _ _ _ _ _ _); discriminate G | destruct (runs_by_memory sp p id)]; try discriminate G.
     destruct (Inplace.place_in _ _ _); [destruct (Inplace.check_in_place _ _ _ _ _ _) | ]; discriminate G.

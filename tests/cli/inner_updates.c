@@ -46,9 +46,10 @@ int ok_direct(int n) {
   return n;
 }
 
-/* Right, but not proved. After it was cleared, the same structure is updated again. */
-void late_again(struct doc *d, int n) { buf_clear(&d->body); buf_set(&d->body, n); }
-/* A structure with two pointers. */
+/* After it was cleared, the same structure is updated again. */
+void doc_again(struct doc *d, int n) { buf_clear(&d->body); buf_set(&d->body, n); }
+
+/* Right, but not proved. A structure with two pointers. */
 void late_pair(struct pair *p, int n) { buf_set(&p->right, n); }
 
 /* Wrong. The memory is lost. */

@@ -135,6 +135,9 @@ run --functions-only tests/cli/local_inner.v signatures/libc.sig tests/cli/local
 run --functions-only tests/cli/init_fields.v signatures/libc.sig tests/cli/init_fields.sig
 run --functions-only tests/cli/init_nested.v signatures/libc.sig tests/cli/init_nested.sig
 run --functions-only tests/cli/number_parts.v signatures/libc.sig tests/cli/number_parts.sig
+run --functions-only tests/cli/clear_then_set.v signatures/libc.sig tests/cli/clear_then_set.sig
+run tests/cli/fill_twice.v signatures/libc.sig tests/cli/fill_twice.sig
+run tests/cli/str_twice.v signatures/libc.sig tests/cli/str_twice.sig
 run --guess --functions-only --verbose tests/cli/storing.v signatures/libc.sig signatures/string.sig
 run --guess --functions-only --verbose tests/cli/work.v signatures/libc.sig
 run --guess --functions-only --verbose tests/cli/saved.v signatures/libc.sig tests/cli/saved.sig

@@ -9361,8 +9361,7 @@ rejected  bad_use
           it could not be proved to use only live memory that is given to it, because of: return old[0];
 ok        buf_clear
 ok        buf_set
-rejected  late_again
-          it could not be proved to use only live memory that is given to it, because of: buf_set(&d->body, n);
+ok        doc_again
 rejected  late_pair
           it could not be proved to keep no copies of pointers and release only what its claim says, because of: buf_set(&p->right, n);
 rejected  leak_clear
@@ -9592,6 +9591,81 @@ Proved to release, return or store the resource as their signatures say: free.
 Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: doc_fill, doc_init, doc_next, doc_page, shelf_fill.
 Rejected.
 exit 1
+
+$ verown --functions-only tests/cli/clear_then_set.v signatures/libc.sig tests/cli/clear_then_set.sig
+ok        ok_buf
+ok        ok_doc
+ok        buf_again
+ok        buf_clear
+ok        buf_fill
+ok        buf_init
+ok        buf_refill
+ok        buf_set
+ok        buf_some
+ok        buf_store
+ok        buf_twice
+ok        doc_again
+ok        doc_clear
+ok        doc_refill
+rejected  leak_clear
+          it could not be proved to keep no copies of pointers and release only what its claim says, because of: buf_set(&d->body, n);
+rejected  leak_refill
+          it could not be proved to release, return or store what its claim says
+ok        leak_twice
+leak      leak_twice
+          the resource from `buf_fill(&b, n)` may be lost: the last variable that holds it gets another value
+          at: buf_fill(b, n);
+rejected  wrong_copy
+          it could not be proved to use only live memory that is given to it, because of: return t[0];
+rejected  wrong_drop
+          it could not be proved to keep no copies of pointers and release only what its claim says, because the variable that it writes to may keep an old pointer
+rejected  wrong_free
+          it could not be proved to use only live memory that is given to it, because of: buf_set(b, n);
+rejected  wrong_later
+          it could not be proved to keep no copies of pointers and release only what its claim says, because of: buf_set(b, n);
+rejected  wrong_part
+          it could not be proved to use only live memory that is given to it, because of: buf_clear(&d->body);
+rejected  wrong_some
+          it could not be proved to keep no copies of pointers and release only what its claim says, because the variable that it writes to may keep an old pointer
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: buf_fill, buf_init, buf_set, buf_store.
+Rejected.
+exit 1
+
+$ verown tests/cli/fill_twice.v signatures/libc.sig tests/cli/fill_twice.sig
+ok        buf_clear
+ok        buf_fill
+ok        fill_twice
+leak      fill_twice
+          the resource from `buf_fill(&b, n)` may be lost: the last variable that holds it gets another value
+          at: buf_fill(b, n);
+ok        main (entry point)
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: buf_fill.
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
+$ verown tests/cli/str_twice.v signatures/libc.sig tests/cli/str_twice.sig
+ok        str_twice
+ok        main (entry point)
+
+Trusted signatures: free, str_fill.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free.
+Assumed to keep no copies of pointers and release only what their signatures say: str_fill.
+Assumed to leave new memory only where their signatures say: str_fill.
+Proved to release, return or store the resource as their signatures say: free.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when main returns, everything that a trusted function returned as new has been released, unless one of these loses what another function left in its caller's variable, which is not checked: str_twice.
+The same holds inside these functions, whenever one of them returns: str_twice.
+Proved without trusting any signature: when main returns, free has taken back everything that malloc returned.
+exit 0
 
 $ verown --guess --functions-only --verbose tests/cli/storing.v signatures/libc.sig signatures/string.sig
 no claim  bad_borrowed
@@ -13207,7 +13281,7 @@ ok        fill
 ok        leaky
 leak      leaky
           the resource from `malloc(sizeof(...))` may never be released
-          at: the end of the function
+          at: return;
 ok        push_all
 ok        sum
 ok        through_copy
@@ -13277,8 +13351,8 @@ leak      leaky_ignored
           at: copy_of(v);
 ok        leaky_loop
 leak      leaky_loop
-          the resource from `malloc(sizeof(...))` may never be released
-          at: the end of the function
+          the resource from `malloc(sizeof(...))` may be lost: the last variable that holds it gets another value
+          at: t = t'1;
 ok        push_all
 
 Trusted signatures: empty, free, malloc, push, realloc, vec_free.
@@ -13321,7 +13395,8 @@ Proved to release, return or store the resource as their signatures say: free, v
 Not examined: 33 functions without a signature: append, append_all, append_both, append_by, append_copy, append_walk, bad_after_append, bad_after_done, bad_after_fill, bad_append, bad_append_all, bad_append_free, bad_append_self, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_no_done, bad_stale, bad_sum, bad_twice, copy_of, leaky, leaky_early, leaky_ignored, leaky_loop, leaky_sum, ok_append, ok_copies, ok_leaky, push_all.
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_main returns, everything that a trusted function returned as new has been released.
-The same holds inside these functions, whenever one of them returns: between, done, fill, sum, through_copy, twice.
+The same holds inside these functions, whenever one of them returns, except for what it leaves in a container for its caller: between, fill, through_copy, twice.
+The same holds inside these functions, whenever one of them returns: done, sum.
 Proved without trusting any signature: when ok_main returns, free has taken back everything that malloc returned.
 exit 0
 
@@ -13351,7 +13426,8 @@ Proved to release, return or store the resource as their signatures say: free, v
 Not examined: 31 functions without a signature: append_copy, bad_after_append, bad_after_done, bad_after_fill, bad_append, bad_append_all, bad_append_free, bad_append_self, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_no_done, bad_stale, bad_sum, bad_twice, between, copy_of, done, leaky, leaky_early, leaky_ignored, leaky_loop, leaky_sum, ok_copies, ok_leaky, ok_main, through_copy, twice.
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_append returns, everything that a trusted function returned as new has been released.
-The same holds inside these functions, whenever one of them returns: append, append_all, append_both, append_by, append_walk, fill, push_all, sum.
+The same holds inside these functions, whenever one of them returns, except for what it leaves in a container for its caller: append, append_all, append_both, append_by, append_walk, fill, push_all.
+The same holds inside these functions, whenever one of them returns: sum.
 Proved without trusting any signature: when ok_append returns, free has taken back everything that malloc returned.
 exit 0
 
@@ -13378,7 +13454,8 @@ Proved: what these functions return is NULL, or was returned or given to them to
 Not examined: 35 functions without a signature: append, append_all, append_both, append_by, append_walk, bad_after_append, bad_after_done, bad_after_fill, bad_append, bad_append_all, bad_append_free, bad_append_self, bad_between, bad_done, bad_free, bad_keep, bad_local, bad_loop, bad_no_done, bad_stale, bad_sum, bad_twice, between, done, leaky, leaky_early, leaky_ignored, leaky_loop, leaky_sum, ok_append, ok_leaky, ok_main, sum, through_copy, twice.
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when ok_copies returns, everything that a trusted function returned as new has been released.
-The same holds inside these functions, whenever one of them returns, except for what it returns as new itself: append_copy, copy_of, fill, push_all.
+The same holds inside these functions, whenever one of them returns, except for what it leaves in a container for its caller: append_copy, fill, push_all.
+The same holds inside these functions, whenever one of them returns, except for what it returns as new itself: copy_of.
 Proved without trusting any signature: when ok_copies returns, free has taken back everything that malloc returned.
 exit 0
 
@@ -13387,7 +13464,7 @@ guessed   1 claim
           claim leaky(update v)
 leak      leaky
           the resource from `malloc(sizeof(...))` may never be released
-          at: the end of the function
+          at: return;
 ok        ok_leaky (entry point)
 
 Trusted signatures: empty, free, malloc, push, realloc, vec_free.

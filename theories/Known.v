@@ -531,13 +531,24 @@ Definition and_valid (l: list ident) (K: know) : know := mk_know (rel K) (l ++ v
 
 Definition no_out (sg': fsig) : bool := match sig_out sg' with None => true | Some _ => false end.
 
+(** The callee writes the variable for its result, and what it leaves there comes from none of its arguments: it clears a container,
+  or fills one with new memory. [Bodies] proves that no tracked pointer is left there. *)
+
+Definition refreshes (sg': fsig) : bool :=
+  match sig_out sg', source (sig_result sg') with
+  | Some _, None => forallb (fun m => negb (hands_over sg' m)) (sig_params sg') | _, _ => false end.
+
+Definition refreshed (a: expr) (al: list expr) (l: list entry) : list (Z * Z) :=
+  match l with (sg', _) :: nil => if refreshes sg' then renewed_slots a al sg' else nil | _ => nil end.
+
 Definition after_call (optid: option ident) (a: expr) (al: list expr) (l: list entry) (K: know) : know :=
   let M := freed_all (rel K) al l in
   let N := notes_call optid a al l K in
   noted N (and_valid (lasting N)
   (if forallb (fun x => releases_none al (fst x)) l then
-    mk_know M (filter (not_set optid) (valid K)) (if forallb (fun x => calm al (fst x)) l
+    mk_know M (filter (not_set optid) (valid K)) ((if forallb (fun x => calm al (fst x)) l
          || (match sig_out sg with Some _ => true | None => false end && firm K && forallb (fun x => no_out (fst x)) l) then sound K else nil)
+         ++ refreshed a al l)
       (match spared K with Some x => if not_set optid x then Some x else None | None => None end) nil
   else match l with
   | (sg', _) :: nil =>
@@ -545,7 +556,7 @@ Definition after_call (optid: option ident) (a: expr) (al: list expr) (l: list e
         match optid with
         | Some x => mk_know M (x :: nil) nil (if whole_in K then Some x else None) nil
         | None => mk_know M nil nil None nil end
-      else mk_know M nil (if renews sg' then renewed_slots a al sg'
+      else mk_know M nil (if renews sg' || refreshes sg' then renewed_slots a al sg'
                           else if unharmed al sg' K then own_slots else nil) None nil
   | _ => mk_know M nil nil None nil
   end)).

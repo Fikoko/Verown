@@ -587,6 +587,7 @@ let () =
       | _ -> None) on_containers in
   if storing <> [] then
     Printf.printf "Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: %s.\n" (list storing);
+  let all_containers = on_containers in
   let on_containers = List.filter (fun (_, v) -> v <> ProvedByRun && v <> ProvedByMemory) on_containers in
   let left_out = left_out defs file.public entry in
   if left_out <> [] then
@@ -626,6 +627,12 @@ let () =
     let keepers = List.map (fun id -> name (match List.assoc_opt id takers with Some (f, _) -> f | None -> id)) (keepers sp) in
     let given = if keepers = [] then "" else
         ", except what is given to " ^ list keepers ^ " for good" in
+    (* [container_no_leaks] is about what these functions get themselves. *)
+    let passing = List.filter (fun (i, v) -> v = Proved && match PTree.get i sp, List.assoc_opt i p.prog_defs0 with
+        | Some { sig_out = Some _; _ }, Some (Gfun (Internal f)) -> others_fill sp f | _ -> false) all_containers in
+    let unless = if passing = [] then "" else
+        ", unless one of these loses what another function left in its caller's variable, which is not checked: "
+        ^ list (List.map (fun (i, _) -> name i) passing) in
     (match main with
      | _ when !leaking > 0 ->
          Printf.printf "Leaks: %d of the functions above may leak.\n" !leaking
@@ -633,7 +640,7 @@ let () =
          if not (Lazy.force proof).everything then print_endline "No leaks were found."
      | Some _ ->
          Printf.printf "No leaks: when %s returns, everything that a trusted function returned as \
-                        new has been released%s.\n" (name entry) given;
+                        new has been released%s%s.\n" (name entry) given unless;
          (* The proof for these functions says nothing about what claims owe to a test of a structure's pointer. *)
          let plain = List.for_all (fun (_, l) -> is_fine l) (leaks_of_claims None sp cl p) in
          if on_containers <> [] && not plain then
@@ -650,8 +657,8 @@ let () =
               then ", except for what it returns as new itself" else "")
              (list (List.map (fun (i, _) -> name i) on_containers))
      | None ->
-         Printf.printf "No leaks: the functions release, give away or return what they own%s.\n"
-           (if keepers = [] then "" else "; " ^ list keepers ^ " may keep it");
+         Printf.printf "No leaks: the functions release, give away or return what they own%s%s.\n"
+           (if keepers = [] then "" else "; " ^ list keepers ^ " may keep it") unless;
          let in_place = with_verdict ProvedInPlace in
          if in_place <> [] then
            Printf.printf "There is no proof that this misses no leak in these functions, which change a container themselves: %s.\n" (list in_place));

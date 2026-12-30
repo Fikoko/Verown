@@ -213,6 +213,8 @@ theorems about memory follow the new resource is the subject of [New memory in s
   `p` is null, nothing has been released. This is known in the branch after `if (!p)`. A function with `update` must return with
   valid pointers in all pointer fields, or without having released anything. Its callers rely on that. What a function
   leaves behind is `settles`, in `Known.v`. For functions without a definition it is assumed.
+  After a function with `clear`, or one that fills the variable (`out`, `-> owned`), nothing more is needed: by the first pass, no tracked pointer is left there, as the signature names
+  no argument that one could come from. So all pointer fields are valid (`refreshes`), and the variable can go to the next function.
 
 - *A part with only numbers.* In `point_init(&d->at, x, y); buf_init(&d->body);`, the first call gets a pointer into a structure whose pointer field may still hold anything. The
   second pass normally asks that everything that the callee could reach from there is live, as a signature does not say which part it uses. [`Direct.v`](../theories/Direct.v)
