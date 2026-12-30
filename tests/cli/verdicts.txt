@@ -9272,8 +9272,10 @@ rejected  bad_middle
           at: `t + 1`, which is stored in `d`
 rejected  bad_twice
           it could not be proved to use only live memory that is given to it, because of: free(d->body.data);
-rejected  late_put_back
-          it could not be proved to use only live memory that is given to it, because of: return 1;
+ok        late_put_back
+leak      late_put_back
+          the resource from `malloc(n + 1)` may never be released
+          at: return 0;
 rejected  leak_clear
           it could not be proved to release, return or store what its claim says
 rejected  leak_replace
@@ -9292,7 +9294,7 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free.
 Proved: what these functions return is NULL, or was returned or given to them to be released: ok_use.
-Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: ok_flat_replace, ok_grow, ok_replace, ok_shelf.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: late_put_back, ok_flat_replace, ok_grow, ok_replace, ok_shelf.
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Rejected.
 exit 1
@@ -9597,6 +9599,55 @@ Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
 Proved to release, return or store the resource as their signatures say: free.
 Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: before, first, helper, later, leak_new, leak_twice, nested, tested.
+Rejected.
+exit 1
+
+$ verown --functions-only tests/cli/store_first.v signatures/libc.sig tests/cli/store_first.sig
+ok        at_once
+rejected  bad_back
+          it could not be proved to use only live memory that is given to it, because of: return 1;
+rejected  bad_kept
+          it could not be proved to use only live memory that is given to it, because of: return 1;
+rejected  bad_never
+          it could not be proved to release, return or store what its claim says
+rejected  bad_not_set
+          it could not be proved to use only live memory that is given to it, because of: return n;
+rejected  bad_same
+          it could not be proved to use only live memory that is given to it, because of: return n;
+rejected  bad_twice
+          it could not be proved to use only live memory that is given to it, because of: free(old);
+rejected  bad_use
+          it could not be proved to use only live memory that is given to it, because of: return old[0];
+ok        emptied
+ok        nested
+ok        replace
+ok        tested
+ok        uses_new
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: at_once, emptied, nested, replace, tested, uses_new.
+Rejected.
+exit 1
+
+$ verown --functions-only tests/cli/left_behind.v signatures/libc.sig tests/cli/left_behind.sig
+rejected  bad_copy
+          it could not be proved to use only live memory that is given to it, because of: return n;
+rejected  bad_deep
+          it could not be proved to use only live memory that is given to it, because of: return n;
+rejected  bad_left
+          it could not be proved to use only live memory that is given to it, because of: return n;
+rejected  bad_maybe
+          it could not be proved to use only live memory that is given to it, because of: return n;
+ok        deep
+ok        empty
+ok        maybe
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: deep, empty, maybe.
 Rejected.
 exit 1
 

@@ -1,0 +1,7 @@
+claim empty(update s, untracked)
+claim maybe(update s, untracked)
+claim deep(update s, untracked)
+claim bad_left(update s, untracked)
+claim bad_copy(update s, untracked)
+claim bad_maybe(update s, untracked)
+claim bad_deep(update s, untracked)

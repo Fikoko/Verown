@@ -226,7 +226,10 @@ Fixpoint inner_slots (n: nat) (ce: composite_env) (ty: type) (d0: Z) : list (Z *
   | _, _ => nil
   end.
 
-Definition slots (ce: composite_env) (ty: type) : list (Z * Z) := inner_slots 5 ce ty 0.
+(** If the variable is a pointer itself, as for a parameter [char **s], then these are its own bytes. *)
+
+Definition slots (ce: composite_env) (ty: type) : list (Z * Z) :=
+  match ty with Tpointer _ _ => (0, sizeof ce ty) :: nil | _ => inner_slots 20 ce ty 0 end.
 
 (** The structure that the pointers are moved from: the first argument that points to one. *)
 
@@ -603,6 +606,14 @@ Definition lasting (l: list fact) : list ident := flat_map (fun c => match c wit
 
 Definition and_valid (l: list ident) (K: know) : know := mk_know (rel K) (l ++ valid K) (sound K) (spared K) (notes K).
 
+(** The bytes of the variable for the result that hold no tracked pointer. So nothing that is released changes what is known of them: after [old = b->data; b->data = t; free(old)],
+  the variable does not hold what was released. *)
+
+Definition untracked (l: list fact) : list (Z * Z) :=
+  (if has l Bare then own_slots else nil) ++ flat_map (fun c => match c with Fresh i => i :: nil | _ => nil end) l.
+
+Definition and_sound (l: list (Z * Z)) (K: know) : know := mk_know (rel K) (valid K) (l ++ sound K) (spared K) (notes K).
+
 (** The callee gets no variable for its result, so it moves no pointers into that of this function. *)
 
 Definition no_out (sg': fsig) : bool := match sig_out sg' with None => true | Some _ => false end.
@@ -665,7 +676,7 @@ Definition apart_ok (K: know) (a: expr) (al: list expr) (sg': fsig) : bool :=
 Definition after_call (optid: option ident) (a: expr) (al: list expr) (l: list entry) (K: know) : know :=
   let M := freed_all (rel K) al l in
   let N := notes_call optid a al l K in
-  noted N (and_valid (lasting N)
+  noted N (and_sound (untracked N) (and_valid (lasting N)
   (if forallb (fun x => releases_none al (fst x)) l then
     mk_know M (filter (not_set optid) (valid K)) ((if forallb (fun x => calm al (fst x)) l
          || (match sig_out sg with Some _ => true | None => false end && firm K && forallb (fun x => no_out (fst x)) l) then sound K else nil)
@@ -680,7 +691,7 @@ Definition after_call (optid: option ident) (a: expr) (al: list expr) (l: list e
       else mk_know M nil (if renews sg' || refreshes sg' then renewed_slots a al sg'
                           else if unharmed al sg' K then own_slots else others_left al sg' K) None nil
   | _ => mk_know M nil nil None nil
-  end)).
+  end))).
 
 (** What is stored is certainly not a tracked pointer. *)
 
@@ -758,10 +769,20 @@ Definition after_test (b: bool) (a: expr) (K: know) : know :=
   | _, _ => K
   end.
 
+(** Whether [own_slots] has every pointer in the variable. Otherwise nothing would be asked of the others. *)
+
+Definition own_all : bool :=
+  match sig_out sg with
+  | Some n => match nth_error parms n with
+      | Some (Tpointer ty _) => match Numbers.pointer_slots ce ty with
+          | Some ds => forallb (fun d => existsb (fun i => (fst i <=? d) && (d + size_chunk Mptr <=? snd i)) own_slots) ds | None => false end
+      | _ => false end
+  | None => false end.
+
 (** When the function returns, the variable that it updates must hold valid pointers. *)
 
 Definition done (K: know) : bool :=
-  (negb (renews sg) || whole_in K || forallb (range_in (sound K)) own_slots)
+  (negb (renews sg) || whole_in K || own_all && forallb (range_in (sound K)) own_slots)
   && (negb (moving sg) || match partner sg parms with None => true | Some _ => has (notes K) Bare || has (notes K) Emptied end).
 
 Definition ends_loop (I: know) (r1 r2: outcome) : option outcome :=
@@ -915,7 +936,7 @@ End FLOW.
 
 Lemma done_down: forall sg parms ce K K', kle K K' = true -> done sg parms ce K' = true -> done sg parms ce K = true.
 Proof.
-  unfold done; intros * L D. apply andb_true_iff in D. destruct D as [D D2]. apply andb_true_iff. split.
+  unfold done; intros * L D. rewrite andb_true_iff in D. destruct D as [D D2]. apply andb_true_iff. split.
   2: { rewrite orb_true_iff in *. destruct D2 as [D2 | D2]; auto. right. destruct (partner _ _); auto.
        rewrite !orb_true_iff, !has_true in *. destruct D2; eauto using kle_notes. }
   clear D2. rewrite !orb_true_iff in *. apply kle_cases in L.
@@ -923,5 +944,5 @@ Proof.
 - destruct L as [L | (N & L & _)]; [unfold whole_in; rewrite L; auto | ].
   unfold whole_in in D. destruct (rel K'); try discriminate. destruct (rel K); try discriminate. congruence.
 - destruct L as [L | (_ & _ & _ & L & _)]; [unfold whole_in; rewrite L; auto | ].
-  right. rewrite forallb_forall in *. intros i I. apply range_in_true, L, range_in_true, D, I.
+  right. rewrite andb_true_iff in *. destruct D as [D0 D]. split; [exact D0 | ]. rewrite forallb_forall in *. intros i I. apply range_in_true, L, range_in_true, D, I.
 Qed.

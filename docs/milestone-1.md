@@ -211,7 +211,8 @@ theorems about memory follow the new resource is the subject of [New memory in s
   which pointers are valid: some temporaries, and some bytes of the variable. A pointer is valid if its block has not been
   released since the function was called. After `p = realloc(v->items, n)`, that is `p`, and nothing in `v`, until `v->items = p`. If
   `p` is null, nothing has been released. This is known in the branch after `if (!p)`. A function with `update` must return with
-  valid pointers in all pointer fields, or without having released anything. Its callers rely on that. What a function
+  valid pointers in all pointer fields, or without having released anything. Its callers rely on that. For a `char **`, the variable itself is the only such field (`slots`). If `slots` lacks a pointer of the type, the function fails (`own_all`).
+  A field where the function has stored something new holds no pointer that is followed (`Fresh`). So it stays valid when the old memory is released later, as in `old = v->items; v->items = p; free(old);` (`untracked`). What a function
   leaves behind is `settles`, in `Known.v`. For functions without a definition it is assumed.
   After a function with `clear`, or one that fills the variable (`out`, `-> owned`), nothing more is needed: by the first pass, no tracked pointer is left there, as the signature names
   no argument that one could come from. So all pointer fields are valid (`refreshes`), and the variable can go to the next function.

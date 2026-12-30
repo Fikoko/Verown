@@ -854,6 +854,21 @@ Proof.
     | intros; apply PE; eapply kn_spared; eauto ].
 Qed.
 
+Lemma knows_and_sound: forall l K1 m le, knows K1 m le ->
+  (forall i x b' o b, In i l -> covers x i = true -> target_at sg vargs b' o -> ptr_at m b' b (Ptrofs.unsigned o + x) -> ~ T b) -> knows (and_sound l K1) m le.
+Proof using.
+  intros * [A B C D] V. constructor; cbn [rel valid sound spared and_sound]; auto.
+  intros i x b' o b I CV TA PT TB. apply in_app_iff in I. destruct I as [I | I]; [exfalso; eapply V; eauto | eapply C; eauto].
+Qed.
+
+Lemma untracked_ok: forall l m, (forall c, In c l -> fact_ok c m) ->
+  forall i x b' o b, In i (untracked sg ps ge l) -> covers x i = true -> target_at sg vargs b' o -> ptr_at m b' b (Ptrofs.unsigned o + x) -> ~ T b.
+Proof using.
+  intros l m N1 i x b' o b I CV TA PT. unfold untracked in I. apply in_app_iff in I. destruct I as [I | I].
+- destruct (has l Bare) eqn:H; [ | contradiction]. apply has_true, N1 in H. eapply H; [eapply at_target; exact TA | exact PT].
+- apply in_flat_map in I. destruct I as (c & I & J). destruct c; try contradiction. destruct J as [<- | []]. exact (N1 _ I b' o x b TA CV PT).
+Qed.
+
 Lemma knows_and_valid: forall l K1 m le, knows K1 m le ->
   (forall x b o, In x l -> le!x = Some (Vptr b o) -> T b -> kept m0 m b) -> knows (and_valid l K1) m le.
 Proof using.
@@ -1639,8 +1654,10 @@ Proof.
     assert (Z: existsb (fun m => match m with PDrop => true | _ => false end) (sig_params sg') = true)
       by (apply existsb_exists; exists PDrop; split; [eapply nth_error_In; eauto | reflexivity]).
     congruence. }
-  pose proof (after_mode _ _ IN) as MD. pose proof (lasts_called _ _ IN) as LS.
-  unfold after_call in *. cbn [noted notes] in LS. apply knows_noted. apply knows_and_valid.
+  pose proof (after_mode _ _ IN) as MD. pose proof (lasts_called _ _ IN) as LS. pose proof (notes_called _ _ IN MO1) as NS.
+  unfold after_call in *. cbn [noted notes] in LS, NS. apply knows_noted. apply knows_and_sound.
+  2: { apply untracked_ok. exact NS. }
+  clear NS. apply knows_and_valid.
   2: { intros x b o I X TB. apply mem_steadfast; auto. eapply LS; eauto. apply lasting_in; exact I. }
   clear LS.
   destruct (forallb (fun x => releases_none sg vars temps al (fst x)) l) eqn:RN.
@@ -1860,7 +1877,7 @@ Proof.
   { intros id ty EX. eapply FRESH; [exists id, ty; exact EX | ]. eapply co_tracked; eauto. }
   rewrite RW, !orb_true_iff in D. destruct D as [[D | D] | D]; [discriminate | | ].
   + eapply knows_whole; eauto. unfold whole_in in D. destruct (rel M); congruence.
-  + rewrite forallb_forall in D. eapply kn_sound; eauto. apply range_in_true. auto.
+  + apply andb_true_iff in D. destruct D as [_ D]. rewrite forallb_forall in D. eapply kn_sound; eauto. apply range_in_true. auto.
 Qed.
 
 Lemma set_keeps: forall id v le, param_kept sg vargs vp le -> may_set vp id = true ->
