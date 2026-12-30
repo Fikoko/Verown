@@ -5852,6 +5852,7 @@ Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, ve
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: named_free.
 Assumed to leave only valid pointers behind: realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
@@ -5874,6 +5875,7 @@ Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, ve
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: named_free.
 Assumed to leave only valid pointers behind: realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
@@ -5896,6 +5898,7 @@ Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, ve
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: named_free.
 Assumed to leave only valid pointers behind: realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
@@ -5918,6 +5921,7 @@ Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, ve
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: named_free.
 Assumed to leave only valid pointers behind: realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
@@ -5940,6 +5944,7 @@ Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, ve
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: named_free.
 Assumed to leave only valid pointers behind: realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
@@ -5965,6 +5970,7 @@ Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, ve
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: named_free.
 Assumed to leave only valid pointers behind: realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
@@ -5989,6 +5995,7 @@ Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, ve
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: named_free.
 Assumed to leave only valid pointers behind: realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
@@ -6010,6 +6017,7 @@ Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, ve
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: named_free.
 Assumed to leave only valid pointers behind: realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
@@ -6025,7 +6033,7 @@ No leaks were found.
 Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_test_length (entry point).
 What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, realloc): ok_test_length.
 This relies on the signatures. It could not be proved from what happens in memory.
-For this, structures given to these are assumed to still hold the pointer that was stored there: vec_free.
+For this, structures given to these are assumed to still hold the pointer that was stored there: named_free, vec_free.
 exit 0
 
 $ verown --entry leak_test_other tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig
@@ -6038,6 +6046,7 @@ Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, ve
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: named_free.
 Assumed to leave only valid pointers behind: realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
@@ -6062,6 +6071,7 @@ Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, ve
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: named_free.
 Assumed to leave only valid pointers behind: realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
@@ -6086,6 +6096,7 @@ Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, ve
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: named_free.
 Assumed to leave only valid pointers behind: realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
@@ -6110,6 +6121,7 @@ Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, ve
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: named_free.
 Assumed to leave only valid pointers behind: realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
@@ -6134,6 +6146,7 @@ Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, ve
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: named_free.
 Assumed to leave only valid pointers behind: realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
@@ -6158,6 +6171,7 @@ Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, ve
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: named_free.
 Assumed to leave only valid pointers behind: realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
@@ -6182,6 +6196,7 @@ Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, ve
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: named_free.
 Assumed to leave only valid pointers behind: realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
@@ -6207,6 +6222,7 @@ Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, ve
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: named_free.
 Assumed to leave only valid pointers behind: realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
@@ -6231,6 +6247,7 @@ Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, ve
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: named_free.
 Assumed to leave only valid pointers behind: realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
@@ -6252,6 +6269,7 @@ Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, ve
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: named_free.
 Assumed to leave only valid pointers behind: realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
@@ -6267,7 +6285,7 @@ No leaks were found.
 Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: ok_early (entry point).
 What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, realloc): ok_early.
 This relies on the signatures. It could not be proved from what happens in memory.
-For this, structures given to these are assumed to still hold the pointer that was stored there: vec_free.
+For this, structures given to these are assumed to still hold the pointer that was stored there: named_free, vec_free.
 exit 0
 
 $ verown --entry both tests/cli/starting.v signatures/libc.sig tests/cli/starting.sig tests/cli/starting-claims.sig
@@ -6279,6 +6297,7 @@ Trusted signatures: free, malloc, named_free, named_make, realloc, vec_first, ve
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc, named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
 Assumed to keep no copies of pointers and release only what their signatures say: realloc.
 Proved to access a resource only if it is given to them to use, and not after releasing it: named_free, named_make, vec_first, vec_forget, vec_free, vec_init, vec_len, vec_push.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: named_free.
 Assumed to leave only valid pointers behind: realloc.
 Assumed to release nothing if they return NULL: realloc.
 Proved to release what they replace in the variable that they update, if the next ones do as assumed: vec_push.
@@ -6293,7 +6312,7 @@ Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when both returns, everything that a trusted function returned as new has been released.
 Not proved: that this also holds inside these functions, whenever one of them returns: fill.
 This relies on the signatures. It could not be proved from what happens in memory.
-For this, structures given to these are assumed to still hold the pointer that was stored there: vec_free.
+For this, structures given to these are assumed to still hold the pointer that was stored there: named_free, vec_free.
 exit 0
 
 $ verown --guess --verbose --entry ok_walk tests/cli/reads.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
@@ -9334,6 +9353,66 @@ Proved to release, return or store the resource as their signatures say: free.
 Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: buf_set, ok_then_free.
 Rejected.
 exit 1
+
+$ verown --functions-only tests/cli/two_pointers.v signatures/libc.sig tests/cli/two_pointers.sig
+ok        use
+ok        use_init
+ok        use_view
+ok        wrong_same
+rejected  letter_clear
+          it may release `text` and `to`, and the program could store the same pointer in both, because of: l.text = t; (in wrong_same) and l.to = t; (in wrong_same)
+ok        person_clear
+ok        person_drop
+ok        person_init
+ok        person_named
+ok        view_clear
+rejected  wrong_kept
+          it could not be proved to keep no copies of pointers and release only what its claim says, because the variable that it writes to may keep an old pointer
+rejected  wrong_twice
+          it could not be proved to use only live memory that is given to it, because of: free(p->name);
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: person_clear, person_drop.
+          A search of the program found no store that could make them the same.
+Only proved to use live memory in calls where no two pointers in the structure are the same: view_clear.
+Not proved: that these functions release every pointer in the structure, so what it holds here is assumed not to be owned:
+          view_clear, `pos`
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: person_init, person_named.
+Rejected.
+exit 1
+
+$ verown tests/cli/two_lost.v signatures/libc.sig tests/cli/two_lost.sig
+rejected  lose_mail
+          it could not be proved to release `mail`, and the program stores new memory there: p->mail = t'1; (in mail_only)
+ok        mail_only
+ok        main (entry point)
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: mail_only.
+Rejected.
+exit 1
+
+$ verown tests/cli/two_main.v signatures/libc.sig tests/cli/two_main.sig
+ok        person_clear
+ok        person_named
+ok        main (entry point)
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: person_clear.
+          A search of the program found no store that could make them the same.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: person_named.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when main returns, everything that a trusted function returned as new has been released.
+The same holds inside these functions, whenever one of them returns, except for what it leaves in a container for its caller: person_named.
+The same holds inside these functions, whenever one of them returns: person_clear.
+Proved without trusting any signature: when main returns, free has taken back everything that malloc returned.
+exit 0
 
 $ verown --functions-only tests/cli/local_inner.v signatures/libc.sig tests/cli/local_inner.sig
 rejected  bad_copy

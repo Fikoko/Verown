@@ -42,13 +42,17 @@ Lemma mmax_r: forall a b, mle b (mmax a b) = true. Proof. destruct a, b; auto. Q
 
   A function may be given a pointer to use, along with a container that it updates. The first checker rejects a
   call where that pointer refers to the memory that is replaced. So the function may use it at any time,
-  as long as it knows that a variable holds this pointer and not another. *)
+  as long as it knows that a variable holds this pointer and not another.
+
+  A structure can hold several pointers. A function that releases one of them can still use the others only if they
+  are different pointers. *)
 
 Inductive fact : Type :=
   | Bare                (**r the variable for the result holds no tracked pointer *)
   | Emptied             (**r in a helper: neither does the structure that the pointers were moved from *)
   | Split (x: ident)    (**r the variable [x] of this function or that for the result holds none *)
-  | Lasts (x: ident).   (**r the temporary [x] holds a pointer to memory that the function does not release *)
+  | Lasts (x: ident)    (**r the temporary [x] holds a pointer to memory that the function does not release *)
+  | Distinct.           (**r no two fields of the variable for the result hold the same tracked pointer *)
 
 Definition fact_eq: forall a b: fact, {a = b} + {a <> b}.
 Proof. decide equality; apply peq. Defined.
@@ -237,6 +241,37 @@ Definition kept (m m': mem) (b: block) : Prop :=
 
 Lemma kept_trans: forall m1 m2 m3 b, kept m1 m2 b -> kept m2 m3 b -> kept m1 m3 b.
 Proof. unfold kept; auto. Qed.
+
+(** The structure whose pointers the function may release does not hold the same tracked pointer twice. *)
+
+Definition singled (ge: genv) (T: block -> Prop) (fd: fundef) (sg: fsig) (vargs: list val) (m: mem) : Prop :=
+  forall n targs tres cc ty a b' o i j x y b, sig_out sg = Some n -> nth_error (sig_params sg) n = Some PDrop ->
+    type_of_fundef fd = Tfunction targs tres cc -> nth_error targs n = Some (Tpointer ty a) ->
+    nth_error vargs n = Some (Vptr b' o) -> In i (slots ge ty) -> In j (slots ge ty) -> i <> j ->
+    covers x i = true -> covers y j = true ->
+    ptr_at m b' b (Ptrofs.unsigned o + x) -> ptr_at m b' b (Ptrofs.unsigned o + y) -> ~ T b.
+
+(** That is only a condition for functions that may release what a structure with several pointers holds. *)
+
+Definition several (ce: composite_env) (ty: type) : bool := Nat.ltb 1 (length (slots ce ty)).
+Definition drops_at (sg: fsig) (n: nat) : bool := match nth_error (sig_params sg) n with Some PDrop => true | _ => false end.
+
+Definition twofold (ce: composite_env) (sg: fsig) (targs: list type) : bool :=
+  match sig_out sg with
+  | Some n => drops_at sg n && match nth_error targs n with Some (Tpointer ty _) => several ce ty | _ => false end
+  | None => false end.
+
+Lemma one_slot: forall ce ty i j, several ce ty = false -> In i (slots ce ty) -> In j (slots ce ty) -> i = j.
+Proof.
+  unfold several; intros ce ty i j S. destruct (slots ce ty) as [ | a [ | b l]]; simpl; try discriminate; intuition congruence.
+Qed.
+
+Lemma singled_one: forall (ge: genv) T fd sg vargs m, (forall targs tres cc, type_of_fundef fd = Tfunction targs tres cc -> twofold ge sg targs = false) ->
+  singled ge T fd sg vargs m.
+Proof.
+  intros * H n targs tres cc ty a b' o i j x y b SO PD TF NT _ I J NE. exfalso. apply NE.
+  specialize (H _ _ _ TF). unfold twofold, drops_at in H. rewrite SO, PD, NT in H. eapply one_slot; eauto.
+Qed.
 
 Record settles (ge: genv) (T P: block -> Prop) (fd: fundef) (sg: fsig) (vargs: list val)
     (m: mem) (v: val) (m': mem) : Prop := {
@@ -482,6 +517,7 @@ Definition stays (optid: option ident) (al: list expr) (sg': fsig) (c: fact) : b
   | Split x => far (fun y => negb (Pos.eqb x y))
   | Emptied => calm al sg'
   | Lasts x => not_set optid x
+  | Distinct => calm al sg'
   end.
 
 (** The callee moved pointers from the variable for the result of this function to one of its own. *)
@@ -499,8 +535,27 @@ Definition splits (a: expr) (al: list expr) (sg': fsig) : list fact :=
       | _, _, _ => nil end
   | _, _, _ => nil end.
 
+(** The callee writes the variable for its result, and what it leaves there comes from none of its arguments: it clears a container,
+  or fills one with new memory. [Bodies] proves that no tracked pointer is left there. *)
+
+Definition refreshes (sg': fsig) : bool :=
+  match sig_out sg', source (sig_result sg') with
+  | Some _, None => forallb (fun m => negb (hands_over sg' m)) (sig_params sg') | _, _ => false end.
+
+(** The bytes of the variable that this function updates that must hold valid pointers in the end. *)
+
+Definition own_slots : list (Z * Z) :=
+  match sig_out sg with
+  | Some n => match nth_error parms n with Some (Tpointer ty _) => slots ce ty | _ => nil end
+  | None => nil end.
+
+(** After such a call, the variable for the result of this function holds no tracked pointer, so none twice. *)
+
+Definition parts_again (a: expr) (al: list expr) (sg': fsig) : list fact :=
+  if refreshes sg' && Nat.ltb 1 (length own_slots) && forallb (range_in (renewed_slots a al sg')) own_slots then Distinct :: nil else nil.
+
 Definition notes_call (optid: option ident) (a: expr) (al: list expr) (l: list entry) (K: know) : list fact :=
-  match l with (sg', _) :: nil => splits a al sg' | _ => nil end
+  match l with (sg', _) :: nil => splits a al sg' ++ parts_again a al sg' | _ => nil end
   ++ filter (fun c => forallb (fun x => stays optid al (fst x) c) l) (notes K).
 
 (** All that the callee releases is what the variable [x] holds. *)
@@ -516,13 +571,6 @@ Definition drops_only (al: list expr) (sg': fsig) (x: ident) : bool :=
 Definition unharmed (al: list expr) (sg': fsig) (K: know) : bool :=
   whole_in K && existsb (fun c => match c with Split x => drops_only al sg' x | _ => false end) (notes K).
 
-(** The bytes of the variable that this function updates that must hold valid pointers in the end. *)
-
-Definition own_slots : list (Z * Z) :=
-  match sig_out sg with
-  | Some n => match nth_error parms n with Some (Tpointer ty _) => slots ce ty | _ => nil end
-  | None => nil end.
-
 Definition lasting (l: list fact) : list ident := flat_map (fun c => match c with Lasts x => x :: nil | _ => nil end) l.
 
 Definition and_valid (l: list ident) (K: know) : know := mk_know (rel K) (l ++ valid K) (sound K) (spared K) (notes K).
@@ -531,15 +579,60 @@ Definition and_valid (l: list ident) (K: know) : know := mk_know (rel K) (l ++ v
 
 Definition no_out (sg': fsig) : bool := match sig_out sg' with None => true | Some _ => false end.
 
-(** The callee writes the variable for its result, and what it leaves there comes from none of its arguments: it clears a container,
-  or fills one with new memory. [Bodies] proves that no tracked pointer is left there. *)
-
-Definition refreshes (sg': fsig) : bool :=
-  match sig_out sg', source (sig_result sg') with
-  | Some _, None => forallb (fun m => negb (hands_over sg' m)) (sig_params sg') | _, _ => false end.
-
 Definition refreshed (a: expr) (al: list expr) (l: list entry) : list (Z * Z) :=
   match l with (sg', _) :: nil => if refreshes sg' then renewed_slots a al sg' else nil | _ => nil end.
+
+Definition disjoint (i j: Z * Z) : bool := (snd i <=? fst j) || (snd j <=? fst i).
+
+(** The callee releases one of the pointers in the variable for the result. *)
+
+Definition released_slot (al: list expr) (sg': fsig) (K: know) : option (Z * Z) :=
+  if has (notes K) Distinct && no_out sg' && calm al sg' then
+    match filter (fun y => match fst y with PDrop => true | _ => false end) (combine (sig_params sg') al) with
+    | (_, y) :: nil =>
+        if cle (class sg vars temps false y) Any && loads (typeof y) then
+          match y, field sg parms vars temps ce y with
+          | Efield _ _ _, Some (i, _) => if range_in own_slots i then Some i else None
+          | _, _ => None end
+        else None
+    | _ => None end
+  else None.
+
+(** Then the other pointers are still valid. *)
+
+Definition others_left (al: list expr) (sg': fsig) (K: know) : list (Z * Z) :=
+  match released_slot al sg' K with
+  | Some i => filter (fun j => disjoint i j && range_in own_slots j) (if whole_in K then own_slots else sound K)
+  | None => nil end.
+
+(** The part of the variable for the result that the argument [an] points to, and where its pointers are. *)
+
+Definition own_place (an: expr) (ty: type) : list (Z * Z) :=
+  match an with
+  | Etempvar x (Tpointer _ _) => match temps x with At k => if is_out sg k then slots ce ty else nil | _ => nil end
+  | Eaddrof q (Tpointer _ _) =>
+      match Numbers.path ce q, out_type sg parms with
+      | Some (Ederef (Etempvar x _) t, d, _), Some t' =>
+          match temps x with
+          | At k => if is_out sg k && proj_sumbool (type_eq t t') then map (fun i => (fst i + d, snd i + d)) (slots ce ty) else nil
+          | _ => nil end
+      | _, _ => nil end
+  | _ => nil end.
+
+(** If the callee may release what a structure with several pointers holds, these are different pointers. *)
+
+Definition apart_ok (K: know) (a: expr) (al: list expr) (sg': fsig) : bool :=
+  match Cop.classify_fun (typeof a), sig_out sg' with
+  | Cop.fun_case_f targs _ _, Some n =>
+      negb (twofold ce sg' targs) ||
+      match nth_error al n, nth_error targs n with
+      | Some an, Some (Tpointer ty _) =>
+          let c := class sg vars temps false an in
+          cle c Any
+          || match c with Local x => match vars x with Some c' => cle (flat c') Clean | None => false end | _ => false end
+          || (has (notes K) Distinct && match own_place an ty with nil => false | l => forallb (range_in own_slots) l end)
+      | _, _ => false end
+  | _, _ => true end.
 
 Definition after_call (optid: option ident) (a: expr) (al: list expr) (l: list entry) (K: know) : know :=
   let M := freed_all (rel K) al l in
@@ -557,11 +650,9 @@ Definition after_call (optid: option ident) (a: expr) (al: list expr) (l: list e
         | Some x => mk_know M (x :: nil) nil (if whole_in K then Some x else None) nil
         | None => mk_know M nil nil None nil end
       else mk_know M nil (if renews sg' || refreshes sg' then renewed_slots a al sg'
-                          else if unharmed al sg' K then own_slots else nil) None nil
+                          else if unharmed al sg' K then own_slots else others_left al sg' K) None nil
   | _ => mk_know M nil nil None nil
   end)).
-
-Definition disjoint (i j: Z * Z) : bool := (snd i <=? fst j) || (snd j <=? fst i).
 
 (** What is stored is certainly not a tracked pointer. *)
 
@@ -662,7 +753,7 @@ Fixpoint flow (s: statement) (M: know) {struct s} : option outcome :=
   | Scall optid a al =>
       match callees a with
       | Some l => on (forallb (reads_ok M false) (a :: al)
-                      && forallb (fun x => given_ok M a al (fst x) && passes_ok al (fst x) && parts_ok M al (fst x)) l
+                      && forallb (fun x => given_ok M a al (fst x) && passes_ok al (fst x) && parts_ok M al (fst x) && apart_ok M a al (fst x)) l
                       && match optid with Some id => may_set vp id | None => true end)
                      (ends (Some (after_call optid a al l M)) None None)
       | None => None
@@ -768,7 +859,8 @@ Qed.
 (** What is known when the body starts: the parameters hold the arguments. *)
 
 Definition first_notes (params: list (ident * type)) : list fact :=
-  flat_map (fun x => if untaken (fst x) then Lasts (fst (snd x)) :: nil else nil) (combine (seq 0 (length params)) params).
+  flat_map (fun x => if untaken (fst x) then Lasts (fst (snd x)) :: nil else nil) (combine (seq 0 (length params)) params)
+  ++ (if twofold ce sg parms then Distinct :: nil else nil).
 
 Definition first_know (params: list (ident * type)) : know := noted (first_notes params) start.
 

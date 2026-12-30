@@ -451,6 +451,65 @@ Proof.
   destruct ty; try discriminate O; [ | reflexivity]. inv O. change (sizeof ce (Tpointer _ _)) with 8 in R. lia.
 Qed.
 
+(** *** Structures with several pointers
+
+  The offsets of all pointers in the type, also in the structures inside. All else there is numbers. *)
+
+Fixpoint pointers_within (n: nat) (ce: composite_env) (ty: type) : option (list Z) :=
+  match n with
+  | O => None
+  | S n =>
+      if numbers_only ce 20 ty then Some nil else
+      match ty with
+      | Tpointer _ _ => Some (0 :: nil)
+      | Tstruct id a =>
+          match ce!id with
+          | Some co => (fix go (ms: members) : option (list Z) :=
+              match ms with
+              | nil => Some nil
+              | m :: ms =>
+                  match field_offset ce (name_member m) (co_members co), field_type (name_member m) (co_members co), go ms with
+                  | Errors.OK (d, Full), Errors.OK ty', Some l =>
+                      if (0 <=? d) && (d + sizeof ce ty' <=? sizeof ce (Tstruct id a))
+                      then match pointers_within n ce ty' with Some l' => Some (map (Z.add d) l' ++ l) | None => None end else None
+                  | _, _, _ => None end
+              end) (co_members co)
+          | None => None end
+      | _ => None end
+  end.
+
+Definition pointer_slots : composite_env -> type -> option (list Z) := pointers_within 20.
+
+Lemma pointers_within_rest: forall n ce ty l x, pointers_within n ce ty = Some l -> 0 <= x < sizeof ce ty ->
+  (forall d, In d l -> x < d \/ d + 8 <= x) -> number ce ty x.
+Proof.
+  induction n; intros ce ty l x O R BE; [discriminate O | ]. cbn [pointers_within] in O.
+  destruct (numbers_only ce 20 ty) eqn:NO; [eapply numbers_only_ok; eauto | ]. clear NO.
+  destruct ty; try discriminate; [inv O; change (sizeof ce (Tpointer _ _)) with 8 in R; specialize (BE 0 (or_introl eq_refl)); lia | ].
+  destruct (ce!i) as [co | ] eqn:CO; try discriminate.
+  match type of O with ?g _ = _ => set (go := g) in O end.
+  assert (Q: forall ms l0, go ms = Some l0 -> forall m, In m ms -> exists d ty' l', field_offset ce (name_member m) (co_members co) = Errors.OK (d, Full)
+     /\ field_type (name_member m) (co_members co) = Errors.OK ty' /\ 0 <= d /\ d + sizeof ce ty' <= sizeof ce (Tstruct i a)
+     /\ pointers_within n ce ty' = Some l' /\ incl (map (Z.add d) l') l0).
+  { induction ms as [ | m0 ms IH]; intros l0 G m I; [contradiction | ]. cbn in G. fold go in G.
+    destruct (field_offset ce (name_member m0) _) as [[d [ | ]] | ] eqn:FO; try discriminate G.
+    destruct (field_type (name_member m0) _) as [ty' | ] eqn:FT; try discriminate G.
+    destruct (go ms) as [l1 | ]; try discriminate G. destruct (_ && _) eqn:B; [ | discriminate G].
+    destruct (pointers_within n ce ty') as [l' | ] eqn:P; inv G. rewrite andb_true_iff, !Z.leb_le in B.
+    destruct I as [<- | I].
+    - exists d, ty', l'. repeat split; auto; try tauto. apply incl_appl, incl_refl.
+    - destruct (IH _ eq_refl _ I) as (d1 & ty1 & l2 & A1 & A2 & A3 & A4 & A5 & A6).
+      exists d1, ty1, l2. repeat split; auto. apply incl_appr; auto. }
+  destruct (classic (exists j d bf ty, field_offset ce j (co_members co) = Errors.OK (d, bf)
+    /\ field_type j (co_members co) = Errors.OK ty /\ d <= x < d + sizeof ce ty)) as [(j & d & bf & ty & FO & FT & RX) | NN].
+- destruct (field_member _ _ _ FT) as (m & I & <-). destruct (Q _ _ O _ I) as (d1 & ty1 & l' & A1 & A2 & A3 & A4 & A5 & A6).
+  assert (d1 = d /\ bf = Full) as [-> ->] by (split; congruence). assert (ty1 = ty) by congruence. subst ty1.
+  replace x with (d + (x - d)) by lia. eapply number_field; eauto. eapply IHn; [exact A5 | lia | ].
+  intros d2 I2. specialize (BE (d + d2) (A6 _ (in_map _ _ _ I2))). lia.
+- eapply number_gap; eauto. intros j d bf ty FO FT. destruct (field_member _ _ _ FT) as (m & I & <-).
+  destruct (Q _ _ O _ I) as (d1 & ty1 & l' & A1 & _). split; [congruence | ]. intros RX. apply NN. eauto 8.
+Qed.
+
 (** *** A part of a variable that a call fills
 
   [n] bytes at the offset [d] of a structure contain all of its pointers. *)

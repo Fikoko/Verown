@@ -33,7 +33,7 @@ tests/%.vo: tests/%.v
 	$(ROCQ) c -q $(QUIET) $(FLAGS) $<
 
 # The extracted checker is compiled with warnings off: it is generated.
-CLI := clight_file signature_file show dump containers guess reading verown
+CLI := clight_file signature_file show dump containers slots guess reading verown
 
 build/core.ml: cli/Extract.v all
 	mkdir -p build

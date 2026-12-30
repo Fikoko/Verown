@@ -562,7 +562,7 @@ Qed.
 Lemma holds_entails: forall st1 st2 le m, entails st1 st2 = true -> holds st1 le m -> holds st2 le m.
 Proof.
   intros * E [A B]. split. eapply true_entails; eauto. intros c I. apply B.
-  unfold entails in E. rewrite !andb_true_iff in E. destruct E as [[_ E] _]. rewrite forallb_forall in E.
+  unfold entails in E. rewrite !andb_true_iff in E. destruct E as [[[_ E] _] _]. rewrite forallb_forall in E.
   apply has_cell_in; auto.
 Qed.
 
@@ -740,7 +740,7 @@ Lemma with_cells_ok: forall st l le1 m1, true_in st le1 m1 ->
   holds (with_cells u st l) le1 m1.
 Proof.
   intros * TI L. unfold with_cells. split.
-- destruct TI. constructor; simpl; auto. intros c I. apply in_app_iff in I. destruct I as [I | I].
+- destruct TI. constructor; simpl; auto; [ | intros c []]. intros c I. apply in_app_iff in I. destruct I as [I | I].
   apply L; auto. apply filter_In in I. destruct I as [I _]. apply filter_In in I. apply t_cells; tauto.
 - simpl. intros c I. apply in_app_iff in I. destruct I as [I | I]. apply L; auto.
   apply filter_In in I. destruct I as [I _]. apply filter_In in I. tauto.
@@ -871,17 +871,17 @@ Lemma with_cell_ok: forall st c w le1, holds st le1 m1 -> mine c = true -> at_ce
   Mem.loadv Mptr m1 w = Some (Vptr b o) -> holds (with_cell c st) le1 m1.
 Proof.
   unfold with_cell; intros * H MC AC L. destruct (has_cell st c); auto. destruct H as [TI MI]. split.
-- destruct TI. constructor; simpl; auto. intros c' [<- | I]; eauto.
+- destruct TI. constructor; simpl; auto; [ | intros c' []]. intros c' [<- | I]; eauto.
 - simpl. intros c' [<- | I]; auto.
 Qed.
 
 Lemma was_freed_ok: forall st le1, holds st le1 m1 -> freed m1 b o -> holds (was_freed st) le1 m1.
-Proof. intros * [TI MI] F. split; [ | intros c []]. destruct TI. constructor; simpl; auto. contradiction. Qed.
+Proof. intros * [TI MI] F. split; [ | intros c []]. destruct TI. constructor; simpl; auto; contradiction. Qed.
 
 Lemma result_ok: forall st x, holds st (set_opttemp optid v le) m1 -> is_val x v ->
   holds (result_is optid x st) (set_opttemp optid v le) m1.
 Proof.
-  intros * [TI MI] V. split; auto. destruct TI. constructor; simpl; auto.
+  intros * [TI MI] V. split; auto. destruct TI. constructor; simpl; auto; [ | intros c []].
   intros y w LE. unfold get; simpl. destruct optid as [i | ]; simpl in *; [ | apply t_tmp; auto].
   rewrite PTree.gsspec in *. destruct (peq y i); [ | apply t_tmp; auto; rewrite PTree.gso; auto].
   inv LE. exact V.
@@ -1094,7 +1094,7 @@ Proof.
   simpl. apply may_tidy. eexists. split; [apply in_map; exact I | ]. destruct H as [TI MI]. split; auto.
   match goal with X: eval_expr _ _ _ _ _ _ |- _ =>
     destruct (proj1 (look_ok p pr f vargs m0 b o e N LOCAL known_valid no_needs st le m TI) _ _ X) as [V _] end.
-  destruct TI. constructor; auto. intros x w. unfold get; simpl. rewrite !PTree.gsspec.
+  destruct TI. constructor; auto; [ | intros c []]. intros x w. unfold get; simpl. rewrite !PTree.gsspec.
   destruct (peq x i); [ | apply t_tmp]. intros X; inv X. exact V.
 - (* call *)
   destruct (classify_fun (typeof e0)) as [tys tres cc | ] eqn:CF; [ | discriminate].

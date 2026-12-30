@@ -257,6 +257,12 @@ theorems about memory follow the new resource is the subject of [New memory in s
   (`spaced_out`, in `Inside.v`). The tool lists these functions. If another function passes its own `overlap` argument to one of them, it is one of them, too.
   [`extending.c`](../tests/cli/extending.c) has such functions, right and wrong.
 
+- *Several pointers.* A function that clears a structure with two pointers releases both, which is only right if they differ. `singled` says so: no two fields of the variable hold the same tracked pointer. The second pass starts with this as the fact
+  `Distinct`, keeps the other fields valid when one of them is released (`others_left`), and checks it for every call that it sees (`apart_ok`). `report_touches_only_live` has it as a hypothesis for the functions in `need_different`. For the callers that
+  this pass does not check, nothing is proved. `cli/slots.ml` searches the program for stores that could make two fields the same. It is not verified, so the tool still lists the hypothesis as assumed.
+  That both are released is proved (`delivery_covers`): after `free(p->name)`, a load of `p->mail` that succeeds gives what was there before (`softs` in `Promises.v`), because `free` writes nothing.
+  In the same way, `malloc` and `free` keep what is known of the fields that were already assigned (`primitive_at`).
+
 - *Handing out the old memory.* A helper like `grow(t, n, &old)` releases nothing. It puts new memory into `t`, and the old pointer
   into `old`, which the caller frees later. If `grow` left the pointer in `t` as well, `free(old)` would release
   what `t` still holds. So `settles` has a clause for such helpers: when one returns, `t` or `old` holds no

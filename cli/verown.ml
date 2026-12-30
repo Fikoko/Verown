@@ -297,7 +297,40 @@ let () =
       let r = report sp cl p in (r.on_claims, Some r.on_entry, accepted r) in
   signatures := sp;
   let on_containers = judge_containers sp cl p containers in
-  let all = all && all_proved on_containers && not_shown = []
+  (* Structures with several pointers: which of them these functions release, or replace. *)
+  let ce = p.prog_comp_env in
+  let several = lazy (
+    let promised = delivery sp p in
+    List.filter_map (fun (id, v) -> match v, PTree.get id sp, definition id with
+      | (Proved | ProvedInPlace), Some ({ sig_out = Some n; _ } as sg), Some (Gfun (Internal f)) ->
+          (match List.nth_opt f.fn_params (Containers.int_of_nat n) with
+           | Some (_, Tpointer (t, _)) when List.length (Slots.slots_of ce t) > 1 ->
+               let slots = Slots.slots_of ce t in
+               let l = List.concat_map snd (List.filter (fun (i, _) -> i = id) promised) in
+               let released = List.filter_map (function
+                   | ((Releases, m), Some { how = Boxed d; _ }) when m = n -> Some (Slots.int_of_z d) | _ -> None) l in
+               if List.exists (function ((Releases, m), _) -> m = n | _ -> false) l
+               then Some (id, t, List.filter (fun x -> List.mem x released) slots, List.filter (fun x -> not (List.mem x released)) slots)
+               else if renews sg || List.mem id (need_different sp p) then Some (id, t, slots, []) else None
+           | _ -> None)
+      | _ -> None) on_containers) in
+  let is_new g = List.exists (fun t -> match PTree.get g t with Some { sig_result = ROwned; sig_out = None; _ } -> true | _ -> false) [sp; cl] in
+  let wrong_slots = if on_containers = [] then [] else
+    let found = Hashtbl.create 7 in
+    let stores t = match Hashtbl.find_opt found t with
+      | Some l -> l | None -> let l = Slots.stores is_new ce file.defs t in Hashtbl.add found t l; l in
+    List.filter_map (fun (id, t, released, others) ->
+        let field x = "`" ^ Slots.field_name ce file.names t x ^ "`" in
+        let at (s : Slots.store) = show_stmt (fst s.where) (snd s.where) ^ " (in " ^ name (fst s.where) ^ ")" in
+        match Slots.same released (stores t) with
+        | Some (a, b) -> Some (id, Printf.sprintf "it may release %s and %s, and the program could store the same pointer in both, because of: %s"
+                                    (field a.slot) (field b.slot) (String.concat " and " (List.sort_uniq compare [at a; at b])))
+        | None -> List.find_map (fun x -> Option.map (fun s ->
+            (id, Printf.sprintf "it could not be proved to release %s, and the program stores new memory there: %s" (field x) (at s)))
+            (Slots.lost released x (stores t))) others) (Lazy.force several) in
+  let on_all_containers = on_containers in
+  let on_containers = List.filter (fun (id, _) -> not (List.mem_assoc id wrong_slots)) on_containers in
+  let all = all && wrong_slots = [] && all_proved on_containers && not_shown = []
             && not (List.exists (fun id -> List.exists (fun (_, i, _) -> i = id) attempts || List.mem_assoc id claims
                                            || List.mem id containers || (main <> None && id = entry)) untried) in
   (* Leaks are only looked for in functions that are accepted. *)
@@ -328,12 +361,13 @@ let () =
       Printf.printf "rejected  %s\n          %s\n" (name id)
         (if List.mem_assoc id pairs then "its result is only followed where it is called by its name, with arguments that are easy to follow"
          else "it could not be shown that it changes nothing, and returns one of these arguments, or NULL. Functions without a body that it calls need `readonly`"));
-  on_containers |> List.map (fun (i, v) -> (name i, v, i)) |> List.sort (fun (x, _, _) (y, _, _) -> compare x y)
+  on_all_containers |> List.map (fun (i, v) -> (name i, v, i)) |> List.sort (fun (x, _, _) (y, _, _) -> compare x y)
   |> List.iter (fun (x, v, i) ->
       let because = function Some s -> ", because of: " ^ Show.stmt file.names s | None -> "" in
       let reject m = Printf.printf "rejected  %s\n          %s\n" x m in
       match v with
       | _ when List.mem i untried -> print_verdict x i Good
+      | _ when List.mem_assoc i wrong_slots -> reject (List.assoc i wrong_slots)
       | Proved ->
           if not (is_guessed i) then Printf.printf "ok        %s\n" x;
           print_leak x i Good (leaks_of_container sp cl p i)
@@ -439,6 +473,10 @@ let () =
       |> List.iter (fun (x, why) -> Printf.printf "          %s%s\n" x
           (match why with Some s -> ", because of: " ^ Show.stmt file.names s | None -> ""))
     end;
+    let different = not_given (need_different sp p) in
+    if different <> [] then
+      Printf.printf "Not proved, and so assumed: that no two pointers in the structure are the same when these functions are \
+                     called, because they may release them: %s.\n" (list (List.sort compare (List.map name different)));
     if careful <> [] then begin
       let unsettled = not_given (unsettled_in spaced cl p) in
       if unsettled <> [] then
@@ -520,10 +558,11 @@ let () =
                   | Releases -> "release " ^ which
                   | Returns -> "return " ^ which
                   | Stores _ -> "store " ^ which ^ " in its result"
-                  | Keeps -> "keep " ^ which)
+                  | Keeps -> "keep " ^ which
+                  | Leaves -> "change no memory")
                  ^ (if pr = None then "" else ", because it is given " ^ bad)] in
           Printf.printf "          %s, to %s\n" (name (match List.assoc_opt id takers with Some (f, _) -> f | None -> id))
-            (String.concat ", and to " (List.concat_map duty l)))
+            (String.concat ", and to " (List.sort_uniq compare (List.concat_map duty l))))
     end in
   (* What a variable holds is not followed if a trusted function may return a pointer into the variable itself. *)
   let print_not_followed () =
@@ -551,6 +590,24 @@ let () =
   if relied_on <> [] then
     Printf.printf "Trusted signatures: %s.\n" (list relied_on);
   if relied_on <> [] then (print_bodies (); print_not_followed (); print_promises ());
+  (* What the proofs of these functions say of structures with several pointers. *)
+  let several = List.filter (fun (id, _, _, _) -> List.mem_assoc id on_containers) (Lazy.force several) in
+  let different = need_different sp p in
+  let names_of l = list (List.sort compare (List.map (fun (id, _, _, _) -> name id) l)) in
+  let (more, one) = List.partition (fun (_, _, released, _) -> List.length released > 1)
+      (List.filter (fun (id, _, _, _) -> List.mem id different) several) in
+  if more <> [] then
+    Printf.printf "Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may \
+                   release them: %s.\n          A search of the program found no store that could make them the same.\n" (names_of more);
+  if one <> [] then
+    Printf.printf "Only proved to use live memory in calls where no two pointers in the structure are the same: %s.\n" (names_of one);
+  let partly = List.filter (fun (_, _, _, others) -> others <> []) several in
+  if partly <> [] then begin
+    print_endline "Not proved: that these functions release every pointer in the structure, so what it holds here is assumed not to be owned:";
+    partly |> List.map (fun (id, t, _, others) ->
+        Printf.sprintf "%s, %s" (name id) (list (List.map (fun x -> "`" ^ Slots.field_name ce file.names t x ^ "`") others)))
+    |> List.sort compare |> List.iter (Printf.printf "          %s\n")
+  end;
   (* The functions without a body that [Heap] knows. *)
   let as_in_c () =
     let used = file.defs |> List.filter_map (fun (i, d) -> match d with

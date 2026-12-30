@@ -586,7 +586,7 @@ Proof. intros * G V i I. destruct (G _ I) as (b1 & o1 & A & B). eauto. Qed.
 (** Before the block is made, and after it. *)
 
 Definition early (st: know) (le: temp_env) (m: mem) : Prop :=
-  cells st = nil /\ gone st = false /\ true_in vargs m b o e st le m.
+  (cells st = nil /\ softs st = nil) /\ gone st = false /\ true_in vargs m b o e st le m.
 
 Definition knows (st: know) (le: temp_env) (m: mem) : Prop :=
   Mem.valid_block m b /\ true_in vargs m b o e st le m.
@@ -622,9 +622,9 @@ Lemma join_r: forall seen a c le m, stands seen c le m -> stands seen (join a c)
 Proof.
   intros * H. destruct seen; simpl in *.
 - induction (made a); simpl; intros; auto. apply add_some; auto.
-- destruct H as (st & E & C & G & T). rewrite E. destruct (pre a) as [s | ]; simpl; [ | exists st; repeat split; auto; apply T].
+- destruct H as (st & E & C & G & T). rewrite E. destruct (pre a) as [s | ]; simpl; [ | exists st; split; auto; split; auto].
   eexists; split; [reflexivity | ]. split; [ | split; [simpl; rewrite G; apply andb_false_r | apply true_meet_r; auto]].
-  simpl. unfold has_cell. rewrite C. induction (cells s); auto.
+  destruct C as [C C']. simpl. unfold can_have, has_cell. rewrite C, C'. split; [induction (cells s) | induction (cells s ++ softs s)]; auto.
 Qed.
 
 Lemma join_l: forall seen a c le m, stands seen a le m -> stands seen (join a c) le m.
@@ -632,8 +632,8 @@ Proof.
   intros * H. destruct seen; simpl in *.
 - induction (made a) as [ | s l]; simpl; destruct H as (st & I & H); [contradiction | ]. apply add_some.
   destruct I as [<- | I]; auto. right. apply IHl. exists st; auto.
-- destruct H as (st & E & C & G & T). rewrite E. destruct (pre c) as [s | ]; simpl; [ | exists st; repeat split; auto; apply T].
-  eexists; split; [reflexivity | ]. split; [simpl; rewrite C; auto | split; [simpl; rewrite G; auto | apply true_meet_l; auto]].
+- destruct H as (st & E & C & G & T). rewrite E. destruct (pre c) as [s | ]; simpl; [ | exists st; split; auto; split; auto].
+  eexists; split; [reflexivity | ]. split; [destruct C as [C C']; simpl; rewrite C, C'; auto | split; [simpl; rewrite G; auto | apply true_meet_l; auto]].
 Qed.
 
 Lemma covers_stands: forall seen a c le m, covers a c = true -> stands seen a le m -> stands seen c le m.
@@ -641,10 +641,12 @@ Proof.
   unfold covers; intros * C H. apply andb_true_iff in C. destruct C as [C1 C2]. destruct seen; simpl in *.
 - destruct H as (st & I & V & T). rewrite forallb_forall in C2. specialize (C2 _ I).
   apply existsb_exists in C2. destruct C2 as (s & I1 & E). exists s; split; auto. split; auto. eapply true_entails; eauto.
-- destruct H as (st & E & C & G & T). rewrite E in C1. destruct (pre c) as [s | ]; [ | discriminate].
+- destruct H as (st & E & [C C'] & G & T). rewrite E in C1. destruct (pre c) as [s | ]; [ | discriminate].
   exists s; split; auto. split; [ | split; [ | eapply true_entails; eauto]];
-  unfold entails in C1; rewrite !andb_true_iff in C1; destruct C1 as [[_ C1] C3].
-  + destruct (cells s) as [ | c0 l]; auto. simpl in C1. unfold has_cell in C1. rewrite C in C1. discriminate.
+  unfold entails in C1; rewrite !andb_true_iff in C1; destruct C1 as [[[_ C1] C4] C3].
+  + split.
+    * destruct (cells s) as [ | c0 l]; auto. simpl in C1. unfold has_cell in C1. rewrite C in C1. discriminate.
+    * destruct (softs s) as [ | c0 l]; auto. simpl in C4. unfold can_have, has_cell in C4. rewrite C, C' in C4. discriminate.
   + rewrite G in C3. destruct (gone s); auto.
 Qed.
 
@@ -804,7 +806,7 @@ Lemma retain_ok: forall st st' le le' m m' keep, true_in vargs m b o e st le m -
      forall c z w, Mem.load c m bx z = Some w -> Mem.load c m' bx z = Some w) ->
   true_in vargs m b o e (retain (cells st) keep st') le' m'.
 Proof.
-  intros * T T' H. destruct T'. constructor; auto. simpl. intros c I. apply in_app_iff in I.
+  intros * T T' H. destruct T'. constructor; auto; simpl; [ | intros c []]. intros c I. apply in_app_iff in I.
   destruct I as [I | I]; auto. apply filter_In in I. destruct I as [I KP].
   destruct c as [x d | ]; [ | discriminate]. apply andb_true_iff in KP. destruct KP as [KP _].
   destruct (Promises.t_cells _ _ _ _ _ _ _ _ T _ I) as (v & A & L). exists v; split; auto.
@@ -921,10 +923,11 @@ Qed.
 
 Lemma early_older: forall st le m m', early st le m -> older m m' -> early st le m'.
 Proof.
-  intros * (C & G & T) [O _]. split; auto. split; auto. destruct T. constructor; auto.
+  intros * ([C C'] & G & T) [O _]. split; auto. split; auto. destruct T. constructor; auto.
 - rewrite C. contradiction.
 - rewrite G. discriminate.
 - eauto.
+- rewrite C'. contradiction.
 Qed.
 
 (** *** Calls *)
@@ -987,6 +990,7 @@ Proof.
 - intros x w. unfold get, result; simpl. destruct optid as [y | ]; simpl; [ | apply t_tmp].
   rewrite !PTree.gsspec. destruct (peq x y); [intros X; inv X; exact V | apply t_tmp].
 - intros. apply OV. eauto.
+- intros c0 [].
 Qed.
 
 (** The callee gets what its fate is about. *)
@@ -1193,7 +1197,7 @@ Proof.
   assert (SET: forall st, true_in vargs m b o e st le m ->
     true_in vargs m b o e (mk_know (PTree.set i (value (prog_comp_env p) ft (declared f) st e0) (tmp st)) (cells st) (gone st)) (PTree.set i v0 le) m).
   { intros st T. pose proof (value_ok' _ _ _ (s_given _ _ _ SA) T _ _ EV) as V.
-    destruct T. constructor; auto. intros x w. unfold get; simpl. rewrite !PTree.gsspec.
+    destruct T. constructor; auto; [ | intros c []]. intros x w. unfold get; simpl. rewrite !PTree.gsspec.
     destruct (peq x i); [ | apply t_tmp]. intros X; inv X. exact V. }
   eapply (G1 seen) with (J := J); [ | | | exact G]; [lia | | ].
   + destruct SA as [W E T GI]. constructor; auto. apply set_temps; auto.
@@ -1201,7 +1205,7 @@ Proof.
   + destruct seen; simpl in *.
     * destruct M as (st & I & VB & T). eexists. split; [apply in_map_iff; eexists; split; [reflexivity | exact I] | ].
       split; [exact VB | apply SET; exact T].
-    * destruct M as (st & E & C & GO & T). rewrite E. eexists; split; [reflexivity | ]. split; [exact C | split; [exact GO | apply SET; exact T]].
+    * destruct M as (st & E & C & GO & T). rewrite E. eexists; split; [reflexivity | ]. split; [split; [apply C | reflexivity] | split; [exact GO | apply SET; exact T]].
 - (* call *)
   destruct (classify_fun (typeof e0)) as [tys tres cc | ] eqn:CF; [ | discriminate].
   intros seen j J le m v m' LJ SA M G. first G.

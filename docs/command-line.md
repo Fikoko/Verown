@@ -516,13 +516,38 @@ With `--guess`, the tool finds these claims itself. If it finds none, write one 
 - This includes what other functions put into the container: `buf_fill(b, n); buf_fill(b, n);` loses the memory of the first call, and is reported (see [`fill_twice.c`](../tests/cli/fill_twice.c)). If the tool cannot read `*b` as a variable, for example
   because it is a `char *` and not a structure, it cannot check this. Then it says so: `No leaks: …, unless one of these loses what another function left in its caller's variable, which is not checked: str_twice.` (see [`str_twice.c`](../tests/cli/str_twice.c))
 - In `if (!b->data) b->data = malloc(8);`, nothing is lost, because the container held nothing. The tool knows this only before the function's first assignment to memory and its first call: after `b->len = 0;`, the same line is reported as a leak.
-- The structure must have one pointer, and otherwise only numbers. The pointer can be anywhere in it, also in a structure inside, as in `free(d->body.data); d->body.data = malloc(n + 1);`. The function may give the structure inside to another function that updates or clears it, as in `buf_set(&d->body, n);`, if `d` is its own parameter. This works through several levels, too. It may also clear the structure and then fill or update it again, as in `buf_clear(&d->body); buf_set(&d->body, n);` (see [`clear_then_set.c`](../tests/cli/clear_then_set.c)). A function with `clear` may also update the structure first, or on some paths only, as in `if (n > 0) buf_set(b, n); buf_clear(b);` (see [`set_then_clear.c`](../tests/cli/set_then_clear.c)). It may not change `b` itself, and may not store or release anything through a copy of `b`, as in `c = b; free(c->data);`.
+- The structure must have one pointer, and otherwise only numbers. For more, see [below](#structures-with-several-pointers). The pointer can be anywhere in it, also in a structure inside, as in `free(d->body.data); d->body.data = malloc(n + 1);`. The function may give the structure inside to another function that updates or clears it, as in `buf_set(&d->body, n);`, if `d` is its own parameter. This works through several levels, too. It may also clear the structure and then fill or update it again, as in `buf_clear(&d->body); buf_set(&d->body, n);` (see [`clear_then_set.c`](../tests/cli/clear_then_set.c)). A function with `clear` may also update the structure first, or on some paths only, as in `if (n > 0) buf_set(b, n); buf_clear(b);` (see [`set_then_clear.c`](../tests/cli/set_then_clear.c)). It may not change `b` itself, and may not store or release anything through a copy of `b`, as in `c = b; free(c->data);`.
 - The function may give a part that has only numbers to another function, as in `point_init(&d->at, 0, 0);` or `count_up(&d->pages);`. The tool proves that this function stays away from the pointer:
   one that casts its argument to reach `d->body.data`, and changes it, is found. This is not proved if the other function writes at a place that depends on a number, as in `for (i = 0; i < n; i++) m[i] = 0;`, or if it has no body, as `memset`.
   [`number_parts.c`](../tests/cli/number_parts.c) has examples, also for functions that fill or clear a structure.
 - For `realloc`, this assumes that it returns `NULL` or its argument, or has released it. `b->data = realloc(b->data, n);` is rejected: if `realloc` fails, the old memory is lost.
 
 [`pushing.c`](../tests/cli/pushing.c), [`storing.c`](../tests/cli/storing.c), [`nested_updates.c`](../tests/cli/nested_updates.c) and [`inner_updates.c`](../tests/cli/inner_updates.c) have examples, right and wrong.
+
+#### Structures with several pointers
+
+```c
+struct person { char *name; int age; char *mail; };
+
+void person_clear(struct person *p) {
+    free(p->name);
+    p->name = NULL;
+    free(p->mail);
+    p->mail = NULL;
+}
+```
+
+`claim person_clear(clear p)` is proved. The tool shows that the function releases both, does not use one after its release, and leaves no old pointer behind. [`two_pointers.c`](../tests/cli/two_pointers.c),
+[`two_main.c`](../tests/cli/two_main.c) and [`two_lost.c`](../tests/cli/two_lost.c) have examples, right and wrong. There are limits:
+
+- **The pointers must be different.** If `name` and `mail` are the same, `person_clear` releases it twice. The proof is about calls where they differ. In functions with a claim about `p` that call `person_clear(p)`, this is checked. For other calls it is **not
+  proved**. The tool searches the whole program for stores that could put the same pointer in both fields, and rejects `person_clear` if it finds some, with the statements. If it finds none, it still lists this as assumed, because the search is not a proof: it
+  does not follow what functions without a body do, or a structure in a union.
+- **A field that is not released.** In `struct view { char *buf; char *pos; }`, `pos` may point into `buf`, so a function that only releases `buf` is right. A signature cannot say which it is. If the program stores new memory in the field, the function is rejected. Otherwise the
+  tool accepts it, and lists the field under `Not proved: that these functions release every pointer in the structure`.
+- **Only one field can be filled.** A function may set all pointers to `NULL`, or store new memory in one of them. `p->name = malloc(n); p->mail = malloc(n);` is still rejected, and so is `free(p->name); p->name = t;` in a function with `update`. The same holds for
+  a [local structure](#buffers-in-a-local-structure). A trusted signature such as `trust person_fill(out p, untracked) -> owned` can stand in for such a function.
+- Between the assignments of the fields, there may be calls of `malloc` and `free`. After a call of another function, the tool forgets which fields were already assigned.
 
 `realloc` itself returns either new memory or the old, so its signature is `trust realloc(drop p, untracked) -> move p`, in
 `libc.sig`. This form, with `drop` and `move` for the same parameter, means **released or given back**.

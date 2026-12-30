@@ -142,18 +142,26 @@ Definition touches_only_live_resources (sp: spec) (tab: table) (p: program) : Pr
 Lemma checked_programs_careful: forall cl sp helpers p,
   let tab := with_helpers sp helpers in
   check cl sp p = true -> bodies_ok tab p = true -> library_honest tab p -> library_settled tab p ->
-  careless (fun _ => false) tab p = [] -> touches_only_live_resources sp tab p.
+  careless (fun _ => false) tab p = [] -> need_different sp p = [] -> touches_only_live_resources sp tab p.
 Proof.
-  intros cl sp helpers p tab CK OK LIB SE NC. red. intros.
+  intros cl sp helpers p tab CK OK LIB SE NC ND. red. intros.
   eapply touches_only_live with (cl := cl) (some := fun _ => False); eauto using returned_only_packs.
 - apply (bodies_honest sp helpers); auto.
 - left. eapply table_all_careful; eauto.
 - intros _ _ _ [].
+- intros id ty targs tres cc -> SI DM TF TW. exfalso. assert (I: In id (need_different sp p)); [ | rewrite ND in I; exact I].
+  unfold need_different. apply in_map_iff. exists (id, sg). split; auto.
+  apply filter_In. split; [apply PTree.elements_correct; exact SI | ]. cbn [fst snd]. rewrite DM, TF. exact TW.
 Qed.
 
 Lemma careless_anywhere: forall tab main p,
   careless (fun _ => false) tab (starting_at main p) = careless (fun _ => false) tab p.
 Proof. reflexivity. Qed.
+
+(** None of these functions releases what a structure with several pointers holds. *)
+
+Lemma none_need_different: forall main, need_different trusted (starting_at main prog) = [].
+Proof. intros main. change (need_different trusted (starting_at main prog)) with (need_different trusted prog). vm_compute. reflexivity. Qed.
 
 Theorem accepted_programs_careful: forall cl main,
   accepts_with cl main = true ->
@@ -164,7 +172,7 @@ Proof.
   intros cl main A LIB SE.
   exact (checked_programs_careful _ _ _ _ (accepted_checks _ _ A)
     (eq_trans (any_entry_point _ _ _) wrappers_checked) LIB SE
-    (eq_trans (careless_anywhere _ _ _) wrappers_careful)).
+    (eq_trans (careless_anywhere _ _ _) wrappers_careful) (none_need_different _)).
 Qed.
 
 (** ** Wrappers that must be rejected *)

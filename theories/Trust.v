@@ -330,7 +330,7 @@ Definition explain_inside (sp cl: spec) (p: program) (id: ident) : option statem
       let st := infer_function sg h (prog_comp_env p) f (callees_in tab p) in
       let vars := known (prog_comp_env p) f st in
       blame sg (type_of_params (fn_params f)) vars (get_temp st) (prog_comp_env p)
-        (callees_in tab p vars) (out_param sg f) (calls_direct (direct_set p) (shadows vars)) (fn_body f) (first_know sg (fn_params f))
+        (callees_in tab p vars) (out_param sg f) (calls_direct (direct_set p) (shadows vars)) (fn_body f) (first_know sg (type_of_params (fn_params f)) (prog_comp_env p) (fn_params f))
   | _, _ => None
   end.
 

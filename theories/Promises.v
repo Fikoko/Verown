@@ -49,7 +49,8 @@ Inductive act : Type :=
   | Releases            (**r releases the resource *)
   | Returns             (**r returns the pointer *)
   | Stores (n: nat) (d: Z)   (**r stores the pointer [d] bytes after where parameter [n] points to *)
-  | Keeps.              (**r leaves the pointer in the structure *)
+  | Keeps               (**r leaves the pointer in the structure *)
+  | Leaves.             (**r changes no memory: what can still be read in the end was there before *)
 
 (** [does] is about the resource of the argument [param]. It only holds if the arguments [needs]
   point to functions that release the resource of their first argument. *)
@@ -57,6 +58,8 @@ Inductive act : Type :=
 Record promise : Type := mk_promise { does: act; param: nat; how: form; needs: list nat }.
 
 Definition frees : promise := mk_promise Releases 0 Direct nil.
+
+Definition leaves : promise := mk_promise Leaves 0 Direct nil.
 
 Definition carries (h: form) (m: mem) (v: val) (b: block) (o: ptrofs) : Prop :=
   match h with Direct => v = Vptr b o | Boxed d => Mem.loadv Mptr m (ahead d v) = Some (Vptr b o) end.
@@ -75,6 +78,7 @@ Definition done (pr: promise) (vargs: list val) (v: val) (m': mem) (b: block) (o
   | Returns => v = Vptr b o
   | Stores n d => exists a, nth_error vargs n = Some a /\ Mem.loadv Mptr m' (ahead d a) = Some (Vptr b o)
   | Keeps => exists a, nth_error vargs (param pr) = Some a /\ Mem.loadv Mptr m' (ahead (offset_in (how pr)) a) = Some (Vptr b o)
+  | Leaves => True
   end.
 
 (** The place to store the pointer exists. *)
@@ -97,8 +101,13 @@ Definition given_frees (ge: genv) (N: nat) (xs: list nat) (vargs: list val) : Pr
   forall x, In x xs -> exists v fd, nth_error vargs x = Some v /\ Genv.find_funct ge v = Some fd
     /\ kept_if ge N fd frees (fun _ => True).
 
+Definition frames (ge: genv) (N: nat) (fd: fundef) : Prop :=
+  forall i k vargs m v m', (i <= N)%nat -> is_call_cont k ->
+    runs ge k i (Callstate fd vargs k m) (Returnstate v k m') ->
+  forall c a w, Mem.loadv c m' a = Some w -> Mem.loadv c m a = Some w.
+
 Definition kept_for (ge: genv) (N: nat) (fd: fundef) (pr: promise) : Prop :=
-  kept_if ge N fd pr (given_frees ge N (needs pr)).
+  kept_if ge N fd pr (given_frees ge N (needs pr)) /\ (does pr = Leaves -> frames ge N fd).
 
 (** ** The check *)
 
@@ -136,22 +145,31 @@ Definition promise_eq (x y: promise) : {x = y} + {x <> y}.
 Proof. decide equality; [apply (list_eq_dec Nat.eq_dec) | apply form_eq | apply Nat.eq_dec | apply act_eq]. Defined.
 
 (** What is known: the variables that hold the pointer or an address, the places that hold the
-  pointer, and whether the resource has been released. *)
+  pointer, and whether the resource has been released.
 
-Record know : Type := mk_know { tmp: PTree.t aval; cells: list cell; gone: bool }.
+  If [free] is called with a pointer that the function has read from a structure, then the memory of that structure could be
+  what it releases, as far as this check knows. But if the function reads another pointer from there later, it is still the same: [softs] are
+  these places. *)
+
+Record know : Type := Know { tmp: PTree.t aval; cells: list cell; gone: bool; softs: list cell }.
+
+Definition mk_know (t: PTree.t aval) (l: list cell) (g: bool) : know := Know t l g nil.
 
 Definition get (st: know) (x: ident) : aval := match (tmp st)!x with Some a => a | None => Unk end.
 Definition has_cell (st: know) (c: cell) : bool := proj_sumbool (in_dec cell_eq c (cells st)).
 
+Definition can_have (st: know) (c: cell) : bool := has_cell st c || proj_sumbool (in_dec cell_eq c (softs st)).
+
 Definition entails (st1 st2: know) : bool :=
   forallb (fun x => proj_sumbool (aval_eq (get st1 (fst x)) (get st2 (fst x)))) (PTree.elements (tmp st2))
-  && forallb (has_cell st1) (cells st2)
+  && forallb (has_cell st1) (cells st2) && forallb (can_have st1) (softs st2)
   && implb (gone st2) (gone st1).
 
 Definition meet (a b: know) : know :=
-  mk_know (PTree.combine (fun x y => match x, y with
+  Know (PTree.combine (fun x y => match x, y with
              | Some x, Some y => if aval_eq x y then Some x else None | _, _ => None end) (tmp a) (tmp b))
-    (filter (has_cell b) (cells a)) (gone a && gone b).
+    (filter (has_cell b) (cells a)) (gone a && gone b)
+    (filter (fun c => can_have b c && negb (has_cell a c && has_cell b c)) (cells a ++ softs a)).
 
 Definition omeet (a b: option know) : option know :=
   match a, b with Some a, Some b => Some (meet a b) | None, x | x, None => x end.
@@ -215,7 +233,7 @@ Definition is_zero (a: expr) : bool :=
 Fixpoint look (st: know) (lv: bool) (a: expr) : aval :=
   let at_ (ty: type) (ad: aval) :=
     if lv then ad
-    else match ad with Addr c => if is_pointer ty && has_cell st c then Item else Unk | _ => Unk end in
+    else match ad with Addr c => if is_pointer ty && can_have st c then Item else Unk | _ => Unk end in
   match a with
   | Etempvar x _ => if lv then Unk else get st x
   | Ecast a1 ty =>
@@ -295,7 +313,7 @@ Definition clear_of (c0: cell) (ty: type) (c: cell) : bool :=
 (** After storing, only the place that was written is still known to hold the pointer, and those beside it. *)
 
 Definition store (st: know) (a1 a2: expr) : know :=
-  mk_know (tmp st)
+  Know (tmp st)
     match look st true a1 with
     | Addr c =>
         filter (clear_of c (typeof a1)) (cells st) ++
@@ -305,7 +323,8 @@ Definition store (st: know) (a1 a2: expr) : know :=
              | Tstruct _ _, Tstruct _ _, Addr c2 => flat_map (copy_places (typeof a1) c c2) (cells st)
              | _, _, _ => nil end
     | _ => nil
-    end (gone st).
+    end (gone st)
+    match look st true a1 with Addr c => filter (clear_of c (typeof a1)) (softs st) | _ => nil end.
 
 (** *** Calls *)
 
@@ -348,7 +367,7 @@ Definition applies (st: know) (al: list expr) (tys: list type) (q: promise) : bo
 
 Definition call (st: know) (optid: option ident) (a: expr) (al: list expr) (tys: list type) : know :=
   let qs := filter (applies st al tys) (callee st a) in
-  mk_know
+  Know
     match optid with
     | Some x => PTree.set x (if existsb (fun q => act_eq (does q) Returns) qs then Item else Unk) (tmp st)
     | None => tmp st end
@@ -357,7 +376,8 @@ Definition call (st: know) (optid: option ident) (a: expr) (al: list expr) (tys:
                         | Keeps => match how q, arg st al tys (param q) with
                                    | Boxed d, Addr c => further d c :: nil | _, _ => nil end
                         | _ => nil end) qs)
-    (gone st || existsb (fun q => act_eq (does q) Releases) qs).
+    (gone st || existsb (fun q => act_eq (does q) Releases) qs)
+    (if existsb (fun q => act_eq (does q) Leaves) (callee st a) then cells st ++ softs st else nil).
 
 (** *** Statements *)
 
@@ -369,6 +389,7 @@ Definition fulfilled (st: know) (r: aval) : bool :=
   | Returns => proj_sumbool (aval_eq r Item)
   | Stores n d => has_cell st (CArg n d)
   | Keeps => match how pr with Boxed d => has_cell st (CArg (param pr) d) | Direct => false end
+  | Leaves => false
   end.
 
 (** [turn I] is what is known when a loop ends, and when it starts again, if [I] is known at
@@ -396,7 +417,7 @@ Fixpoint exec (s: statement) (st: know) {struct s} : option ending :=
   | Sreturn (Some a) =>
       if fulfilled st (if plain_cast (typeof a) ret then look st false a else Unk)
       then Some (ends None None None) else None
-  | Sset x a => next (mk_know (PTree.set x (look st false a) (tmp st)) (cells st) (gone st))
+  | Sset x a => next (Know (PTree.set x (look st false a) (tmp st)) (cells st) (gone st) (softs st))
   | Sassign a1 a2 => next (store st a1 a2)
   | Scall optid a al =>
       match classify_fun (typeof a) with
@@ -517,8 +538,8 @@ Definition keeps_promise (ce: composite_env) (facts: ident -> list promise) (f: 
 
 Definition promise_ok (p: program) (facts: ident -> list promise) (id: ident) (pr: promise) : bool :=
   match (prog_defmap p)!id with
-  | Some (Gfun (Internal f)) => keeps_promise (prog_comp_env p) facts f pr
-  | Some (Gfun (External EF_free _ _ _)) => proj_sumbool (promise_eq pr frees)
+  | Some (Gfun (Internal f)) => negb (act_eq (does pr) Leaves) && keeps_promise (prog_comp_env p) facts f pr
+  | Some (Gfun (External EF_free _ _ _)) => promise_eq pr frees || promise_eq pr leaves
   | _ => false
   end.
 
@@ -542,6 +563,15 @@ Definition slot_in (ce: composite_env) (ty: type) : Z :=
 
 Definition slot_of_arg (ce: composite_env) (tys: list type) (j: nat) : Z :=
   match nth_error tys j with Some ty => slot_in ce ty | None => 0 end.
+
+(** A structure with several pointers has more of them. *)
+
+Definition slots_of_arg (ce: composite_env) (tys: list type) (j: nat) : list Z :=
+  match nth_error tys j with
+  | Some (Tpointer t _) => match Numbers.pointer_slots ce t with Some l => l | None => nil end | _ => nil end.
+
+Definition more_slots (ce: composite_env) (tys: list type) (j: nat) : list Z :=
+  filter (fun d => negb (Z.eqb d (slot_of_arg ce tys j))) (slots_of_arg ce tys j).
 
 (** A function can be given a part of a structure, such as [&d->at], and the pointer is in another part. Then it is at some
   distance from the place that the function gets. These are the distances that the calls in the program lead to: [((g, j), k)] says that a pointer
@@ -593,7 +623,7 @@ Definition distances_to (id: ident) (l: list distance) : list (nat * Z) :=
 
 Definition candidates (ce: composite_env) (away: list (nat * Z)) (fd: fundef) : list promise :=
   match fd with
-  | External EF_free _ _ _ => frees :: nil
+  | External EF_free _ _ _ => frees :: leaves :: nil
   | External _ _ _ _ => nil
   | Internal f =>
       let tys := map snd (fn_params f) in
@@ -610,6 +640,10 @@ Definition candidates (ce: composite_env) (away: list (nat * Z)) (fd: fundef) : 
              ++ match h with Boxed _ => Keeps :: nil | Direct => nil end
              ++ map (fun n => Stores n (slot_of_arg ce tys n)) (filter (fun n => negb (Nat.eqb n j)) data)))
           (Direct :: Boxed (slot_of_arg ce tys j) :: nil)) data
+      ++ flat_map (fun j => flat_map (fun d => mk_promise Releases j (Boxed d) nil ::
+           match functions with nil => nil | _ => mk_promise Releases j (Boxed d) functions :: nil end) (more_slots ce tys j)) data
+      ++ flat_map (fun j => map (fun d => mk_promise Keeps j (Boxed d) nil)
+           (filter (fun d => negb (existsb (fun x => Nat.eqb (fst x) j && Z.eqb (snd x) d) away)) (more_slots ce tys j))) data
       ++ map (fun x => mk_promise Keeps (fst x) (Boxed (snd x)) nil)
            (filter (fun x => existsb (Nat.eqb (fst x)) data && negb (Z.eqb (snd x) (slot_of_arg ce tys (fst x)))) away)
   end.
@@ -784,6 +818,24 @@ Proof.
   pose proof (sizeof_pos ce ty). rewrite Z2Nat.id by lia. lia.
 Qed.
 
+Lemma unload_before: forall ce ty m loc ofs v m' c b o v1, assign_loc ce ty m loc ofs Full v m' ->
+  o + size_chunk c <= Ptrofs.unsigned ofs -> Mem.load c m' b o = Some v1 -> Mem.load c m b o = Some v1.
+Proof.
+  intros * A N L. inv A.
+- apply storev_store in H0. erewrite Mem.load_store_other in L; eauto.
+- erewrite Mem.load_storebytes_other in L; eauto.
+Qed.
+
+Lemma unload_after: forall ce ty m loc ofs v m' c b o v1, assign_loc ce ty m loc ofs Full v m' ->
+  Ptrofs.unsigned ofs + sizeof ce ty <= o -> Mem.load c m' b o = Some v1 -> Mem.load c m b o = Some v1.
+Proof.
+  intros * A N L. inv A.
+- apply storev_store in H0. pose proof (by_value_size ce _ _ H) as SZ. erewrite Mem.load_store_other in L; eauto. right. right. lia.
+- erewrite Mem.load_storebytes_other in L; eauto. right. right.
+  match goal with X: Mem.loadbytes _ _ _ _ = Some _ |- _ => rewrite (Mem.loadbytes_length _ _ _ _ _ X) end.
+  pose proof (sizeof_pos ce ty). rewrite Z2Nat.id by lia. lia.
+Qed.
+
 (** *** One call *)
 
 Section RUN.
@@ -823,7 +875,8 @@ Record true_in (st: know) (le: temp_env) (m: mem) : Prop := {
   t_cells: forall c, In c (cells st) -> exists v, at_cell c v /\ Mem.loadv Mptr m v = Some (Vptr b o);
   t_gone: gone st = true -> freed m b o;
   t_old: forall b1, Mem.valid_block m0 b1 -> Mem.valid_block m b1;
-  t_vars: forall x b1 ty, e!x = Some (b1, ty) -> Mem.valid_block m b1
+  t_vars: forall x b1 ty, e!x = Some (b1, ty) -> Mem.valid_block m b1;
+  t_soft: forall c, In c (softs st) -> forall v w, at_cell c v -> Mem.loadv Mptr m v = Some w -> w = Vptr b o
 }.
 
 Lemma at_cell_fun: forall c v1 v2, at_cell c v1 -> at_cell c v2 -> v1 = v2.
@@ -845,6 +898,14 @@ Qed.
 
 Lemma has_cell_in: forall st c, has_cell st c = true <-> In c (cells st).
 Proof. unfold has_cell; intros. destruct (in_dec _ _ _); simpl; split; auto; discriminate. Qed.
+
+Lemma can_have_in: forall st le m c, can_have st c = true -> true_in st le m ->
+  forall v w, at_cell c v -> Mem.loadv Mptr m v = Some w -> w = Vptr b o.
+Proof.
+  unfold can_have; intros st le m c H T v w A L. apply orb_true_iff in H. destruct H as [H | H].
+- apply has_cell_in in H. destruct (t_cells _ _ _ T _ H) as (v1 & C1 & L1). rewrite (at_cell_fun _ _ _ A C1) in L. congruence.
+- apply proj_sumbool_true in H. eapply t_soft; eauto.
+Qed.
 
 Lemma where_field: forall id fd co d, where_is (prog_comp_env p) id fd = Some d ->
   (genv_cenv ge)!id = Some co -> forall delta bf, field_offset ge fd (co_members co) = OK (delta, bf) ->
@@ -911,13 +972,12 @@ Lemma look_ok:
 Proof.
   assert (LOADED: forall ty ad b1 o1 bf v, is_val ad (Vptr b1 o1) -> (ad <> Unk -> bf = Full) ->
     deref_loc ty m b1 o1 bf v ->
-    is_val (match ad with Addr c => if is_pointer ty && has_cell st c then Item else Unk | _ => Unk end) v).
+    is_val (match ad with Addr c => if is_pointer ty && can_have st c then Item else Unk | _ => Unk end) v).
   { intros * A F D. destruct ad as [ | c | | | | ]; simpl; auto. destruct (is_pointer ty) eqn:PT; simpl; auto.
-    destruct (has_cell st c) eqn:HC; simpl; auto. apply has_cell_in in HC.
-    destruct (t_cells _ _ _ TI _ HC) as (v1 & C1 & L). pose proof (at_cell_fun _ _ _ A C1); subst v1.
+    destruct (can_have st c) eqn:HC; simpl; auto. pose proof (can_have_in _ _ _ _ HC TI _ v A) as L.
     rewrite F in D by discriminate. destruct ty; try discriminate PT.
     inv D; try discriminate. match goal with X: access_mode _ = _ |- _ => inv X end.
-    change Mint64 with Mptr in *. congruence. }
+    change Mint64 with Mptr in *. auto. }
   apply eval_expr_lvalue_ind; intros; simpl; auto;
   try (split; auto; destruct ty; auto; fail).
 - split; [ | destruct ty; auto]. destruct (Int.eq n Int.one) eqn:E; [apply Int.same_if_eq in E; subst; reflexivity | ].
@@ -1058,33 +1118,37 @@ End EXPR.
 
 Lemma true_entails: forall st1 st2 le m, entails st1 st2 = true -> true_in st1 le m -> true_in st2 le m.
 Proof.
-  unfold entails; simpl; intros * E T. rewrite !andb_true_iff in E. destruct E as [[E1 E2] E3].
-  rewrite forallb_forall in E1, E2. destruct T. constructor; auto.
+  unfold entails; simpl; intros * E T. rewrite !andb_true_iff in E. destruct E as [[[E1 E2] E4] E3].
+  rewrite forallb_forall in E1, E2, E4. pose proof T as T0. destruct T. constructor; auto.
 - intros x v LE. unfold get. destruct ((tmp st2)!x) as [a | ] eqn:G; [ | exact I].
   apply PTree.elements_correct in G as G'. apply E1 in G'. apply proj_sumbool_true in G'. simpl in G'.
   unfold get in G' at 2. rewrite G in G'. rewrite <- G'. auto.
 - intros c I. apply t_cells0. apply has_cell_in. auto.
 - intros G. rewrite G in E3. simpl in E3. auto.
+- intros c I. eapply can_have_in; eauto.
 Qed.
 
 Lemma true_meet_l: forall a c le m, true_in a le m -> true_in (meet a c) le m.
 Proof.
-  intros * T. destruct T. constructor; auto; simpl.
+  intros * T. pose proof T as T0. destruct T. constructor; auto; simpl.
 - intros x v LE. unfold get; simpl. rewrite PTree.gcombine by auto.
   specialize (t_tmp0 _ _ LE). unfold get in t_tmp0.
   destruct ((tmp a)!x), ((tmp c)!x); simpl; auto. destruct (aval_eq _ _); simpl; auto.
 - intros c0 I. apply filter_In in I. apply t_cells0; tauto.
 - intros G. apply andb_true_iff in G. tauto.
+- intros c0 I. apply filter_In in I. destruct I as [I _]. eapply can_have_in; [ | exact T0]. unfold can_have. apply orb_true_iff.
+  apply in_app_iff in I. destruct I as [I | I]; [left; apply has_cell_in; exact I | right; destruct (in_dec _ _ _); auto].
 Qed.
 
 Lemma true_meet_r: forall a c le m, true_in c le m -> true_in (meet a c) le m.
 Proof.
-  intros * T. destruct T. constructor; auto; simpl.
+  intros * T. pose proof T as T0. destruct T. constructor; auto; simpl.
 - intros x v LE. unfold get; simpl. rewrite PTree.gcombine by auto.
   specialize (t_tmp0 _ _ LE). unfold get in t_tmp0.
   destruct ((tmp a)!x), ((tmp c)!x); simpl; auto. destruct (aval_eq _ _); simpl; subst; auto.
 - intros c0 I. apply filter_In in I. destruct I as [_ I]. apply t_cells0. apply has_cell_in; auto.
 - intros G. apply andb_true_iff in G. tauto.
+- intros c0 I. apply filter_In in I. destruct I as [_ I]. apply andb_true_iff in I. eapply can_have_in; [apply I | exact T0].
 Qed.
 
 (** The promise is kept already, or this is known. *)
@@ -1168,8 +1232,13 @@ Proof.
     true_in (mk_know (tmp st) (c :: nil) (gone st)) le m').
   { intros L. destruct T'. constructor; auto. simpl. intros c0 [<- | []]. eauto. }
   rewrite F in AS by discriminate. clear F.
-  match goal with |- true_in (mk_know _ (_ ++ ?l) _) _ _ => assert (WR: true_in (mk_know (tmp st) l (gone st)) le m') end.
-  2: { destruct WR. constructor; auto. simpl in *. intros c1 IC. apply in_app_iff in IC. destruct IC as [IC | IC]; [ | auto].
+  match goal with |- true_in (Know _ (_ ++ ?l) _ _) _ _ => assert (WR: true_in (mk_know (tmp st) l (gone st)) le m') end.
+  2: { destruct WR. constructor; auto; simpl in *.
+    2: { intros c1 IC v1 w C1 L. apply filter_In in IC. destruct IC as [IC CL].
+      destruct (clear_ok _ _ _ _ _ _ CL A C1) as (o1 & -> & LE). eapply (t_soft _ _ _ T); [exact IC | exact C1 | ].
+      unfold Mem.loadv in L |- *. match type of L with context [zle ?x ?y] => destruct (zle x y); [ | discriminate L] end.
+      destruct LE; [eapply unload_before | eapply unload_after]; eauto. }
+    intros c1 IC. apply in_app_iff in IC. destruct IC as [IC | IC]; [ | auto].
     apply filter_In in IC. destruct IC as [IC CL]. destruct (t_cells _ _ _ T _ IC) as (v1 & C1 & L).
     destruct (clear_ok _ _ _ _ _ _ CL A C1) as (o1 & -> & LE). exists (Vptr loc o1). split; auto.
     unfold Mem.loadv in L |- *. match type of L with context [zle ?x ?y] => destruct (zle x y); [ | discriminate L] end.
@@ -1244,7 +1313,7 @@ Proof.
     unfold needed in NE. apply existsb_exists in NE. destruct NE as (x & IN & E).
     apply Nat.eqb_eq in E. subst x. destruct (NEEDED _ IN) as (v1 & fd & X & FF & KI).
     replace vf with v1 by congruence. exists fd; split; auto.
-    intros j k args m1 v m2 a1 b2 o2 LJ KK R NA CA V TO _. eapply KI; eauto. }
+    split; [ | discriminate]. intros j k args m1 v m2 a1 b2 o2 LJ KK R NA CA V TO _. eapply KI; eauto. }
   unfold callee in I. destruct a; try (apply OTHER; exact I). destruct t; try (apply OTHER; exact I).
   destruct (declared f i) eqn:D; [contradiction | ].
   inv EV. match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end.
@@ -1277,7 +1346,7 @@ Proof.
   destruct (nth_args _ _ _ _ _ EV _ _ _ A (TL _ _ TY)) as (v & v' & E1 & C & NA).
   rewrite (plain_cast_same _ _ _ _ _ PC C) in NA.
   destruct (callee_ok _ _ _ _ _ _ T E1 IN) as (fd & FF & KF). exists v, fd; split; auto. split; auto.
-  intros i k args1 m1 v1 m2 a1 b2 o2 LJ KK R N1 CA V TO _. eapply KF; eauto. intros x [].
+  intros i k args1 m1 v1 m2 a1 b2 o2 LJ KK R N1 CA V TO _. eapply (proj1 KF); eauto. intros x [].
 Qed.
 
 Lemma writable_ok: forall st le m a c v, true_in st le m -> writable pr a = Some c -> is_val a v ->
@@ -1313,9 +1382,9 @@ Proof.
       edestruct arg_ok as (x & NA & V); [exact T | exact EA | exact TL | rewrite AV; discriminate | ].
       rewrite AV in V. apply has_cell_in in A1. destruct (t_cells _ _ _ T _ A1) as (x1 & C1 & L).
       exists x; split; auto. simpl. rewrite (at_cell_fun _ _ _ (at_further _ d _ V) C1). exact L. }
-  destruct C as (x & NA & C). eapply KF; eauto.
+  destruct C as (x & NA & C). eapply (proj1 KF); eauto.
 - eapply t_old; eauto.
-- unfold target_ok. destruct (does q) as [ | | n0 d0 | ]; auto.
+- unfold target_ok. destruct (does q) as [ | | n0 d0 | | ]; auto.
   destruct (writable pr (argv st al tys n0)) as [c | ] eqn:W; [ | discriminate].
   edestruct arg_ok as (x0 & NA0 & V); [exact T | exact EA | exact TL | | ].
   { intros X. rewrite X in W. discriminate. }
@@ -1341,7 +1410,7 @@ Proof.
   apply existsb_exists in EX. destruct EX as (q & I & D). apply proj_sumbool_true in D.
   apply AP in I. destruct I as [_ I]. unfold done in I. rewrite D in I. exact I.
 - intros c I. apply in_flat_map in I. destruct I as (q & I & J). apply AP in I. destruct I as [U D].
-  unfold done in D. destruct (does q) as [ | | n0 d0 | ] eqn:DQ; try contradiction.
+  unfold done in D. destruct (does q) as [ | | n0 d0 | | ] eqn:DQ; try contradiction.
   + destruct (writable pr (argv st al tys n0)) as [c1 | ] eqn:W; [ | contradiction].
     destruct J as [<- | []]. edestruct arg_ok as (x0 & NA0 & V); [exact T | exact EA | exact TL | | ].
     { intros X. rewrite X in W. discriminate. }
@@ -1354,6 +1423,10 @@ Proof.
 - intros G. apply orb_true_iff in G. destruct G as [G | G]; auto.
   apply existsb_exists in G. destruct G as (q & I & D). apply proj_sumbool_true in D.
   apply AP in I. destruct I as [_ I]. unfold done in I. rewrite D in I. exact I.
+- intros c I v1 w C1 L. destruct (existsb _ _) eqn:EX; [ | contradiction]. apply existsb_exists in EX. destruct EX as (q & IQ & D). apply proj_sumbool_true in D.
+  destruct (callee_ok _ _ _ _ _ _ T EF IQ) as (fd' & FF' & KF). pose proof (eq_trans (eq_sym FF') FF) as E9. injection E9 as ->.
+  apply (proj2 KF D _ _ _ _ _ _ LN KK R) in L. eapply can_have_in; [ | exact T | exact C1 | exact L].
+  unfold can_have. apply orb_true_iff. apply in_app_iff in I. destruct I as [I | I]; [left; apply has_cell_in; exact I | right; destruct (in_dec _ _ _); auto].
 Qed.
 
 (** *** Statements *)
@@ -1371,11 +1444,12 @@ Proof.
     intros lo hi I. unfold blocks_of_env in I. apply in_map_iff in I.
     destruct I as ([x [b2 ty]] & E1 & I). apply PTree.elements_complete in I.
     unfold block_of_binding in E1. inv E1. eapply FRESH; eauto. }
-  unfold fulfilled in FU. unfold done. destruct (does pr) as [ | | n d | ] eqn:D.
+  unfold fulfilled in FU. unfold done. destruct (does pr) as [ | | n d | | ] eqn:D.
 - eapply older_freed; [eapply older_free_list; eauto | eapply t_old; eauto | eapply t_gone; eauto].
 - apply proj_sumbool_true in FU. subst rv. exact V.
 - apply CELL; auto. unfold known. rewrite D, Nat.eqb_refl. apply orb_true_r.
 - destruct (how pr) as [ | d] eqn:H; [discriminate | ]. simpl. apply CELL; auto. unfold known. rewrite H, Nat.eqb_refl. auto.
+- discriminate.
 Qed.
 
 (** Running [s] and then [k] from what is known keeps the promise. *)
@@ -1597,9 +1671,9 @@ Qed.
 Theorem function_keeps: forall p facts N f pr,
   (forall g b1 q, In q (facts g) -> Genv.find_symbol (globalenv p) g = Some b1 ->
      exists fd, Genv.find_funct_ptr (globalenv p) b1 = Some fd /\ kept_for (globalenv p) N fd q) ->
-  keeps_promise (prog_comp_env p) facts f pr = true -> kept_for (globalenv p) (S N) (Internal f) pr.
+  does pr <> Leaves -> keeps_promise (prog_comp_env p) facts f pr = true -> kept_for (globalenv p) (S N) (Internal f) pr.
 Proof.
-  intros * FACTS KP i k vargs m v m' a b o LI KC R NA CA VB TO NEED. unfold keeps_promise in KP.
+  intros * FACTS NL KP. split; [ | congruence]. intros i k vargs m v m' a b o LI KC R NA CA VB TO NEED. unfold keeps_promise in KP.
   destruct (exec _ _ _ _ _ _ _) as [r | ] eqn:EX; [ | discriminate].
   rewrite !andb_true_iff in KP. destruct KP as [[K1 K2] K3].
   inv R. match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end.
@@ -1662,6 +1736,7 @@ Proof.
     unfold Mem.loadv in *. destruct (zle _ _); [ | discriminate]. eapply alloc_load; eauto.
   + apply OL.
   + intros; eapply FRESH; eauto.
+  + intros c [].
 Qed.
 
 (** *** The whole program *)
@@ -1684,11 +1759,19 @@ Definition keeps (ge: genv) (fd: fundef) (pr: promise) : Prop :=
 
 Lemma free_kept: forall ge N targs tres cc, kept_for ge N (External EF_free targs tres cc) frees.
 Proof.
-  intros ge N targs tres cc i k vargs m v m' a b o _ _ R NA CA VB _ _.
+  intros ge N targs tres cc. split; [ | discriminate]. intros i k vargs m v m' a b o _ _ R NA CA VB _ _.
   apply runs_run_to in R. apply external_run in R. destruct R as (t & X). simpl in *. subst a.
   destruct vargs as [ | a rest]; inv NA. inv X. intros P.
   eapply Mem.perm_free_2 with (ofs := - size_chunk Mptr); eauto.
   pose proof (Ptrofs.unsigned_range sz). change (size_chunk Mptr) with 8. lia.
+Qed.
+
+Lemma free_leaves: forall ge N targs tres cc, kept_for ge N (External EF_free targs tres cc) leaves.
+Proof.
+  intros ge N targs tres cc. split; [intros i k vargs m v m' a b o _ _ _ _ _ _ _ _; exact I | ].
+  intros _ i k vargs m v m' _ _ R c a w L. apply runs_run_to in R. apply external_run in R. destruct R as (t & X). simpl in X.
+  inv X; auto. unfold Mem.loadv in *. destruct a; try discriminate. destruct (zle _ _); [ | discriminate].
+  eapply Mem.load_free_2; eauto.
 Qed.
 
 Lemma defined: forall (p: program) id fd b1, (prog_defmap p)!id = Some (Gfun fd) ->
@@ -1712,9 +1795,10 @@ Proof.
   induction N as [ | N IH]; intros id b1 q I FS; pose proof (EACH _ _ I) as PO; unfold promise_ok in PO;
   destruct ((prog_defmap p)!id) as [[fd | ] | ] eqn:D; try discriminate;
   pose proof (defined _ _ _ _ D FS) as FP; exists fd; split; auto.
-- intros j k vargs m v m' a b o LJ KC R. replace j with O in R by lia. inv R.
-- destruct fd as [f | ef targs tres cc]; [apply function_keeps with (facts := facts_in t); eauto | ].
-  destruct ef; try discriminate. apply proj_sumbool_true in PO. subst q. apply free_kept.
+- split; [intros j k vargs m v m' a b o LJ KC R | intros _ j k vargs m v m' LJ KC R]; replace j with O in R by lia; inv R.
+- destruct fd as [f | ef targs tres cc].
+  { apply andb_true_iff in PO. destruct PO as [NL PO]. apply function_keeps with (facts := facts_in t); eauto. intros E. rewrite E in NL. discriminate. }
+  destruct ef; try discriminate. apply orb_true_iff in PO. destruct PO as [PO | PO]; apply proj_sumbool_true in PO; subst q; [apply free_kept | apply free_leaves].
 Qed.
 
 Lemma prune_ok: forall n p t, all_ok p (prune_promises n p t) = true.
@@ -1730,7 +1814,7 @@ Theorem promises_kept: forall p id b1 fd pr, In pr (facts_in (promises p) id) ->
 Proof.
   intros * I FS FP k vargs m v m' a b o KC R NA CA VB TO NE. apply run_to_runs in R. destruct R as (n & R).
   destruct (all_kept p (promises p) (prune_ok _ _ _) n _ _ _ I FS) as (fd' & FP' & KF).
-  assert (fd' = fd) by congruence. subst fd'. eapply KF; eauto.
+  assert (fd' = fd) by congruence. subst fd'. eapply (proj1 KF); eauto.
   intros x IN. destruct (NE _ IN) as (f & fd' & A & B & C). exists f, fd'; split; auto. split; auto.
   intros j k1 args m1 v1 m2 a1 b2 o2 _ KC1 R1 N1 C1 V1 _ _. simpl in *. subst a1.
   destruct args as [ | a1 rest]; inv N1. unfold done; simpl. eapply C; eauto. eapply runs_run_to; eauto.
@@ -1792,14 +1876,57 @@ Definition promise_for (l: list promise) (d: act * nat) : option promise :=
   | None => find (fulfills d) l
   end.
 
+(** A function that clears a structure with several pointers has to release all of them. So there is a promise for each. If it is
+  not known where the pointers are, there is none. *)
+
+Definition at_place (x: Z) (pr: promise) : bool := match how pr with Boxed y => Z.eqb x y | Direct => false end.
+
+Definition promises_for (ce: composite_env) (fd: fundef) (sg: fsig) (l: list promise) (d: act * nat) : list (option promise) :=
+  match fst d, sig_out sg, type_of_fundef fd with
+  | Releases, Some n, Tfunction targs _ _ =>
+      if Nat.eqb n (snd d) then
+        match nth_error targs n with
+        | Some (Tpointer (Tstruct _ _ as t) _) =>
+            match Numbers.pointer_slots ce t with
+            | Some ((_ :: _ :: _) as ds) => map (fun x => promise_for (filter (at_place x) l) d) ds
+            | _ => promise_for l d :: nil end
+        | _ => promise_for l d :: nil end
+      else promise_for l d :: nil
+  | _, _, _ => promise_for l d :: nil end.
+
+Lemma promise_for_in: forall l d pr, promise_for l d = Some pr -> In pr l /\ fulfills d pr = true.
+Proof.
+  unfold promise_for; intros l d pr PF. destruct (find _ _) as [q | ] eqn:F in PF.
+- injection PF as ->. apply find_some in F. destruct F as [F1 F2]. apply andb_true_iff in F2. tauto.
+- apply find_some in PF. exact PF.
+Qed.
+
+Lemma promises_for_in: forall ce fd sg l d pr, In (Some pr) (promises_for ce fd sg l d) -> In pr l /\ fulfills d pr = true.
+Proof.
+  intros * I. assert (ONE: In (Some pr) (promise_for l d :: nil) -> In pr l /\ fulfills d pr = true).
+  { intros [E | []]. apply promise_for_in; auto. }
+  unfold promises_for in I.
+  repeat match type of I with In _ (match ?x with _ => _ end) => destruct x; auto end;
+    try (destruct I as [I | []]; discriminate).
+  apply in_map_iff in I. destruct I as (x & E & _). apply promise_for_in in E. destruct E as [E F]. apply filter_In in E. tauto.
+Qed.
+
 (** For each trusted function that is in the program and has duties: each duty, and its promise. *)
+
+Definition same_duty (d1 d2: act * nat) : bool := act_eq (fst d1) (fst d2) && Nat.eqb (snd d1) (snd d2).
+
+Lemma same_duty_ok: forall d1 d2, same_duty d1 d2 = true -> d1 = d2.
+Proof.
+  unfold same_duty; intros [a1 n1] [a2 n2] H. apply andb_true_iff in H. destruct H as [H1 H2].
+  apply proj_sumbool_true in H1. apply Nat.eqb_eq in H2. simpl in *. congruence.
+Qed.
 
 Definition delivery (sp: spec) (p: program) : list (ident * list (act * nat * option promise)) :=
   let t := promises p in
   flat_map (fun x =>
     match (prog_defmap p)!(fst x), duties (snd x) with
-    | Some (Gfun _), d :: ds =>
-        (fst x, map (fun d => (d, promise_for (facts_in t (fst x)) d)) (d :: ds)) :: nil
+    | Some (Gfun fd), d :: ds =>
+        (fst x, flat_map (fun d => map (pair d) (promises_for (prog_comp_env p) fd (snd x) (facts_in t (fst x)) d)) (d :: ds)) :: nil
     | _, _ => nil end) (PTree.elements sp).
 
 (** Everything in this list that has a promise is proved. *)
@@ -1809,17 +1936,37 @@ Theorem delivery_sound: forall sp p id l d pr b1 fd, In (id, l) (delivery sp p) 
   same_act (does pr) (fst d) = true /\ param pr = snd d /\ keeps (globalenv p) fd pr.
 Proof.
   unfold delivery; intros * I J FS FP. apply in_flat_map in I. destruct I as ([id1 sg] & _ & I). simpl in I.
-  destruct ((prog_defmap p)!id1) as [[ | ] | ]; try contradiction.
-  destruct (duties sg) as [ | d1 ds]; [contradiction | ]. destruct I as [E | []]. inv E.
-  change (In (d, Some pr) (map (fun d => (d, promise_for (facts_in (promises p) id) d)) (d1 :: ds))) in J.
-  apply in_map_iff in J. destruct J as (d0 & E & _). injection E as E1 PF. subst d0.
-  assert (X: In pr (facts_in (promises p) id) /\ fulfills d pr = true).
-  { unfold promise_for in PF. destruct (find _ _) as [q | ] eqn:F in PF.
-    - injection PF as ->. apply find_some in F. destruct F as [F1 F2]. apply andb_true_iff in F2. tauto.
-    - apply find_some in PF. exact PF. }
+  destruct ((prog_defmap p)!id1) as [[fd1 | ] | ]; try contradiction.
+  destruct (duties sg) as [ | d1 ds]; [contradiction | ]. destruct I as [E | []].
+  apply pair_equal_spec in E. destruct E as [-> E]. rewrite <- E in J. clear E.
+  change (In (d, Some pr) (flat_map (fun d => map (pair d) (promises_for (prog_comp_env p) fd1 sg (facts_in (promises p) id) d)) (d1 :: ds))) in J.
+  apply in_flat_map in J. destruct J as (d0 & _ & J). apply in_map_iff in J. destruct J as (o & E & PF). injection E as -> ->.
+  pose proof (promises_for_in _ _ _ _ _ _ PF) as X.
   destruct X as [X F]. unfold fulfills in F. apply andb_true_iff in F. destruct F as [F1 F2].
   apply Nat.eqb_eq in F2. split; [exact F1 | split; [exact F2 | ]].
   eapply promises_kept; eauto.
+Qed.
+
+(** If a function clears a structure with several pointers, this list has a promise for each of them, or says that one is missing. *)
+
+Theorem delivery_covers: forall sp p id l sg fd n targs tres cc sid a a' x ds,
+  In (id, l) (delivery sp p) -> sp!id = Some sg -> (prog_defmap p)!id = Some (Gfun fd) ->
+  In (Releases, n) (duties sg) -> sig_out sg = Some n -> type_of_fundef fd = Tfunction targs tres cc ->
+  nth_error targs n = Some (Tpointer (Tstruct sid a) a') ->
+  Numbers.pointer_slots (prog_comp_env p) (Tstruct sid a) = Some ds -> (1 < length ds)%nat -> In x ds ->
+  exists o, In ((Releases, n), o) l /\ forall pr, o = Some pr -> how pr = Boxed x.
+Proof.
+  unfold delivery; intros * I SP DM DU SO TF NT PS LE IX. apply in_flat_map in I. destruct I as ([id1 sg1] & I1 & I). cbn [fst snd] in I.
+  destruct ((prog_defmap p)!id1) as [[fd1 | ] | ] eqn:DM1; try contradiction.
+  destruct (duties sg1) as [ | d1 ds1] eqn:D1; [contradiction | ]. destruct I as [E | []].
+  apply pair_equal_spec in E. destruct E as [-> <-]. apply PTree.elements_complete in I1.
+  assert (sg1 = sg) by congruence. assert (fd1 = fd) by congruence. subst. rewrite <- D1.
+  exists (promise_for (filter (at_place x) (facts_in (promises p) id)) (Releases, n)). split.
+- apply in_flat_map. exists (Releases, n). split; [exact DU | ]. apply in_map.
+  unfold promises_for. cbn [fst snd]. rewrite SO, TF, Nat.eqb_refl, NT, PS.
+  destruct ds as [ | d2 [ | d3 ds]]; simpl in LE; try lia. exact (in_map (fun x => promise_for (filter (at_place x) (facts_in (promises p) id)) (Releases, n)) (d2 :: d3 :: ds) x IX).
+- intros pr PF. apply promise_for_in in PF. destruct PF as [PF _]. apply filter_In in PF. destruct PF as [_ AP].
+  unfold at_place in AP. destruct (how pr); [discriminate | ]. apply Z.eqb_eq in AP. congruence.
 Qed.
 
 (** The functions that calls of [g] pass as the arguments [xs], and whether they are proved to

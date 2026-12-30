@@ -275,7 +275,7 @@ Qed.
 
 (** While a call of a trusted function runs, it and the functions it calls touch the memory of
   a resource only if it was live when the call began, and has not been released since. The
-  tool lists [careless_in]: the functions that are assumed to be careful, not proved. It also lists [only_spaced], and
+  tool lists [careless_in]: the functions that are assumed to be careful, not proved. It also lists [only_spaced], [need_different], and
   [unsettled_in]: the functions that are assumed to leave valid pointers behind. *)
 
 Theorem report_touches_only_live: forall sp cl p,
@@ -296,6 +296,7 @@ Theorem report_touches_only_live: forall sp cl p,
   loose_step (globalenv p) (State f (Scall optid a al) k e le m) t (Callstate fd vargs k' m) ->
   run_to (globalenv p) k' (Callstate fd vargs k' m) s ->
   (forall id ty, a = Evar id ty -> In id (only_spaced sp cl p) -> spaced_out B sg vargs m) ->
+  (forall id ty, a = Evar id ty -> In id (need_different sp p) -> singled (globalenv p) (tracked B) fd sg vargs m) ->
   touches (trust_table (spaced_spec sp cl p) cl p) p s b -> B b = Some r ->
   is_live (own L) r = true /\ kept m (mem_of s) b.
 Proof.
@@ -309,6 +310,9 @@ Proof.
   - eapply trust_sound; eauto.
   - intros id fd0 sg0 X IN. destruct (spaced_get _ cl p _ _ X) as [Y | [I Y]]; [left | right; split; auto];
     eapply trust_careful; eauto.
+  - intros id ty targs tres cc -> SI DM TF TW. match goal with X: forall _ _, _ -> In _ (need_different _ _) -> _ |- _ => eapply X; eauto end.
+    unfold need_different. apply in_map_iff. exists (id, sg). split; auto.
+    apply filter_In. split; [apply PTree.elements_correct; exact SI | ]. cbn [fst snd]. rewrite DM, TF. exact TW.
 Qed.
 
 (** ** Functions that get a container
@@ -350,15 +354,21 @@ Definition runs_by_memory (sp: spec) (p: program) (id: ident) : bool :=
       | _ => false end
   | _ => false end.
 
-(** It is proved to release, give back or store what its signature says. *)
+(** It is proved to release, give back or store what its signature says. If a structure that it clears has several pointers, then it releases one of them at least:
+  another could point to memory that the structure does not own. The tool says which ones are not proved to be released: see [Promises.delivery_covers]. *)
+
+Definition kept_by_one (d: Promises.act * nat) (l: list (Promises.act * nat * option Promises.promise)) : bool :=
+  existsb (fun x => Promises.same_duty (fst x) d
+    && match snd x with Some pr => match Promises.needs pr with nil => true | _ => false end | None => false end) l.
 
 Definition keeps_word (sp cl: spec) (p: program) (id: ident) (sg: fsig) : bool :=
   fits_result sg
   && negb (keeps_one (sig_result sg) 0 (sig_params sg))
   && (negb (renews sg) || listed id (Renewals.renewed_in sp cl p))
   && forallb (fun x => negb (Pos.eqb (fst x) id)
-       || forallb (fun d => match snd d with Some pr => match Promises.needs pr with nil => true | _ => false end
-                                        | None => false end) (snd x)) (Promises.delivery sp p).
+       || forallb (fun d => kept_by_one (fst d) (snd x)
+                            && match snd d with Some pr => match Promises.needs pr with nil => true | _ => false end | None => true end)
+            (snd x)) (Promises.delivery sp p).
 
 (** If its claim gives back what is in a container, then the caller releases that. So the function may only store what can be released. The first two searches have a better message,
   and [stores_right] is the one that misses nothing: see [containers_no_strays]. *)
@@ -450,7 +460,7 @@ Theorem containers_proved: forall sp cl p l,
      /\ (minds_its_own sp p f \/ Inplace.watched_in_place sp p f sg \/ Exact.stays_inside p id = true \/ runs_by_memory sp p id = true)
      /\ (renews sg = true -> In id (Renewals.renewed_in sp cl p))
      /\ (forall ds d o, In (id, ds) (Promises.delivery sp p) -> In (d, o) ds ->
-           exists pr, o = Some pr /\ Promises.needs pr = nil).
+           (forall pr, o = Some pr -> Promises.needs pr = nil) /\ exists pr, In (d, Some pr) ds /\ Promises.needs pr = nil).
 Proof.
   intros sp cl p l A G id I.
   assert (CC: check_claims max_iterations sp cl p = true).
@@ -485,7 +495,11 @@ Proof.
   + intros RN. rewrite RN in K2. simpl in K2. unfold listed in K2. eapply proj_sumbool_true; eauto.
   + intros ds d o ID IO. rewrite forallb_forall in K3. specialize (K3 _ ID). simpl in K3.
     rewrite Pos.eqb_refl in K3. simpl in K3. rewrite forallb_forall in K3. specialize (K3 _ IO). simpl in K3.
-    destruct o as [pr | ]; [ | discriminate]. exists pr. split; auto. destruct (Promises.needs pr); auto. discriminate.
+    apply andb_true_iff in K3. destruct K3 as [K3 K4]. split.
+    { intros pr ->. destruct (Promises.needs pr); auto. discriminate. }
+    unfold kept_by_one in K3. apply existsb_exists in K3. destruct K3 as ([d1 o1] & I1 & K3). cbn [fst snd] in K3.
+    apply andb_true_iff in K3. destruct K3 as [E K3]. apply Promises.same_duty_ok in E. subst d1.
+    destruct o1 as [pr | ]; [ | discriminate]. exists pr. split; auto. destruct (Promises.needs pr); auto. discriminate.
 Qed.
 
 (** For the second case: in no run of the program does a call of such a function get to a function without a body, or to one that the compiler has built in. *)

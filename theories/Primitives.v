@@ -89,6 +89,24 @@ Proof.
   split; auto. split; auto. intros _. left. split; auto. intros (n & o & N & _). discriminate.
 Qed.
 
+(** They put no pointer anywhere. *)
+
+Lemma primitive_at: forall ge k ef targs tres cc vargs m v m', ef = EF_malloc \/ ef = EF_free ->
+  run_to ge k (Callstate (External ef targs tres cc) vargs k m) (Returnstate v k m') ->
+  forall b' b x, ptr_at m' b' b x -> ptr_at m b' b x.
+Proof.
+  intros * E R b' b0 x Y. apply external_run in R. destruct R as (t & X). destruct E as [-> | ->]; simpl in X.
+- inv X. match goal with Y: Mem.alloc _ _ _ = _ |- _ => rename Y into AL end.
+  match goal with Y: Mem.store _ _ _ _ _ = _ |- _ => rename Y into ST end.
+  destruct (written_at _ _ _ _ _ (Mem.store_mem_contents _ _ _ _ _ _ ST)
+              (fun b o => Mem.perm_store_2 _ _ _ _ _ _ ST b o Cur Readable) _ _ _ Y)
+    as [[Z _] | (_ & ofs & q & n & Z)].
+  + eapply alloc_at; eauto.
+  + apply encode_ptr in Z. unfold Vptrofs in Z. destruct Archi.ptr64; discriminate.
+- inv X; auto. match goal with Z: Mem.free _ ?b1 ?lo ?hi = Some _ |- _ => apply (free_list_at ((b1, lo, hi) :: nil) m m');
+    [simpl; rewrite Z; reflexivity | exact Y] end.
+Qed.
+
 (** So nothing is assumed about a program whose only primitives are these two. *)
 
 Definition only_malloc_free (sp: spec) (p: program) : bool :=
