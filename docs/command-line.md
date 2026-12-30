@@ -1053,12 +1053,13 @@ if their other fields are numbers:
 - A trusted function that always returns such a structure empty, like `vec v; v.data = NULL; v.len = 0; v.cap = 0; return v;`, returns nothing to
   release. Its body may only assign constants to the fields, copy the structure and call empty functions.
 - A function that gets the address of the structure may also write its fields one by one, as in `v->len = 0; v->data = NULL; v->cap = n;`. The pointer has to
-  get a constant, and the other fields may get anything. Then `vec_init(&v); if (n < 0) return 0;` is not reported. This is not known
-  if the function has a condition, or calls another one that does the work, as in `doc_init(d)` with `vec_init(&d->items);`.
+  get a constant, and the other fields may get anything. Then `vec_init(&v); if (n < 0) return 0;` is not reported. It may also
+  call other functions like it for the structure or its parts, as in `doc_init(d)` with `vec_init(&d->items); d->pages = 0;`, up to eight levels deep. This is not known
+  if one of these functions has a condition.
 
 [`Untouched.v`](../theories/Untouched.v) proves all three. It uses what the tool lists as assumed about the trusted functions: that they keep no copies, and leave new
 memory only where their signatures say. A test of the length instead, as in `if (s.len == 0) return 1;`, says nothing to the tool. Examples are in
-[`starting.c`](../tests/cli/starting.c) and [`init_fields.c`](../tests/cli/init_fields.c).
+[`starting.c`](../tests/cli/starting.c), [`init_fields.c`](../tests/cli/init_fields.c) and [`init_nested.c`](../tests/cli/init_nested.c).
 
 Inside functions that get a container, none of them is used. If the program is only free of leaks because of them, the tool says that this is not proved for the
 inside of those functions.

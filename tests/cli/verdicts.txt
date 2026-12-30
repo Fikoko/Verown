@@ -9501,6 +9501,44 @@ The functions fit their claims. This says nothing about a program that uses them
 Leaks: 4 of the functions above may leak.
 exit 0
 
+$ verown --functions-only tests/cli/init_nested.v signatures/libc.sig tests/cli/init_nested.sig
+ok        leak_again
+leak      leak_again
+          the resource from `doc_full(&d)` may be lost: the last variable that holds it gets another value
+          at: doc_init(&d);
+ok        leak_filled
+leak      leak_filled
+          the resource from `buf_full(&s.doc.body)` may never be released
+          at: return 0;
+ok        leak_full
+leak      leak_full
+          the resource from `doc_full(&d)` may never be released
+          at: return 0;
+ok        ok_doc
+ok        ok_filled
+ok        ok_inside
+ok        ok_reset
+ok        ok_shelf
+ok        point_init
+ok        buf_clear
+ok        buf_full
+ok        buf_init
+ok        doc_clear
+ok        doc_full
+ok        doc_init
+ok        doc_reset
+rejected  late_place
+          it could not be proved to use only live memory that is given to it, because of: point_init(&d->at, x, x + 1);
+ok        shelf_clear
+ok        shelf_init
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: buf_full, buf_init.
+Rejected.
+exit 1
+
 $ verown --guess --functions-only --verbose tests/cli/storing.v signatures/libc.sig signatures/string.sig
 no claim  bad_borrowed
           a pointer is released or given away that was read from memory, made from an integer, passed as `untracked`, or returned without a signature that says what it is
