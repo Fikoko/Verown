@@ -19,8 +19,12 @@ let z = function Z0 -> "0" | Zpos p -> positive p | Zneg p -> "-" ^ positive p
 (* The variables that Fields.v adds, with what they are read from. *)
 let saved : (positive * string) list ref = ref []
 
+(* The fields that Inplace.v reads as variables of their own, in the function that is shown. *)
+let pieces : (positive * string) list ref = ref []
+
 let ident names id = match PTree.get id names with
   | Some s -> s
+  | None when List.mem_assoc id !pieces -> List.assoc id !pieces
   | None when List.mem_assoc id !saved -> List.assoc id !saved
   | None -> (* The two variables that Once.v adds. *)
       if id = stale then "<no value>" else if id = kept then "result'" else "x" ^ positive id
@@ -86,6 +90,7 @@ let stmt names s =
 
 (* A statement of a function that was read as if `*b` was the variable `b`, or that Inplace.v has added: see there. *)
 let placed_stmt names b s =
+  let is_piece i = List.mem_assoc i !pieces in
   let same i = i = b in
   let rec back a = match a with
     | Evar (i, t) when same i -> Ederef (Etempvar (i, Tpointer (t, { attr_volatile = false; attr_alignas = None })), t)
@@ -98,9 +103,11 @@ let placed_stmt names b s =
     | Efield (a, f, t) -> Efield (back a, f, t)
     | _ -> a in
   let known f = PTree.get f names <> None in
-  let field = function Efield (_, x, _) -> ident names b ^ "->" ^ ident names x | a -> expr names a in
+  let field = function Efield (Evar (i, _), x, _) when is_piece i -> ident names i ^ "." ^ ident names x | Efield (_, x, _) -> ident names b ^ "->" ^ ident names x | a -> expr names a in
   match s with
   | Sifthenelse (Ederef ((Efield (Evar (i, _), _, _) as a), _), Sskip, Sskip) when same i ->
+      "the end of the function, where `" ^ field a ^ "` still holds it"
+  | Sifthenelse (Ederef (((Evar (i, _) | Efield (Evar (i, _), _, _)) as a), _), Sskip, Sskip) when is_piece i ->
       "the end of the function, where `" ^ field a ^ "` still holds it"
   | Scall (None, Evar (f, _), [a]) when not (known f) -> "`" ^ expr names (back a) ^ "`, which is stored in `" ^ ident names b ^ "`"
   | Scall (Some _, Evar (f, _), []) when not (known f) -> "the start of the function"

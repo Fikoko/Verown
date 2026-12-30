@@ -490,7 +490,7 @@ Record setting : Type := mk_setting {
   via_pointer : outlook;
   vars : env;
   returns_owned : bool;
-  stays_in : option ident;     (**r what this variable holds may stay there on return, see [Inplace] *)
+  stays_in : list ident;     (**r what these variables hold may stay there on return, see [Inplace] *)
   returned : type;
   sight : option insight;
   hid : ident -> bool
@@ -500,7 +500,7 @@ Definition returned_debts (J: setting) (a: expr) (D: debts) : debts :=
   if returns_owned J && is_pointer (returned J) then hand_on (sight J) a D else D.
 
 Definition left_behind (J: setting) (D: debts) : debts :=
-  match stays_in J with Some x => settle (PVar x) D | None => D end.
+  fold_right (fun x => settle (PVar x)) D (stays_in J).
 
 Fixpoint walk (J: setting) (d: nat) (q: bool) (s: statement) (K Kb Kc: next_debts) {struct s} : next_debts :=
   fun D =>
@@ -601,7 +601,7 @@ Fixpoint inherited (ml: list pmode) (params: list (ident * type)) : debts :=
   end.
 
 Definition walk_body (w: option insight) (sp cl: spec) (pt: outlook) (own: bool) (ml: list pmode) (f: function) : finding :=
-  let J := mk_setting max_iterations sp cl pt (locals (fn_vars f) empty_env) own None (fn_return f) w (hidden_of sp f) in
+  let J := mk_setting max_iterations sp cl pt (locals (fn_vars f) empty_env) own nil (fn_return f) w (hidden_of sp f) in
   walk J O true (fn_body f) (nothing_owed None) stray stray (inherited ml (fn_params f)).
 
 Definition walk_claim (w: option insight) (sp cl: spec) (pt: outlook) (f: function) (sg: fsig) : finding :=
@@ -1776,9 +1776,9 @@ Record informed (sp: spec) (p: program) (sees: mstate -> seen -> Prop) (i: insig
 Section SOUNDNESS.
 
 (** As in [Checker], the run starts with a call whose continuation is [Base]. [Own] says whether this call may return
-  a resource that it owns, and which variable may still hold one then. *)
+  a resource that it owns, and which variables may still hold one then. *)
 
-Definition terms : Type := (bool * option ident)%type.
+Definition terms : Type := (bool * list ident)%type.
 
 Variable Base: cont.
 Variable Inner: bool.
@@ -1989,7 +1989,7 @@ Inductive callers_owe : terms -> cont -> list frame -> waiting -> Prop :=
       agree e0 e -> callers_owe own' (call_cont k) fl W ->
       proceeds (setting_of f e0 own') k K Kb Kc ->
       receive optid own s D K = Fine ->
-      callers_owe (own, None) (Kcall optid f e le k) (Followed E :: fl) ((Kcall optid f e le k, E, le, D) :: W).
+      callers_owe (own, nil) (Kcall optid f e le k) (Followed E :: fl) ((Kcall optid f e le k, E, le, D) :: W).
 
 (** Every block that a primitive returned is accounted for: its resource is released,
   given away, or has an owner that satisfies [X]. *)
@@ -2037,12 +2037,12 @@ Inductive settled_at (T: cont -> mem -> Prop) (B: seen) (G: resource -> Prop) : 
       accounted L B G (here T (begun k f e m) E le I W) ->
       settled_at T B G (State f (Sloop s1 s2) k e le m, mk_ghost (Followed E) fl al rs, L)
   | settled_call: forall f vargs k m E fl al rs L own W ml,
-      is_call_cont k -> callers_owe (own, None) k fl W ->
+      is_call_cont k -> callers_owe (own, nil) k fl W ->
       walk_body w sp cl (pointed cl p) own ml f = Fine -> length ml = length (fn_params f) ->
       accounted L B G (fun h b => somewhere T W h b \/ passed ml al vargs h b) ->
       settled_at T B G (Callstate (Internal f) vargs k m, mk_ghost (Followed E) fl al rs, L)
   | settled_return: forall v k m E fl al rs L own W,
-      callers_owe (own, None) k fl W ->
+      callers_owe (own, nil) k fl W ->
       accounted L B G (fun h b => somewhere T W h b
                                   \/ (own = true /\ rs = Some h /\ exists o, v = Vptr b o /\ provided b o)) ->
       settled_at T B G (Returnstate v k m, mk_ghost (Followed E) fl al rs, L)
@@ -2266,7 +2266,7 @@ Unshelve. all: exact true.
 Qed.
 
 Lemma stays_none: forall own x k fl W v m, callers_owe (own, x) k fl W ->
-  snd Own = None \/ (forall v' m', Returnstate v k m <> Returnstate v' Base m') -> x = None.
+  snd Own = nil \/ (forall v' m', Returnstate v k m <> Returnstate v' Base m') -> x = nil.
 Proof using.
   intros * CO N. inversion CO; subst; auto. destruct N as [N | N]; [ | exfalso; eapply N; reflexivity].
   match goal with X: Own = _ |- _ => rewrite X in N end. exact N.
@@ -2391,7 +2391,7 @@ Qed.
 Lemma settled_step: forall B G s g L s' g' L',
   sees (s, g, L) B -> good_in Base Inner max_iterations sp cl p (s, g, L) ->
   (forall v m, s <> Returnstate v Base m) -> settled B G (s, g, L) ->
-  told s s' -> ghost_step ge sp g s L = Ok (g', L') -> (snd Own = None \/ forall v m, s' <> Returnstate v Base m) ->
+  told s s' -> ghost_step ge sp g s L = Ok (g', L') -> (snd Own = nil \/ forall v m, s' <> Returnstate v Base m) ->
   settled (learn pk sp (s, g, L) B) (fun r => G r \/ handed sp (s, g, L) r) (s', g', L').
 Proof.
   intros * OB GD NB ST STEP GS LAST.
@@ -2804,7 +2804,7 @@ Proof.
   rewrite call_cont_id in *; auto. lia.
 Qed.
 
-(** Just before the last function returns: all that is left is in the variable that may keep it. *)
+(** Just before the last function returns: all that is left is in the variables that may keep it. *)
 
 Lemma settle_nil: forall q D d, settle q D = nil -> In d D -> In q (names d).
 Proof using.
@@ -2812,20 +2812,29 @@ Proof using.
   assert (X: In d (settle q D)) by (apply filter_In; rewrite A; auto). rewrite SE in X. contradiction.
 Qed.
 
+Lemma settle_all_nil: forall l D d, fold_right (fun x => settle (PVar x)) D l = nil -> In d D -> exists x, In x l /\ In (PVar x) (names d).
+Proof using.
+  intros l D d SE I. destruct (existsb (fun x => among (PVar x) (names d)) l) eqn:A.
+- apply existsb_exists in A. destruct A as (x & I1 & A). exists x. split; [exact I1 | apply among_in; exact A].
+- exfalso. assert (X: In d (fold_right (fun x => settle (PVar x)) D l)).
+  { clear SE. induction l as [ | x l IH]; [exact I | ]. simpl in A |- *. apply orb_false_iff in A. destruct A as [A1 A2]. apply filter_In. rewrite A1. auto. }
+  rewrite SE in X. contradiction.
+Qed.
+
 Lemma settled_last: forall B G s g L v m b r, settled B G (s, g, L) -> outline ge s (Returnstate v Base m) ->
   is_call_cont Base -> (forall v' m', s <> Returnstate v' Base m') -> fst Own = false -> B b = Some r \/ Old b r ->
-  released L r \/ G r \/ exists x E h, snd Own = Some x /\ current g = Followed E /\ lookup E (PVar x) = Some h /\ owner L h r.
+  released L r \/ G r \/ exists x E h, In x (snd Own) /\ current g = Followed E /\ lookup E (PVar x) = Some h /\ owner L h r.
 Proof using.
   intros * ST OUT KC NB FO X.
   assert (KEEP: forall f e e1 own D os E le m0 k0 W h, callers_owe own Base nil W \/ (own = Own /\ W = nil) ->
     nothing_owed os (left_behind (setting_of f e own) D) = Fine -> current g = Followed E ->
     forall T, here T (begun k0 f e1 m0) E le D W h b -> owner L h r ->
-    exists x E h, snd Own = Some x /\ current g = Followed E /\ lookup E (PVar x) = Some h /\ owner L h r).
+    exists x E h, In x (snd Own) /\ current g = Followed E /\ lookup E (PVar x) = Some h /\ owner L h r).
   { intros * CO NO CG T H OW. assert (E1: own = Own /\ W = nil).
     { destruct CO as [CO | CO]; auto. apply callers_deeper in CO. destruct CO as [_ CO]. destruct (CO eq_refl) as (_ & Y & Z); auto. }
     destruct E1; subst own W.
     destruct H as [(d & I & Y & _) | (? & ? & ? & ? & [] & _)]. apply nothing_owed_nil in NO. unfold left_behind in NO. simpl in NO.
-    destruct (snd Own) as [x | ]; [ | subst D; contradiction]. exists x, E, h. repeat split; auto. apply (Y (PVar x)). eapply settle_nil; eauto. }
+    destruct (settle_all_nil _ _ _ NO I) as (x & I1 & I2). exists x, E, h. repeat split; auto. apply (Y (PVar x) I2). }
   unfold settled in ST; simpl in ST. inv ST; try (inv OUT; fail).
 - match goal with Y: callers_owe _ _ _ _ |- _ => rename Y into CO end.
   match goal with Y: walk _ _ _ _ _ _ _ _ = Fine |- _ => rename Y into WK end.
@@ -2859,7 +2868,7 @@ Variable pk: ident -> bool.
 Hypothesis GB: gives_back pk sp p.
 Hypothesis IN: forall i, w = Some i -> informed sp p (observed pk sp p) i.
 
-Local Notation settled := (settled Kstop (false, None) sp cl p w (observed pk sp p) (fun _ _ => False) nowhere).
+Local Notation settled := (settled Kstop (false, nil) sp cl p w (observed pk sp p) (fun _ _ => False) nowhere).
 
 Lemma giving_settled: forall ms B G, observed_giving pk sp p ms B G ->
   good max_iterations sp cl p ms /\ settled B G ms.
@@ -2943,7 +2952,7 @@ Lemma own_settled: forall pk sp cl p f sg k, is_call_cont k ->
   walk_own sp cl (pointed cl p) f sg = Fine ->
   gives_back_in (own_sees pk sp p f k) ->
   forall ms B G, own_giving pk sp p f k ms B G ->
-  good_in k true max_iterations sp cl p ms /\ settled k (may_own sg, None) sp cl p None (own_sees pk sp p f k) (fun _ _ => False) nowhere B G ms.
+  good_in k true max_iterations sp cl p ms /\ settled k (may_own sg, nil) sp cl p None (own_sees pk sp p f k) (fun _ _ => False) nowhere B G ms.
 Proof.
   intros * KC CC CF CO WO GB. apply passes_pass in CO. induction 1.
 - split.

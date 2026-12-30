@@ -545,8 +545,11 @@ void person_clear(struct person *p) {
   does not follow what functions without a body do, or a structure in a union.
 - **A field that is not released.** In `struct view { char *buf; char *pos; }`, `pos` may point into `buf`, so a function that only releases `buf` is right. A signature cannot say which it is. If the program stores new memory in the field, the function is rejected. Otherwise the
   tool accepts it, and lists the field under `Not proved: that these functions release every pointer in the structure`.
-- **Only one field can be filled.** A function may set all pointers to `NULL`, or store new memory in one of them. `p->name = malloc(n); p->mail = malloc(n);` is still rejected, and so is `free(p->name); p->name = t;` in a function with `update`. The same holds for
-  a [local structure](#buffers-in-a-local-structure). A trusted signature such as `trust person_fill(out p, untracked) -> owned` can stand in for such a function.
+- **The function must fill and replace field by field.** `p->name = malloc(n); p->mail = malloc(n);` in a function with `out`, and `free(p->mail); p->mail = t;` in one with `update`, are checked as if each field was a variable of its own. That only works if the function uses `p` in
+  no other way than `p->name`, or to compare it with `NULL`. If it also passes `p` to another function, copies `*p` or stores `p` in a variable, then only one of the fields may get new memory. [`two_fill.c`](../tests/cli/two_fill.c) and [`two_update.c`](../tests/cli/two_update.c) have examples.
+- **An `out` function must set every pointer**, on every path, to new memory or `NULL`. Otherwise the caller could release something that was never set.
+- **Swapping the fields**, as in `t = p->name; p->name = p->mail; p->mail = t;`, is rejected.
+- **Local structures** may only hold one pointer to release that is stored directly, as in `p.name = malloc(n)`: see [buffers](#buffers-in-a-local-structure). With a function such as `person_fill(&p, n)`, both work.
 - Between the assignments of the fields, there may be calls of `malloc` and `free`. After a call of another function, the tool forgets which fields were already assigned.
 
 `realloc` itself returns either new memory or the old, so its signature is `trust realloc(drop p, untracked) -> move p`, in

@@ -53,12 +53,18 @@ let rec field_name ce names t x = match t with
        | None -> "")
   | _ -> ""
 
-(* What a pointer in a local variable is: the results of these calls, which return new memory, or unknown. *)
-let origin is_new (f : function0) fid =
+(* What a pointer in a local variable is: the results of these calls, which return new memory, or unknown.
+
+   A function like `realloc` returns new memory, or its argument: [gives_back] says which one that is. If the argument was read from the field at [x], then the result
+   is only known if it is stored in this field again. [field] says where in the structure a field is. *)
+let origin is_new gives_back field (f : function0) fid =
+  let from = Hashtbl.create 3 in
   let defs = Hashtbl.create 17 in
   let rec go = function
     | Sset (x, a) -> Hashtbl.add defs x (`Copy a)
     | Scall (Some x, Evar (g, _), _) when is_new g -> Hashtbl.add defs x `New
+    | Scall (Some x, Evar (g, _), al) when gives_back g <> None ->
+        Hashtbl.add defs x (match Option.bind (gives_back g) (List.nth_opt al) with Some a -> `Again a | None -> `Other)
     | Scall (Some x, _, _) | Sbuiltin (Some x, _, _, _) -> Hashtbl.add defs x `Other
     | Ssequence (a, b) | Sifthenelse (_, a, b) | Sloop (a, b) -> go a; go b
     | Slabel (_, a) -> go a
@@ -71,16 +77,26 @@ let origin is_new (f : function0) fid =
   let rec value depth a = if is_null a then Some [] else match bare a with
     | Etempvar (x, _) when depth > 0 ->
         List.fold_left (fun l d -> both l (match d with
-            | `New -> Some [(fid, x)] | `Other -> None | `Copy a -> value (depth - 1) a)) (Some []) (Hashtbl.find_all defs x)
+            | `New -> Some [(fid, x)] | `Other -> None
+            | `Again a -> (match value (depth - 1) a, read depth a with
+                | Some l, _ -> Some ((fid, x) :: l)
+                | None, Some at -> Hashtbl.replace from (fid, x) at; Some [(fid, x)]
+                | None, None -> None) | `Copy a -> value (depth - 1) a)) (Some []) (Hashtbl.find_all defs x)
+    | _ -> None
+  (* The field that the value was read from. *)
+  and read depth a = match bare a with
+    | Efield (b, i, _) -> (match field b i with [] -> None | l -> Some l)
+    | Etempvar (x, _) when depth > 0 -> (match Hashtbl.find_all defs x with [`Copy a] -> read (depth - 1) a | _ -> None)
     | _ -> None in
-  fun a -> value 10 a
+  fun at a -> match value 10 a with
+    | Some l when List.exists (fun y -> match Hashtbl.find_opt from y with Some l -> l <> [at] | None -> false) l -> None
+    | o -> o
 
 (* Everything in the program that may store a pointer other than NULL in a structure of type [t]. *)
-let stores is_new ce defs t : store list =
+let stores is_new gives_back ce defs t : store list =
   let slots = slots_of ce t in
   let found = ref [] in
   let body fid (f : function0) =
-    let origin = origin is_new f fid in
     let add at x o = if List.mem x slots then found := { slot = x; origin = o; where = (fid, at) } :: !found in
     let field b i = match typeof b with
       | Tstruct (s, _) as ty ->
@@ -89,6 +105,7 @@ let stores is_new ce defs t : store list =
                | OK (d, _) -> List.map (fun x -> x + int_of_z d) (places ce 20 t ty) | _ -> [])
            | None -> [])
       | _ -> [] in
+    let origin = origin is_new gives_back field f fid in
     (* The address of such a field: anything can be stored there. *)
     let rec address at = function
       | Eaddrof ((Efield (b, i, ty)), _) ->
@@ -110,7 +127,7 @@ let stores is_new ce defs t : store list =
                List.iter (fun d -> List.iter (fun x -> add s (d + x) None) (slots_of ce ty)) (places ce 20 t ty)
            | Tstruct _ -> ()
            | _ -> (match a with
-               | Efield (b, i, _) when not (is_null e) -> List.iter (fun x -> add s x (origin e)) (field b i)
+               | Efield (b, i, _) when not (is_null e) -> List.iter (fun x -> add s x (origin x e)) (field b i)
                | _ -> ()))
       | Sset (_, e) | Sreturn (Some e) -> address s e
       | Scall (_, a, al) -> List.iter (address s) (a :: al)

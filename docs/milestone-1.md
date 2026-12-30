@@ -262,6 +262,9 @@ theorems about memory follow the new resource is the subject of [New memory in s
   this pass does not check, nothing is proved. `cli/slots.ml` searches the program for stores that could make two fields the same. It is not verified, so the tool still lists the hypothesis as assumed.
   That both are released is proved (`delivery_covers`): after `free(p->name)`, a load of `p->mail` that succeeds gives what was there before (`softs` in `Promises.v`), because `free` writes nothing.
   In the same way, `malloc` and `free` keep what is known of the fields that were already assigned (`primitive_at`).
+  A function that fills several fields, or replaces one, is read by `Inplace.v` in a third way: each field that is not a number is a variable of its own (`split`). This is only done if the function uses the structure field by field (`all_by_field`), because
+  otherwise something could happen to a field that the reading does not show. The checker first tries with one variable, as before. The theorems `check_in_place_sound` and `leaks_in_place_sound` hold for both readings, but in the second one `held_before` says nothing about what the
+  fields held at first. That this is released is proved by `renewed_in` and `delivery_covers`.
 
 - *Handing out the old memory.* A helper like `grow(t, n, &old)` releases nothing. It puts new memory into `t`, and the old pointer
   into `old`, which the caller frees later. If `grow` left the pointer in `t` as well, `free(old)` would release

@@ -211,13 +211,19 @@ let () =
   let either f = match PTree.get f sp with Some sg -> not (fits_result sg) | None -> false in
   (* How to print a statement of the function [id]. *)
   let signatures = ref sp in   (* with the guessed claims, once they are known *)
-  let show_stmt id s = match PTree.get id !signatures, definition id with
+  let about id =
+    Show.pieces := match PTree.get id !signatures, definition id with
+      | Some sg, Some (Gfun (Internal f)) ->
+          List.map (fun (v, (b, x)) -> (v, name b ^ "->" ^ name x)) (pieces_of p.prog_comp_env f sg)
+      | _ -> [] in
+  let show_stmt id s = about id; match PTree.get id !signatures, definition id with
     | Some { sig_out = Some n; _ }, Some (Gfun (Internal f)) ->
         (match List.nth_opt f.fn_params (Signature_file.int_of n) with
          | Some (b, _) when not (List.mem_assoc b f.fn_vars) -> Show.placed_stmt file.names b s
          | _ -> Show.stmt file.names s)
     | _ -> Show.stmt file.names s in
   let print_verdict what id v =
+    about id;
     let reject m = Printf.printf "rejected  %s\n          %s\n" what m in
     match v with
     | _ when List.mem id untried -> reject "it calls a function with `if result` in a way that is not supported"
@@ -315,10 +321,12 @@ let () =
            | _ -> None)
       | _ -> None) on_containers) in
   let is_new g = List.exists (fun t -> match PTree.get g t with Some { sig_result = ROwned; sig_out = None; _ } -> true | _ -> false) [sp; cl] in
+  let gives_back g = match PTree.get g sp with
+    | Some { sig_result = RMoveOf n; sig_out = None; _ } -> Some (Containers.int_of_nat n) | _ -> None in
   let wrong_slots = if on_containers = [] then [] else
     let found = Hashtbl.create 7 in
     let stores t = match Hashtbl.find_opt found t with
-      | Some l -> l | None -> let l = Slots.stores is_new ce file.defs t in Hashtbl.add found t l; l in
+      | Some l -> l | None -> let l = Slots.stores is_new gives_back ce file.defs t in Hashtbl.add found t l; l in
     List.filter_map (fun (id, t, released, others) ->
         let field x = "`" ^ Slots.field_name ce file.names t x ^ "`" in
         let at (s : Slots.store) = show_stmt (fst s.where) (snd s.where) ^ " (in " ^ name (fst s.where) ^ ")" in

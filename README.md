@@ -163,7 +163,7 @@ This is expected to take years, not months.
 | [`Checker.v`](theories/Checker.v) | The checker, and the proof that it is sound |
 | [`Outline.v`](theories/Outline.v) | The steps of a run, looking only at the control flow |
 | [`Stores.v`](theories/Stores.v) | What a function stores in a container, or returns as `owned`, can be released: a check, and the proof that it misses nothing |
-| [`Inplace.v`](theories/Inplace.v) | Functions that store in a structure of their caller: checks them as if it was a local variable, and the proofs that this misses no violation and no leak |
+| [`Inplace.v`](theories/Inplace.v) | Functions that store in a structure of their caller: checks them as if it, or each of its fields, was a local variable, and the proofs that this misses no violation and no leak |
 | [`Numbers.v`](theories/Numbers.v) | Which bytes of a structure cannot belong to a pointer, and which expressions refer to them |
 | [`Provenance.v`](theories/Provenance.v), [`Frames.v`](theories/Frames.v) | Where pointer values come from, and what is known about them in memory and in the running functions |
 | [`Escape.v`](theories/Escape.v) | Proof that no pointer to a tracked resource escapes, so that no accepted program accesses the memory of a released one |

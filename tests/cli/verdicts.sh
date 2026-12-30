@@ -134,6 +134,8 @@ run --functions-only tests/cli/inner_updates.v signatures/libc.sig tests/cli/inn
 run --functions-only tests/cli/two_pointers.v signatures/libc.sig tests/cli/two_pointers.sig
 run tests/cli/two_lost.v signatures/libc.sig tests/cli/two_lost.sig
 run tests/cli/two_main.v signatures/libc.sig tests/cli/two_main.sig
+run --functions-only tests/cli/two_fill.v signatures/libc.sig tests/cli/two_fill.sig
+run tests/cli/two_update.v signatures/libc.sig signatures/stdio.sig tests/cli/two_update.sig
 run --functions-only tests/cli/local_inner.v signatures/libc.sig tests/cli/local_inner.sig
 run --functions-only tests/cli/init_fields.v signatures/libc.sig tests/cli/init_fields.sig
 run --functions-only tests/cli/init_nested.v signatures/libc.sig tests/cli/init_nested.sig

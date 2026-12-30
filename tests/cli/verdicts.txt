@@ -9414,6 +9414,79 @@ The same holds inside these functions, whenever one of them returns: person_clea
 Proved without trusting any signature: when main returns, free has taken back everything that malloc returned.
 exit 0
 
+$ verown --functions-only tests/cli/two_fill.v signatures/libc.sig tests/cli/two_fill.sig
+ok        leak_use
+leak      leak_use
+          the resource from `person_rename(&p, n)` may never be released
+          at: return 0;
+ok        leak_null
+leak      leak_null
+          the resource from `malloc(n + 2)` may never be released
+          at: return;
+ok        leak_replaced
+leak      leak_replaced
+          the resource from `malloc(n + 2)` may never be released
+          at: return;
+ok        person_fill
+ok        person_first
+ok        person_rename
+rejected  wrong_half
+          it could not be proved to keep no copies of pointers and release only what its claim says, because the variable that it writes to may keep an old pointer
+rejected  wrong_literal
+          whoever has the container releases what is stored here. It could not be proved that this can be released
+          at: p->title = __stringlit_1;
+rejected  wrong_lost
+          it could not be proved to release, return or store what its claim says
+rejected  wrong_other
+          it could not be proved to use only live memory that is given to it, because its caller's variable may hold a pointer to released memory at the end
+rejected  wrong_released
+          `p->mail` or `t` is used after it was released or given away
+          at: the end of the function, where `p->mail` still holds it
+rejected  wrong_twice
+          it could not be proved to use only live memory that is given to it, because of: free(p->mail);
+rejected  wrong_whole
+          a tracked pointer is stored outside a local variable
+          at: p->mail = t'1;
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: person_first, person_rename.
+          A search of the program found no store that could make them the same.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: leak_null, leak_replaced, person_fill, person_first, person_rename.
+Rejected.
+exit 1
+
+$ verown tests/cli/two_update.v signatures/libc.sig signatures/stdio.sig tests/cli/two_update.sig
+ok        after
+ok        use
+ok        use_try
+ok        person_both
+ok        person_clear
+ok        person_fill
+ok        person_first
+ok        person_grow
+ok        person_remail
+ok        person_rename
+ok        person_set
+ok        person_try
+ok        main (entry point)
+
+Trusted signatures: free, malloc, printf, realloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: printf, realloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: person_both, person_clear, person_first, person_grow, person_remail, person_rename, person_set.
+          A search of the program found no store that could make them the same.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: person_both, person_fill, person_first, person_grow, person_remail, person_rename, person_set, person_try.
+Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
+Accepted: the program respects ownership, if the trusted signatures are right.
+No leaks: when main returns, everything that a trusted function returned as new has been released.
+The same holds inside these functions, whenever one of them returns, except for what it leaves in a container for its caller: person_both, person_fill, person_first, person_grow, person_remail, person_rename, person_set, person_try.
+The same holds inside these functions, whenever one of them returns: person_clear.
+This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
 $ verown --functions-only tests/cli/local_inner.v signatures/libc.sig tests/cli/local_inner.sig
 rejected  bad_copy
           `d` is released or given away a second time
