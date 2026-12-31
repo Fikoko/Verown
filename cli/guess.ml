@@ -134,7 +134,7 @@ let guess_with ~addresses ~containers sp cl p defs ~only_called roots =
     (* If a claim fits but for this mistake, then the mistake is what to report. *)
     let mistake = ref None in
     let fits sg = match judge sg with
-      | Rejected ({ why = StrayPointer | MovedPointer; _ } as e) -> if !mistake = None then mistake := Some e; false
+      | Rejected ({ why = StrayPointer | MovedPointer | NeverSet _; _ } as e) -> if !mistake = None then mistake := Some e; false
       | v -> is_good v in
     (* The first that is right and leaks nothing, or else the first that is right. *)
     let rec first n l leaky = match l with

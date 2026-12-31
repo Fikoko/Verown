@@ -9923,6 +9923,59 @@ Proved: every pointer that these functions store in a container themselves is NU
 Rejected.
 exit 1
 
+$ verown --functions-only tests/cli/unset_reads.v signatures/libc.sig tests/cli/unset_reads.sig
+rejected  as_argument
+          `n` is used here, but it may never have been set
+          at: t'1 = ready(n);
+ok        by_address
+ok        by_switch
+rejected  chosen
+          `x` is used here, but it may never have been set
+          at: switch (x) ...
+rejected  counts
+          `sum` is used here, but it may never have been set
+          at: sum = sum + i;
+rejected  empty_loop
+          `last` is used here, but it may never have been set
+          at: return last;
+rejected  field_never
+          `b` is used here, but it may never have been set
+          at: if (b.data) ...
+ok        field_set
+ok        in_both
+ok        in_first_round
+ok        leaves_early
+ok        main
+rejected  never
+          `x` is used here, but it may never have been set
+          at: return x;
+rejected  no_default
+          `x` is used here, but it may never have been set
+          at: return x;
+ok        number_in_memory
+rejected  one_way
+          `o` is used here, but it may never have been set
+          at: if (o) ...
+ok        only_copied
+ok        only_if_set
+ok        same_condition
+rejected  stored
+          `n` is used here, but it may never have been set
+          at: b->size = n;
+rejected  through_copy
+          `q` is used here, but it may never have been set
+          at: if (q) ...
+rejected  write_through
+          `p` is used here, but it may never have been set
+          at: p[n] = 0;
+
+Trusted signatures: free, malloc, ready, set_number.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: ready, set_number.
+Proved to release, return or store the resource as their signatures say: free.
+Rejected.
+exit 1
+
 $ verown --functions-only tests/cli/make_loops.v signatures/libc.sig signatures/string.sig tests/cli/make_loops.sig
 ok        main
 rejected  filled_sometimes

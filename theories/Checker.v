@@ -717,6 +717,7 @@ Inductive reason : Type :=
   | UnknownPointer     (**r releases or gives away a pointer of unknown origin *)
   | StrayPointer       (**r releases what never came from a primitive: see [Strays] *)
   | MovedPointer       (**r releases what does not point to the start of a resource: the same *)
+  | NeverSet (x: ident)  (**r uses this variable, or a pointer in it, but may not have set it: the same *)
   | UnsureStore        (**r stores a pointer in a container that may not be one to release: see [Stores] *)
   | SeveralPointers    (**r an expression that could be one of several tracked pointers *)
   | StoresPointer      (**r stores a tracked pointer outside a local variable *)

@@ -183,6 +183,7 @@ let reason names either err = match err.why with
        passed as `untracked`, or returned without a signature that says what it is"
   | StrayPointer ->
       "this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set"
+  | NeverSet x -> Printf.sprintf "`%s` is used here, but it may never have been set" (ident names x)
   | UnsureStore ->
       "whoever has the container releases what is stored here. It could not be proved that this can be released"
   | MovedPointer ->

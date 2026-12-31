@@ -885,6 +885,19 @@ For this, the tool looks at what the function does first with the pointer. It is
 then the caller may have said there that the pointer is not set. Such a call is only rejected if the caller has set nothing in the structure. A function without a body is taken at its word: if its signature says `update` or `clear`, it reads the pointer.
 [`never_set.c`](../tests/cli/never_set.c) has examples.
 
+A variable that was never set may not be used in any other way, either. This also goes for numbers:
+
+```c
+char *o;  if (n > 3) o = 0;  if (o) o[0] = 1;   // `o` is used here, but it may never have been set
+int sum;  while (n > 0) sum += n--;             // the same for `sum`
+int x;    return x;
+```
+
+A use is a condition, an access through a pointer, a calculation, an argument, a value that is stored in memory, or a `return`. A copy in another variable, `t = o`, is not a use yet, but then `t` was never set, either.
+Of what is in structures and in variables whose address is taken, only the pointers are followed, so `struct buffer b; return b.size;` is not found. [`unset_reads.c`](../tests/cli/unset_reads.c) has examples.
+A right function can be rejected if a loop always has a first round, or a `switch` always finds its case, but the function does not say so. Setting the variable at first helps.
+After a jump to `setjmp`, a variable that was changed in between is only checked when it is released, not when it is read.
+
 The tool follows each way through the function. So `if (p != buf) free(p)` is right, and so are `if (own) free(p)` with a variable `own` that was set together with `p`, and `if (n > 64)` before both
 `malloc` and `free`. If it [cannot follow](#repeated-conditions) that two conditions agree, because `s->ready` may have changed in between, it rejects the function: `p` may still be what it was before.
 Setting `p = NULL` at first helps, because `free(NULL)` is fine.

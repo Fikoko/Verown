@@ -353,7 +353,7 @@ Definition stores_stray (sp cl: spec) (p: program) (f: function) (sg: fsig) : op
       | Some h =>
           if gives_new sg then
             let g := fresh_name sp cl f in
-            Strays.releases_stray_to (fun x => peq x g || Strays.no_body p x) (PTree.set g (mk_fsig (PDrop :: nil) RNone) sp) cl p
+            Strays.releases_stray_to false (fun x => peq x g || Strays.no_body p x) (PTree.set g (mk_fsig (PDrop :: nil) RNone) sp) cl p
               (with_body f (fn_vars f) (fn_temps f) (handed h g (fn_body f))) sg
           else None
       | None => None end
