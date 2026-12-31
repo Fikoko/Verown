@@ -625,20 +625,7 @@ If there is no memory, a function may put the old pointer back:
 The check for leaks follows variables, but not the memory of the caller. So it did not see that nothing is lost there. The added test says that `t` is `NULL`, too. [`Echoes.v`](../theories/Echoes.v) adds it to conditions that come directly
 after the assignment, or after other conditions, in functions that read the field into a variable and store that variable there again. `echoed_covers` proves that every run of the original is a run of the new program, with the same variables and the same memory.
 
-### Pointers that are replaced in each round of a loop
-
-A function can release in each round what it stored in the round before:
-
-| In C | What is checked |
-|---|---|
-| `for (;;) {`<br>`  old = b->data;`<br>`  t = malloc(8);`<br>`  b->data = t;`<br>`  free(old);`<br>`}` | `for (;;) {`<br>`  old = b->data;`<br>`  t = malloc(8);`<br>`  b->data = t;`<br>`  free(old);`<br>`  for (;;) {`<br>`    old = b->data;`<br>`    old = t;`<br>`    t = malloc(8);`<br>`    b->data = t;`<br>`    free(old);`<br>`  }`<br>`  break;`<br>`}` |
-
-In the first round `old` is the pointer of the caller. In the others it is the last `t`. [`Rounds.v`](../theories/Rounds.v) follows which variable a field got its pointer from. That stays known after calls of `malloc` and `free`, and after assignments to other
-variables and other fields. After anything else it is forgotten: another call, or a write through a pointer, such as `b->data[0] = 0`. `rounded_covers` proves that every run of the original is a run of the new program, with the same variables and the same memory.
-
-If the pointer is only replaced in some rounds, this does not help. The next section is about that.
-
-### Pointers that are replaced in some rounds of a loop
+### Pointers that are replaced in a loop
 
 ```c
 while (n > 0) {
@@ -649,16 +636,16 @@ while (n > 0) {
 }
 ```
 
-When the loop starts again, the field has either the old pointer or a new one. The program is not rewritten for this. Two things make it work.
+When the loop starts again, the field has either the old pointer or a new one, which this loop then releases in a later round. The program is not rewritten for this. Two things make it work.
 
 The checker needs a loop invariant that covers both cases: the field owns some resource, whichever it is. In the first case, `t` is another name for this resource, and in the second one it is not. So `t` has to be given up, and not the field.
-`match_states` in [`Invariant.v`](../theories/Invariant.v) now compares the variables that own something first, beginning with the one that has done so for longest. Which invariant is proposed needs no proof: `instance` checks it.
+`match_states` in [`Invariant.v`](../theories/Invariant.v) compares the variables that own something first, beginning with the one that has done so for longest. Which invariant is proposed needs no proof: `instance` checks it.
 
 The check for leaks follows the variables that hold the pointer of a resource. After `old = b->data` it does not know that, since it does not know what the memory of the caller holds. But the monitor says that `old` stands for the same
-resource as the field. So each debt now has a second list, `hands`, of variables of which only this is known. If one of them is released, so is the resource. If one of them is `NULL`, this says nothing. The theorems about leaks
-in [`Leaks.v`](../theories/Leaks.v) are the same as before, and are proved for this check.
+resource as the field. So each debt has a second list, `hands`, of variables of which only this is known. If one of them is released, so is the resource. If one of them is `NULL`, this says nothing. The theorems about leaks
+in [`Leaks.v`](../theories/Leaks.v) are proved for this check.
 
-The second part also removes wrong reports for functions that move a pointer and then move it back, as in `p = all + 16; free(p - 16);`.
+The second part also avoids wrong reports for functions that move a pointer and then move it back, as in `p = all + 16; free(p - 16);`.
 
 ### Functions that release their argument or give it back
 

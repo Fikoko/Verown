@@ -59,7 +59,6 @@ Print Assumptions Switches.chained_covers.
 Print Assumptions Failures.enter_right.
 Print Assumptions Failed.told_covers.
 Print Assumptions Echoes.echoed_covers.
-Print Assumptions Rounds.rounded_covers.
 Print Assumptions Resized.resized_covers.
 Print Assumptions Fields.saved_covers.
 Print Assumptions Outcomes.tried_covers.
