@@ -140,7 +140,7 @@ void put_bytes_after(char **s, char *t) { *s = 0; *(char **)((char *)s + 8) = t;
 
 void put_at(char **s, char *t, int i) { *s = 0; s[i] = t; }
 
-/* Wrong, but not found: the field was never set, and `text_replace` releases it. */
+/* Wrong: the field was never set, and `text_replace` releases it. */
 
 int local_never_set(void)
 {

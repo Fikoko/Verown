@@ -9823,7 +9823,9 @@ ok        local_leaks
 leak      local_leaks
           the resource from `text_make(&b.data)` may never be released
           at: return 0;
-ok        local_never_set
+rejected  local_never_set
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: text_replace(&b.data);
 ok        local_put
 rejected  local_released_twice
           `b` is released or given away a second time
@@ -9859,6 +9861,65 @@ Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
 Proved to release, return or store the resource as their signatures say: free.
 Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: text_make, text_replace.
+Rejected.
+exit 1
+
+$ verown --functions-only tests/cli/never_set.v signatures/libc.sig tests/cli/never_set.sig
+rejected  bad_clear
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: text_clear(&t);
+rejected  bad_loop
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: text_clear(&t);
+rejected  bad_nothing_set
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: buffer_grow(&b, 8);
+rejected  bad_one_way
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: text_clear(&t);
+rejected  bad_person
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: person_clear(&p);
+rejected  bad_replace
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: text_replace(&t);
+rejected  bad_size_only
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: buffer_set(&b, 8);
+rejected  bad_structure
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: buffer_set(&b, 8);
+rejected  bad_switch
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: text_clear(&t);
+rejected  bad_through
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: text_replace_twice(&t);
+ok        missed_size
+ok        ok_first
+ok        ok_null
+ok        ok_person
+ok        ok_same_condition
+ok        ok_structure
+ok        ok_switch
+ok        ok_ways
+ok        ok_zero
+ok        buffer_clear
+ok        buffer_first
+ok        buffer_grow
+ok        buffer_set
+ok        person_clear
+ok        text_clear
+ok        text_make
+ok        text_replace
+ok        text_replace_twice
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not proved, and so assumed: that no two pointers in the structure are the same when these functions are called, because they may release them: person_clear.
+          A search of the program found no store that could make them the same.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: buffer_first, buffer_set, text_make, text_replace.
 Rejected.
 exit 1
 

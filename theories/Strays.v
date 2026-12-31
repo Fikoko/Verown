@@ -7,6 +7,7 @@
   hold the address of a variable or a function, a constant, or nothing yet. A string literal is a global variable in Clight. It also remembers
   how far a pointer is from the start of what a function has returned as new, because [free(p + 1)] is a mistake, too.
   On a way where one of these is given to a parameter that is released ([PDrop]), the function is rejected.
+  It also remembers which pointers in the variables of the function were never set. A function that updates or clears such a variable releases what is there: see [first_use].
 
   Nothing is proved about this, as for [unknown] in [Checker]. It can only reject more, so the theorems about accepted programs hold as before.
   Where it does not know what a temporary holds, it says nothing. So it can miss a mistake. *)
@@ -23,10 +24,12 @@ Inductive thing : Type :=
   | Own                  (**r what a function of the program has returned as new, or what the caller gives: see [moved] *)
   | Past                 (**r somewhere after the start of one of these *)
   | Number (n: Z)
-  | Unset.               (**r it was never set *)
+  | Unset                (**r it was never set *)
+  | Unwritten (used: bool) (l: list Z).
+                         (**r for a variable in memory: the pointers at these offsets were never set. [used]: something else in it was *)
 
 Definition thing_eq (a b: thing) : {a = b} + {a <> b}.
-Proof. decide equality; auto using peq, Z.eq_dec. Defined.
+Proof. decide equality; auto using peq, Z.eq_dec, bool_dec, (list_eq_dec Z.eq_dec). Defined.
 
 Definition same_thing (a b: thing) : bool := if thing_eq a b then true else false.
 
@@ -34,6 +37,11 @@ Definition same_thing (a b: thing) : bool := if thing_eq a b then true else fals
 
 Definition way : Type := PTree.t thing.
 Definition ways : Type := list way.
+
+(** A parameter whose address is taken is both a temporary and a variable, with the same name. *)
+
+Definition tmp (x: ident) : positive := xO x.
+Definition var (x: ident) : positive := xI x.
 
 (** ** Expressions *)
 
@@ -51,7 +59,7 @@ Definition converted (ty: type) (t: option thing) : option thing :=
       | Tpointer _ _ | Tlong _ _ => if Z.leb 0 n && Z.leb n 2147483647 then t else None
       | _ => None
       end
-  | Some Unset | None => None
+  | Some Unset | Some (Unwritten _ _) | None => None
   | _ => if as_large ty then t else None
   end.
 
@@ -118,18 +126,37 @@ Definition place_of (ty: type) (i: ident) : option Z :=
   | _ => None
   end.
 
+(** The variable of the function that [a] is a part of, and which bytes it is. *)
+
+Definition part_of (a: expr) : option (ident * Z * Z) :=
+  match path ce a with Some (Evar x _, d, _) => Some (x, d, d + sizeof ce (typeof a)) | _ => None end.
+
+Definition between (lo hi d: Z) : bool := Z.leb lo d && Z.ltb d hi.
+
+(** The offsets in [a] of the pointers that were never set. *)
+
+Definition unset_in (w: way) (a: expr) : bool * list Z :=
+  match part_of a with
+  | Some (x, lo, hi) => match w!(var x) with
+      | Some (Unwritten used l) => (used, map (fun d => d - lo) (filter (between lo hi) l))
+      | _ => (true, nil) end
+  | None => (true, nil) end.
+
+Definition loaded (w: way) (a: expr) : option thing :=
+  if is_pointer (typeof a) then match snd (unset_in w a) with nil => None | _ => Some Unset end else None.
+
 (** With [lv = true], the address of [a]. *)
 
 Fixpoint what (w: way) (lv: bool) (a: expr) : option thing :=
   match a with
   | Econst_int n _ => Some (Number (Int.signed n))
   | Econst_long n _ => Some (Number (Int64.signed n))
-  | Etempvar x _ => w!x
-  | Evar x ty => if lv then Some (At x) else match access_mode ty with By_reference => Some (At x) | _ => None end
+  | Etempvar x _ => w!(tmp x)
+  | Evar x ty => if lv then Some (At x) else match access_mode ty with By_reference => Some (At x) | _ => loaded w a end
   | Ederef a ty => if lv then what w false a else match access_mode ty with By_reference => what w false a | _ => None end
   | Efield a i ty =>
       let t := moved (what w true a) (place_of (typeof a) i) in
-      if lv then t else match access_mode ty with By_reference => t | _ => None end
+      if lv then t else match access_mode ty with By_reference => t | _ => loaded w (Efield a i ty) end
   | Eaddrof a _ => what w true a
   | Ecast a ty => converted ty (what w false a)
   | Eunop Onotbool a _ => option_map (fun b => of_truth (negb b)) (truth_of (what w false a))
@@ -152,10 +179,10 @@ Fixpoint holds (w: way) (a: expr) (b: bool) : option way :=
   | Some b' => if Bool.eqb b b' then Some w else None
   | None =>
       Some match a, b with
-      | Etempvar x _, false => PTree.set x (Number 0) w
+      | Etempvar x _, false => PTree.set (tmp x) (Number 0) w
       | Eunop Onotbool a _, _ => match holds w a (negb b) with Some w' => w' | None => w end
       | Ebinop Oeq (Etempvar x _) c _, true | Ebinop One (Etempvar x _) c _, false =>
-          match what w false c with Some (Within _) | Some Unset | None => w | Some t => PTree.set x t w end
+          match what w false c with Some (Within _) | Some Unset | None => w | Some t => PTree.set (tmp x) t w end
       | _, _ => w
       end
   end.
@@ -186,7 +213,7 @@ Definition union (a b: ways) : ways := few (fold_left (fun l w => add_way w l) b
 
 Definition put (o: option ident) (t: option thing) (w: way) : way :=
   match o with
-  | Some x => match t with Some t => PTree.set x t w | None => PTree.remove x w end
+  | Some x => match t with Some t => PTree.set (tmp x) t w | None => PTree.remove (tmp x) w end
   | None => w
   end.
 
@@ -199,7 +226,7 @@ Definition fault (native: bool) (t: option thing) : option reason :=
   | Some (Number n) => if Z.eqb n 0 then None else Some StrayPointer
   | Some (New d) => if native && negb (Z.eqb d 0) then Some MovedPointer else None
   | Some Past => if native then Some MovedPointer else None
-  | Some Own | None => None
+  | Some Own | Some (Unwritten _ _) | None => None
   end.
 
 (** A function can get the address of a structure to release the pointer in it, as in [owned_drop(&o)], or to return it.
@@ -250,6 +277,173 @@ Definition described (sp cl: spec) (e: env) (a: expr) : option fsig :=
   | None, None => None
   end.
 
+(** *** Variables in memory *)
+
+Section WRITTEN.
+
+Variable ce: composite_env.
+
+(** These bytes of [x] may have been set. *)
+
+Definition written (x: ident) (lo hi: Z) (w: way) : way :=
+  match w!(var x) with
+  | Some (Unwritten _ l) => match filter (fun d => negb (between lo hi d)) l with
+      | nil => PTree.remove (var x) w
+      | l' => PTree.set (var x) (Unwritten true l') w end
+  | _ => w end.
+
+(** The address of [x] may be anywhere now, so nothing is known about [x] any more. *)
+
+Definition out_of_sight (l: list ident) (w: way) : way := fold_left (fun w x => PTree.remove (var x) w) l w.
+
+Definition assigned (a1 a2: expr) (w: way) : way :=
+  let w' := out_of_sight (addrs false a2) w in
+  match part_of ce a1 with
+  | Some (x, lo, hi) => written x lo hi w'
+  | None => out_of_sight (addrs true a1) w' end.
+
+(** The parts of variables whose addresses a call gets, and what else it gets. *)
+
+Definition handed_over (al: list expr) (w: way) : way :=
+  fold_left (fun w a => match a with
+    | Eaddrof q _ => match part_of ce q with Some (x, lo, hi) => written x lo hi w | None => out_of_sight (addrs true q) w end
+    | _ => out_of_sight (addrs false a) w end) al w.
+
+End WRITTEN.
+
+(** *** What a function does first with a pointer that it can reach
+
+  The function gets the address of a structure in its parameter [b], and there is a pointer at offset [d] that was never set. If the function reads it, that is a mistake.
+  If it sets it first, that is fine. If it looks at something else in the structure before, as in [if (o->has_value) free(o->value);], then the caller may have said
+  there that the pointer is not set. So nothing is said then, unless the caller has set nothing at all. *)
+
+Record use : Type := mk_use {
+  reads : bool;                     (**r it may read the pointer as the first thing *)
+  tests : bool;                     (**r it may look at something else before *)
+  next : option (list ident)        (**r it may go on without any of these; and the temporaries with something from the structure *)
+}.
+
+Definition stop : use := mk_use false false None.
+Definition a_read : use := mk_use true false None.
+Definition a_test : use := mk_use false true None.
+Definition go_on (l: list ident) : use := mk_use false false (Some l).
+
+Definition join (a b: use) : use :=
+  mk_use (reads a || reads b) (tests a || tests b) (match next a, next b with Some l, Some l' => Some (l ++ l') | Some l, None | None, Some l => Some l | None, None => None end).
+
+Section FIRST_USE.
+
+Variable ce: composite_env.
+Variable b: ident.
+Variable d: Z.
+
+(** Where in the structure [a] is, as an l-value. *)
+
+Definition spot (a: expr) : option (Z * Z) :=
+  match path ce a with
+  | Some (Ederef (Etempvar x _) _, o, _) => if peq x b then Some (o, o + sizeof ce (typeof a)) else None
+  | _ => None end.
+
+(** What an expression reads: the pointer, or something else that the function finds in the structure. Copies of a part of it are not followed. *)
+
+Definition reads_here (a: expr) : bool * bool :=
+  match access_mode (typeof a), spot a with
+  | By_value _, Some (lo, hi) => if between lo hi d then (true, false) else (false, true)
+  | By_copy, Some _ => (false, true)
+  | _, _ => (false, false) end.
+
+Definition both (x y: bool * bool) : bool * bool := (fst x || fst y, snd x || snd y).
+
+Fixpoint sees (known: list ident) (lv: bool) (a: expr) : bool * bool :=
+  both (if lv then (false, false) else reads_here a)
+  match a with
+  | Etempvar x _ => (false, if in_dec peq x known then true else false)
+  | Ederef a _ => sees known false a
+  | Efield a _ _ | Eaddrof a _ => sees known true a
+  | Eunop _ a _ | Ecast a _ => sees known false a
+  | Ebinop _ a1 a2 _ => both (sees known false a1) (sees known false a2)
+  | _ => (false, false)
+  end.
+
+(** The part of the structure whose address [a] is. *)
+
+Definition points_at (a: expr) : option (Z * Z) :=
+  match a with
+  | Etempvar x (Tpointer ty _) => if peq x b then Some (0, sizeof ce ty) else None
+  | Eaddrof q _ => spot q
+  | _ => None end.
+
+(** Whether a pointer into the structure is in [a], outside of the comparison with another. *)
+
+Fixpoint has_address (a: expr) : bool :=
+  match a with
+  | Etempvar x _ => if peq x b then true else false
+  | Eaddrof q _ => match spot q with Some _ => true | None => false end
+  | Ecast a _ | Eunop _ a _ => has_address a
+  | Ebinop _ a1 a2 _ => has_address a1 || has_address a2
+  | _ => match access_mode (typeof a), spot a with By_reference, Some _ => true | _, _ => false end
+  end.
+
+(** What another function does with it, which gets its address as this argument. *)
+
+Variable inside_call: expr -> nat -> Z -> use.
+
+Fixpoint in_args (known: list ident) (g: expr) (i: nat) (al: list expr) : use :=
+  match al with
+  | nil => go_on known
+  | a :: al =>
+      let u := match points_at a with
+        | Some (lo, hi) => if between lo hi d then inside_call g i (d - lo) else go_on known
+        | None => if has_address a then a_test else go_on known end in
+      match next u with None => u | Some _ => in_args known g (S i) al end
+  end.
+
+Fixpoint first_use (known: list ident) (s: statement) : use :=
+  match s with
+  | Sskip => go_on known
+  | Sset x a =>
+      let r := sees known false a in
+      if fst r then a_read else if has_address a then a_test else go_on (if snd r then x :: known else known)
+  | Sassign a1 a2 =>
+      let r := both (sees known true a1) (sees known false a2) in
+      if fst r then a_read else if has_address a2 then a_test
+      else match spot a1 with Some (lo, hi) => if between lo hi d then stop else go_on known | None => go_on known end
+  | Scall _ g al => if existsb (fun a => fst (sees known false a)) al then a_read else in_args known g O al
+  | Sbuiltin _ _ _ al => if existsb (fun a => fst (sees known false a)) al then a_read else if existsb has_address al then a_test else go_on known
+  | Ssequence s1 s2 =>
+      let u := first_use known s1 in
+      match next u with None => u | Some l => let v := first_use l s2 in mk_use (reads u || reads v) (tests u || tests v) (next v) end
+  | Sifthenelse a s1 s2 =>
+      let r := sees known false a in
+      if fst r then a_read else if snd r then a_test else join (first_use known s1) (first_use known s2)
+  | Sloop s1 s2 => let u := first_use known s1 in mk_use (reads u) (tests u) None
+  | Sswitch a _ => let r := sees known false a in if fst r then a_read else if snd r then a_test else stop
+  | Sreturn (Some a) => if fst (sees known false a) then a_read else stop
+  | Slabel _ s => first_use known s
+  | Sreturn None | Sbreak | Scontinue | Sgoto _ => stop
+  end.
+
+End FIRST_USE.
+
+(** The same for a call. A function without a body is taken at its word: if it updates or clears the structure, then it reads the pointer. *)
+
+Fixpoint use_in_call (n: nat) (sp cl: spec) (p: program) (g: expr) (i: nat) (d: Z) : use :=
+  match n, g with
+  | S n, Evar f _ =>
+      match (prog_defmap p)!f with
+      | Some (Gfun (Internal fd)) =>
+          match nth_error (fn_params fd) i with
+          | Some (b, _) => let u := first_use (prog_comp_env p) b d (use_in_call n sp cl p) nil (fn_body fd) in mk_use (reads u) (tests u) None
+          | None => stop end
+      | _ => match match sp!f with Some sg => Some sg | None => cl!f end with
+          | Some sg => match sig_out sg, nth_error (sig_params sg) i with
+              | Some j, Some PDrop => if Nat.eqb i j then a_read else stop
+              | _, _ => stop end
+          | None => stop end
+      end
+  | _, _ => stop
+  end.
+
 (** The ways that reach the end of a statement, its [break], and its [continue]; and the first mistake. *)
 
 Record ends : Type := mk_ends { on : ways; broken : ways; continued : ways; mistake : option (reason * statement) }.
@@ -277,17 +471,30 @@ Section FUNCTION.
 Variables (sp cl: spec) (ce: composite_env) (e: env).
 Variable without_body: ident -> bool.
 Variable owned: bool.    (**r it says that it returns something to release *)
+Variable first_by: expr -> nat -> Z -> use.
+
+(** The call updates or clears a variable that has a pointer that was never set, and reads that pointer. *)
+
+Definition updates_unset (sg: fsig) (a: expr) (al: list expr) (w: way) : option reason :=
+  match sig_out sg with
+  | Some n => match nth_error (sig_params sg) n, nth_error al n with
+      | Some PDrop, Some (Eaddrof q _) =>
+          let (used, l) := unset_in ce w q in
+          if existsb (fun d => let u := first_by a n d in reads u || (negb used && tests u)) l then Some StrayPointer else None
+      | _, _ => None end
+  | None => None end.
 
 Fixpoint follow (s: statement) (l: ways) : ends :=
   match l with nil => nowhere | _ =>
   match s with
-  | Sset x a => mk_ends (few (fold_left (fun r w => add_way (put (Some x) (what ce w false a) w) r) l nil)) nil nil None
+  | Sset x a => mk_ends (few (fold_left (fun r w => add_way (put (Some x) (what ce w false a) (out_of_sight (addrs false a) w)) r) l nil)) nil nil None
   | Scall o a al =>
       let sg := described sp cl e a in
       let native := match a with Evar f _ => without_body f | _ => false end in
-      let bad := match sg with Some sg => first_in (fun w => drops_stray native (sig_params sg) (all_given ce w a al)) l | None => None end in
-      mk_ends (few (fold_left (fun r w => add_way (put o (returned native sg (all_given ce w a al)) w) r) l nil)) nil nil (option_map (fun r => (r, s)) bad)
-  | Sbuiltin o _ _ _ => mk_ends (few (fold_left (fun r w => add_way (put o None w) r) l nil)) nil nil None
+      let bad := match sg with Some sg => first_in (fun w => first_of (drops_stray native (sig_params sg) (all_given ce w a al)) (updates_unset sg a al w)) l | None => None end in
+      mk_ends (few (fold_left (fun r w => add_way (put o (returned native sg (all_given ce w a al)) (handed_over ce al w)) r) l nil)) nil nil (option_map (fun r => (r, s)) bad)
+  | Sbuiltin o _ _ al => mk_ends (few (fold_left (fun r w => add_way (put o None (out_of_sight (flat_map (addrs false) al) w)) r) l nil)) nil nil None
+  | Sassign a1 a2 => mk_ends (few (fold_left (fun r w => add_way (assigned ce a1 a2 w) r) l nil)) nil nil None
   | Ssequence a b =>
       let r1 := follow a l in let r2 := follow b (on r1) in
       mk_ends (on r2) (union (broken r1) (broken r2)) (union (continued r1) (continued r2)) (first_of (mistake r1) (mistake r2))
@@ -308,7 +515,7 @@ Fixpoint follow (s: statement) (l: ways) : ends :=
   | Scontinue => mk_ends nil nil l None
   | Sreturn (Some a) => mk_ends nil nil nil (if owned then option_map (fun r => (r, s)) (first_in (fun w => fault false (what ce w false a)) l) else None)
   | Sreturn None | Sgoto _ => nowhere
-  | Sskip | Sassign _ _ => mk_ends l nil nil None
+  | Sskip => mk_ends l nil nil None
   end end
 
 (** [l] are the ways to the [switch], and [thru] those that come from the case before. *)
@@ -328,7 +535,7 @@ End FUNCTION.
 
 Fixpoint at_start (params: list (ident * type)) (ml: list pmode) (w: way) : way :=
   match params, ml with
-  | (x, ty) :: params, PDrop :: ml => at_start params ml (if is_pointer ty then PTree.set x Own w else w)
+  | (x, ty) :: params, PDrop :: ml => at_start params ml (if is_pointer ty then PTree.set (tmp x) Own w else w)
   | _ :: params, _ :: ml => at_start params ml w
   | _, _ => w
   end.
@@ -337,8 +544,11 @@ Definition no_body (p: program) (f: ident) : bool :=
   match (prog_defmap p)!f with Some (Gfun (External _ _ _ _)) => true | _ => false end.
 
 Definition releases_stray_to (without_body: ident -> bool) (sp cl: spec) (p: program) (f: function) (sg: fsig) : option (reason * statement) :=
-  let w := fold_left (fun w x => PTree.set (fst x) Unset w) (fn_temps f) (PTree.empty _) in
-  mistake (follow sp cl (prog_comp_env p) (locals (fn_vars f) empty_env) without_body (only_passes sg) (fn_body f)
+  let ce := prog_comp_env p in
+  let temps := fold_left (fun w x => PTree.set (tmp (fst x)) Unset w) (fn_temps f) (PTree.empty _) in
+  let w := fold_left (fun w x => match pointer_slots ce (snd x) with
+                                 | Some (d :: l) => PTree.set (var (fst x)) (Unwritten false (d :: l)) w | _ => w end) (fn_vars f) temps in
+  mistake (follow sp cl ce (locals (fn_vars f) empty_env) without_body (only_passes sg) (use_in_call 8 sp cl p) (fn_body f)
     (at_start (fn_params f) (sig_params sg) w :: nil)).
 
 Definition releases_stray (sp cl: spec) (p: program) : function -> fsig -> option (reason * statement) := releases_stray_to (no_body p) sp cl p.

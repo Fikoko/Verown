@@ -525,7 +525,7 @@ With `--guess`, the tool finds these claims itself. If it finds none, write one 
   All this also works for a `char **s`, with `*s` in place of `b->data` (see [`pointer_params.c`](../tests/cli/pointer_params.c)).
   A caller can pass the address of a variable, `&t`, or that of a field, as in `text_set(&b->data)` (see [`field_addresses.c`](../tests/cli/field_addresses.c)). The rest of that structure must have only numbers.
   A function with a `char **s` can only store a pointer that it gets from its caller, or a new one, in `*s` itself, not in `s[1]`: this could be a number in the structure.
-- **Not found:** a variable that was never set, in a call of a function that updates or clears it, as in `char *t; text_set(&t);`. The function then releases whatever is there. The same holds for `struct buffer b; buf_set(&b, n);`.
+- The variable must be set before such a call: `char *t; text_set(&t);` and `struct buffer b; buf_set(&b, n);` are rejected, because the function releases whatever is there. See [below](#releasing-what-was-never-allocated).
 - When the function returns, the container must not have a pointer to released memory: after `free(b->data);`, something else has to be stored there, or `NULL`. The same holds for a `char **` parameter, and for structures inside structures
   (see [`left_behind.c`](../tests/cli/left_behind.c)).
 - The structure must have one pointer, and otherwise only numbers. For more, see [below](#structures-with-several-pointers). The pointer can be anywhere in it, also in a structure inside, as in `free(d->body.data); d->body.data = malloc(n + 1);`. The function may give the structure inside to another function that updates or clears it, as in `buf_set(&d->body, n);`, if `d` is its own parameter. This works through several levels, too. It may also clear the structure and then fill or update it again, as in `buf_clear(&d->body); buf_set(&d->body, n);` (see [`clear_then_set.c`](../tests/cli/clear_then_set.c)). A function with `clear` may also update the structure first, or on some paths only, as in `if (n > 0) buf_set(b, n); buf_clear(b);` (see [`set_then_clear.c`](../tests/cli/set_then_clear.c)). It may not change `b` itself, and may not store or release anything through a copy of `b`, as in `c = b; free(c->data);`.
@@ -872,6 +872,17 @@ free((void *) 16);                      // a number
 
 The same holds for every function that gets the pointer as `drop`, and for a function that returns such a pointer where its claim says `-> owned`.
 
+The same goes for a variable that a function updates or clears, if it was never set:
+
+```c
+char *t;               text_clear(&t);          // the function releases what is in t
+struct buffer b;       buf_set(&b, n);          // also if only b.size was set. b.data = 0 before it is enough
+```
+
+For this, the tool looks at what the function does first with the pointer. It is rejected if the function may read it before it sets it. But if the function first looks at another field, as in `if (o->has_value) free(o->value);`,
+then the caller may have said there that the pointer is not set. Such a call is only rejected if the caller has set nothing in the structure. A function without a body is taken at its word: if its signature says `update` or `clear`, it reads the pointer.
+[`never_set.c`](../tests/cli/never_set.c) has examples.
+
 The tool follows each way through the function. So `if (p != buf) free(p)` is right, and so are `if (own) free(p)` with a variable `own` that was set together with `p`, and `if (n > 64)` before both
 `malloc` and `free`. If it [cannot follow](#repeated-conditions) that two conditions agree, because `s->ready` may have changed in between, it rejects the function: `p` may still be what it was before.
 Setting `p = NULL` at first helps, because `free(NULL)` is fine.
@@ -892,6 +903,8 @@ back before it calls `free`. So the tool does not know if `p - 16` is right for 
 This is a search for mistakes, and **not proved** to find all of them. There are proofs for what is [stored in a container](#functions-that-change-the-container-themselves), and for what functions return: see below. The search says nothing if
 
 - the address went through memory, as in `v.data = buf; free(v.data);`, or through a variable whose own address is taken;
+- a variable was never set, but its address was given to something else before, or it is an array of pointers or has one, or a union;
+- a function looks at a number in the structure first, as in `if (n > b->size) { free(b->data); ... }`, and the caller has set that number but not the pointer;
 - a pointer into memory from `malloc` was moved by a number that is not a constant, as in `free(p + n)`, or comes from a function like `strchr`;
 - a function gets the address of a structure with pointers in it, because it may be the pointer inside that is released, as in `owned_drop(&o)`. This goes by the type of the parameter, so `free(&o)` is rejected;
 - a function of the program takes the pointer, and returns something to release. It may only give it back;
