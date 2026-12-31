@@ -917,10 +917,20 @@ struct buffer b;  set_size(&b, 3);  return b.used;    // `b.used` is used here, 
 A field counts as set if the function, or one that it calls, may set it. So after `if (!read_size(&b)) return 0;`, `b.size` may be used. Every field counts as set if the function has no body, or if it does something else
 with the address, such as storing, returning or copying it.
 
-A field can say whether another one was set, as in `if (o.has) return o.value;`. So if only some of the ways through the function have set `o.value`, it counts as set as soon as something else in `o` is read. This can miss a mistake.
-If no way has set it, it is still rejected. [`unset_calls.c`](../tests/cli/unset_calls.c) has examples.
+A field can say whether another one was set, as in `if (o.has) return o.value;`. For this, the tool remembers a number that a field was set to, if it does not need to calculate it:
 
-A right function can be rejected if a loop always has a first round, or a `switch` always finds its case, but the function does not say so. Setting the variable at first helps.
+```c
+o.has = 0;
+if (n > 1) { o.has = 1; o.value = n; }
+if (o.has) return o.value;                // right
+if (!o.has) return o.value;               // `o.value` is used here, but it may never have been set
+```
+
+It does not remember what a called function stores there, and nothing about a structure whose address was stored somewhere, or about unions and `volatile` variables. [`field_numbers.c`](../tests/cli/field_numbers.c) has examples.
+Where something in `o` is read and the tool does not know the answer, `o.value` counts as set if some of the ways through the function have set it. This can miss a mistake. If no way has set it, it is still rejected.
+[`unset_calls.c`](../tests/cli/unset_calls.c) has examples.
+
+A right function can be rejected if a loop always has a first round, or a `switch` always finds its case, but the tool cannot see that. It can in `for (i = 0; i < 3; i++)`, but not in `for (i = 0; i < n; i++)`. Setting the variable at first helps.
 After a jump to `setjmp`, a variable that was changed in between is only checked when it is released, not when it is read.
 
 The tool follows each way through the function. So `if (p != buf) free(p)` is right, and so are `if (own) free(p)` with a variable `own` that was set together with `p`, and `if (n > 64)` before both

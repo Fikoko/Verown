@@ -29,11 +29,16 @@ Inductive thing : Type :=
   | Unset                (**r it was never set *)
   | Stale                (**r it may have been changed between [setjmp] and [longjmp], so it may have no value. [Once] says this of too many variables, so it may be read *)
   | Blank (l: list Z)    (**r for a variable in memory: the numbers at these offsets were never set *)
+  | Holds (l: list (Z * Z * Z))
+                         (**r for a variable in memory whose address is nowhere else: the offsets and sizes of the numbers in it that are known, and these numbers *)
   | Unwritten (used: bool) (l: list Z).
                          (**r for a variable in memory: the pointers at these offsets were never set. [used]: something else in it was *)
 
 Definition thing_eq (a b: thing) : {a = b} + {a <> b}.
-Proof. decide equality; auto using peq, Z.eq_dec, bool_dec, (list_eq_dec Z.eq_dec). Defined.
+Proof.
+  assert (T: forall x y: Z * Z * Z, {x = y} + {x <> y}) by (repeat decide equality).
+  decide equality; auto using peq, Z.eq_dec, bool_dec, (list_eq_dec Z.eq_dec), (list_eq_dec T).
+Defined.
 
 Definition same_thing (a b: thing) : bool := if thing_eq a b then true else false.
 
@@ -46,7 +51,8 @@ Definition ways : Type := list way.
 
 Definition tmp (x: ident) : positive := xO x.
 Definition var (x: ident) : positive := xI (xO x).
-Definition nums (x: ident) : positive := xI (xI x).   (**r for the numbers in it *)
+Definition nums (x: ident) : positive := xI (xI (xO x)).   (**r for the numbers in it that were never set *)
+Definition vals (x: ident) : positive := xI (xI (xI x)).   (**r for those that are known *)
 
 (** ** Expressions *)
 
@@ -65,7 +71,7 @@ Definition converted (ty: type) (t: option thing) : option thing :=
       | _ => None
       end
   | Some Unset | Some Stale => t
-  | Some (Unwritten _ _) | Some (Blank _) | None => None
+  | Some (Unwritten _ _) | Some (Blank _) | Some (Holds _) | None => None
   | _ => if as_large ty then t else None
   end.
 
@@ -107,6 +113,14 @@ Definition equal_things (a b: option thing) : option bool :=
   | Some (At _), Some (Number n) | Some (Number n), Some (At _)
   | Some (Within _), Some (Number n) | Some (Number n), Some (Within _) => if Z.eqb n 0 then Some false else None
   | Some (At _), Some (New _) | Some (New _), Some (At _) => Some false
+  | _, _ => None
+  end.
+
+(** Whether one is less than the other. Without negative numbers, it does not matter whether the types have a sign. *)
+
+Definition less (a b: option thing) : option bool :=
+  match a, b with
+  | Some (Number m), Some (Number n) => if Z.leb 0 m && Z.leb 0 n then Some (Z.ltb m n) else None
   | _, _ => None
   end.
 
@@ -163,8 +177,36 @@ Definition blank_in (w: way) (a: expr) : list Z :=
       | _ => nil end
   | None => nil end.
 
+(** The bytes of [a] in a variable with known numbers, and these numbers. Not in a union, where other fields have the same bytes. *)
+
+Definition known_in (w: way) (a: expr) : option (ident * Z * Z * list (Z * Z * Z)) :=
+  match root a with
+  | Some x => match w!(vals x) with
+      | Some (Holds l) => match path ce a with Some (Evar _ _, d, true) => Some (x, d, sizeof ce (typeof a), l) | _ => None end
+      | _ => None end
+  | None => None end.
+
+Definition remembered (w: way) (a: expr) : option thing :=
+  match known_in w a with
+  | Some (_, d, n, l) =>
+      match find (fun x => Z.eqb (fst (fst x)) d && Z.eqb (snd (fst x)) n) l with Some (_, k) => Some (Number k) | None => None end
+  | None => None end.
+
+(** [a] is this number now. *)
+
+Fixpoint note (d n k: Z) (l: list (Z * Z * Z)) : list (Z * Z * Z) :=
+  match l with
+  | nil => (d, n, k) :: nil
+  | (d', n', k') :: l' => if Z.ltb d' d then (d', n', k') :: note d n k l' else (d, n, k) :: (if Z.eqb d' d then l' else l)
+  end.
+
+Definition remember (a: expr) (t: option thing) (w: way) : way :=
+  match converted (typeof a) t with
+  | Some (Number k) => match known_in w a with Some (x, d, n, l) => PTree.set (vals x) (Holds (note d n k l)) w | None => w end
+  | _ => w end.
+
 Definition loaded (w: way) (a: expr) : option thing :=
-  match if is_pointer (typeof a) then snd (unset_in w a) else blank_in w a with nil => None | _ => Some Unset end.
+  match if is_pointer (typeof a) then snd (unset_in w a) else blank_in w a with nil => remembered w a | _ => Some Unset end.
 
 (** With [lv = true], the address of [a]. *)
 
@@ -186,6 +228,10 @@ Fixpoint what (w: way) (lv: bool) (a: expr) : option thing :=
       match op with
       | Oeq => option_map of_truth (equal_things u v)
       | One => option_map (fun b => of_truth (negb b)) (equal_things u v)
+      | Olt => option_map of_truth (less u v)
+      | Ogt => option_map of_truth (less v u)
+      | Ole => option_map (fun b => of_truth (negb b)) (less v u)
+      | Oge => option_map (fun b => of_truth (negb b)) (less u v)
       | Oadd => if address u then (if address v then None else moved u (steps (typeof a) v)) else moved v (steps (typeof b) u)
       | Osub => if address v then None else moved u (option_map Z.opp (steps (typeof a) v))
       | _ => None
@@ -228,6 +274,8 @@ Fixpoint holds (w: way) (a: expr) (b: bool) : option way :=
       | Eunop Onotbool a _, _ => match holds w a (negb b) with Some w' => w' | None => w end
       | Ebinop Oeq (Etempvar x _) c _, true | Ebinop One (Etempvar x _) c _, false =>
           match what w false c with Some (Within _) | Some Unset | Some Stale | None => w | Some t => PTree.set (tmp x) t w end
+      | Evar _ _, false | Efield _ _ _, false => remember a (Some (Number 0)) w
+      | Ebinop Oeq ((Evar _ _ | Efield _ _ _) as p) c _, true | Ebinop One ((Evar _ _ | Efield _ _ _) as p) c _, false => remember p (what w false c) w
       | _, _ => w
       end
   end.
@@ -252,9 +300,17 @@ Definition without_numbers (w: way) : way := PTree.map_filter1 (fun t => match t
 
 Definition has_numbers (w: way) : bool := PTree.fold1 (fun b t => match t with Blank _ => true | _ => b end) w false.
 
-(** First, the numbers in variables are forgotten. *)
+(** Which numbers are in variables. That the address of a variable is nowhere else is not forgotten here. *)
+
+Definition without_values (w: way) : way := PTree.map1 (fun t => match t with Holds _ => Holds nil | _ => t end) w.
+
+Definition has_values (w: way) : bool := PTree.fold1 (fun b t => match t with Holds (_ :: _) => true | _ => b end) w false.
+
+(** First, what is in the numbers in variables is forgotten, and then which of them were never set. *)
 
 Definition few (l: ways) : ways :=
+  if Nat.leb (length l) most_ways then l else
+  let l := if existsb has_values l then fold_left (fun r w => add_way (without_values w) r) l nil else l in
   if Nat.leb (length l) most_ways then l else
   match if existsb has_numbers l then fold_left (fun r w => add_way (without_numbers w) r) l nil else l with
   | nil => nil
@@ -278,7 +334,7 @@ Definition fault (native: bool) (t: option thing) : option reason :=
   | Some (Number n) => if Z.eqb n 0 then None else Some StrayPointer
   | Some (New d) => if native && negb (Z.eqb d 0) then Some MovedPointer else None
   | Some Past => if native then Some MovedPointer else None
-  | Some Own | Some (Unwritten _ _) | Some (Blank _) | None => None
+  | Some Own | Some (Unwritten _ _) | Some (Blank _) | Some (Holds _) | None => None
   end.
 
 (** A function can get the address of a structure to release the pointer in it, as in [owned_drop(&o)], or to return it.
@@ -339,6 +395,10 @@ Variable ce: composite_env.
 (** These bytes of [x] may have been set, except for what is at the offsets that [stays] says. *)
 
 Definition written_but (stays: bool -> Z -> bool) (x: ident) (lo hi: Z) (w: way) : way :=
+  let w := match w!(vals x) with
+    | Some (Holds ((_ :: _) as l)) =>
+        PTree.set (vals x) (Holds (filter (fun y => let d := fst (fst y) in Z.leb hi d || Z.leb (d + snd (fst y)) lo || (Z.leb lo d && stays false (d - lo))) l)) w
+    | _ => w end in
   let w := match w!(nums x) with
     | Some (Blank l) => match filter (fun d => negb (between lo hi d) || stays false (d - lo)) l with
         | nil => PTree.remove (nums x) w
@@ -354,21 +414,24 @@ Definition written : ident -> Z -> Z -> way -> way := written_but (fun _ _ => fa
 
 (** The address of [x] may be anywhere now, so nothing is known about [x] any more. *)
 
-Definition out_of_sight (l: list ident) (w: way) : way := fold_left (fun w x => PTree.remove (nums x) (PTree.remove (var x) w)) l w.
+Definition out_of_sight (l: list ident) (w: way) : way := fold_left (fun w x => PTree.remove (vals x) (PTree.remove (nums x) (PTree.remove (var x) w))) l w.
 
 Definition assigned (a1 a2: expr) (w: way) : way :=
   let w' := out_of_sight (addrs false a2) w in
   match part_of ce a1 with
-  | Some (x, lo, hi) => written x lo hi w'
+  | Some (x, lo, hi) => remember ce a1 (what ce w false a2) (written x lo hi w')
   | None => out_of_sight (addrs true a1) w' end.
 
-(** The parts of variables whose addresses a call gets, and what else it gets. [stays i d]: the function does not set what is at [d] bytes after its argument [i]. *)
+(** The parts of variables whose addresses a call gets, and what else it gets. [stays i (Some d)]: the function does not set what is at [d] bytes after its argument [i].
+  [stays i None]: it does not store or return this argument, so the address is nowhere else after the call. *)
 
-Definition handed_over (stays: nat -> Z -> bool) (al: list expr) (w: way) : way :=
+Definition handed_over (stays: nat -> option Z -> bool) (al: list expr) (w: way) : way :=
   (fix go i al w := match al with
     | nil => w
     | a :: al => go (S i) al match a with
-        | Eaddrof q _ => match part_of ce q with Some (x, lo, hi) => written_but (fun _ => stays i) x lo hi w | None => out_of_sight (addrs true q) w end
+        | Eaddrof q _ => match part_of ce q with Some (x, lo, hi) =>
+            let w := match w!(vals x) with Some _ => if stays i None then w else PTree.remove (vals x) w | None => w end in
+            written_but (fun _ d => stays i (Some d)) x lo hi w | None => out_of_sight (addrs true q) w end
         | _ => out_of_sight (addrs false a) w end end) O al w.
 
 End WRITTEN.
@@ -376,13 +439,16 @@ End WRITTEN.
 (** *** What a function does not set
 
   The function gets the address of a structure in its parameter [b]. This says that it certainly does not set what is at offset [d]. It may do so if it does
-  anything with the address but use it for a field, or give it to another function that does not set this, either. *)
+  anything with the address but use it for a field, or give it to another function that does not set this, either.
+  Without an offset, it says that the function does nothing else with the address, but it may set something. *)
 
 Section LEAVES.
 
 Variable ce: composite_env.
 Variable b: ident.
-Variable d: Z.
+Variable d: option Z.
+
+Definition hit (lo hi: Z) : bool := match d with Some d => between lo hi d | None => false end.
 
 (** The value of [a], or with [lv = true] its address, may be a pointer into the structure. The result of a comparison is none. *)
 
@@ -403,7 +469,7 @@ Definition place_in (a: expr) : option (Z * Z) :=
   | Some (Ederef (Etempvar x _) _, o, _) => if peq x b then Some (o, o + sizeof ce (typeof a)) else None
   | _ => None end.
 
-Variable inside_call: expr -> nat -> Z -> bool.
+Variable inside_call: expr -> nat -> option Z -> bool.
 
 Fixpoint args_leave (g: expr) (i: nat) (al: list expr) : bool :=
   match al with
@@ -413,7 +479,7 @@ Fixpoint args_leave (g: expr) (i: nat) (al: list expr) : bool :=
         | Etempvar x (Tpointer ty _) => if peq x b then Some (0, sizeof ce ty) else None
         | Eaddrof q _ => place_in q
         | _ => None end with
-      | Some (lo, hi) => if between lo hi d then inside_call g i (d - lo) else true
+      | Some (lo, hi) => match d with None => inside_call g i None | Some d => if between lo hi d then inside_call g i (Some (d - lo)) else true end
       | None => negb (exposes false a) end && args_leave g (S i) al
   end.
 
@@ -423,7 +489,7 @@ Fixpoint leaves (s: statement) : bool :=
   match s with
   | Sskip | Sbreak | Scontinue | Sgoto _ | Sreturn None => true
   | Sset x a => not_b (Some x) && negb (exposes false a)
-  | Sassign a1 a2 => negb (exposes false a2) && match place_in a1 with Some (lo, hi) => negb (between lo hi d) | None => negb (exposes true a1) end
+  | Sassign a1 a2 => negb (exposes false a2) && match place_in a1 with Some (lo, hi) => negb (hit lo hi) | None => negb (exposes true a1) end
   | Scall o g al => not_b o && negb (exposes false g) && args_leave g O al
   | Sbuiltin o _ _ al => not_b o && negb (existsb (exposes false) al)
   | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 => leaves s1 && leaves s2
@@ -438,7 +504,7 @@ End LEAVES.
 
 (** The same for a call. Nothing is known about a function without a body. *)
 
-Fixpoint call_leaves (n: nat) (ce: composite_env) (defs: PTree.t (globdef fundef type)) (g: expr) (i: nat) (d: Z) : bool :=
+Fixpoint call_leaves (n: nat) (ce: composite_env) (defs: PTree.t (globdef fundef type)) (g: expr) (i: nat) (d: option Z) : bool :=
   match n, g with
   | S n, Evar f _ =>
       match defs!f with
@@ -484,6 +550,10 @@ Definition agreed (k: positive) (l: ways) : ways :=
 
 Definition looked_at (al: list expr) (l: ways) : ways :=
   fold_left (fun l x => agreed (nums x) (agreed (var x) l)) (nodup peq (flat_map looks_at al)) l.
+
+(** If it is known on all the ways what [a] is, then the function learns nothing from it. *)
+
+Definition decided (f: way -> bool) (al: list expr) (l: ways) : ways := if forallb f l then l else looked_at al l.
 
 (** *** What a function does first with a pointer that it can reach
 
@@ -647,7 +717,7 @@ Variables (sp cl: spec) (ce: composite_env) (e: env).
 Variable without_body: ident -> bool.
 Variable owned: bool.    (**r it says that it returns something to release *)
 Variable first_by: bool -> expr -> nat -> Z -> use.
-Variable left_by: expr -> nat -> Z -> bool.
+Variable left_by: expr -> nat -> option Z -> bool.
 Variable strict: bool.   (**r also look for other uses of what was never set *)
 
 Definition unset_in_way (look: way -> option expr) (l: ways) (s: statement) : option (reason * statement) :=
@@ -679,7 +749,7 @@ Definition updates_unset (sg: fsig) (a: expr) (al: list expr) (w: way) : option 
 Fixpoint follow (s: statement) (l: ways) : ends :=
   match l with nil => nowhere | _ =>
   match s with
-  | Sset x a => mk_ends (few (fold_left (fun r w => add_way (put (Some x) (what ce w false a) (out_of_sight (addrs false a) w)) r) (looked_at (a :: nil) l) nil)) nil nil (unset_in_way (fun w => unset_copy ce w a) l s)
+  | Sset x a => mk_ends (few (fold_left (fun r w => add_way (put (Some x) (what ce w false a) (out_of_sight (addrs false a) w)) r) (decided (fun w => match what ce w false a with Some (Number _) => true | _ => false end) (a :: nil) l) nil)) nil nil (unset_in_way (fun w => unset_copy ce w a) l s)
   | Scall o a al =>
       let sg := described sp cl e a in
       let native := match a with Evar f _ => without_body f | _ => false end in
@@ -693,7 +763,7 @@ Fixpoint follow (s: statement) (l: ways) : ends :=
       let r1 := follow a l in let r2 := follow b (on r1) in
       mk_ends (on r2) (union (broken r1) (broken r2)) (union (continued r1) (continued r2)) (first_of (mistake r1) (mistake r2))
   | Sifthenelse a s1 s2 =>
-      let l' := looked_at (a :: nil) l in
+      let l' := decided (fun w => match truth_of (what ce w false a) with Some _ => true | None => false end) (a :: nil) l in
       let side b := fold_left (fun r w => match holds ce w a b with Some w => add_way w r | None => r end) l' nil in
       let r1 := follow s1 (side true) in let r2 := follow s2 (side false) in
       mk_ends (union (on r1) (on r2)) (union (broken r1) (broken r2)) (union (continued r1) (continued r2))
@@ -776,6 +846,8 @@ Definition releases_stray_to (strict: bool) (without_body: ident -> bool) (sp cl
   let w := fold_left (fun w x => match if has_volatile 20 ce (snd x) then None else pointer_slots ce (snd x) with
                                  | Some (d :: l) => PTree.set (var (fst x)) (Unwritten false (d :: l)) w | _ => w end) (fn_vars f) temps in
   let w := if strict then fold_left (fun w x => match number_slots 20 ce (snd x) with nil => w | l => PTree.set (nums (fst x)) (Blank l) w end) (fn_vars f) w else w in
+  let w := fold_left (fun w x => match snd x with
+    | Tint _ _ _ | Tlong _ _ | Tpointer _ _ | Tstruct _ _ => if has_volatile 20 ce (snd x) then w else PTree.set (vals (fst x)) (Holds nil) w | _ => w end) (fn_vars f) w in
   mistake (follow sp cl ce (locals (fn_vars f) empty_env) without_body (only_passes sg) (fun pointer => use_in_call pointer 8 sp cl ce defs) (call_leaves 8 ce defs) strict (fn_body f)
     (at_start (fn_params f) (sig_params sg) w :: nil)).
 

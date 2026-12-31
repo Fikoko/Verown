@@ -10109,6 +10109,55 @@ Proved: every pointer that these functions store in a container themselves is NU
 Rejected.
 exit 1
 
+$ verown --functions-only tests/cli/field_numbers.v signatures/libc.sig tests/cli/field_numbers.sig
+rejected  changed_by_call
+          `o.value` is used here, but it may never have been set
+          at: return o.value;
+ok        elsewhere
+ok        empty
+ok        first_round
+ok        flag
+rejected  in_union
+          `t.value` is used here, but it may never have been set
+          at: return t.value;
+ok        is_some
+ok        learns
+ok        main
+ok        none
+ok        not_there
+rejected  overwritten
+          `o.value` is used here, but it may never have been set
+          at: return o.value;
+ok        owner
+leak      owner
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+ok        raise_flag
+ok        set_kept
+rejected  still_reads
+          `o.value` is used here, but it may never have been set
+          at: return o.value;
+ok        through_call
+rejected  wrong_flag
+          `o.value` is used here, but it may never have been set
+          at: return o.value;
+rejected  wrong_owner
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.data);
+rejected  wrong_way
+          `o.value` is used here, but it may never have been set
+          at: return o.value;
+
+Trusted signatures: free, keep, malloc.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          keep, because of: kept = o;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          keep, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Rejected.
+exit 1
+
 $ verown --functions-only tests/cli/make_loops.v signatures/libc.sig signatures/string.sig tests/cli/make_loops.sig
 ok        main
 rejected  filled_sometimes
