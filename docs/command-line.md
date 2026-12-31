@@ -904,7 +904,22 @@ if (b.size > 5) return 1;       // `b.size` is used here, but it may never have 
 length(&b);                     // this call may read a part of `b` that was never set
 ```
 
-After a call that gets the address of the structure, everything in it counts as set, even if the function only sets one field. Arrays, unions, bit-fields and `volatile` variables are not followed. [`unset_numbers.c`](../tests/cli/unset_numbers.c) has examples.
+Arrays, unions, bit-fields and `volatile` variables are not followed. [`unset_numbers.c`](../tests/cli/unset_numbers.c) has examples.
+
+A function that gets the address of the structure may set some fields and leave the others:
+
+```c
+void set_size(struct buffer *b, int n) { b->size = n; }
+
+struct buffer b;  set_size(&b, 3);  return b.used;    // `b.used` is used here, but it may never have been set
+```
+
+A field counts as set if the function, or one that it calls, may set it. So after `if (!read_size(&b)) return 0;`, `b.size` may be used. Every field counts as set if the function has no body, or if it does something else
+with the address, such as storing, returning or copying it.
+
+A field can say whether another one was set, as in `if (o.has) return o.value;`. So if only some of the ways through the function have set `o.value`, it counts as set as soon as something else in `o` is read. This can miss a mistake.
+If no way has set it, it is still rejected. [`unset_calls.c`](../tests/cli/unset_calls.c) has examples.
+
 A right function can be rejected if a loop always has a first round, or a `switch` always finds its case, but the function does not say so. Setting the variable at first helps.
 After a jump to `setjmp`, a variable that was changed in between is only checked when it is released, not when it is read.
 

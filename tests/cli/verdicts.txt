@@ -10040,6 +10040,75 @@ Proved: every pointer that these functions store in a container themselves is NU
 Rejected.
 exit 1
 
+$ verown --functions-only tests/cli/unset_calls.v signatures/libc.sig tests/cli/unset_calls.sig
+ok        asks_first
+rejected  asks_room
+          this call may read a part of `b` that was never set
+          at: t'1 = room(&b);
+ok        both_parts
+ok        flag_here
+ok        is_some
+ok        length
+ok        looks_at_size
+ok        looks_first
+ok        looks_in_loop
+ok        main
+ok        may_set
+rejected  never_some
+          `o.value` is used here, but it may never have been set
+          at: return o.value;
+ok        none
+rejected  one_number
+          `b.used` is used here, but it may never have been set
+          at: return b.used;
+rejected  one_way
+          `b.used` is used here, but it may never have been set
+          at: return b.used;
+rejected  only_reads
+          `b.used` is used here, but it may never have been set
+          at: return b.used;
+rejected  only_size
+          `b.used` is used here, but it may never have been set
+          at: return b.used;
+rejected  only_size_deeper
+          `b.used` is used here, but it may never have been set
+          at: return b.used;
+rejected  other_part
+          `p.b.value` is used here, but it may never have been set
+          at: return p.b.value;
+ok        owns
+ok        read_size
+rejected  releases
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(b.data);
+ok        room
+ok        same
+ok        set_by_copy
+ok        set_kept
+ok        set_number
+ok        set_size_there
+ok        set_two
+ok        sets_the_rest
+ok        some
+ok        through_copy
+ok        through_kept
+ok        through_result
+ok        through_two
+ok        value_or
+ok        set_all
+ok        set_size
+
+Trusted signatures: free, keep.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free.
+Could not be proved to keep no copies of pointers and release only what their signatures say, so this is assumed too:
+          keep, because of: kept = b;
+Could not be proved to access a resource only if it is given to them to use, and not after releasing it, so this is assumed too:
+          keep, not checked because of the failure above
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: set_all.
+Rejected.
+exit 1
+
 $ verown --functions-only tests/cli/make_loops.v signatures/libc.sig signatures/string.sig tests/cli/make_loops.sig
 ok        main
 rejected  filled_sometimes
