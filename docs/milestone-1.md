@@ -632,6 +632,16 @@ If there is no memory, a function may put the old pointer back:
 The check for leaks follows variables, but not the memory of the caller. So it did not see that nothing is lost there. The added test says that `t` is `NULL`, too. [`Echoes.v`](../theories/Echoes.v) adds it to conditions that come directly
 after the assignment, or after other conditions, in functions that read the field into a variable and store that variable there again. `echoed_covers` proves that every run of the original is a run of the new program, with the same variables and the same memory.
 
+### Numbers that were just stored in a field
+
+| In C | What is checked |
+|---|---|
+| `h.owns = 1;` | `h.owns = 1;`<br>`if (h.owns == 1) ; else for (;;) ;` |
+
+A later `if (h.owns)` is followed as a [condition that reads memory](command-line.md#repeated-conditions), but only if there was a condition about the same field before. Now there is one, directly after the assignment. The new loop is never reached.
+[`Stored.v`](../theories/Stored.v) adds this after assignments of constants, if a condition or a `switch` of the same function reads the field. `stored_covers` proves that every run of the original is a run of the new program, with the same variables and the same
+memory. The proof needs that the constant fits: after `c = 256;` for a `char`, `c` is not `256`, and nothing is added.
+
 ### Pointers that are replaced in a loop
 
 ```c

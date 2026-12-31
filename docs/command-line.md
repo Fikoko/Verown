@@ -206,6 +206,18 @@ The tool follows that both `if`s go the same way. No signature is needed for thi
 - Other conclusions from one condition to a different one are not followed, such as from `a < b` and `b < c` to `a < c`.
 - The code between the two `if`s is checked twice. This goes up to eight levels deep, or less if the function would get very large (20,000 statements), and after that the tool forgets. A `switch` with 3 cases counts as two levels, and one with 15 as four. Then a function may be rejected although it is right, or a leak reported that is not there.
 
+A structure can also say in a field whether it owns its memory. The tool remembers constants that are assigned to such a field, so this is right:
+
+```c
+h.owns = 0;
+if (n > 2) { h.data = malloc(4); h.owns = 1; }
+...
+if (h.owns) free(h.data);
+```
+
+This also works for more than two states, for a field that says which member of the structure is used, as in `v.kind = TEXT; ... switch (v.kind) { case TEXT: free(v.text); }`, for a field of an inner structure, `h.in.owns`,
+for `s->owns`, where `s` is a variable, and for global variables. It does not work for bit-fields and elements of arrays, or if a function that is called sets the field. [`owner_flags.c`](../tests/cli/owner_flags.c) has examples.
+
 Conditions can also read from memory: `if (s->ready)`, `if (list->len > 0)`, `if (s->name != NULL)`, `if (a[i])`, `if (*flag)`, or `if (on)` for a global variable. Then the question is what may change them in between:
 
 - These change nothing: assignments to other fields of `s` and to other global variables, `malloc`, `free`, and functions of the program that only write to their own variables and to memory that they
@@ -217,6 +229,7 @@ Conditions can also read from memory: `if (s->ready)`, `if (list->len > 0)`, `if
 - For an element of an array, as in `if (a[i])`, the index can be any calculation, also with a `size_t` or a field: `a[i + 1]`, `s->flags[s->n - 1]`. Setting `a` or `i` in between makes it a different
   element, and an assignment to any element, such as `a[j] = 0`, may change this one. For an array of structures, `a[i].name = NULL` does not change `a[i].ready` if `a` is a
   variable. If it is a field, as in `b->items[i].name = NULL`, the tool forgets, because this could change `b->items` itself.
+- An assignment through a pointer in the same structure counts, too, as `h.data[0] = 1`: the tool does not know that `h.data` does not point to `h.owns`. After it, the tool has forgotten what is in `h.owns`.
 - Bit fields count as changed if others in the same bytes are, and members of a union always do.
 - If a condition is asked once in a loop and once after it, the tool does not follow that they agree.
 

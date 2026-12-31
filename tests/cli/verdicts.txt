@@ -10129,9 +10129,6 @@ rejected  overwritten
           `o.value` is used here, but it may never have been set
           at: return o.value;
 ok        owner
-leak      owner
-          the resource from `malloc(4)` may never be released
-          at: return 0;
 ok        raise_flag
 ok        set_kept
 rejected  still_reads
@@ -10157,6 +10154,59 @@ Could not be proved to access a resource only if it is given to them to use, and
 Proved to release, return or store the resource as their signatures say: free.
 Rejected.
 exit 1
+
+$ verown --functions-only tests/cli/owner_flags.v signatures/libc.sig tests/cli/owner_flags.sig
+ok        flag
+ok        flag_bit
+leak      flag_bit
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+ok        flag_bool
+ok        flag_cleared
+ok        flag_failed
+ok        flag_first
+ok        flag_inner
+ok        flag_kind
+ok        flag_label
+ok        flag_loop
+ok        flag_pointer
+ok        flag_states
+ok        flag_switch
+ok        flag_written
+leak      flag_written
+          the resource from `malloc(n)` may never be released
+          at: return 0;
+ok        leak_cleared
+leak      leak_cleared
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+ok        leak_not_set
+leak      leak_not_set
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+ok        leak_other_kind
+leak      leak_other_kind
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+ok        leak_too_large
+leak      leak_too_large
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+ok        leak_turned
+leak      leak_turned
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+ok        leak_twice
+leak      leak_twice
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 8 of the functions above may leak.
+exit 0
 
 $ verown --functions-only tests/cli/make_loops.v signatures/libc.sig signatures/string.sig tests/cli/make_loops.sig
 ok        main
