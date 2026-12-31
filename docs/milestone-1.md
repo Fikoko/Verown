@@ -625,6 +625,19 @@ If there is no memory, a function may put the old pointer back:
 The check for leaks follows variables, but not the memory of the caller. So it did not see that nothing is lost there. The added test says that `t` is `NULL`, too. [`Echoes.v`](../theories/Echoes.v) adds it to conditions that come directly
 after the assignment, or after other conditions, in functions that read the field into a variable and store that variable there again. `echoed_covers` proves that every run of the original is a run of the new program, with the same variables and the same memory.
 
+### Pointers that are replaced in each round of a loop
+
+A function can release in each round what it stored in the round before:
+
+| In C | What is checked |
+|---|---|
+| `for (;;) {`<br>`  old = b->data;`<br>`  t = malloc(8);`<br>`  b->data = t;`<br>`  free(old);`<br>`}` | `for (;;) {`<br>`  old = b->data;`<br>`  t = malloc(8);`<br>`  b->data = t;`<br>`  free(old);`<br>`  for (;;) {`<br>`    old = b->data;`<br>`    old = t;`<br>`    t = malloc(8);`<br>`    b->data = t;`<br>`    free(old);`<br>`  }`<br>`  break;`<br>`}` |
+
+In the first round `old` is the pointer of the caller. In the others it is the last `t`. [`Rounds.v`](../theories/Rounds.v) follows which variable a field got its pointer from. That stays known after calls of `malloc` and `free`, and after assignments to other
+variables and other fields. After anything else it is forgotten: another call, or a write through a pointer, such as `b->data[0] = 0`. `rounded_covers` proves that every run of the original is a run of the new program, with the same variables and the same memory.
+
+If the pointer is only replaced in some rounds, this does not help.
+
 ### Functions that release their argument or give it back
 
 After `t = realloc(p, n)`, it depends on `t` whether `p` still has to be released. No signature can say that to the monitor. [`Resized.v`](../theories/Resized.v) writes both cases into the functions of the program:

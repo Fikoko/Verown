@@ -9692,6 +9692,45 @@ Proved: every pointer that these functions store in a container themselves is NU
 Rejected.
 exit 1
 
+$ verown --functions-only tests/cli/replace_loops.v signatures/libc.sig tests/cli/replace_loops.sig
+ok        at_least_once
+ok        each_round
+rejected  first_only
+          it could not be proved to release, return or store what its claim says
+rejected  leaves_early
+          it could not be proved to release, return or store what its claim says
+ok        loop_in_loop
+leak      loop_in_loop
+          the resource from `malloc(8)` may be lost: the last variable that holds it gets another value
+          at: b->data = t'1;
+rejected  never_released
+          it could not be proved to release, return or store what its claim says
+rejected  old_again
+          it could not be proved to use only live memory that is given to it, because of: free(old);
+ok        put_back_in_loop
+rejected  read_once
+          it could not be proved to use only live memory that is given to it, because of: free(old);
+ok        second_is_lost
+leak      second_is_lost
+          the resource from `malloc(8)` may never be released
+          at: return 1;
+rejected  skipped
+          it could not be proved to release, return or store what its claim says
+ok        skips_some
+ok        stored_twice
+leak      stored_twice
+          the resource from `malloc(8)` may be lost: the last variable that holds it gets another value
+          at: t'1 = malloc(8);
+ok        two_times
+ok        with_test
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: at_least_once, each_round, loop_in_loop, put_back_in_loop, second_is_lost, skips_some, stored_twice, two_times, with_test.
+Rejected.
+exit 1
+
 $ verown --functions-only tests/cli/fill_result.v signatures/libc.sig signatures/string.sig tests/cli/fill_result.sig
 ok        leak_changed
 leak      leak_changed
