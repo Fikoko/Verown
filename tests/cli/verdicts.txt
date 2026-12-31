@@ -9700,9 +9700,6 @@ rejected  first_only
 rejected  leaves_early
           it could not be proved to release, return or store what its claim says
 ok        loop_in_loop
-leak      loop_in_loop
-          the resource from `malloc(8)` may be lost: the last variable that holds it gets another value
-          at: b->data = t'1;
 rejected  never_released
           it could not be proved to release, return or store what its claim says
 rejected  old_again
@@ -9728,6 +9725,45 @@ Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
 Proved to release, return or store the resource as their signatures say: free.
 Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: at_least_once, each_round, loop_in_loop, put_back_in_loop, second_is_lost, skips_some, stored_twice, two_times, with_test.
+Rejected.
+exit 1
+
+$ verown --functions-only tests/cli/some_rounds.v signatures/libc.sig tests/cli/some_rounds.sig
+ok        local_structure
+ok        variable
+ok        variable_continue
+rejected  variable_leaks
+          `d` may be in different states here, depending on how the program got here
+          at: free(d);
+rejected  variable_released_always
+          `d` may be in different states here, depending on how the program got here
+          at: free(d);
+ok        copy_is_lost
+leak      copy_is_lost
+          the resource from `malloc(8)` may never be released
+          at: return 1;
+ok        if_there_is_memory
+ok        inner_loop
+ok        new_memory_first
+ok        new_memory_lost
+leak      new_memory_lost
+          the resource from `malloc(8)` may be lost: the last variable that holds it gets another value
+          at: t = t'1;
+ok        one_round
+ok        put_back_and_continue
+rejected  read_before_the_loop
+          it could not be proved to use only live memory that is given to it, because of: free(old);
+rejected  released_always
+          it could not be proved to use only live memory that is given to it, because of: free(old);
+rejected  released_and_kept
+          it could not be proved to use only live memory that is given to it, because of: free(old);
+ok        stops_without_memory
+ok        twice
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: copy_is_lost, if_there_is_memory, inner_loop, new_memory_first, new_memory_lost, one_round, put_back_and_continue, stops_without_memory, twice.
 Rejected.
 exit 1
 
@@ -10610,24 +10646,12 @@ guessed   13 claims
           claim sized_new(untracked n) -> owned
           claim there_and_back()
           claim with_size()
-leak      down
-          the resource from `malloc(8)` may never be released
-          at: return 0;
-leak      first_field
-          the resource from `malloc(sizeof(...))` may never be released
-          at: return 0;
 leak      gives_moved
           the resource from `malloc(16)` may never be released
-          at: return 0;
-leak      in_place
-          the resource from `malloc(24)` may never be released
           at: return 0;
 leak      sized_new
           the resource from `malloc(n + sizeof(...))` may never be released
           at: return p + 1;
-leak      there_and_back
-          the resource from `malloc(8)` may never be released
-          at: return 0;
 
 Trusted signatures: free, malloc, printf, realloc, strcpy.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
@@ -10639,7 +10663,7 @@ Not proved: that what these functions return can be released.
 Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: realloc.
 Not examined: 12 functions without a signature: array_field, as_number, drops_next, element, field, grown, next_one, not_back, one_before, skipped, sometimes, stepped.
 The functions fit their claims. This says nothing about a program that uses them.
-Leaks: 6 of the functions above may leak.
+Leaks: 2 of the functions above may leak.
 exit 0
 
 $ verown --guess tests/cli/moved.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
@@ -10659,8 +10683,8 @@ Assumed to change nothing if they return NULL, and otherwise to release what the
 Not examined: 14 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
-Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: down, first_field, gives_moved, in_place, there_and_back.
-What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, printf, realloc): down, first_field, gives_moved, in_place, there_and_back.
+Proved without trusting any signature, for each call of these functions: when it returns, free has taken back everything that malloc returned during the call: gives_moved.
+What is proved for these assumes that functions without a body leave string literals readable, and that these do what C says (__builtin_va_start, printf, realloc): gives_moved.
 exit 0
 
 $ verown --guess --functions-only --verbose tests/cli/one-of.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
@@ -15693,7 +15717,7 @@ guessed   5 claims
           claim longjmp(borrow x1, untracked x2)
           claim parse(borrow s)
 rejected  bad_changed (entry point)
-          `s` may be in different states here, depending on how the program got here
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
           at: free(s);
 
 Trusted signatures: _setjmp, free, malloc.

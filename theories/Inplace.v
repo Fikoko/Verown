@@ -367,7 +367,7 @@ Definition stores_stray (sp cl: spec) (p: program) (f: function) (sg: fsig) : op
 
 Definition first_debts (ce: composite_env) (w: place_of_caller) (sg: fsig) : debts :=
   match apart w, renews sg, (pvars (fst (held_at_first w sg)))!(called w) with
-  | nil, false, Some _ => mk_debt (PVar (called w) :: nil) (match slot_of ce (held w) with Some x => x :: nil | None => nil end) (Param (called w)) :: nil
+  | nil, false, Some _ => mk_debt (PVar (called w) :: nil) nil (match slot_of ce (held w) with Some x => x :: nil | None => nil end) (Param (called w)) :: nil
   | _, _, _ => nil end.
 
 (** What may stay in the container, by variable. *)
@@ -1291,7 +1291,7 @@ Proof.
       + exact LK.
       + intros b r [Z | Z]; [discriminate Z | ]. right; right. destruct (OB _ _ Z) as (c & o & (E9 & AN & RN & h & LH & OW) & EV). subst c. exists h. split; [exact OW | ].
         left. unfold first_debts. simpl in LH. rewrite AN, RN, LH. eexists. split; [left; reflexivity | ]. simpl. split; [intros q [<- | []]; split; [exact LH | exact I] | ].
-        intros x X0. destruct (slot_of _ _) as [y | ] eqn:FO; [ | contradiction]. destruct X0 as [<- | []]. unfold begun. rewrite call_cont_id by auto. unfold still_held. rewrite EC. eapply first_held; [exact PL0 | | rewrite <- EH; exact FO]. unfold asked in *. rewrite <- EC, <- ES, <- EH. exact EV.
+        split; [ | intros ? []]. intros x X0. destruct (slot_of _ _) as [y | ] eqn:FO; [ | contradiction]. destruct X0 as [<- | []]. unfold begun. rewrite call_cont_id by auto. unfold still_held. rewrite EC. eapply first_held; [exact PL0 | | rewrite <- EH; exact FO]. unfold asked in *. rewrite <- EC, <- ES, <- EH. exact EV.
     - destruct IH as [GD [(v0 & m0 & E) | IH]]; [exfalso; eapply NBx; exact E | ]. split.
       + destruct TOx as [TOx _]. eapply good_outline; eauto.
       + assert (D: (exists v m, sy = Returnstate v k m) \/ (forall v m, sy <> Returnstate v k m)).

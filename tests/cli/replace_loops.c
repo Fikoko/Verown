@@ -82,8 +82,8 @@ int two_times(struct buffer *b)
   return 1;
 }
 
-/* Also right, but there is a report: the program may not reach the inner loop,
-   so the field has the old pointer or a new one. */
+/* The program may not reach the inner loop, so the field has the old pointer or
+   a new one. */
 int loop_in_loop(struct buffer *b, int n)
 {
   int i, j;

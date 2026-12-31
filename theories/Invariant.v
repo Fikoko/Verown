@@ -322,10 +322,24 @@ Definition match_place (LI: ledger) (ES: penv) (LS: ledger)
       end
   end.
 
+(** Owners are matched first. If a round of a loop replaces what [d] owns with what [t] has got, and another one does not,
+  then [t] is another name for what [d] owns only in the first case. If [t] came first, it would be [d] that does not match.
+  If both own something, then the one that has done so for longer comes first: this is the one with the lower handle. *)
+
+Fixpoint insert_older (x: place * handle) (l: list (place * handle)) : list (place * handle) :=
+  match l with
+  | y :: l' => if plt (snd y) (snd x) then y :: insert_older x l' else x :: l
+  | nil => x :: nil
+  end.
+
+Definition owners_first (L: ledger) (l: list (place * handle)) : list (place * handle) :=
+  let '(a, b) := partition (fun x => match (handles (own L))!(snd x) with Some s => exclusive s | None => false end) l in
+  fold_right insert_older nil a ++ b.
+
 Definition match_states (ES: penv) (LS: ledger) (EI: penv) (LI: ledger) : matching :=
   let new := filter (fun x => match lookup EI (fst x) with None => true | _ => false end)
                     (places ES) in
-  fold_left (match_place LI ES LS) (places EI)
+  fold_left (match_place LI ES LS) (owners_first LI (places EI))
     (mk_matching (PTree.empty _) (PTree.empty _) (PTree.empty _) (PTree.empty _)
                  (map fst new)).
 

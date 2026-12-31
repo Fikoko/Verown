@@ -44,19 +44,26 @@ Definition slot : Type := (ident * Z)%type.
 Definition slot_eq: forall x y: slot, {x = y} + {x <> y}.
 Proof. intros. decide equality; [apply zeq | apply peq]. Defined.
 
-(** [slots] are places that still have the pointer, because a primitive has left it there, or the program has stored it. *)
+(** [slots] are places that still have the pointer, because a primitive has left it there, or the program has stored it.
+  [hands] are variables that stand for the resource, but may hold another value than its pointer, as far as is known here: [old]
+  after [old = b.data], where nothing is known about what the memory of [b] holds. If such a variable is null, this says nothing
+  about the resource. But when it is released, so is the resource. *)
 
-Record debt : Type := mk_debt { names : list place; slots : list slot; since : origin }.
+Record debt : Type := mk_debt { names : list place; hands : list place; slots : list slot; since : origin }.
 
 Definition debts := list debt.
 
 Definition among (q: place) (l: list place) : bool := proj_sumbool (in_dec place_eq q l).
 
 Definition map_names (f: list place -> list place) (D: debts) : debts :=
-  map (fun d => mk_debt (f (names d)) (slots d) (since d)) D.
+  map (fun d => mk_debt (f (names d)) (f (hands d)) (slots d) (since d)) D.
 
 Definition map_slots (f: list slot -> list slot) (D: debts) : debts :=
-  map (fun d => mk_debt (names d) (f (slots d)) (since d)) D.
+  map (fun d => mk_debt (names d) (hands d) (f (slots d)) (since d)) D.
+
+(** [q] stands for the resource. *)
+
+Definition stands (q: place) (d: debt) : bool := among q (names d) || among q (hands d).
 
 Definition mem_slot (x: slot) (l: list slot) : bool := proj_sumbool (in_dec slot_eq x l).
 
@@ -64,12 +71,17 @@ Definition mem_slot (x: slot) (l: list slot) : bool := proj_sumbool (in_dec slot
 
 Definition without (q: place) (D: debts) : debts := map_names (remove place_eq q) D.
 
-(** The resource that [q] holds is released, given away, or was never there. *)
+(** The resource that [q] holds was never there. *)
 
 Definition settle (q: place) (D: debts) : debts :=
   filter (fun d => negb (among q (names d))) D.
 
-Definition owes_by (q: place) (o: origin) : debt := mk_debt (q :: nil) nil o.
+(** The resource that [q] stands for is released or given away. *)
+
+Definition paid (q: place) (D: debts) : debts :=
+  filter (fun d => negb (stands q d)) D.
+
+Definition owes_by (q: place) (o: origin) : debt := mk_debt (q :: nil) nil nil o.
 
 (** ** Expressions *)
 
@@ -210,7 +222,9 @@ Definition hand_on (w: option insight) (a: expr) (D: debts) : debts := filter (f
 
 Definition set_debts (w: option insight) (id: ident) (a: expr) (D: debts) : debts :=
   map (fun d => let l := remove place_eq (PTemp id) (names d) in
-                mk_debt (if carries w a d then PTemp id :: l else l) (slots d) (since d)) D.
+                let l' := remove place_eq (PTemp id) (hands d) in
+                if carries w a d then mk_debt (PTemp id :: l) l' (slots d) (since d)
+                else mk_debt l (if match root a with Some q => stands q d | None => false end then PTemp id :: l' else l') (slots d) (since d)) D.
 
 Definition held_in (oq: option place) (l: list place) : bool :=
   match oq with Some q => among q l | None => false end.
@@ -290,7 +304,7 @@ Definition arrived (w: option insight) (hid loc: ident -> bool) (a1 a2: expr) (D
       match slot_of (layout w) a1, exact a2 with
       | Some x, Some t =>
           if hid (fst x) && loc (fst x)
-          then map (fun d => if among (PTemp t) (names d) then mk_debt (names d) (x :: slots d) (since d) else d) D
+          then map (fun d => if among (PTemp t) (names d) then mk_debt (names d) (hands d) (x :: slots d) (since d) else d) D
           else D
       | _, _ => D
       end
@@ -310,7 +324,7 @@ Fixpoint pay (ml: list pmode) (al: list expr) (D: debts) : debts :=
   match ml, al with
   | m :: ml', a :: al' =>
       let D' := pay ml' al' D in
-      if hands_over m then match root a with Some q => settle q D' | None => D' end else D'
+      if hands_over m then match root a with Some q => paid q D' | None => D' end else D'
   | _, _ => D
   end.
 
@@ -357,7 +371,7 @@ Definition arrives (w: option insight) (hid: ident -> bool) (sg: fsig) (a: expr)
         | Some d =>
             if Nat.ltb i (length (arg_types a)) && hid id then
               if match a with Evar g (Tfunction _ _ _) => leaves_there w g d al i | _ => false end then nil
-              else mk_debt (PVar id :: nil) ((id, d) :: nil) o :: nil
+              else mk_debt (PVar id :: nil) nil ((id, d) :: nil) o :: nil
             else owes_by (PVar id) o :: nil
         | None => owes_by (PVar id) o :: nil end
     | _, _ => owes_by (PVar id) o :: nil
@@ -391,7 +405,7 @@ Definition next_debts : Type := debts -> finding.
 
 Definition also (a b: finding) : finding := match a with Fine => b | _ => a end.
 
-Definition is_orphan (d: debt) : bool := match names d with nil => true | _ => false end.
+Definition is_orphan (d: debt) : bool := match names d, hands d with nil, nil => true | _, _ => false end.
 
 (** Every debt must be held by some variable. *)
 
@@ -421,21 +435,26 @@ Definition nothing_owed (os: option statement) (D: debts) : finding :=
 (** Loops. *)
 
 Definition within (d d': debt) : bool :=
-  forallb (fun q => among q (names d')) (names d) && forallb (fun x => mem_slot x (slots d')) (slots d).
+  forallb (fun q => among q (names d')) (names d) && forallb (fun x => mem_slot x (slots d')) (slots d)
+  && forallb (fun q => stands q d') (hands d).
 
 Definition covered (D I: debts) : bool :=
   forallb (fun d => existsb (fun i => within i d) I) D.
 
-Definition common (l l': list place) : list place := filter (fun q => among q l') l.
+(** What stands for the resource in both. *)
+
+Definition common (i d: debt) : list place * list place :=
+  (filter (fun q => among q (names d)) (names i),
+   filter (fun q => negb (among q (names d))) (filter (fun q => stands q d) (names i)) ++ filter (fun q => stands q d) (hands i)).
 
 Fixpoint absorb (d: debt) (I: debts) : debts :=
   match I with
   | nil => d :: nil
   | i :: I' =>
       if within i d then I
-      else match common (names i) (names d) with
-           | nil => i :: absorb d I'
-           | l => mk_debt l (filter (fun x => mem_slot x (slots d)) (slots i)) (since i) :: I'
+      else match common i d with
+           | (nil, nil) => i :: absorb d I'
+           | (l, l') => mk_debt l l' (filter (fun x => mem_slot x (slots d)) (slots i)) (since i) :: I'
            end
   end.
 
@@ -500,7 +519,7 @@ Definition returned_debts (J: setting) (a: expr) (D: debts) : debts :=
   if returns_owned J && is_pointer (returned J) then hand_on (sight J) a D else D.
 
 Definition left_behind (J: setting) (D: debts) : debts :=
-  fold_right (fun x => settle (PVar x)) D (stays_in J).
+  fold_right (fun x => paid (PVar x)) D (stays_in J).
 
 Fixpoint walk (J: setting) (d: nat) (q: bool) (s: statement) (K Kb Kc: next_debts) {struct s} : next_debts :=
   fun D =>
@@ -1348,7 +1367,8 @@ Definition held_by (E: penv) (le: temp_env) (h: handle) (b: block) (q: place) : 
 (** [S x b]: the place [x] has a pointer to [b]. *)
 
 Definition meets (S: slot -> block -> Prop) (E: penv) (le: temp_env) (D: debts) (h: handle) (b: block) : Prop :=
-  exists d, In d D /\ (forall q, In q (names d) -> held_by E le h b q) /\ (forall x, In x (slots d) -> S x b).
+  exists d, In d D /\ (forall q, In q (names d) -> held_by E le h b q) /\ (forall x, In x (slots d) -> S x b)
+    /\ (forall q, In q (hands d) -> lookup E q = Some h).
 
 Definition unsure : slot -> block -> Prop := fun _ _ => False.
 
@@ -1362,8 +1382,8 @@ Lemma meets_slots: forall (S S': slot -> block -> Prop) f E le D h b,
   (forall l, (forall x, In x l -> S x b) -> forall x, In x (f l) -> S' x b) ->
   meets S E le D h b -> meets S' E le (map_slots f D) h b.
 Proof.
-  intros * F (d & I & X & Y). exists (mk_debt (names d) (f (slots d)) (since d)); split; [ | simpl; eauto].
-  unfold map_slots. apply (in_map (fun d => mk_debt (names d) (f (slots d)) (since d))); auto.
+  intros * F (d & I & X & Y & Z). exists (mk_debt (names d) (hands d) (f (slots d)) (since d)); split; [ | simpl; eauto].
+  unfold map_slots. apply (in_map (fun d => mk_debt (names d) (hands d) (f (slots d)) (since d))); auto.
 Qed.
 
 Lemma meets_arrived: forall (S: slot -> block -> Prop) E le D h b w hid loc a1 a2,
@@ -1374,35 +1394,49 @@ Proof.
   intros * F M. unfold arrived. destruct w as [i | ]; auto.
   destruct (slot_of _ _) as [x | ] eqn:FO; auto. destruct (exact a2) as [t | ] eqn:EX; auto.
   destruct (_ && _) eqn:HL; auto. apply andb_true_iff in HL. destruct HL as [HI LO].
-  destruct M as (d & I & X & Y).
-  exists (if among (PTemp t) (names d) then mk_debt (names d) (x :: slots d) (since d) else d).
-  split; [apply (in_map (fun d => if among (PTemp t) (names d) then mk_debt (names d) (x :: slots d) (since d) else d)); auto | ].
-  destruct (among (PTemp t) (names d)) eqn:A; [ | auto]. simpl. split; auto. intros y [<- | J]; auto.
+  destruct M as (d & I & X & Y & Z).
+  exists (if among (PTemp t) (names d) then mk_debt (names d) (hands d) (x :: slots d) (since d) else d).
+  split; [apply (in_map (fun d => if among (PTemp t) (names d) then mk_debt (names d) (hands d) (x :: slots d) (since d) else d)); auto | ].
+  destruct (among (PTemp t) (names d)) eqn:A; [ | auto]. simpl. split; auto. split; auto. intros y [<- | J]; auto.
   apply among_in, X in A. destruct A as [_ (o & LE & CO)]. eapply F; eauto.
 Qed.
 
 Lemma meets_same: forall (S S': slot -> block -> Prop) E le D h b, (forall x, S x b -> S' x b) ->
   meets S E le D h b -> meets S' E le D h b.
-Proof. intros * F (d & I & X & Y). exists d; auto. Qed.
+Proof. intros * F (d & I & X & Y & Z). exists d; auto 6. Qed.
 
 Lemma meets_map: forall S f E le E' le' D h b,
   (forall l, (forall q, In q l -> held_by E le h b q) ->
              (forall q, In q (f l) -> held_by E' le' h b q)) ->
+  (forall l, (forall q, In q l -> lookup E q = Some h) -> (forall q, In q (f l) -> lookup E' q = Some h)) ->
   meets S E le D h b -> meets S E' le' (map_names f D) h b.
 Proof.
-  intros * F (d & I & X & Y). exists (mk_debt (f (names d)) (slots d) (since d)); split; [ | simpl; eauto].
-  unfold map_names. apply (in_map (fun d => mk_debt (f (names d)) (slots d) (since d))); auto.
+  intros * F F' (d & I & X & Y & Z). exists (mk_debt (f (names d)) (f (hands d)) (slots d) (since d)); split; [ | simpl; eauto].
+  unfold map_names. apply (in_map (fun d => mk_debt (f (names d)) (f (hands d)) (slots d) (since d))); auto.
 Qed.
 
 Lemma meets_env: forall S E E' le D h b, (forall q, lookup E q = Some h -> lookup E' q = Some h) ->
   meets S E le D h b -> meets S E' le D h b.
-Proof. intros * Q (d & I & X & Y). exists d; split; auto. split; auto. intros q J. destruct (X _ J). split; auto. Qed.
+Proof. intros * Q (d & I & X & Y & Z). exists d; split; auto. split; auto. intros q J. destruct (X _ J). split; auto. Qed.
 
 Lemma meets_settle: forall S E le D h b q,
   meets S E le D h b -> ~ held_by E le h b q -> meets S E le (settle q D) h b.
 Proof.
   intros * (d & I & X & Y) N. exists d; split; auto. unfold settle. apply filter_In; split; auto.
   destruct (among q (names d)) eqn:A; auto. exfalso; apply N, X, among_in; auto.
+Qed.
+
+Lemma stands_in: forall S E le D h b q d, In d D -> (forall q, In q (names d) -> held_by E le h b q) /\ (forall x, In x (slots d) -> S x b)
+    /\ (forall q, In q (hands d) -> lookup E q = Some h) -> stands q d = true -> lookup E q = Some h.
+Proof.
+  intros * I (X & Y & Z) A. unfold stands in A. apply orb_true_iff in A. destruct A as [A | A]; apply among_in in A; auto. apply X; auto.
+Qed.
+
+Lemma meets_paid: forall S E le D h b q,
+  meets S E le D h b -> lookup E q <> Some h -> meets S E le (paid q D) h b.
+Proof.
+  intros * (d & I & X) N. exists d; split; auto. unfold paid. apply filter_In; split; auto.
+  destruct (stands q d) eqn:A; auto. exfalso. apply N. eapply stands_in; eauto.
 Qed.
 
 Lemma root_handle: forall E a q h, root a = Some q -> lookup E q = Some h -> handle_of E a = Some h.
@@ -1493,12 +1527,20 @@ Lemma meets_set: forall w S E le D h b id a v oh,
   shown w S le a v -> (forall h', handle_of E a = Some h' -> oh = Some h') -> meets S E le D h b ->
   meets S (set_temp id oh E) (PTree.set id v le) (set_debts w id a D) h b.
 Proof.
-  intros * SH KP (d & I & X & Y). unfold set_debts.
-  eexists. split; [apply in_map; exact I | ]. simpl. split; [ | exact Y]. intros q J.
-  assert (OLD: In q (remove place_eq (PTemp id) (names d)) ->
+  intros * SH KP (d & I & X & Y & Z0). unfold set_debts.
+  eexists. split; [apply in_map; exact I | ]. cbv beta zeta.
+  assert (OTHER: forall q, In q (remove place_eq (PTemp id) (hands d)) -> lookup (set_temp id oh E) q = Some h).
+  { intros q Z. apply in_remove in Z. destruct Z as [Z N]. apply Z0 in Z. destruct q as [i | i]; simpl in *; auto.
+    destruct oh; simpl; rewrite ?PTree.gso, ?PTree.gro; auto; congruence. }
+  assert (OLD: forall q, In q (remove place_eq (PTemp id) (names d)) ->
     held_by (set_temp id oh E) (PTree.set id v le) h b q).
-  { intros Z. apply in_remove in Z. destruct Z as [Z N]. apply held_set; auto. }
-  destruct (carries w a d) eqn:CA; auto. destruct J as [<- | J]; auto.
+  { intros q Z. apply in_remove in Z. destruct Z as [Z N]. apply held_set; auto. }
+  destruct (carries w a d) eqn:CA; simpl.
+  2: { split; [exact OLD | split; [exact Y | ]]. destruct (root a) as [q0 | ] eqn:R; [ | exact OTHER].
+       destruct (stands q0 d) eqn:ST; [ | exact OTHER]. intros q [<- | J]; auto.
+       eapply stands_in in ST; [ | exact I | split; [exact X | split; [exact Y | exact Z0]]].
+       rewrite (KP _ (root_handle _ _ _ _ R ST)). simpl. apply PTree.gss. }
+  split; [ | split; [exact Y | exact OTHER]]. intros q [<- | J]; auto.
   destruct (carried_value _ _ _ _ _ _ _ _ _ SH CA X Y) as (HO & o & -> & CO).
   rewrite (KP _ HO). eapply held_new; eauto.
 Qed.
@@ -1538,7 +1580,22 @@ Lemma meets_assign: forall ce S E e le D h b a1 a2,
 Proof.
   intros * ST M. unfold assign_place, assign_debts.
   destruct (var_base a1) as [[ | id] | ] eqn:VB; auto. unfold is_local. destruct (e!id); auto.
-  eapply meets_map; eauto. intros l X q I.
+  eapply meets_map; eauto.
+  2: { intros l X q I.
+       assert (OLD: forall oh, In q (remove place_eq (PVar id) l) -> lookup (set_var id oh E) q = Some h).
+       { intros oh J. apply in_remove in J. destruct J as [J N]. apply X in J. destruct q as [i | i]; simpl in *; auto.
+         destruct oh; simpl; rewrite ?PTree.gso, ?PTree.gro; auto; congruence. }
+       destruct (held_in (stored_root a1 a2) l) eqn:HI.
+       - unfold held_in, stored_root in HI. unfold stored_handle in *. destruct (by_address a1 a2); [discriminate HI | ].
+         destruct (root a2) as [q0 | ] eqn:R; [ | discriminate HI]. apply among_in, X in HI.
+         rewrite (root_handle _ _ _ _ R HI).
+         destruct (overwrites ce a1); (destruct I as [<- | I]; [simpl; apply PTree.gss | auto]).
+       - destruct (overwrites ce a1) eqn:OV; auto.
+         specialize (X _ I). destruct (stored_handle E a1 a2) as [h' | ] eqn:HO; auto.
+         destruct (place_eq q (PVar id)); [ | apply OLD, in_in_remove; auto]. subst q.
+         destruct (ST _ eq_refl) as (id' & VB' & Y). inv VB'.
+         replace h' with h by (destruct Y as [Y | [Y | Y]]; congruence). simpl. apply PTree.gss. }
+  intros l X q I.
   assert (OLD: forall oh, In q (remove place_eq (PVar id) l) -> held_by (set_var id oh E) le h b q).
   { intros oh J. apply in_remove in J. destruct J. apply held_var; auto. }
   destruct (held_in (stored_root a1 a2) l) eqn:HI.
@@ -1562,7 +1619,7 @@ Proof.
   assert (M': meets S E le (pay ml al D) h b).
   { apply IHal; auto. intros i. apply (X (Datatypes.S i)). }
   destruct (hands_over m) eqn:HM; auto. destruct (root a) eqn:R; auto.
-  apply meets_settle; auto. intros [LK _].
+  apply meets_paid; auto. intros LK.
   rewrite (X 0%nat m) in HM; auto. discriminate. simpl. rewrite (root_handle _ _ _ _ R LK). auto.
 Qed.
 
@@ -1587,7 +1644,7 @@ Proof.
     [ | right; exists (Datatypes.S i), m1, o; exact X].
   destruct (hands_over md && is_pointer ty) eqn:HM; auto.
   apply andb_true_iff in HM. destruct HM as [HM PT].
-  destruct M' as (d & I & X & Y). destruct (carries w a d) eqn:A.
+  destruct M' as (d & I & X & Y & Z). destruct (carries w a d) eqn:A.
 - right. destruct (carried_value _ _ _ _ _ _ _ _ _ (H PT) A X Y) as (HO & o & -> & CO).
   exists 0%nat, md, o. simpl. rewrite HO. repeat split; auto.
 - left. exists d; split; auto. apply filter_In. rewrite A; auto.
@@ -1618,7 +1675,8 @@ Lemma meets_received: forall S E le D h b optid own s oh v,
 Proof.
   intros * M. destruct optid as [id | ]; simpl; auto.
   assert (M': meets S (set_temp id oh E) (PTree.set id v le) (without (PTemp id) D) h b).
-  { eapply meets_map; eauto. intros l X q I. apply in_remove in I. destruct I. apply held_set; auto. }
+  { eapply meets_map; eauto; intros l X q I; apply in_remove in I; destruct I; [apply held_set; auto | ].
+    apply X in H. destruct q as [i | i]; simpl in *; auto. destruct oh; simpl; rewrite ?PTree.gso, ?PTree.gro; auto; congruence. }
   destruct own; auto. destruct M' as (d & I & X & Y). exists d; simpl; auto.
 Qed.
 
@@ -1627,7 +1685,7 @@ Lemma meets_result: forall S E le D h b optid s o,
   meets S (set_opt optid (Some h) E) (set_opttemp optid (Vptr b o) le) (received optid true s D) h b.
 Proof.
   intros * N CO. destruct optid as [id | ]; [ | congruence]. simpl.
-  exists (owes_by (PTemp id) (From s)); split; [left; auto | split; [ | intros ? []]].
+  exists (owes_by (PTemp id) (From s)); split; [left; auto | split; [ | split; intros ? []]].
   intros q [<- | []]. eapply held_new; eauto.
 Qed.
 
@@ -1667,7 +1725,7 @@ Proof.
   destruct hl as [ | oh hl]; [destruct i; discriminate | ].
   destruct i as [ | i]; [ | apply TAIL; [discriminate | exists i, m, o; auto]].
   simpl in X1, X3, X4. inv X1. inv X3. inv X4. simpl. rewrite X2.
-  exists (owes_by (PTemp id) (Param id)); split; [left; auto | split; [ | intros ? []]].
+  exists (owes_by (PTemp id) (Param id)); split; [left; auto | split; [ | split; intros ? []]].
   intros q [<- | []]. split.
   + rewrite bind_params_other. simpl. apply PTree.gss.
     intros I. apply in_map_iff in I. destruct I as (x & Y & I). inv Y. contradiction.
@@ -1678,11 +1736,12 @@ Qed.
 
 Lemma meets_covered: forall S E le D I h b, covered D I = true -> meets S E le D h b -> meets S E le I h b.
 Proof.
-  unfold covered; intros * CV (d & J & X & Y). rewrite forallb_forall in CV. apply CV in J.
+  unfold covered; intros * CV (d & J & X & Y & Z). rewrite forallb_forall in CV. apply CV in J.
   apply existsb_exists in J. destruct J as (i & J & W). exists i; split; auto.
-  unfold within in W. apply andb_true_iff in W. destruct W as [W1 W2]. rewrite forallb_forall in W1, W2. split.
+  unfold within in W. rewrite !andb_true_iff, !forallb_forall in W. destruct W as [[W1 W2] W3]. split; [ | split].
 - intros q Q. apply W1, among_in in Q. auto.
 - intros x Q. apply W2, mem_slot_in in Q. auto.
+- intros q Q. eapply stands_in with (D := d :: nil); [left; reflexivity | | apply W3; exact Q]. eauto.
 Qed.
 
 End RETURNED.
@@ -2005,7 +2064,7 @@ Definition arriving (T: mem -> Prop) (L: ledger) (FL: option fill) (f: function)
   forall x b nb h, FL = Some (x, b, nb) -> (pvars E)!x = Some h ->
     owner L h h /\ hidden_of sp f x = true
     /\ exists ty, e!x = Some (b, ty)
-    /\ ((exists d, In d D /\ names d = PVar x :: nil
+    /\ ((exists d, In d D /\ names d = PVar x :: nil /\ hands d = nil
           /\ (slots d = nil \/ (exists o, slots d = (x, o) :: nil /\ exists i, w = Some i /\ pointer_slot (layout i) ty = Some o)))
         \/ (exists i o, w = Some i /\ pointer_slot (layout i) ty = Some o /\ forall m' c, T m' -> ~ has_at f e m' (x, o) c)).
 
@@ -2516,17 +2575,20 @@ Proof.
              subst ty1.
              destruct (match t with Tfunction _ _ _ => leaves_there wi i0 o1 al0 i | _ => false end) eqn:LN; [right | left].
              - exists wi, o1. split; auto. split; auto. intros m1 c RT. destruct t; try discriminate LN. destruct (LS _ ltac:(first [exact W1 | reflexivity])) as (t0' & LS1). unfold may_come in RT. try rewrite W1 in RT. eapply in_nothing; eauto.
-             - eexists; split; [left; reflexivity | ]. simpl. split; auto. right. eauto 6. }
+             - eexists; split; [left; reflexivity | ]. simpl. split; auto. split; auto. right. eauto 6. }
         eapply accounted_imp; [exact AC' | auto | ]. intros h b [X | (GN & NO & ->)]; left.
         - eapply here_same; [ | exact X]. intros M.
           assert (M': meets (later_on (may_come s1) (Kcall optid f e le k) k f e) (set_var id y E) le
                         (without (PVar id) (pay (sig_params sg) al0 (map_slots (untouched w al0) D))) h b).
-          { eapply meets_map; eauto. intros l Z q I. apply in_remove in I. destruct I.
+          { eapply meets_map; eauto.
+            2: { intros l Z q I. apply in_remove in I. destruct I as [I N]. apply Z in I. destruct q as [i1 | i1]; simpl in *; auto.
+                 destruct y; simpl; rewrite ?PTree.gso, ?PTree.gro; auto; congruence. }
+            intros l Z q I. apply in_remove in I. destruct I.
             apply held_var; auto. }
           destruct M' as (d0 & I & Z). exists d0. split; auto. apply in_app_iff; auto.
         - left. exists (owes_by (PVar id) (From (Scall optid a al0))). split.
           + apply in_app_iff. left. unfold arrives. rewrite GN. destruct (sig_result sg); try (left; reflexivity). congruence.
-          + split; [ | intros ? []]. intros q [<- | []]. apply held_var_new. }
+          + split; [ | split; intros ? []]. intros q [<- | []]. apply held_var_new. }
       { unfold deliver. rewrite SO. simpl. eapply in_first; eauto.
         - intros h r -> O. eapply result_owner; eauto. eapply keep_given_owners; [exact KG | exact O].
         - eapply accounted_imp; [exact AC' | auto | ]. intros h b [X | (_ & _ & X)]; auto.
@@ -2639,7 +2701,7 @@ Proof.
     right. unfold returned_debts in WK. simpl in WK.
     destruct own; simpl in WK; [ | subst; destruct X as (? & [] & _)].
     destruct (is_pointer (fn_return f)) eqn:PT; [ | subst; destruct X as (? & [] & _)].
-    destruct X as (d0 & I & X & Y). destruct (carries w a d0) eqn:A.
+    destruct X as (d0 & I & X & Y & _). destruct (carries w a d0) eqn:A.
     * destruct (carried_value _ _ _ _ _ _ _ _ _ _ (return_shown _ _ _ _ _ _ _ _ _ STEP' PT) A X Y) as (HO & V). split; auto.
       split; [exact (fetched_keeps _ _ _ _ _ _ FT HO) | exact V].
     * exfalso. assert (Z: In d0 (hand_on w a D)) by (apply filter_In; rewrite A; auto). rewrite WK in Z. contradiction.
@@ -2755,9 +2817,9 @@ Proof.
         assert (FI: forall i d1, w = Some i -> pointer_slot (layout i) ty = Some d1 -> begun k f e m (id1, d1) c).
         { intros i d1 W1 OP. unfold begun. try rewrite W1. eapply (in_fill _ _ _ _ (IN _ W1)); eauto. }
         right; right. exists h1. split; auto. left. left.
-        destruct Q as [(d & ID & NM & ST1) | (i & o1 & W1 & OP & NO)].
+        destruct Q as [(d & ID & NM & HN & ST1) | (i & o1 & W1 & OP & NO)].
         - exists d. split; auto. rewrite NM. split; [intros q [<- | []]; split; auto | ].
-          intros x I. destruct ST1 as [ST1 | (o1 & ST1 & i & W1 & OP)]; rewrite ST1 in I; [contradiction | ].
+          split; [ | rewrite HN; intros ? []]. intros x I. destruct ST1 as [ST1 | (o1 & ST1 & i & W1 & OP)]; rewrite ST1 in I; [contradiction | ].
           destruct I as [<- | []]. eauto.
         - exfalso. eapply NO; [unfold may_come; try rewrite W1; exists v; constructor | pose proof (FI _ _ W1 OP) as FB1; unfold begun in FB1; try rewrite W1 in FB1; exact FB1]. }
       intros b r0 [X | X]; [ | apply KEPT; auto]. simpl in X. unfold learned in X.
@@ -2806,17 +2868,11 @@ Qed.
 
 (** Just before the last function returns: all that is left is in the variables that may keep it. *)
 
-Lemma settle_nil: forall q D d, settle q D = nil -> In d D -> In q (names d).
+Lemma paid_all_nil: forall l D d, fold_right (fun x => paid (PVar x)) D l = nil -> In d D -> exists x, In x l /\ stands (PVar x) d = true.
 Proof using.
-  intros * SE I. destruct (among q (names d)) eqn:A; [apply among_in; exact A | exfalso].
-  assert (X: In d (settle q D)) by (apply filter_In; rewrite A; auto). rewrite SE in X. contradiction.
-Qed.
-
-Lemma settle_all_nil: forall l D d, fold_right (fun x => settle (PVar x)) D l = nil -> In d D -> exists x, In x l /\ In (PVar x) (names d).
-Proof using.
-  intros l D d SE I. destruct (existsb (fun x => among (PVar x) (names d)) l) eqn:A.
-- apply existsb_exists in A. destruct A as (x & I1 & A). exists x. split; [exact I1 | apply among_in; exact A].
-- exfalso. assert (X: In d (fold_right (fun x => settle (PVar x)) D l)).
+  intros l D d SE I. destruct (existsb (fun x => stands (PVar x) d) l) eqn:A.
+- apply existsb_exists in A. destruct A as (x & I1 & A). eauto.
+- exfalso. assert (X: In d (fold_right (fun x => paid (PVar x)) D l)).
   { clear SE. induction l as [ | x l IH]; [exact I | ]. simpl in A |- *. apply orb_false_iff in A. destruct A as [A1 A2]. apply filter_In. rewrite A1. auto. }
   rewrite SE in X. contradiction.
 Qed.
@@ -2833,8 +2889,8 @@ Proof using.
   { intros * CO NO CG T H OW. assert (E1: own = Own /\ W = nil).
     { destruct CO as [CO | CO]; auto. apply callers_deeper in CO. destruct CO as [_ CO]. destruct (CO eq_refl) as (_ & Y & Z); auto. }
     destruct E1; subst own W.
-    destruct H as [(d & I & Y & _) | (? & ? & ? & ? & [] & _)]. apply nothing_owed_nil in NO. unfold left_behind in NO. simpl in NO.
-    destruct (settle_all_nil _ _ _ NO I) as (x & I1 & I2). exists x, E, h. repeat split; auto. apply (Y (PVar x) I2). }
+    destruct H as [(d & I & Y) | (? & ? & ? & ? & [] & _)]. apply nothing_owed_nil in NO. unfold left_behind in NO. simpl in NO.
+    destruct (paid_all_nil _ _ _ NO I) as (x & I1 & I2). exists x, E, h. repeat split; auto. eapply stands_in; eauto. }
   unfold settled in ST; simpl in ST. inv ST; try (inv OUT; fail).
 - match goal with Y: callers_owe _ _ _ _ |- _ => rename Y into CO end.
   match goal with Y: walk _ _ _ _ _ _ _ _ = Fine |- _ => rename Y into WK end.
