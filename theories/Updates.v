@@ -1091,7 +1091,7 @@ Proof.
   { intros x b0 o0 X. rewrite PTree.gsspec in X. destruct (peq x i); auto. inv X.
     match goal with X: eval_expr _ _ _ _ _ _ |- _ =>
       destruct (proj1 (class_ok ge T P sg vargs m0 vars temps e VARS Nu fd WC FRESH APART PARTS m le MO TO) _ _ X _ _ eq_refl) end.
-    split; auto. eapply cle_fits; eauto. }
+    split; auto. eapply set_fits; eauto. }
   simpl. apply may_tidy. eexists. split; [apply in_map; exact I | ]. destruct H as [TI MI]. split; auto.
   match goal with X: eval_expr _ _ _ _ _ _ |- _ =>
     destruct (proj1 (look_ok p pr f vargs m0 b o e N LOCAL known_valid no_needs st le m TI) _ _ X) as [V _] end.

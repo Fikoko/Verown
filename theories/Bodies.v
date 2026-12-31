@@ -394,11 +394,17 @@ Definition args_ok (al: list expr) (x: entry) : bool :=
   negb (snd x) || forallb (fun y => match sig_out (fst x) with Some n => Nat.eqb n (fst y) | None => false end
                                     || cle (class false (snd y)) Any) (combine (seq O (length al)) al).
 
+(** Such a function can also read what it has stored there, as in [old = *b], and keep that in a variable that holds no pointer of the caller.
+  Whether it was stored before is checked by [writes], too. *)
+
+Definition set_ok (id: ident) (a: expr) : bool :=
+  cle (class false a) (temps id) || fills_new && cle Clean (temps id) && cle (class false a) Any.
+
 Fixpoint body_ok (s: statement) : bool :=
   match s with
   | Sskip | Sbreak | Scontinue | Sreturn None => true
   | Sassign a1 a2 => store_ok (class true a1) (stored (typeof a1) a2) && spares a1 a2
-  | Sset id a => cle (class false a) (temps id)
+  | Sset id a => set_ok id a
   | Scall optid a al =>
       numbers_ok a al &&
       match callees a with Some l => forallb (fun x => call_ok optid a al (fst x) && args_ok al x
@@ -500,6 +506,8 @@ Fixpoint filled (w: written_part) (a: expr) : bool :=
   | Ederef _ ty => is_pointer ty && whole a && match w with All => true | _ => false end
   | _ => false
   end.
+
+Definition reads_now (w: written_part) (id: ident) (a: expr) : bool := cle (class false a) (temps id) || filled w a.
 
 Definition releases_now (w: written_part) (a: expr) (al: list expr) : bool :=
   negb fills_new ||
@@ -636,7 +644,7 @@ Definition enough (all: bool) (w: written_part) : bool :=
 Fixpoint writes (all: bool) (s: statement) (w: written_part) {struct s} : option written_part :=
   match s with
   | Sskip => Some w
-  | Sset id a => if may_set id then Some (note_set id a w) else None
+  | Sset id a => if may_set id && reads_now w id a then Some (note_set id a w) else None
   | Sassign a1 _ => Some (add_store a1 w)
   | Scall optid a al => if match optid with Some id => may_set id | None => true end && releases_now w a al
                         then Some (if fills_own a al then All else after_call a w) else None
@@ -681,7 +689,7 @@ Proof using. reflexivity. Qed.
 Lemma writes_from_all: forall all s w, writes all s All = Some w -> w = All.
 Proof using.
   intros all s; revert all. induction s; simpl; intros all w W; try discriminate; try (inv W; auto; fail).
-- destruct (may_set i); inv W; auto.
+- destruct (_ && _); inv W; auto.
 - destruct (_ && _); inv W; destruct (fills_own _ _); auto.
 - destruct (writes all s1 All) as [w1 | ] eqn:W1; [ | discriminate]. rewrite (IHs1 _ _ W1) in W. eauto.
 - replace (match tested e with Some false => All | _ => All end) with All in W by (destruct (tested e) as [[] | ]; auto).
@@ -793,6 +801,18 @@ Proof using. clear vars temps.
   destruct a, c; simpl in LE; try discriminate; simpl in *; auto; try tauto;
   try (apply Nat.eqb_eq in LE; subst; first [solve [eauto] | tauto]; fail);
   try (apply Pos.eqb_eq in LE; subst; eauto; fail).
+Qed.
+
+(** What a variable gets by [set_ok]. *)
+
+Lemma set_fits: forall id a b o, set_ok sg vars temps id a = true -> fits (class sg vars temps false a) b o ->
+  (fills_new sg = true -> cle (class sg vars temps false a) (temps id) = true \/ ~ T b) ->
+  fits (temps id) b o.
+Proof using.
+  intros id a b o SO F Z. unfold set_ok in SO. rewrite !orb_true_iff, !andb_true_iff in SO.
+  destruct SO as [SO | [[FN C1] C2]]; [eapply cle_fits; eauto | ].
+  destruct (Z FN) as [L | NT]; [eapply cle_fits; eauto | ].
+  apply (cle_fits _ _ _ _ C2) in F. eapply cle_fits; [exact C1 | ]. simpl in *. tauto.
 Qed.
 
 Lemma cle_allows: forall a c b, cle a (flat c) = true -> allows a b -> allows (flat c) b.
@@ -2650,10 +2670,10 @@ Proof.
   split; [intros ->; reflexivity | ]. eauto.
 - (* set *)
   destruct WO as (all & j & w & w1 & w2 & _ & _ & W & _). specialize (W eq_refl). simpl in W.
-  destruct (may_set vp id) eqn:MS; [ | discriminate]. intros x E. rewrite PTree.gso; auto.
+  destruct (may_set vp id) eqn:MS; [ | discriminate]. clear W. intros x E. rewrite PTree.gso; auto.
   unfold may_set in MS. rewrite E in MS. intros <-. rewrite Pos.eqb_refl in MS. discriminate.
 - eapply written_next; [exact WO | reflexivity | ]. simpl. intros all w w1 W HW.
-  destruct (may_set vp id); inv W. eexists. split; [eapply note_set_ok; eauto | ].
+  destruct (may_set vp id && _); inv W. eexists. split; [eapply note_set_ok; eauto | ].
   split; [intros ->; reflexivity | eauto].
 - (* sequence *)
   destruct WO as (all & j & w & w1 & w2 & H1 & H2 & W & H4 & H5 & H6 & _). specialize (W eq_refl). simpl in W.
@@ -2701,6 +2721,21 @@ Proof.
 - rewrite forallb_forall in RN. specialize (RN _ IN). rewrite forallb_forall in RN. specialize (RN _ I). simpl in RN.
   apply orb_true_iff in RN. destruct RN as [RN | RN]; [left; exact RN | right; eauto].
 - left. rewrite forallb_forall in RO. exact (RO _ I).
+Qed.
+
+(** What a variable gets. *)
+
+Lemma written_set: forall id a k m le b o, written_so_far (Sset id a) k m le -> set_ok sg vars temps id a = true ->
+  memory_ok ge T P sg vargs m0 vars e Nu m -> temps_ok T P sg vargs m0 temps e m le ->
+  eval_expr ge e le m a (Vptr b o) -> Mem.valid_block m b /\ fits T P sg vargs m0 e (temps id) b o.
+Proof.
+  intros * (all & j & w & w1 & w2 & HW & _ & W & _) SO MO TO EV. specialize (W eq_refl). simpl in W.
+  destruct (_ && _) eqn:RN in W; [clear W | discriminate]. apply andb_true_iff in RN. destruct RN as [_ RN].
+  destruct (proj1 (class_ok ge T P sg vargs m0 vars temps e VARS Nu fd WC FRESH APART PARTS m le MO TO) _ _ EV _ _ eq_refl) as [V F].
+  split; auto. eapply set_fits; [exact SO | exact F | ]. intros FN.
+  unfold reads_now in RN. apply orb_true_iff in RN. destruct RN as [RN | RN]; [left; exact RN | ].
+  right. intros TB.
+  edestruct filled_right as (_ & _ & X); [.. | exact HW | exact RN | exact EV | eapply fills_new_true; [exact FN | exact (X TB)]]; eauto.
 Qed.
 
 (** After a call. *)
@@ -2800,9 +2835,7 @@ Proof.
 - (* set *)
   eapply GO; eauto.
   intros i b o X. rewrite PTree.gsspec in X. destruct (peq i id); auto.
-  inv X. match goal with X: eval_expr _ _ _ _ _ _ |- _ =>
-    destruct (proj1 (class_ok ge T P sg vargs m0 vars temps e VARS Nu fd WC FRESH APART PARTS m le MO TO) _ _ X _ _ eq_refl) end.
-  split; auto. eapply cle_fits; eauto.
+  inv X. eapply written_set; eauto.
 - (* call *)
   apply andb_true_iff in OK. destruct OK as [NKO OK].
   destruct (callees a) as [l | ] eqn:CE; [ | discriminate].
@@ -3269,7 +3302,7 @@ Variable helper: bool.
 Variable ce: composite_env.
 Variable f: function.
 Variable callees: (ident -> option cls) -> expr -> option (list entry).
-
+Variable own: ident -> bool.   (**r these only get what the function has stored in the variable for its result *)
 
 (** The variable that [q] is, or is a part of. *)
 
@@ -3290,7 +3323,9 @@ Definition infer_call (optid: option ident) (al: list expr) (st: classes * class
 
 Fixpoint infer (s: statement) (st: classes * classes) : classes * classes :=
   match s with
-  | Sset id a => (fst st, raise_class id (class sg (known ce f st) (get_temp st) false a) (snd st))
+  | Sset id a =>
+      let c := class sg (known ce f st) (get_temp st) false a in
+      (fst st, raise_class id (if own id && cle c Any then Clean else c) (snd st))
   | Sassign a1 a2 =>
       match class sg (known ce f st) (get_temp st) true a1 with
       | Local x => (raise_class x (flat (stored sg (type_of_params (fn_params f)) (known ce f st) (get_temp st) (typeof a1) a2)) (fst st), snd st)
@@ -3316,7 +3351,7 @@ Fixpoint infer_params (j: nat) (l: list (ident * type)) (t: classes) : classes :
       infer_params (S j) l (PTree.set id c t)
   end.
 
-Definition infer_function : classes * classes :=
+Definition infer_all : classes * classes :=
   let st0 := (fold_left (fun t x => PTree.set (fst x) Clean t) (fn_vars f) (PTree.empty cls),
               infer_params O (fn_params f) (PTree.empty cls)) in
   Nat.iter 5 (infer (fn_body f)) st0.
@@ -3346,9 +3381,35 @@ Definition fully_written (sg: fsig) (vars: locals) (temps: ident -> cls) (callee
   writes_all sg ps vars temps callees ce (out_param sg f) (plain_primitive p vars) (fn_body f)
   || writes_all sg ps vars temps callees ce None (plain_primitive p vars) (fn_body f).
 
+(** Variables that something other than a new pointer is read into. *)
+
+Fixpoint read_into (c: expr -> cls) (s: statement) : list ident :=
+  match s with
+  | Sset id a => if cle (c a) Clean then nil else if cle (c a) Any then id :: nil else nil
+  | Ssequence s1 s2 | Sifthenelse _ s1 s2 | Sloop s1 s2 => read_into c s1 ++ read_into c s2
+  | Sswitch _ sl => read_into_cases c sl
+  | _ => nil end
+with read_into_cases (c: expr -> cls) (sl: labeled_statements) : list ident :=
+  match sl with LSnil => nil | LScons _ s sl => read_into c s ++ read_into_cases c sl end.
+
+(** The classes. In a function that [fills_new] accepts, a variable only counts as [own] if [writes] finds that all it gets was stored before. *)
+
+Definition infer_function (sg: fsig) (helper: bool) (p: program) (f: function)
+    (callees: (ident -> option cls) -> expr -> option (list entry)) : classes * classes :=
+  let ce := prog_comp_env p in
+  let st0 := infer_all sg helper ce f callees (fun _ => false) in
+  if fills_new sg then
+    let ids := nodup peq (read_into (class sg (known ce f st0) (get_temp st0) false) (fn_body f)) in
+    snd (fold_left (fun x id =>
+        let own := id :: fst x in
+        let st := infer_all sg helper ce f callees (fun y => existsb (Pos.eqb y) own) in
+        let vars := known ce f st in
+        if fully_written sg vars (get_temp st) (callees (get_vars st)) p f then (own, st) else x) ids (nil, st0))
+  else st0.
+
 Definition function_ok (tab: table) (p: program) (x: entry) (f: function) : bool :=
   let (sg, helper) := x in
-  let st := infer_function sg helper (prog_comp_env p) f (callees_in tab p) in
+  let st := infer_function sg helper p f (callees_in tab p) in
   let vars := known (prog_comp_env p) f st in
   let temps := get_temp st in
   body_ok sg (type_of_params (fn_params f)) vars temps (callees_in tab p vars) (fn_body f)
@@ -3648,7 +3709,7 @@ Lemma body_honest: forall N x f,
   function_ok tab p x f = true -> honest_for ge (S N) (Internal f) x.
 Proof.
   intros N [sg helper] f IH OK T P Nu k vargs m v m' j LJ KC R WC PA. simpl in WC, PA |- *.
-  unfold function_ok in OK. set (st := infer_function sg helper (prog_comp_env p) f (callees_in tab p)) in *.
+  unfold function_ok in OK. set (st := infer_function sg helper p f (callees_in tab p)) in *.
   set (vars := known (prog_comp_env p) f st) in *. set (temps := get_temp st) in *.
   rewrite !andb_true_iff in OK. destruct OK as [[[[[O1 O2] O3] O4] O5] O6].
   inv R. match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end.

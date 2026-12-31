@@ -267,7 +267,7 @@ Definition possible (ce: composite_env) (away: list (nat * Z)) (fd: fundef) (sg:
 Definition update_table : PTree.t (list update) :=
   let shapes := fold_left (fun t x => match snd x, tab (fst x) with
       | Gfun (Internal f), Some e =>
-          PTree.set (fst x) (infer_function (fst e) (snd e) (prog_comp_env p) f (callees_in tab p)) t
+          PTree.set (fst x) (infer_function (fst e) (snd e) p f (callees_in tab p)) t
       | _, _ => t end) (prog_defs p) (PTree.empty _) in
   let far := distances p in
   let t := fold_left (fun t x => match snd x, tab (fst x) with

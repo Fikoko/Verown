@@ -813,7 +813,7 @@ Proof.
   + intros i b o X. rewrite PTree.gsspec in X. destruct (peq i id); auto.
     inv X. match goal with X: eval_expr _ _ _ _ _ _ |- _ =>
       destruct (proj1 (class_ok ge nothing P sg vargs m0 vars temps e VARS Nu fd WC FRESH APART PARTS m le MO TO) _ _ X _ _ eq_refl) end.
-    split; auto. eapply cle_fits; eauto.
+    split; auto. eapply set_fits; eauto.
   + constructor; try (apply FO). intros x b o X D. rewrite PTree.gsspec in X. destruct (peq x id); [ | eapply fo_temps; eauto].
     subst x. inv X. rewrite D in FI. simpl in FI. eapply (proj1 (old_ok _ _ MO TO FO)); eauto.
 - (* call *)
@@ -983,7 +983,7 @@ Record found := mk_found { fd_vars: locals; fd_temps: ident -> cls; fd_dirty: id
 
 Definition find_new (fol: ident -> bool) (tab: table) (p: program) (x: entry) (f: function) : found :=
   let (sg, helper) := x in
-  let st := infer_function sg helper (prog_comp_env p) f (callees_in tab p) in
+  let st := infer_function sg helper p f (callees_in tab p) in
   let vars := known (prog_comp_env p) f st in
   let dirty := find_dirty sg (type_of_params (fn_params f)) vars (get_temp st) (callees_in (only fol tab) p vars)
                  (S (length (fn_params f) + length (fn_temps f) + length (fn_vars f))) (fn_body f) (PTree.empty _) in
@@ -1050,12 +1050,12 @@ Proof.
   unfold fill_function in OK. apply andb_true_iff in OK. destruct OK as [OK FI].
   unfold fill_statement in FI. cbn [fst] in FI.
   assert (FV: fd_vars (find_new fol tab p (sg, helper) f)
-    = known (prog_comp_env p) f (infer_function sg helper (prog_comp_env p) f (callees_in tab p))) by reflexivity.
+    = known (prog_comp_env p) f (infer_function sg helper p f (callees_in tab p))) by reflexivity.
   assert (FT: fd_temps (find_new fol tab p (sg, helper) f)
-    = get_temp (infer_function sg helper (prog_comp_env p) f (callees_in tab p))) by reflexivity.
+    = get_temp (infer_function sg helper p f (callees_in tab p))) by reflexivity.
   rewrite FV, FT in FI. clear FV FT.
   set (dirty := fd_dirty _) in FI. clearbody dirty.
-  unfold function_ok in OK. set (st := infer_function sg helper (prog_comp_env p) f (callees_in tab p)) in *.
+  unfold function_ok in OK. set (st := infer_function sg helper p f (callees_in tab p)) in *.
   set (vars := known (prog_comp_env p) f st) in *. set (temps := get_temp st) in *.
   rewrite !andb_true_iff in OK. destruct OK as [[[[[O1 O2] _] _] O5] O6].
   inv R. match goal with X: loose_step _ _ _ _ |- _ => inv_loose X end.

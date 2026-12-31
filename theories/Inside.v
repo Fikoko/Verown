@@ -1962,9 +1962,7 @@ Proof.
   apply andb_true_iff in C. destruct C as [_ MS].
   eapply SKIP; [reflexivity | auto | auto | | eapply knows_set; eauto | apply notes_set_ok; exact NK | eapply lasts_set; eauto | auto | eapply set_keeps; eauto | exact (proj1 AC _ eq_refl)].
   intros i b0 o X. rewrite PTree.gsspec in X. destruct (peq i id); auto.
-  inv X. match goal with X: eval_expr _ _ _ _ _ _ |- _ =>
-    destruct (proj1 (class_ok ge T P sg vargs m0 vars temps e VARS Nu fd WC FRESH APART PARTS m le MO TO) _ _ X _ _ eq_refl) end.
-  split; auto. eapply cle_fits; eauto.
+  inv X. eapply written_set; eauto.
 - (* call *)
   apply andb_true_iff in OK. destruct OK as [NKO OK].
   cbn [flow] in FL. destruct (callees a) as [l | ] eqn:CE; [ | discriminate].
@@ -2136,7 +2134,7 @@ Definition shadows (vars: locals) (x: ident) : bool := match vars x with Some _ 
 
 Definition inside_with (d: PTree.t unit) (tab: table) (p: program) (x: entry) (f: function) (vp: option ident) : bool :=
   let (sg, helper) := x in
-  let st := infer_function sg helper (prog_comp_env p) f (callees_in tab p) in
+  let st := infer_function sg helper p f (callees_in tab p) in
   let vars := known (prog_comp_env p) f st in
   let parms := type_of_params (fn_params f) in
   match flow sg parms vars (get_temp st) (prog_comp_env p) (callees_in tab p vars) vp (calls_direct d (shadows vars))
@@ -2206,7 +2204,7 @@ Lemma internal_run: forall N x f,
 Proof.
   intros N [sg helper] f IH OK IOK T P Nu k vargs m j s LJ KC R WC PA DJ SG. simpl in WC, PA, DJ, SG |- *.
   unfold function_ok in OK. unfold inside_ok in IOK.
-  set (st := infer_function sg helper (prog_comp_env p) f (callees_in tab p)) in *.
+  set (st := infer_function sg helper p f (callees_in tab p)) in *.
   set (vars := known (prog_comp_env p) f st) in *. set (temps := get_temp st) in *.
   rewrite !andb_true_iff in OK. destruct OK as [[[[[O1 O2] O3] O4] O5] O6].
   apply andb_true_iff in IOK. destruct IOK as [EI IOK]. apply negb_true_iff in EI. cbn [fst] in EI, IOK.

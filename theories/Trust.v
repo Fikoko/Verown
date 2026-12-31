@@ -263,7 +263,7 @@ Definition explain (sp cl: spec) (p: program) (id: ident) : reason :=
   | Some sg, Some (Gfun (Internal f)) =>
       let tab := with_helpers sp (snd (prune (rounds p) sp p (PTree.empty unit)
         (helpers_in sp cl p (reach (S (length (prog_defs p))) p (keys sp) (PTree.empty unit))))) in
-      let st := infer_function sg false (prog_comp_env p) f (callees_in tab p) in
+      let st := infer_function sg false p f (callees_in tab p) in
       let vars := known (prog_comp_env p) f st in
       match first_bad (body_ok sg (type_of_params (fn_params f)) vars (get_temp st) (callees_in tab p vars)) (fn_body f) with
       | Some s => Statement s
@@ -362,7 +362,7 @@ Definition explain_inside (sp cl: spec) (p: program) (id: ident) : option statem
   match tab id, (prog_defmap p)!id with
   | Some (sg, h), Some (Gfun (Internal f)) =>
       if is_in id assumed then None else
-      let st := infer_function sg h (prog_comp_env p) f (callees_in tab p) in
+      let st := infer_function sg h p f (callees_in tab p) in
       let vars := known (prog_comp_env p) f st in
       blame sg (type_of_params (fn_params f)) vars (get_temp st) (prog_comp_env p)
         (callees_in tab p vars) (out_param sg f) (calls_direct (direct_set p) (shadows vars)) (fn_body f) (first_know sg (type_of_params (fn_params f)) (prog_comp_env p) (fn_params f))

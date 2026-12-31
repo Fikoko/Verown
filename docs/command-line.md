@@ -523,6 +523,8 @@ With `--guess`, the tool finds these claims itself. If it finds none, write one 
   A loop may do this in each round, and release what it stored in the round before (see [`replace_loops.c`](../tests/cli/replace_loops.c)). It may also do so in some rounds only,
   for example if `malloc` did not fail, or in a loop inside another one (see [`some_rounds.c`](../tests/cli/some_rounds.c)).
   All this also works for a `char **s`, with `*s` in place of `b->data` (see [`pointer_params.c`](../tests/cli/pointer_params.c)).
+  A function with `out` can do this, too, but it has to store something first, on every path: `*s = 0; while (n > 0) { old = *s; *s = malloc(8); free(old); n--; }` is accepted, and without `*s = 0` it is rejected, because `old` could be anything in the first round
+  (see [`make_loops.c`](../tests/cli/make_loops.c)). This only works if the function gets no other pointer that it could store there.
   A caller can pass the address of a variable, `&t`, or that of a field, as in `text_set(&b->data)` (see [`field_addresses.c`](../tests/cli/field_addresses.c)). The rest of that structure must have only numbers.
   A function with a `char **s` can only store a pointer that it gets from its caller, or a new one, in `*s` itself, not in `s[1]`: this could be a number in the structure.
 - The variable must be set before such a call: `char *t; text_set(&t);` and `struct buffer b; buf_set(&b, n);` are rejected, because the function releases whatever is there. See [below](#releasing-what-was-never-allocated).
@@ -565,8 +567,8 @@ void person_clear(struct person *p) {
 - **Writing to memory that was just stored** works, as in `b->data = malloc(n); if (!b->data) return 0; b->data[0] = 0;`, also in functions with `update`, in loops, with `strcpy(b->data, s)`, and if another function with `out` did the storing. The field must have been
   assigned on every path. [`stored_writes.c`](../tests/cli/stored_writes.c) has examples, right and wrong.
 - **Copies of such a field** in a variable work too: `t = b->data; t[0] = 0;`, `*t++ = 1;`, a loop over `t[i]`, `strcpy(t, s)`, and a copy of `t`. After `free(b->data)`, or a call that may release it, `t` can no longer be used.
-  [`field_copies.c`](../tests/cli/field_copies.c) has examples, right and wrong. Some right functions are still rejected: if the memory is released through the copy, as in `free(t); b->data = 0;` (write `free(b->data)`), if a pointer into the middle, `t = b->data + 1`,
-  is in the same variable that was stored in the field before, and if a loop replaces the field and copies it again in each round.
+  [`field_copies.c`](../tests/cli/field_copies.c) has examples, right and wrong. The memory can be released through the copy, as in `free(t); b->data = 0;`.
+  A right function is still rejected if a pointer into the middle, `t = b->data + 1`, is in the same variable that was stored in the field before.
 - **Whether it succeeded.** A caller with `if (fill(&b, n)) free(b.data);` releases nothing if the result is 0. That is right if `fill` leaves `NULL` in `b.data` whenever it returns 0. For functions with a body, the tool
   proves this, and takes it into account at each call `fill(&b, n)` or `fill(&s.b, n)` of the function by its name, with a local structure. It understands `if (!p->data) return 0;`, `return p->data != 0;`, the same with a variable that
   was stored there, setting the field to `NULL` before `return 0`, `switch`, and passing on the result of another function of this kind. The result must have the type `int` or `_Bool`. If a function does this in a way that it does
