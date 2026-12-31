@@ -10238,6 +10238,59 @@ The functions fit their claims. This says nothing about a program that uses them
 Leaks: 4 of the functions above may leak.
 exit 0
 
+$ verown --functions-only tests/cli/init_calls.v signatures/libc.sig tests/cli/init_calls.sig
+rejected  bad_copy
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.data);
+rejected  bad_later
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.data);
+rejected  bad_maybe
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.data);
+rejected  bad_one_of
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.data);
+rejected  bad_set
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.data);
+rejected  bad_some
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.data);
+rejected  bad_twice
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.data);
+ok        copy
+ok        later
+ok        maybe
+ok        ok_careful
+ok        ok_either
+ok        ok_inner
+ok        ok_none
+ok        ok_part
+ok        ok_pointer
+ok        ok_raised
+leak      ok_raised
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+ok        ok_set
+ok        ok_through
+ok        one_of
+ok        twice
+ok        careful
+ok        either
+ok        inner
+ok        none
+ok        set
+ok        some
+ok        through
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Rejected.
+exit 1
+
 $ verown --functions-only tests/cli/make_loops.v signatures/libc.sig signatures/string.sig tests/cli/make_loops.sig
 ok        main
 rejected  filled_sometimes

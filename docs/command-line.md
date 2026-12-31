@@ -217,7 +217,7 @@ if (h.owns) free(h.data);
 
 This also works for more than two states, for a field that says which member of the structure is used, as in `v.kind = TEXT; ... switch (v.kind) { case TEXT: free(v.text); }`, for a field of an inner structure, `h.in.owns`,
 for `s->owns`, where `s` is a variable, for global variables, and for bit-fields. There, the tool knows what is left of the constant: after `h.owns = 2` for `unsigned owns : 1`, `h.owns` is 0, and
-after `h.owns = 1` for `int owns : 1`, it is -1. It does not work for elements of arrays, or if a function that is called sets the field. [`owner_flags.c`](../tests/cli/owner_flags.c) and [`bit_flags.c`](../tests/cli/bit_flags.c) have examples.
+after `h.owns = 1` for `int owns : 1`, it is -1. It does not work for elements of arrays, or if a function that is called sets the field: after `set(&h, 1)`, a leak can be reported that is not there. [`owner_flags.c`](../tests/cli/owner_flags.c) and [`bit_flags.c`](../tests/cli/bit_flags.c) have examples.
 
 Conditions can also read from memory: `if (s->ready)`, `if (list->len > 0)`, `if (s->name != NULL)`, `if (a[i])`, `if (*flag)`, or `if (on)` for a global variable. Then the question is what may change them in between:
 
@@ -941,7 +941,8 @@ if (o.has) return o.value;                // right
 if (!o.has) return o.value;               // `o.value` is used here, but it may never have been set
 ```
 
-It does not remember what a called function stores there, and nothing about a structure whose address was stored somewhere, or about unions and `volatile` variables. [`field_numbers.c`](../tests/cli/field_numbers.c) has examples.
+It also remembers constants that a function of the program stores there, as `none(&h)` with `h->owns = 0;`, or `set(&h, 0)` with `h->owns = owns;`, if the function does so on every way and does nothing else with the pointer than
+to use its fields and to call other functions like it. What a loop or a `switch` in this function sets is forgotten. [`init_calls.c`](../tests/cli/init_calls.c) has examples. It remembers nothing about a structure whose address was stored somewhere, or about unions and `volatile` variables. [`field_numbers.c`](../tests/cli/field_numbers.c) has examples.
 Where something in `o` is read and the tool does not know the answer, `o.value` counts as set if some of the ways through the function have set it. This can miss a mistake. If no way has set it, it is still rejected.
 [`unset_calls.c`](../tests/cli/unset_calls.c) has examples.
 
