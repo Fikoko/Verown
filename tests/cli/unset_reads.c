@@ -183,15 +183,6 @@ int chosen(int n)
   }
 }
 
-/* Wrong, but not found. */
-
-int number_in_memory(int n)
-{
-  struct buffer b;
-  b.data = 0;
-  return b.size + n;
-}
-
 int main(void)
 {
   return 0;

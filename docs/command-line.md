@@ -894,7 +894,17 @@ int x;    return x;
 ```
 
 A use is a condition, an access through a pointer, a calculation, an argument, a value that is stored in memory, or a `return`. A copy in another variable, `t = o`, is not a use yet, but then `t` was never set, either.
-Of what is in structures and in variables whose address is taken, only the pointers are followed, so `struct buffer b; return b.size;` is not found. [`unset_reads.c`](../tests/cli/unset_reads.c) has examples.
+[`unset_reads.c`](../tests/cli/unset_reads.c) has examples.
+
+In a structure, each field that is a pointer or a number is followed on its own. The same goes for a variable whose address is taken. A call of a function with a body is checked, too, if it may read a field before anything else has set it:
+
+```c
+struct buffer b;  b.data = 0;
+if (b.size > 5) return 1;       // `b.size` is used here, but it may never have been set
+length(&b);                     // this call may read a part of `b` that was never set
+```
+
+After a call that gets the address of the structure, everything in it counts as set, even if the function only sets one field. Arrays, unions, bit-fields and `volatile` variables are not followed. [`unset_numbers.c`](../tests/cli/unset_numbers.c) has examples.
 A right function can be rejected if a loop always has a first round, or a `switch` always finds its case, but the function does not say so. Setting the variable at first helps.
 After a jump to `setjmp`, a variable that was changed in between is only checked when it is released, not when it is read.
 

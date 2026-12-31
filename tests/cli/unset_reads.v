@@ -99,7 +99,6 @@ Definition _malloc : ident := $"malloc".
 Definition _n : ident := $"n".
 Definition _never : ident := $"never".
 Definition _no_default : ident := $"no_default".
-Definition _number_in_memory : ident := $"number_in_memory".
 Definition _o : ident := $"o".
 Definition _one_way : ident := $"one_way".
 Definition _only_copied : ident := $"only_copied".
@@ -540,21 +539,6 @@ Definition f_chosen := {|
     (LScons None (Sreturn (Some (Econst_int (Int.repr 1) tint))) LSnil)))
 |}.
 
-Definition f_number_in_memory := {|
-  fn_return := tint;
-  fn_callconv := cc_default;
-  fn_params := ((_n, tint) :: nil);
-  fn_vars := ((_b, (Tstruct _buffer noattr)) :: nil);
-  fn_temps := nil;
-  fn_body :=
-(Ssequence
-  (Sassign (Efield (Evar _b (Tstruct _buffer noattr)) _data (tptr tschar))
-    (Econst_int (Int.repr 0) tint))
-  (Sreturn (Some (Ebinop Oadd
-                   (Efield (Evar _b (Tstruct _buffer noattr)) _size tint)
-                   (Etempvar _n tint) tint))))
-|}.
-
 Definition f_main := {|
   fn_return := tint;
   fn_callconv := cc_default;
@@ -857,16 +841,15 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_through_copy, Gfun(Internal f_through_copy)) ::
  (_field_never, Gfun(Internal f_field_never)) ::
  (_stored, Gfun(Internal f_stored)) :: (_chosen, Gfun(Internal f_chosen)) ::
- (_number_in_memory, Gfun(Internal f_number_in_memory)) ::
  (_main, Gfun(Internal f_main)) :: nil).
 
 Definition public_idents : list ident :=
-(_main :: _number_in_memory :: _chosen :: _stored :: _field_never ::
- _through_copy :: _empty_loop :: _no_default :: _counts :: _as_argument ::
- _write_through :: _one_way :: _never :: _only_copied :: _field_set ::
- _in_first_round :: _leaves_early :: _by_address :: _by_switch ::
- _only_if_set :: _same_condition :: _in_both :: _set_number :: _ready ::
- _free :: _malloc :: ___builtin_debug :: ___builtin_write32_reversed ::
+(_main :: _chosen :: _stored :: _field_never :: _through_copy ::
+ _empty_loop :: _no_default :: _counts :: _as_argument :: _write_through ::
+ _one_way :: _never :: _only_copied :: _field_set :: _in_first_round ::
+ _leaves_early :: _by_address :: _by_switch :: _only_if_set ::
+ _same_condition :: _in_both :: _set_number :: _ready :: _free :: _malloc ::
+ ___builtin_debug :: ___builtin_write32_reversed ::
  ___builtin_write16_reversed :: ___builtin_read32_reversed ::
  ___builtin_read16_reversed :: ___builtin_fnmsub :: ___builtin_fnmadd ::
  ___builtin_fmsub :: ___builtin_fmadd :: ___builtin_fmin ::

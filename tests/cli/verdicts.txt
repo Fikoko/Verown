@@ -9939,7 +9939,7 @@ rejected  empty_loop
           `last` is used here, but it may never have been set
           at: return last;
 rejected  field_never
-          `b` is used here, but it may never have been set
+          `b.data` is used here, but it may never have been set
           at: if (b.data) ...
 ok        field_set
 ok        in_both
@@ -9952,7 +9952,6 @@ rejected  never
 rejected  no_default
           `x` is used here, but it may never have been set
           at: return x;
-ok        number_in_memory
 rejected  one_way
           `o` is used here, but it may never have been set
           at: if (o) ...
@@ -9973,6 +9972,71 @@ Trusted signatures: free, malloc, ready, set_number.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: ready, set_number.
 Proved to release, return or store the resource as their signatures say: free.
+Rejected.
+exit 1
+
+$ verown --functions-only tests/cli/unset_numbers.v signatures/libc.sig tests/cli/unset_numbers.sig
+rejected  adds_first
+          this call may read a part of `b` that was never set
+          at: add(&b, 1);
+ok        all_set
+rejected  as_argument
+          `p.y` is used here, but it may never have been set
+          at: t'1 = ready(p.y);
+rejected  asks_deeper
+          this call may read a part of `b` that was never set
+          at: t'1 = through(&b);
+rejected  asks_length
+          this call may read a part of `b` that was never set
+          at: t'1 = length(&b);
+ok        by_function
+ok        by_memset
+ok        copied_whole
+rejected  forgets_size
+          `b.size` is used here, but it may never have been set
+          at: return b.size;
+rejected  forgets_used
+          `b.used` is used here, but it may never have been set
+          at: b.used = b.used + n;
+ok        grows_right
+rejected  grows_wrong
+          this call may read a part of `b` that was never set
+          at: grow(&b, n);
+rejected  half_a_point
+          this call may read a part of `p` that was never set
+          at: t'1 = sum(&p);
+ok        in_array
+ok        in_two_steps
+rejected  inner_field
+          `s.at.y` is used here, but it may never have been set
+          at: return s.at.y;
+ok        main
+rejected  one_way
+          `b.size` is used here, but it may never have been set
+          at: if (b.size > 5) ...
+ok        only_looked_at
+ok        only_one_field
+ok        out_number
+ok        put
+ok        read_or_set
+ok        set_at_once
+ok        set_there
+ok        sum
+ok        through
+rejected  through_variable
+          `k` is used here, but it may never have been set
+          at: if (k > n) ...
+ok        volatile_parts
+ok        add
+ok        grow
+ok        length
+ok        start
+
+Trusted signatures: free, look, malloc, memset, ready.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: look, memset, ready.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: grow, start.
 Rejected.
 exit 1
 

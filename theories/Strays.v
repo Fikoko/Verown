@@ -28,6 +28,7 @@ Inductive thing : Type :=
   | Number (n: Z)
   | Unset                (**r it was never set *)
   | Stale                (**r it may have been changed between [setjmp] and [longjmp], so it may have no value. [Once] says this of too many variables, so it may be read *)
+  | Blank (l: list Z)    (**r for a variable in memory: the numbers at these offsets were never set *)
   | Unwritten (used: bool) (l: list Z).
                          (**r for a variable in memory: the pointers at these offsets were never set. [used]: something else in it was *)
 
@@ -44,7 +45,8 @@ Definition ways : Type := list way.
 (** A parameter whose address is taken is both a temporary and a variable, with the same name. *)
 
 Definition tmp (x: ident) : positive := xO x.
-Definition var (x: ident) : positive := xI x.
+Definition var (x: ident) : positive := xI (xO x).
+Definition nums (x: ident) : positive := xI (xI x).   (**r for the numbers in it *)
 
 (** ** Expressions *)
 
@@ -63,7 +65,7 @@ Definition converted (ty: type) (t: option thing) : option thing :=
       | _ => None
       end
   | Some Unset | Some Stale => t
-  | Some (Unwritten _ _) | None => None
+  | Some (Unwritten _ _) | Some (Blank _) | None => None
   | _ => if as_large ty then t else None
   end.
 
@@ -137,17 +139,32 @@ Definition part_of (a: expr) : option (ident * Z * Z) :=
 
 Definition between (lo hi d: Z) : bool := Z.leb lo d && Z.ltb d hi.
 
+(** The variable that [a] is in, if it is in one. This is quick, so what is known about the variable comes first, and only then where [a] is in it. *)
+
+Fixpoint root (a: expr) : option ident :=
+  match a with Evar x _ => Some x | Efield a _ _ => root a | _ => None end.
+
 (** The offsets in [a] of the pointers that were never set. *)
 
 Definition unset_in (w: way) (a: expr) : bool * list Z :=
-  match part_of a with
-  | Some (x, lo, hi) => match w!(var x) with
-      | Some (Unwritten used l) => (used, map (fun d => d - lo) (filter (between lo hi) l))
+  match root a with
+  | Some x => match w!(var x) with
+      | Some (Unwritten used l) => match part_of a with
+          | Some (_, lo, hi) => (used, map (fun d => d - lo) (filter (between lo hi) l)) | None => (true, nil) end
       | _ => (true, nil) end
   | None => (true, nil) end.
 
+(** The same for the numbers. *)
+
+Definition blank_in (w: way) (a: expr) : list Z :=
+  match root a with
+  | Some x => match w!(nums x) with
+      | Some (Blank l) => match part_of a with Some (_, lo, hi) => map (fun d => d - lo) (filter (between lo hi) l) | None => nil end
+      | _ => nil end
+  | None => nil end.
+
 Definition loaded (w: way) (a: expr) : option thing :=
-  if is_pointer (typeof a) then match snd (unset_in w a) with nil => None | _ => Some Unset end else None.
+  match if is_pointer (typeof a) then snd (unset_in w a) else blank_in w a with nil => None | _ => Some Unset end.
 
 (** With [lv = true], the address of [a]. *)
 
@@ -176,16 +193,18 @@ Fixpoint what (w: way) (lv: bool) (a: expr) : option thing :=
   | _ => None
   end.
 
-(** A variable that is used in [a], but was never set, or has a pointer in it that is read and was never set. Of the variables in memory, only the pointers are followed. *)
+(** A variable that is used in [a], but was never set, or has a pointer in it that is read and was never set. Of the variables in memory, the pointers and the numbers are followed, but no arrays and unions. *)
 
-Fixpoint unset_use (w: way) (lv: bool) (a: expr) : option ident :=
-  let here := if lv then None else match access_mode (typeof a), loaded w a, part_of a with
-    | By_value _, Some Unset, Some (x, _, _) => Some x | _, _, _ => None end in
+Fixpoint unset_use (w: way) (lv: bool) (a: expr) : option expr :=
+  let here := if lv then None else match a with
+    | Evar _ _ | Efield _ _ _ => match loaded w a with
+        | Some Unset => match access_mode (typeof a) with By_value _ => Some a | _ => None end | _ => None end
+    | _ => None end in
   match here with
   | Some x => Some x
   | None =>
       match a with
-      | Etempvar x _ => match w!(tmp x) with Some Unset => Some x | _ => None end
+      | Etempvar x _ => match w!(tmp x) with Some Unset => Some a | _ => None end
       | Ederef a _ | Eunop _ a _ | Ecast a _ => unset_use w false a
       | Efield a _ _ | Eaddrof a _ => unset_use w true a
       | Ebinop _ a b _ => match unset_use w false a with Some x => Some x | None => unset_use w false b end
@@ -195,7 +214,7 @@ Fixpoint unset_use (w: way) (lv: bool) (a: expr) : option ident :=
 
 (** A copy in another variable is no use yet: [clightgen] makes such copies itself. The copy was never set, either. *)
 
-Definition unset_copy (w: way) (a: expr) : option ident :=
+Definition unset_copy (w: way) (a: expr) : option expr :=
   match what w false a with Some Unset => None | _ => unset_use w false a end.
 
 (** What is known where [a] is [b], if the way goes there at all. *)
@@ -229,10 +248,17 @@ Definition most_ways : nat := 24.
 Definition common (a b: way) : way :=
   PTree.combine (fun x y => match x, y with Some s, Some t => if thing_eq s t then x else None | _, _ => None end) a b.
 
+Definition without_numbers (w: way) : way := PTree.map_filter1 (fun t => match t with Blank _ => None | _ => Some t end) w.
+
+Definition has_numbers (w: way) : bool := PTree.fold1 (fun b t => match t with Blank _ => true | _ => b end) w false.
+
+(** First, the numbers in variables are forgotten. *)
+
 Definition few (l: ways) : ways :=
-  match l with
+  if Nat.leb (length l) most_ways then l else
+  match if existsb has_numbers l then fold_left (fun r w => add_way (without_numbers w) r) l nil else l with
   | nil => nil
-  | w :: l' => if Nat.leb (length l) most_ways then l else fold_left common l' w :: nil
+  | w :: l' as l => if Nat.leb (length l) most_ways then l else fold_left common l' w :: nil
   end.
 
 Definition union (a b: ways) : ways := few (fold_left (fun l w => add_way w l) b a).
@@ -252,7 +278,7 @@ Definition fault (native: bool) (t: option thing) : option reason :=
   | Some (Number n) => if Z.eqb n 0 then None else Some StrayPointer
   | Some (New d) => if native && negb (Z.eqb d 0) then Some MovedPointer else None
   | Some Past => if native then Some MovedPointer else None
-  | Some Own | Some (Unwritten _ _) | None => None
+  | Some Own | Some (Unwritten _ _) | Some (Blank _) | None => None
   end.
 
 (** A function can get the address of a structure to release the pointer in it, as in [owned_drop(&o)], or to return it.
@@ -280,7 +306,8 @@ Fixpoint drops_stray (native: bool) (ml: list pmode) (l: list (option thing)) : 
   | _, _ => None
   end.
 
-Definition first_in {A B} (f: A -> option B) (l: list A) : option B := fold_right (fun x r => first_of (f x) r) None l.
+Fixpoint first_in {A B} (f: A -> option B) (l: list A) : option B :=
+  match l with nil => None | x :: l => match f x with Some y => Some y | None => first_in f l end end.
 
 (** What the call returns, if it is one of the arguments, or points into it. If it writes its result to a variable, what it returns is something else. *)
 
@@ -312,6 +339,11 @@ Variable ce: composite_env.
 (** These bytes of [x] may have been set. *)
 
 Definition written (x: ident) (lo hi: Z) (w: way) : way :=
+  let w := match w!(nums x) with
+    | Some (Blank l) => match filter (fun d => negb (between lo hi d)) l with
+        | nil => PTree.remove (nums x) w
+        | l' => PTree.set (nums x) (Blank l') w end
+    | _ => w end in
   match w!(var x) with
   | Some (Unwritten _ l) => match filter (fun d => negb (between lo hi d)) l with
       | nil => PTree.remove (var x) w
@@ -320,7 +352,7 @@ Definition written (x: ident) (lo hi: Z) (w: way) : way :=
 
 (** The address of [x] may be anywhere now, so nothing is known about [x] any more. *)
 
-Definition out_of_sight (l: list ident) (w: way) : way := fold_left (fun w x => PTree.remove (var x) w) l w.
+Definition out_of_sight (l: list ident) (w: way) : way := fold_left (fun w x => PTree.remove (nums x) (PTree.remove (var x) w)) l w.
 
 Definition assigned (a1 a2: expr) (w: way) : way :=
   let w' := out_of_sight (addrs false a2) w in
@@ -451,19 +483,20 @@ Fixpoint first_use (known: list ident) (s: statement) : use :=
 
 End FIRST_USE.
 
-(** The same for a call. A function without a body is taken at its word: if it updates or clears the structure, then it reads the pointer. *)
+(** The same for a call. A function without a body is taken at its word: if it updates or clears the structure, then it reads the pointer.
+  [pointer]: there is a pointer at [d], and not a number. *)
 
-Fixpoint use_in_call (n: nat) (sp cl: spec) (p: program) (g: expr) (i: nat) (d: Z) : use :=
+Fixpoint use_in_call (pointer: bool) (n: nat) (sp cl: spec) (ce: composite_env) (defs: PTree.t (globdef fundef type)) (g: expr) (i: nat) (d: Z) : use :=
   match n, g with
   | S n, Evar f _ =>
-      match (prog_defmap p)!f with
+      match defs!f with
       | Some (Gfun (Internal fd)) =>
           match nth_error (fn_params fd) i with
-          | Some (b, _) => let u := first_use (prog_comp_env p) b d (use_in_call n sp cl p) nil (fn_body fd) in mk_use (reads u) (tests u) None
+          | Some (b, _) => let u := first_use ce b d (use_in_call pointer n sp cl ce defs) nil (fn_body fd) in mk_use (reads u) (tests u) None
           | None => stop end
       | _ => match match sp!f with Some sg => Some sg | None => cl!f end with
           | Some sg => match sig_out sg, nth_error (sig_params sg) i with
-              | Some j, Some PDrop => if Nat.eqb i j then a_read else stop
+              | Some j, Some PDrop => if pointer && Nat.eqb i j then a_read else stop
               | _, _ => stop end
           | None => stop end
       end
@@ -497,13 +530,23 @@ Section FUNCTION.
 Variables (sp cl: spec) (ce: composite_env) (e: env).
 Variable without_body: ident -> bool.
 Variable owned: bool.    (**r it says that it returns something to release *)
-Variable first_by: expr -> nat -> Z -> use.
+Variable first_by: bool -> expr -> nat -> Z -> use.
 Variable strict: bool.   (**r also look for other uses of what was never set *)
 
-Definition unset_in_way (look: way -> option ident) (l: ways) (s: statement) : option (reason * statement) :=
+Definition unset_in_way (look: way -> option expr) (l: ways) (s: statement) : option (reason * statement) :=
   if strict then option_map (fun x => (NeverSet x, s)) (first_in look l) else None.
 
-Definition unset_in_some (al: list expr) (w: way) : option ident := first_in (unset_use ce w false) al.
+Definition unset_in_some (al: list expr) (w: way) : option expr := first_in (unset_use ce w false) al.
+
+(** The function gets the address of a variable, and may read something there first that was never set. *)
+
+Definition read_by_callee (g: expr) (al: list expr) (w: way) : option expr :=
+  (fix go n al := match al with
+    | nil => None
+    | Eaddrof q _ :: al =>
+        if existsb (fun d => reads (first_by true g n d)) (snd (unset_in ce w q))
+           || existsb (fun d => reads (first_by false g n d)) (blank_in ce w q) then Some q else go (S n) al
+    | _ :: al => go (S n) al end) O al.
 
 (** The call updates or clears a variable that has a pointer that was never set, and reads that pointer. *)
 
@@ -512,7 +555,7 @@ Definition updates_unset (sg: fsig) (a: expr) (al: list expr) (w: way) : option 
   | Some n => match nth_error (sig_params sg) n, nth_error al n with
       | Some PDrop, Some (Eaddrof q _) =>
           let (used, l) := unset_in ce w q in
-          if existsb (fun d => let u := first_by a n d in reads u || (negb used && tests u)) l then Some StrayPointer else None
+          if existsb (fun d => let u := first_by true a n d in reads u || (negb used && tests u)) l then Some StrayPointer else None
       | _, _ => None end
   | None => None end.
 
@@ -524,10 +567,11 @@ Fixpoint follow (s: statement) (l: ways) : ends :=
       let sg := described sp cl e a in
       let native := match a with Evar f _ => without_body f | _ => false end in
       let bad := match sg with Some sg => first_in (fun w => first_of (drops_stray native (sig_params sg) (all_given ce w a al)) (updates_unset sg a al w)) l | None => None end in
-      mk_ends (few (fold_left (fun r w => add_way (put o (returned native sg (all_given ce w a al)) (handed_over ce al w)) r) l nil)) nil nil (first_of (option_map (fun r => (r, s)) bad) (unset_in_way (unset_in_some (a :: al)) l s))
+      mk_ends (few (fold_left (fun r w => add_way (put o (returned native sg (all_given ce w a al)) (handed_over ce al w)) r) l nil)) nil nil (first_of (option_map (fun r => (r, s)) bad) (first_of (unset_in_way (unset_in_some (a :: al)) l s)
+        (if strict && negb native then option_map (fun q => (ReadsUnset q, s)) (first_in (read_by_callee a al) l) else None)))
   | Sbuiltin o _ _ al => mk_ends (few (fold_left (fun r w => add_way (put o None (out_of_sight (flat_map (addrs false) al) w)) r) l nil)) nil nil (unset_in_way (unset_in_some al) l s)
   | Sassign a1 a2 => mk_ends (few (fold_left (fun r w => add_way (assigned ce a1 a2 w) r) l nil)) nil nil
-      (unset_in_way (fun w => first_of (unset_use ce w true a1) (unset_use ce w false a2)) l s)
+      (unset_in_way (fun w => match unset_use ce w true a1 with None => unset_use ce w false a2 | x => x end) l s)
   | Ssequence a b =>
       let r1 := follow a l in let r2 := follow b (on r1) in
       mk_ends (on r2) (union (broken r1) (broken r2)) (union (continued r1) (continued r2)) (first_of (mistake r1) (mistake r2))
@@ -566,6 +610,30 @@ with follow_cases (sl: labeled_statements) (l thru: ways) : ends :=
 
 End FUNCTION.
 
+(** A store to something [volatile] is written as one that may not happen: see [Plain.plain_builtin]. So nothing is said about these. *)
+
+Definition is_volatile (ty: type) : bool := attr_volatile (attr_of_type ty).
+
+Fixpoint has_volatile (n: nat) (ce: composite_env) (ty: type) : bool :=
+  is_volatile ty ||
+  match n, ty with
+  | S n, Tstruct id _ => match ce!id with
+      | Some co => existsb (fun m => match field_type (name_member m) (co_members co) with Errors.OK ty' => has_volatile n ce ty' | _ => false end) (co_members co)
+      | None => false end
+  | _, _ => false end.
+
+(** Where the numbers in a variable are. *)
+
+Fixpoint number_slots (n: nat) (ce: composite_env) (ty: type) : list Z :=
+  if is_volatile ty then nil else
+  match n, ty with
+  | S n, (Tint _ _ _ | Tlong _ _ | Tfloat _ _) => 0 :: nil
+  | S n, Tstruct id _ => match ce!id with
+      | Some co => flat_map (fun m => match field_offset ce (name_member m) (co_members co), field_type (name_member m) (co_members co) with
+          | Errors.OK (d, Full), Errors.OK ty' => map (Z.add d) (number_slots n ce ty') | _, _ => nil end) (co_members co)
+      | None => nil end
+  | _, _ => nil end.
+
 (** The first statement of [f] that releases something that never came from a primitive, or returns it although the caller is told to release it.
   At the start, no variable is set, and the caller gives [Own] to the parameters that are released. *)
 
@@ -576,15 +644,20 @@ Fixpoint at_start (params: list (ident * type)) (ml: list pmode) (w: way) : way 
   | _, _ => w
   end.
 
-Definition no_body (p: program) (f: ident) : bool :=
-  match (prog_defmap p)!f with Some (Gfun (External _ _ _ _)) => true | _ => false end.
+(** The table of the program is large, so it is only made once. *)
+
+Definition no_body (p: program) : ident -> bool :=
+  let defs := prog_defmap p in fun f =>
+  match defs!f with Some (Gfun (External _ _ _ _)) => true | _ => false end.
 
 Definition releases_stray_to (strict: bool) (without_body: ident -> bool) (sp cl: spec) (p: program) (f: function) (sg: fsig) : option (reason * statement) :=
   let ce := prog_comp_env p in
+  let defs := prog_defmap p in
   let temps := fold_left (fun w x => PTree.set (tmp (fst x)) (if peq (fst x) Once.stale then Stale else Unset) w) (fn_temps f) (PTree.empty _) in
-  let w := fold_left (fun w x => match pointer_slots ce (snd x) with
+  let w := fold_left (fun w x => match if has_volatile 20 ce (snd x) then None else pointer_slots ce (snd x) with
                                  | Some (d :: l) => PTree.set (var (fst x)) (Unwritten false (d :: l)) w | _ => w end) (fn_vars f) temps in
-  mistake (follow sp cl ce (locals (fn_vars f) empty_env) without_body (only_passes sg) (use_in_call 8 sp cl p) strict (fn_body f)
+  let w := if strict then fold_left (fun w x => match number_slots 20 ce (snd x) with nil => w | l => PTree.set (nums (fst x)) (Blank l) w end) (fn_vars f) w else w in
+  mistake (follow sp cl ce (locals (fn_vars f) empty_env) without_body (only_passes sg) (fun pointer => use_in_call pointer 8 sp cl ce defs) strict (fn_body f)
     (at_start (fn_params f) (sig_params sg) w :: nil)).
 
 Definition releases_stray (sp cl: spec) (p: program) : function -> fsig -> option (reason * statement) := releases_stray_to true (no_body p) sp cl p.
