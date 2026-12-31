@@ -625,7 +625,7 @@ Definition target_at (sg: fsig) (vargs: list val) (b: block) (o: ptrofs) : Prop 
 
 Definition holds_only (Nu: block -> Z -> Prop) (ge: genv) (m: mem) (b: block) (o: ptrofs) (ty: type) : Prop :=
   (o = Ptrofs.zero \/ Ptrofs.unsigned o + sizeof ge ty <= Ptrofs.max_unsigned)
-  /\ (is_struct ty = false -> forall x, ~ Nu b x)
+  /\ (is_struct ty = false -> forall x, 0 <= x - Ptrofs.unsigned o < sizeof ge ty -> ~ Nu b x)
   /\ (forall x, Mem.perm m b x Max Nonempty -> 0 <= x - Ptrofs.unsigned o < sizeof ge ty \/ (P b -> Nu b x))
   /\ (forall x, Nu b (Ptrofs.unsigned o + x) -> 0 <= x < sizeof ge ty -> number ge ty x).
 

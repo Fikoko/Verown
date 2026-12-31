@@ -526,12 +526,12 @@ Proof.
   destruct (zlt x (d' + 8)); [right; lia | left; eapply pointer_within_rest; eauto; lia].
 Qed.
 
-(** What a call fills is a whole variable, or a structure in one that has numbers everywhere else. *)
+(** What a call fills is a whole variable, or a structure or a pointer in one that has numbers everywhere else. *)
 
 Definition fills_all (ce: composite_env) (q: expr) : bool :=
   match q with
   | Evar _ _ => true
   | _ => match path ce q with
-         | Some (Evar _ ty, d, _) => is_struct ty && is_struct (typeof q) && only_in ce ty d (sizeof ce (typeof q))
+         | Some (Evar _ ty, d, _) => is_struct ty && (is_struct (typeof q) || is_pointer (typeof q)) && only_in ce ty d (sizeof ce (typeof q))
          | _ => false end
   end.

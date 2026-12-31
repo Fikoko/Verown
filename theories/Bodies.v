@@ -227,7 +227,7 @@ Definition store_ok (l c: cls) : bool :=
   | _ => cle c Clean
   end.
 
-(** No tracked pointer is stored in such a field, *)
+(** No tracked pointer is stored in such a field. If a parameter points to a pointer, then this can be a field of a structure, so the function may only store something exactly there, *)
 
 Definition spares (a1 a2: expr) : bool :=
   cle (stored (typeof a1) a2) Clean ||
@@ -240,8 +240,7 @@ Definition spares (a1 a2: expr) : bool :=
   | None =>
       match class true a1 with
       | Local x => not_struct vars x
-      | At j | Within j =>
-          match nth_error parms j with Some (Tpointer ty _) => negb (is_struct ty) | _ => false end
+      | At j => match nth_error parms j with Some (Tpointer ty _) => is_pointer ty && is_pointer (typeof a1) | _ => false end
       | _ => false end
   end.
 
@@ -344,7 +343,7 @@ Definition to_inner (targs: list type) (n: nat) (an: expr) (c: cls) (left: bool)
   | Eaddrof q _ =>
       match part vars q, nth_error targs n with
       | Some (r, d, _), Some (Tpointer ty _) =>
-          proj_sumbool (type_eq (typeof q) ty) && is_struct ty && rest_numbers vars (typeof r) d ty
+          proj_sumbool (type_eq (typeof q) ty) && (is_struct ty || is_pointer ty) && rest_numbers vars (typeof r) d ty
           && match r with
              | Evar x _ => match vars x with Some c' => cle c (flat c') | None => false end
              | Ederef (Etempvar x _) _ => match temps x with At k => is_out k && left | _ => false end
@@ -1400,16 +1399,15 @@ Proof.
        destruct (typeof a1); try discriminate SP; try discriminate CV; inv N1; discriminate. }
   destruct BR as (b2 & o2 & -> & Q). apply cast_ptr in CV. subst v2.
   exact (number_brought _ _ _ _ _ _ _ _ MO TO EV SP Q N1 TB).
-- assert (THR: forall j, class sg vars temps true a1 = At j \/ class sg vars temps true a1 = Within j ->
-    match nth_error parms j with Some (Tpointer ty _) => negb (is_struct ty) | _ => false end = true -> False).
-  { intros j CL X. pose proof (stored_through _ _ _ _ _ SO CL FC TB) as SOJ.
-    assert (F: exists o', nth_error vargs j = Some (Vptr loc o'))
-      by (destruct CL as [CL | CL]; rewrite CL in FL; simpl in FL; eauto).
-    destruct F as (o' & F). destruct N as [N | (y & ty & EY & _)]; [ | eapply arg_outside; eauto; exists y, ty; eauto].
+- assert (THR: forall j, class sg vars temps true a1 = At j ->
+    match nth_error parms j with Some (Tpointer ty _) => is_pointer ty && is_pointer (typeof a1) | _ => false end = true -> False).
+  { intros j CL X. pose proof (stored_through _ _ _ _ _ SO (or_introl CL) FC TB) as SOJ.
+    pose proof FL as F. rewrite CL in F. simpl in F. destruct N as [N | (y & ty & EY & _)]; [ | eapply arg_outside; eauto; exists y, ty; eauto].
     destruct (co_target _ _ _ _ _ _ _ _ WC _ SOJ)
       as [Q | (b1 & o1 & targs & tres & cc & ty1 & a' & M1 & _ & M2 & M3 & _ & M4 & _)]; [eapply Q; eauto | ].
     rewrite BODY in M2. unfold type_of_function in M2. inv M2. rewrite M3 in X.
-    rewrite F in M1. inv M1. apply negb_true_iff in X. eapply M4; eauto. }
+    rewrite F in M1. inv M1. apply andb_true_iff in X. destruct X as [X1 X2].
+    destruct ty1; try discriminate X1. destruct (typeof a1) as [ | | | | t a0 | | | | ]; try discriminate X2. eapply M4; [reflexivity | | exact N]. change (sizeof ge (Tpointer t a0)) with (sizeof ge (Tpointer ty1 a)) in RG. lia. }
   destruct (class sg vars temps true a1) eqn:CL; try discriminate SP; try (eapply THR; eauto; fail).
   simpl in FL. destruct FL as (ty & EX). pose proof (SIMPLE _ _ _ SP EX) as NS.
   destruct N as [N | (y & ty' & EY & ST & _)].
@@ -1534,7 +1532,7 @@ Definition private_here (b: block) : Prop := P b \/ own_var b.
 (** A part of a variable of this function, or of one that an argument points to. The rest of that variable holds only numbers. *)
 
 Lemma inner_holds: forall m le q loc ofs bf r d ex ty targs tres cc, memory_ok m -> temps_ok m le ->
-  eval_lvalue ge e le m q loc ofs bf -> part vars q = Some (r, d, ex) -> typeof q = ty -> is_struct ty = true ->
+  eval_lvalue ge e le m q loc ofs bf -> part vars q = Some (r, d, ex) -> typeof q = ty -> is_struct ty || is_pointer ty = true ->
   rest_numbers vars (typeof r) d ty = true -> (forall x t, r = Evar x t -> vars x <> None) ->
   type_of_fundef fd = Tfunction targs tres cc ->
   (exists x t, r = Evar x t /\ e!x = Some (loc, t) /\ holds_only private_here numbers_here ge m loc ofs ty)
@@ -1547,6 +1545,8 @@ Proof.
   destruct (path_eval _ _ _ _ _ _ _ _ LV _ _ _ PT) as (-> & o0 & LR & OE).
   pose proof (path_range ge _ _ _ _ PT) as RG. rewrite TQ in RG.
   assert (RO: root_ok ge r = true) by (destruct (path_root _ _ _ _ _ PT) as [[X _] | [X _]]; exact X).
+  assert (NP: forall x, is_struct ty = false -> number ge ty x -> False).
+  { intros x NS N. rewrite NS in ST. destruct ty; try discriminate ST. inv N. discriminate. }
   assert (NM: forall x, 0 <= x < sizeof ge ty -> number ge (typeof r) (d + x) -> number ge ty x).
   { intros x RX N. rewrite <- TQ in *. eapply number_path; eauto. }
   destruct RK as [(x & t & ->) | (x & t' & t & j & targs1 & tres1 & cc1 & att & -> & TA & FT1 & NT)].
@@ -1559,10 +1559,13 @@ Proof.
   { intros y [N | (x' & t1 & EX' & _ & N)].
     - exfalso. eapply FRESH. exists x, t; eauto. eapply co_private; eauto. eapply co_places; eauto.
     - assert (x' = x) by (eapply APART; eauto). subst x'. congruence. }
-  split; [right; lia | ]. split; [intros X; congruence | ]. split.
-  + intros y PE. apply BD in PE. destruct (proj1 (proj2 PARTS) _ _ _ _ RN PE) as [C | N]; [left; lia | right; intros _].
+  assert (H9: forall y, numbers_here loc (Ptrofs.unsigned ofs + y) -> 0 <= y < sizeof ge (typeof q) -> number ge (typeof q) y).
+  { intros y N RY. apply OWN in N. apply NM; auto. rewrite <- OE. exact N. }
+  split; [right; lia | ]. split.
+  { intros NS y RY N. apply (NP (y - Ptrofs.unsigned ofs) NS). apply H9; [ | exact RY]. rewrite Zplus_minus. exact N. }
+  split; [ | exact H9].
+  intros y PE. apply BD in PE. destruct (proj1 (proj2 PARTS) _ _ _ _ RN PE) as [C | N]; [left; lia | right; intros _].
     right. exists x, t. split; auto. split; auto.
-  + intros y N RY. apply OWN in N. apply NM; auto. rewrite <- OE. exact N.
 - right. cbn [typeof] in *. inv LR.
   match goal with X: eval_expr _ _ _ _ _ _ |- _ => inv X end;
     [ | match goal with X: eval_lvalue _ _ _ _ (Etempvar _ _) _ _ _ |- _ => inv X end].
@@ -1574,15 +1577,18 @@ Proof.
     by (destruct H1 as [-> | H1]; [rewrite Ptrofs.unsigned_zero; lia | exact H1]).
   specialize (OE B1).
   assert (NO: ~ own_var loc) by (intros L; eapply FRESH; eauto; eapply co_args; eauto).
-  split; [right; lia | ]. split; [intros X; congruence | ]. split.
-  + intros y PE. destruct (H3 y) as [C | N]; [eapply mo_perm; eauto; eapply co_args; eauto | | right].
-    * destruct (proj1 (proj2 PARTS) _ _ _ _ RN C) as [C1 | N]; [left; lia | right].
+  assert (H9: forall y, numbers_here loc (Ptrofs.unsigned ofs + y) -> 0 <= y < sizeof ge (typeof q) -> number ge (typeof q) y).
+  { intros y [N | (x' & t1 & EX' & _)] RY; [ | exfalso; apply NO; exists x', t1; auto].
+    apply NM; auto. apply H4; [rewrite Z.add_assoc, <- OE; exact N | lia]. }
+  split; [right; lia | ]. split.
+  { intros NS y RY N. apply (NP (y - Ptrofs.unsigned ofs) NS). apply H9; [ | exact RY]. rewrite Zplus_minus. exact N. }
+  split; [ | exact H9].
+  intros y PE. destruct (H3 y) as [C | N]; [eapply mo_perm; eauto; eapply co_args; eauto | | right].
+  + destruct (proj1 (proj2 PARTS) _ _ _ _ RN C) as [C1 | N]; [left; lia | right].
       intros [PL | L]; [ | contradiction]. left.
       destruct (co_fields _ _ _ _ _ _ _ _ WC _ _ _ _ _ _ _ F PL FT NT SR) as (_ & N1). cbn [pointee] in N1.
       replace y with (Ptrofs.unsigned o0 + (y - Ptrofs.unsigned o0)) by lia. auto.
-    * intros [PL | L]; [left; auto | contradiction].
-  + intros y [N | (x' & t1 & EX' & _)] RY; [ | exfalso; apply NO; exists x', t1; auto].
-    apply NM; auto. apply H4; [rewrite Z.add_assoc, <- OE; exact N | lia].
+  + intros [PL | L]; [left; auto | contradiction].
 Qed.
 
 (** What [field] says. *)
@@ -2153,7 +2159,7 @@ Proof.
       assert (y = i) by (eapply APART; eauto); subst y; congruence]);
     split; [left; right; exists i, t; auto | ]; split;
     [exists t; eexists; split; [reflexivity | ];
-     split; [left; reflexivity | split; [intros NS z Z; apply NM in Z; destruct Z; congruence | split]];
+     split; [left; reflexivity | split; [intros NS z _ Z; apply NM in Z; destruct Z; congruence | split]];
      [intros z Z; left; rewrite Ptrofs.unsigned_zero, Z.sub_0_r; eapply mo_vars; eauto |
       intros z Z _; rewrite Ptrofs.unsigned_zero in Z; apply NM in Z; apply Z] | ];
     left; exists d; split; auto; exists i, t; auto end.
@@ -2174,7 +2180,7 @@ Proof.
   + assert (NO: ~ own_var b1) by (intros L; eapply FRESH; eauto; eapply co_args; eauto).
     assert (NM: forall z, numbers_here b1 z -> Nu b1 z)
       by (intros z [Z | (y & t' & EY & _)]; [exact Z | exfalso; apply NO; exists y, t'; auto]).
-    exists ty1, att. split; auto. split; auto. split; [intros NS z Z; eapply H2; eauto | ]. split; [ | intros; apply H4; auto].
+    exists ty1, att. split; auto. split; auto. split; [intros NS z RZ Z; eapply H2; eauto | ]. split; [ | intros; apply H4; auto].
     intros z PE. destruct (H3 z) as [Z | Z]; [eapply mo_perm; eauto; eapply co_args; eauto | auto | right].
     intros [PL | L]; [left; auto | contradiction].
   + right. split; auto. exists j, o1. auto.

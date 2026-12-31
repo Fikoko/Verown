@@ -1244,7 +1244,7 @@ Lemma out_target: forall n, sig_out sg = Some n ->
   /\ (hidden_of sp f id = true \/ sources_unfollowed (hidden_of sp f) E sg al = true)
   /\ nth_error vargs n = Some (Vptr b o) /\ nth_error tys n = Some (Tpointer ty att)
   /\ ((o = Ptrofs.zero /\ ty = ty1)
-      \/ (is_struct ty = true /\ Ptrofs.unsigned o + sizeof ge ty <= Ptrofs.max_unsigned
+      \/ (is_struct ty || Numbers.is_pointer ty = true /\ Ptrofs.unsigned o + sizeof ge ty <= Ptrofs.max_unsigned
           /\ (forall x, 0 <= x < sizeof ge ty -> number ge ty1 (Ptrofs.unsigned o + x) -> number ge ty x)
           /\ (forall x, 0 <= x < sizeof ge ty1 -> number ge ty1 x \/ 0 <= x - Ptrofs.unsigned o < sizeof ge ty)
           /\ is_struct ty1 = true)).
@@ -1344,10 +1344,13 @@ Proof.
   assert (NM: forall x, places H b x -> numeric ge ty1 x).
   { intros x X. apply (f_places _ _ _ _ _ _ _ _ _ _ _ F _ _ _ _ EB) in X. tauto. }
   destruct SPAN as [[-> ->] | (S1 & S2 & S3 & S4 & S5)].
-  + split; [left; reflexivity | ]. split; [intros NS x X; apply NM in X; destruct X; congruence | ]. split.
+  + split; [left; reflexivity | ]. split; [intros NS x _ X; apply NM in X; destruct X; congruence | ]. split.
     * intros x X. left. rewrite Ptrofs.unsigned_zero, Z.sub_0_r. auto.
     * intros x X _. rewrite Ptrofs.unsigned_zero in X. apply NM in X. apply X.
-  + split; [right; exact S2 | ]. split; [congruence | ]. split.
+  + split; [right; exact S2 | ]. split.
+    { intros NS x RX X. rewrite NS in S1. destruct ty; try discriminate S1. apply NM in X. destruct X as [_ X].
+      replace x with (Ptrofs.unsigned oo + (x - Ptrofs.unsigned oo)) in X by lia. apply S3 in X; [ | exact RX]. inv X. discriminate. }
+    split.
     * intros x X. apply Y2 in X. destruct (S4 _ X) as [Z | Z]; [right | auto].
       intros PV. apply (f_places _ _ _ _ _ _ _ _ _ _ _ F _ _ _ _ EB). split; [ | split; auto].
       destruct (hidden_of sp f id); auto. exfalso. destruct PV as (? & ? & PV). congruence.

@@ -248,6 +248,10 @@ theorems about memory follow the new resource is the subject of [New memory in s
   (`out_var`, in `ClightMonitor.v`). This is only right if there is no other pointer in `d`, and `fills_all`, in `Numbers.v`, checks it
   (`out_target`, in `Escape.v`). [`local_inner.c`](../tests/cli/local_inner.c) has examples.
 
+  The part can also be a pointer field, as in `text_set(&d->body.data)` with a parameter `char **s`. Then there may be numbers right after `*s`, and the type of `s` does not tell the function so. If it did `s[1] = t`, a tracked pointer would be in a number.
+  So `holds_only` only says that `*s` itself is no number, and a function may only store a tracked pointer exactly where `s` points (`spares`, in `Bodies.v`, and `spares_new`, in `Filling.v`).
+  [`field_addresses.c`](../tests/cli/field_addresses.c) has examples.
+
 - *Appending to itself.* A signature can allow such calls, with the mode `POverlap`. The monitor uses these arguments before it looks at the others, so they
   must be live when the call begins, but the same call may release them. `parted` says nothing about them. So the second pass has to
   show that the function uses them only while nothing that they may point to can have been released. This works if the function copies first.

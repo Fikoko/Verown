@@ -144,7 +144,7 @@ Definition spares_new (a1 a2: expr) : bool :=
   | None =>
       match class true a1 with
       | Local x => not_struct vars x
-      | At j | Within j => match nth_error parms j with Some (Tpointer ty _) => negb (is_struct ty) | _ => false end
+      | At j => match nth_error parms j with Some (Tpointer ty _) => is_pointer ty && is_pointer (typeof a1) | _ => false end
       | _ => false end
   end.
 
@@ -168,7 +168,7 @@ Definition arrival_ok (tys: list type) (i: nat) (an: expr) : bool :=
      | Eaddrof q _ =>
          match part vars q, nth_error tys i with
          | Some (r, d, _), Some (Tpointer ty _) =>
-             proj_sumbool (type_eq (typeof q) ty) && is_struct ty && rest_numbers vars (typeof r) d ty
+             proj_sumbool (type_eq (typeof q) ty) && (is_struct ty || is_pointer ty) && rest_numbers vars (typeof r) d ty
              && match r with
                 | Evar x _ => match vars x with Some _ => dirty x | None => false end
                 | Ederef (Etempvar x _) _ => match temps x with At k => arrives sg k | _ => false end
@@ -524,17 +524,22 @@ Proof.
       assert (NG: forall j o, nth_error vargs j <> Some (Vptr loc o)).
       { intros j o NA. eapply FRESH; [exists y, ty; eauto | eapply co_args; eauto]. }
       destruct (class true a1) eqn:CL; try discriminate SP; simpl in F.
-      { eapply NG; eauto. } { destruct F as (o' & F). eapply NG; eauto. }
+      { eapply NG; eauto. }
       destruct F as (ty0 & EX). pose proof (SIMPLE _ _ _ SP EX) as NS.
       destruct N0 as [N0 | (z & ty' & EZ & ST & _)].
       { eapply FRESH; [exists x0, ty0; eauto | ]. eapply co_private; eauto. eapply co_places; eauto. }
       assert (z = x0) by (eapply APART; eauto). subst z. congruence.
-    * assert (NT: match nth_error parms j with Some (Tpointer ty _) => negb (is_struct ty) | _ => false end = true)
-        by (destruct CL as [CL | CL]; rewrite CL in SP; exact SP).
+    * assert (CL': class true a1 = At j).
+      { destruct CL as [CL | CL]; auto. rewrite CL in SP. discriminate SP. }
+      rewrite CL' in SP.
+      assert (NA': nth_error vargs j = Some (Vptr loc ofs)).
+      { destruct (proj2 (class_ok ge nothing P sg vargs m0 vars temps e VARS Nu fd WC FRESH APART PARTS m le MO TO) _ _ _ _ LV) as (_ & F). rewrite CL' in F. exact F. }
       destruct N0 as [N0 | (y & ty & EY & _)]; [ | eapply FRESH; [exists y, ty; eauto | eapply co_args; eauto]].
       destruct (ARR _ AR) as [Q | (b1 & o1 & targs & tres & cc & ty1 & a' & M1 & _ & M2 & M3 & _ & M4 & _)]; [eapply Q; eauto | ].
-      rewrite BODY in M2. unfold type_of_function in M2. inv M2. rewrite M3 in NT.
-      rewrite NA in M1. inv M1. apply negb_true_iff in NT. eapply M4; eauto.
+      rewrite BODY in M2. unfold type_of_function in M2. inv M2. rewrite M3 in SP.
+      rewrite NA' in M1. inv M1. apply andb_true_iff in SP. destruct SP as [X1 X2].
+      destruct ty1; try discriminate X1. destruct (typeof a1) as [ | | | | t9 a9 | | | | ]; try discriminate X2.
+      eapply M4; [reflexivity | | exact N0]. match goal with |- _ <= _ < sizeof _ ?t => change (sizeof ge (Tpointer t9 a9)) with (sizeof ge t) in RG end. lia.
 - intros x b' ty b EX D I. destruct (assign_ptr _ _ _ _ _ _ _ _ AL _ _ I) as [O | [-> BR]]; [eapply fo_vars; eauto | ].
   destruct FA as [FA | FA]; [eapply brought_old; eauto | exfalso].
   apply andb_true_iff in FA. destruct FA as [FA _].
@@ -590,7 +595,7 @@ Proof.
   { intros z [Z | (y & t' & EY & NY)].
     { exfalso; eapply FRESH; [eexists _, _; eauto | ]; eapply co_private; eauto; eapply co_places; eauto. }
     assert (y = i0) by (eapply APART; eauto). subst y. congruence. }
-  split; [left; reflexivity | ]. split; [intros NS z Z; apply NM in Z; destruct Z; congruence | ]. split.
+  split; [left; reflexivity | ]. split; [intros NS z _ Z; apply NM in Z; destruct Z; congruence | ]. split.
   { intros z Z. left. rewrite Ptrofs.unsigned_zero, Z.sub_0_r. eapply mo_vars; eauto. }
   intros z Z _. rewrite Ptrofs.unsigned_zero in Z. apply NM in Z. apply Z.
 - destruct (class false an) eqn:CL; try discriminate.
@@ -608,7 +613,7 @@ Proof.
   assert (NO: ~ own_var e b1) by (intros L; eapply FRESH; eauto; eapply co_private; eauto).
   assert (NM: forall z, nums b1 z -> Nu b1 z)
     by (intros z [Z | (y & t' & EY & _)]; [exact Z | exfalso; apply NO; exists y, t'; auto]).
-  split; auto. split; [intros NS z Z; eapply H2; eauto | ]. split; [ | intros; apply H4; auto].
+  split; auto. split; [intros NS z RZ Z; eapply H2; eauto | ]. split; [ | intros; apply H4; auto].
   intros z PE. destruct (H3 z) as [Z | Z]; [eapply mo_perm; eauto; eapply co_private; eauto | auto | right].
   intros [PL | L]; [left; auto | contradiction].
 - destruct an; try discriminate.

@@ -146,6 +146,7 @@ run --functions-only tests/cli/put_back.v signatures/libc.sig tests/cli/put_back
 run --functions-only tests/cli/replace_loops.v signatures/libc.sig tests/cli/replace_loops.sig
 run --functions-only tests/cli/some_rounds.v signatures/libc.sig tests/cli/some_rounds.sig
 run --functions-only tests/cli/pointer_params.v signatures/libc.sig signatures/string.sig tests/cli/pointer_params.sig
+run --functions-only tests/cli/field_addresses.v signatures/libc.sig tests/cli/field_addresses.sig
 run --functions-only tests/cli/fill_result.v signatures/libc.sig signatures/string.sig tests/cli/fill_result.sig
 run tests/cli/two_update.v signatures/libc.sig signatures/stdio.sig tests/cli/two_update.sig
 run --functions-only tests/cli/local_inner.v signatures/libc.sig tests/cli/local_inner.sig
