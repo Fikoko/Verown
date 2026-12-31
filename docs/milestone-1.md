@@ -640,7 +640,7 @@ after the assignment, or after other conditions, in functions that read the fiel
 
 A later `if (h.owns)` is followed as a [condition that reads memory](command-line.md#repeated-conditions), but only if there was a condition about the same field before. Now there is one, directly after the assignment. The new loop is never reached.
 [`Stored.v`](../theories/Stored.v) adds this after assignments of constants, if a condition or a `switch` of the same function reads the field. `stored_covers` proves that every run of the original is a run of the new program, with the same variables and the same
-memory. The proof needs that the constant fits: after `c = 256;` for a `char`, `c` is not `256`, and nothing is added.
+memory. If the constant does not fit, the test is about what is left of it: after `c = 257;` for a `char`, or for a bit-field with eight bits, it is `c == 1`.
 
 ### Pointers that are replaced in a loop
 

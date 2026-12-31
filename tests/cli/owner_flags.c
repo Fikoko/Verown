@@ -126,8 +126,6 @@ end:
   return 0;
 }
 
-/* No leak, but there is a report: the flag is a bit-field, or the assignment to h.data[0] could change it, as far as Verown knows. */
-
 int flag_bit(int n) {
   struct bits h;
   h.owns = 0;
@@ -135,6 +133,8 @@ int flag_bit(int n) {
   if (h.owns) free(h.data);
   return 0;
 }
+
+/* No leak, but there is a report: the assignment to h.data[0] could change the flag, as far as Verown knows. */
 
 int flag_written(int n) {
   struct view h;

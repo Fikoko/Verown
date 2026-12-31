@@ -556,6 +556,38 @@ Definition f_field_sum := {|
     Sskip))
 |}.
 
+Definition f_other_bit := {|
+  fn_return := tvoid;
+  fn_callconv := cc_default;
+  fn_params := ((_s, (tptr (Tstruct _item noattr))) :: nil);
+  fn_vars := nil;
+  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Sifthenelse (Efield
+                 (Ederef (Etempvar _s (tptr (Tstruct _item noattr)))
+                   (Tstruct _item noattr)) _first tint)
+    (Ssequence
+      (Scall (Some _t'1)
+        (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+        ((Econst_int (Int.repr 10) tint) :: nil))
+      (Sset _p (Etempvar _t'1 (tptr tvoid))))
+    Sskip)
+  (Ssequence
+    (Sassign
+      (Efield
+        (Ederef (Etempvar _s (tptr (Tstruct _item noattr)))
+          (Tstruct _item noattr)) _second tint)
+      (Econst_int (Int.repr 1) tint))
+    (Sifthenelse (Efield
+                   (Ederef (Etempvar _s (tptr (Tstruct _item noattr)))
+                     (Tstruct _item noattr)) _first tint)
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Etempvar _p (tptr tschar)) :: nil))
+      Sskip)))
+|}.
+
 Definition f_field_sum_changed := {|
   fn_return := tvoid;
   fn_callconv := cc_default;
@@ -916,38 +948,6 @@ Definition f_after_free := {|
               (Sreturn (Some (Etempvar _r tint))))))))))
 |}.
 
-Definition f_other_bit := {|
-  fn_return := tvoid;
-  fn_callconv := cc_default;
-  fn_params := ((_s, (tptr (Tstruct _item noattr))) :: nil);
-  fn_vars := nil;
-  fn_temps := ((_p, (tptr tschar)) :: (_t'1, (tptr tvoid)) :: nil);
-  fn_body :=
-(Ssequence
-  (Sifthenelse (Efield
-                 (Ederef (Etempvar _s (tptr (Tstruct _item noattr)))
-                   (Tstruct _item noattr)) _first tint)
-    (Ssequence
-      (Scall (Some _t'1)
-        (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
-        ((Econst_int (Int.repr 10) tint) :: nil))
-      (Sset _p (Etempvar _t'1 (tptr tvoid))))
-    Sskip)
-  (Ssequence
-    (Sassign
-      (Efield
-        (Ederef (Etempvar _s (tptr (Tstruct _item noattr)))
-          (Tstruct _item noattr)) _second tint)
-      (Econst_int (Int.repr 1) tint))
-    (Sifthenelse (Efield
-                   (Ederef (Etempvar _s (tptr (Tstruct _item noattr)))
-                     (Tstruct _item noattr)) _first tint)
-      (Scall None
-        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
-        ((Etempvar _p (tptr tschar)) :: nil))
-      Sskip)))
-|}.
-
 Definition f_writes_to_old := {|
   fn_return := tvoid;
   fn_callconv := cc_default;
@@ -1296,6 +1296,7 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_writes_to_new, Gfun(Internal f_writes_to_new)) ::
  (_loop_with_field, Gfun(Internal f_loop_with_field)) ::
  (_field_sum, Gfun(Internal f_field_sum)) ::
+ (_other_bit, Gfun(Internal f_other_bit)) ::
  (_field_sum_changed, Gfun(Internal f_field_sum_changed)) ::
  (_set_between, Gfun(Internal f_set_between)) ::
  (_changed_by_call, Gfun(Internal f_changed_by_call)) ::
@@ -1307,15 +1308,14 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_same_bytes, Gfun(Internal f_same_bytes)) ::
  (_only_first, Gfun(Internal f_only_first)) ::
  (_after_free, Gfun(Internal f_after_free)) ::
- (_other_bit, Gfun(Internal f_other_bit)) ::
  (_writes_to_old, Gfun(Internal f_writes_to_old)) ::
  (_main, Gfun(Internal f_main)) :: nil).
 
 Definition public_idents : list ident :=
-(_main :: _writes_to_old :: _other_bit :: _after_free :: _only_first ::
- _same_bytes :: _opposite_field :: _unknown_call :: _other_next ::
- _other_item :: _set_by_pointer :: _changed_by_call :: _set_between ::
- _field_sum_changed :: _field_sum :: _loop_with_field :: _writes_to_new ::
+(_main :: _writes_to_old :: _after_free :: _only_first :: _same_bytes ::
+ _opposite_field :: _unknown_call :: _other_next :: _other_item ::
+ _set_by_pointer :: _changed_by_call :: _set_between :: _field_sum_changed ::
+ _other_bit :: _field_sum :: _loop_with_field :: _writes_to_new ::
  _calls_between :: _other_global :: _through_pointer :: _other_field ::
  _two_fields :: _same_length :: _same_field :: _make :: _change :: _look ::
  _other :: _count :: _on :: _free :: _malloc :: ___builtin_debug ::

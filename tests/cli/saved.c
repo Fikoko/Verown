@@ -103,6 +103,14 @@ void field_sum(struct item *s, size_t cap) {
   if (s->len + 1 > cap) free(p);
 }
 
+/* The bits are in the same bytes, but they are different ones. */
+void other_bit(struct item *s) {
+  char *p;
+  if (s->first) p = malloc(10);
+  s->second = 1;
+  if (s->first) free(p);
+}
+
 /* ---- These are wrong. ---- */
 
 void field_sum_changed(struct item *s, size_t cap) {
@@ -187,14 +195,6 @@ int after_free(void) {
 }
 
 /* ---- These are right, but they are reported too. ---- */
-
-/* The bits are different, but they are in the same bytes. */
-void other_bit(struct item *s) {
-  char *p;
-  if (s->first) p = malloc(10);
-  s->second = 1;
-  if (s->first) free(p);
-}
 
 /* The memory was there before the field was read. */
 void writes_to_old(struct item *s) {

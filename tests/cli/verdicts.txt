@@ -10158,9 +10158,6 @@ exit 1
 $ verown --functions-only tests/cli/owner_flags.v signatures/libc.sig tests/cli/owner_flags.sig
 ok        flag
 ok        flag_bit
-leak      flag_bit
-          the resource from `malloc(4)` may never be released
-          at: return 0;
 ok        flag_bool
 ok        flag_cleared
 ok        flag_failed
@@ -10205,7 +10202,40 @@ Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
 Proved to release, return or store the resource as their signatures say: free.
 The functions fit their claims. This says nothing about a program that uses them.
-Leaks: 8 of the functions above may leak.
+Leaks: 7 of the functions above may leak.
+exit 0
+
+$ verown --functions-only tests/cli/bit_flags.v signatures/libc.sig tests/cli/bit_flags.sig
+ok        bit
+ok        bit_asked
+ok        bit_bool
+ok        bit_inner
+ok        bit_kind
+ok        bit_pointer
+ok        bit_sign
+ok        leak_bit
+leak      leak_bit
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+ok        leak_cut
+leak      leak_cut
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+ok        leak_other
+leak      leak_other
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+ok        leak_sign
+leak      leak_sign
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+ok        neighbours
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 4 of the functions above may leak.
 exit 0
 
 $ verown --functions-only tests/cli/make_loops.v signatures/libc.sig signatures/string.sig tests/cli/make_loops.sig
@@ -10738,9 +10768,6 @@ no claim  field_sum_changed
 no claim  opposite_field
           this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
           at: free(p);
-no claim  other_bit
-          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
-          at: free(p);
 no claim  other_item
           this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
           at: free(p);
@@ -10762,7 +10789,7 @@ no claim  unknown_call
 no claim  writes_to_old
           this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
           at: free(p);
-guessed   15 claims
+guessed   16 claims
           claim calls_between(borrow s)
           claim change(borrow s)
           claim field_sum(borrow s, untracked cap)
@@ -10771,6 +10798,7 @@ guessed   15 claims
           claim main()
           claim make(untracked n) -> owned
           claim only_first(borrow s)
+          claim other_bit(borrow s)
           claim other_field(borrow s)
           claim other_global()
           claim same_field(borrow s)
@@ -10787,7 +10815,7 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: other.
 Proved to release, return or store the resource as their signatures say: free.
 Proved: what these functions return is NULL, or was returned or given to them to be released: make.
-Not examined: 12 functions without a signature: after_free, changed_by_call, field_sum_changed, opposite_field, other_bit, other_item, other_next, same_bytes, set_between, set_by_pointer, unknown_call, writes_to_old.
+Not examined: 11 functions without a signature: after_free, changed_by_call, field_sum_changed, opposite_field, other_item, other_next, same_bytes, set_between, set_by_pointer, unknown_call, writes_to_old.
 The functions fit their claims. This says nothing about a program that uses them.
 Leaks: 1 of the functions above may leak.
 exit 0

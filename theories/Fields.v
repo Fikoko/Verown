@@ -375,12 +375,21 @@ Definition misses (ce: composite_env) (vs: list ident) (a b: expr) : bool :=
   | _, _ => false
   end.
 
+(** The places [a] and [b] are bit-fields in the same bytes, and have no bit in common. *)
+
+Definition other_bits (ce: composite_env) (a b: expr) : bool :=
+  match spot ce a, spot ce b with
+  | Some (v, r, d, Bits sz _ pos w), Some (v', r', d', Bits sz' _ pos' w') =>
+      Bool.eqb v v' && proj_sumbool (expr_eq r r') && (d =? d') && proj_sumbool (intsize_eq sz sz') && ((pos + w <=? pos') || (pos' + w' <=? pos))
+  | _, _ => false
+  end.
+
 (** The same for all places that the value of [b] is read from. *)
 
 Definition in_memory (ty: type) : bool := match access_mode ty with By_value _ => true | _ => false end.
 
 Fixpoint misses_all (ce: composite_env) (vs: list ident) (a b: expr) : bool :=
-  (negb (in_memory (typeof b)) || negb (in_place b) || misses ce vs a b) &&
+  (negb (in_memory (typeof b)) || negb (in_place b) || misses ce vs a b || other_bits ce a b) &&
   match b with Ederef b _ | Efield b _ _ | Ecast b _ => misses_all ce vs a b | Ebinop _ b c _ => misses_all ce vs a b && misses_all ce vs a c | _ => true end.
 
 (** ** The new program *)
@@ -894,6 +903,56 @@ Qed.
 Lemma stays_assign: forall P ty m b o bf v m', assign_loc ce ty m b o bf v m' -> stays P m m'.
 Proof. intros * A. apply stays_perm. intros b' o' _. apply (Provenance.assign_perm _ _ _ _ _ _ _ _ A). Qed.
 
+(** What is read from a bit-field only depends on its own bits. *)
+
+Lemma extract_same: forall sz sg pos w x y, 0 <= pos -> 0 < w -> pos + w <= Int.zwordsize -> (forall i, pos <= i < pos + w -> Int.testbit x i = Int.testbit y i) ->
+  bitfield_extract sz sg pos w x = bitfield_extract sz sg pos w y.
+Proof.
+  intros * P W L H. unfold bitfield_extract, first_bit. change Archi.big_endian with false. cbv iota.
+  destruct (_ || _); apply Int.same_bits_eq; intros i I; rewrite ?Int.bits_unsigned_bitfield_extract, ?Int.bits_signed_bitfield_extract by lia;
+  destruct (zlt i w); auto; apply H; lia.
+Qed.
+
+(** What the bytes hold after [n] was stored in the bits from [pos] on. *)
+
+Lemma carrier_bits: forall sz pos w c n, 0 <= pos -> 0 < w -> pos + w <= bitsize_carrier sz ->
+  exists x, Val.load_result (chunk_for_carrier sz) (Vint (Int.bitfield_insert (first_bit sz pos w) w c n)) = Vint x
+  /\ forall i, 0 <= i < bitsize_carrier sz -> Int.testbit x i = if zle pos i && zlt i (pos + w) then Int.testbit n (i - pos) else Int.testbit c i.
+Proof.
+  intros * P W L. unfold first_bit. change Archi.big_endian with false. cbv iota. change Int.zwordsize with 32 in *.
+  destruct sz; simpl in L |- *; (eexists; split; [reflexivity | ]); intros i I; rewrite ?Int.bits_zero_ext by lia; rewrite ?zlt_true by lia;
+  apply Int.bits_bitfield_insert; change Int.zwordsize with 32; lia.
+Qed.
+
+Lemma carrier_size: forall sz, bitsize_carrier sz <= Int.zwordsize.
+Proof. destruct sz; discriminate. Qed.
+
+(** The number that was stored, cut to the size of the bit-field. *)
+
+Lemma extract_stored: forall sz sg pos w c n x, 0 <= pos -> 0 < w -> pos + w <= bitsize_carrier sz ->
+  Val.load_result (chunk_for_carrier sz) (Vint (Int.bitfield_insert (first_bit sz pos w) w c n)) = Vint x ->
+  bitfield_extract sz sg pos w x = bitfield_normalize sz sg w n.
+Proof.
+  intros * P W L E. destruct (carrier_bits sz pos w c n P W L) as (y & E1 & B). rewrite E in E1. inv E1. pose proof (carrier_size sz).
+  unfold bitfield_extract, bitfield_normalize, first_bit. change Archi.big_endian with false. cbv iota.
+  assert (IN: forall i, 0 <= i < w -> Int.testbit y (i + pos) = Int.testbit n i).
+  { intros i I. rewrite B by lia. unfold proj_sumbool. rewrite zle_true, zlt_true by lia. simpl. f_equal. lia. }
+  destruct (_ || _); apply Int.same_bits_eq; intros i I.
+- rewrite Int.bits_unsigned_bitfield_extract, Int.bits_zero_ext by lia. destruct (zlt i w); auto. apply IN. lia.
+- rewrite Int.bits_signed_bitfield_extract, Int.bits_sign_ext by lia. destruct (zlt i w); apply IN; lia.
+Qed.
+
+(** Another bit-field in the same bytes stays the same. *)
+
+Lemma extract_other: forall sz sg pos w pos' w' c n x, 0 <= pos -> 0 < w -> pos + w <= bitsize_carrier sz -> 0 <= pos' -> 0 < w' -> pos' + w' <= bitsize_carrier sz ->
+  pos + w <= pos' \/ pos' + w' <= pos ->
+  Val.load_result (chunk_for_carrier sz) (Vint (Int.bitfield_insert (first_bit sz pos w) w c n)) = Vint x ->
+  bitfield_extract sz sg pos' w' x = bitfield_extract sz sg pos' w' c.
+Proof.
+  intros * P W L P' W' L' A E. destruct (carrier_bits sz pos w c n P W L) as (y & E1 & B). rewrite E in E1. inv E1. pose proof (carrier_size sz).
+  apply extract_same; try lia. intros i I. rewrite B by lia. unfold proj_sumbool. destruct (zle pos i); simpl; auto. rewrite zlt_false by lia. reflexivity.
+Qed.
+
 (** Where the place [a] is. *)
 
 Definition root_at (le: temp_env) (m: Mem.mem) (v: bool) (r: expr) (b: block) (o: ptrofs) : Prop :=
@@ -968,6 +1027,21 @@ Proof.
   destruct (X (z + d)) as [-> | [-> ?]]; [lia | | ]; destruct (X (z + d')) as [-> | [-> ?]]; lia.
 Qed.
 
+(** Two places after the same root are in the same block only if they start at the same address. *)
+
+Lemma same_root: forall le P m a' v r d' bf1' b o1 b' o2, spot ce a' = Some (v, r, d', bf1') -> followed a' = true -> root_at le m v r b o1 -> root_still le P m v r b' o2 ->
+  b' = b /\ o2 = o1 \/ b' <> b.
+Proof.
+  intros * S2 F R1 R2.
+  destruct v; simpl in *.
+- destruct r; try contradiction. destruct R1 as [-> R1], R2 as [-> R2]. left. split; auto. destruct R1 as [(ty1 & R1) | [N R1]], R2 as [(ty2 & R2) | [N' R2]]; congruence.
+- assert (Fr: followed r = true).
+  { clear - S2 F. revert r d' bf1' S2. induction a'; intros; simpl in S2, F; try discriminate; [inv S2; destruct r; auto; discriminate F | ].
+    destruct (spot ce a') as [[[[? ?] ?] []] | ]; try discriminate. destruct (typeof a'); try discriminate. destruct (ce!i0); try discriminate.
+    destruct (field_offset _ _ _) as [[? ?] | ]; inv S2. eauto. }
+  pose proof (proj1 (still_one le P m r Fr) _ _ R2 R1) as Z. inv Z. auto.
+Qed.
+
 Variable vs: list ident.
 Hypothesis LOCAL: forall x b ty, e!x = Some (b, ty) -> listed x vs = true.
 
@@ -981,14 +1055,7 @@ Proof.
 - apply andb_true_iff in Q. destruct Q as [Q1 Q2]. apply eqb_prop in Q1. apply proj_sumbool_true in Q2. subst v' r'.
   repeat (match type of M with _ && _ = true => apply andb_true_iff in M; destruct M as [M ?] end).
   repeat match goal with X: (_ <=? _) = true |- _ => apply Z.leb_le in X | X: (_ <? _) = true |- _ => apply Z.ltb_lt in X; rename X into W end.
-  assert (Z: b' = b /\ o2 = o1 \/ b' <> b).
-  { destruct v; simpl in *.
-    - destruct r; try contradiction. destruct R1 as [-> R1], R2 as [-> R2]. left. split; auto. destruct R1 as [(ty1 & R1) | [N R1]], R2 as [(ty2 & R2) | [N' R2]]; congruence.
-    - assert (Fr: followed r = true).
-      { clear - S2 F. revert r d' bf1' S2. induction a'; intros; simpl in S2, F; try discriminate; [inv S2; destruct r; auto; discriminate F | ].
-        destruct (spot ce a') as [[[[? ?] ?] []] | ]; try discriminate. destruct (typeof a'); try discriminate. destruct (ce!i0); try discriminate.
-        destruct (field_offset _ _ _) as [[? ?] | ]; inv S2. eauto. }
-      pose proof (proj1 (still_one le P m r Fr) _ _ R2 R1) as Z. inv Z. auto. }
+  pose proof (same_root _ _ _ _ _ _ _ _ _ _ _ _ S2 F R1 R2) as Z.
   destruct Z as [[-> ->] | Z]; [ | auto].
   match goal with X: _ || _ = true |- _ => apply orb_true_iff in X; destruct X as [X | X]; apply Z.leb_le in X end;
   [pose proof (far o1 d d' _ _ ltac:(assumption) ltac:(assumption) W W' ltac:(assumption) ltac:(assumption) ltac:(assumption)) as K
@@ -1000,14 +1067,34 @@ Proof.
   left. intros ->. apply M. eapply Genv.genv_vars_inj; eauto.
 Qed.
 
+(** A bit-field after an assignment to another one. *)
+
+Lemma other_bits_right: forall le P m a c b o bf v m' b' o' bf' w, other_bits ce a c = true -> followed c = true ->
+  Loose.eval_lvalue ge e le m a b o bf -> assign_loc ce (typeof a) m b o bf v m' -> stands le P m c b' o' bf' -> deref_loc (typeof c) m' b' o' bf' w -> deref_loc (typeof c) m b' o' bf' w.
+Proof.
+  unfold other_bits. intros * M F E AS ST D. destruct (spot ce a) as [[[[v0 r] d] [ | sz sg pos w0]] | ] eqn:S1; try discriminate M.
+  destruct (spot ce c) as [[[[v' r'] d'] [ | sz' sg' pos' w']] | ] eqn:S2; try discriminate M.
+  destruct (spot_at _ _ _ _ _ _ _ S1 _ _ _ E) as (-> & o1 & R1 & ->). destruct (spot_stands _ _ _ _ _ _ _ _ S2 _ _ _ ST) as (-> & o2 & R2 & ->).
+  rewrite !andb_true_iff in M. destruct M as ((((M1 & M2) & M3) & M4) & M5). apply eqb_prop in M1. apply proj_sumbool_true in M2, M4. apply Z.eqb_eq in M3. subst v' r' d' sz'.
+  destruct (same_root _ _ _ _ _ _ _ _ _ _ _ _ S2 F R1 R2) as [[-> ->] | NE].
+  2: { eapply deref_same; [exact D | ]. intros. rewrite <- (proj2 (assign_other _ _ _ _ _ _ _ AS)); auto. }
+  inv AS. match goal with X: store_bitfield _ _ _ _ _ _ _ _ _ _ |- _ => inv X end. inv D. match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end.
+  match goal with X: Mem.storev _ _ _ _ = _, Y: Mem.loadv _ m' _ = _, Z: Mem.loadv _ m _ = _ |- _ => rename X into SV; rename Y into LV; rename Z into LO end.
+  assert (LR: Val.load_result (chunk_for_carrier sz) (Vint (Int.bitfield_insert (first_bit sz pos w0) w0 c0 n)) = Vint c1).
+  { simpl in SV, LV. destruct (zle _ _); try discriminate SV. apply Mem.load_store_same in SV. congruence. }
+  apply deref_loc_bitfield. rewrite (extract_other sz sg' pos w0 pos' w' c0 n c1); auto; try lia.
+  econstructor; eauto.
+Qed.
+
 Lemma still_assigned: forall le P m a b o bf v m', Loose.eval_lvalue ge e le m a b o bf -> assign_loc ce (typeof a) m b o bf v m' ->
   forall c, misses_all ce vs a c = true -> followed c = true ->
   (forall w, still le P m c w -> still le P m' c w) /\ (forall b' o' bf', stands le P m c b' o' bf' -> stands le P m' c b' o' bf').
 Proof.
   intros * E AS. destruct (assign_other _ _ _ _ _ _ _ AS) as [_ OT]. pose proof (stays_assign P _ _ _ _ _ _ _ AS) as SA.
-  assert (UP: forall c, (negb (in_memory (typeof c)) || negb (in_place c) || misses ce vs a c) = true -> followed c = true -> in_place c = true ->
+  assert (UP: forall c, (negb (in_memory (typeof c)) || negb (in_place c) || misses ce vs a c || other_bits ce a c) = true -> followed c = true -> in_place c = true ->
     (forall b' o' bf', stands le P m c b' o' bf' -> stands le P m' c b' o' bf') -> forall w, still le P m c w -> still le P m' c w).
-  { intros c M F N H w ST. inv ST; try discriminate N. econstructor; eauto. intros w1 D. apply H2. eapply deref_same; [exact D | ].
+  { intros c M F N H w ST. inv ST; try discriminate N. econstructor; eauto. intros w1 D. apply H2.
+    destruct (other_bits ce a c) eqn:OB; [eapply other_bits_right; eassumption | ]. rewrite orb_false_r in M. eapply deref_same; [exact D | ].
     intros IM chunk v1 SZ LD. rewrite <- LD. symmetry. apply OT. rewrite IM, N in M. cbn [negb orb] in M. rewrite SZ.
     match goal with X: stands _ _ _ _ _ _ _ |- _ => pose proof (misses_right _ _ _ _ _ _ _ _ _ _ _ M F E X) as K end;
     apply K; rewrite <- SZ; pose proof (size_chunk_pos chunk); lia. }

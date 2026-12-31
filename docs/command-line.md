@@ -216,7 +216,8 @@ if (h.owns) free(h.data);
 ```
 
 This also works for more than two states, for a field that says which member of the structure is used, as in `v.kind = TEXT; ... switch (v.kind) { case TEXT: free(v.text); }`, for a field of an inner structure, `h.in.owns`,
-for `s->owns`, where `s` is a variable, and for global variables. It does not work for bit-fields and elements of arrays, or if a function that is called sets the field. [`owner_flags.c`](../tests/cli/owner_flags.c) has examples.
+for `s->owns`, where `s` is a variable, for global variables, and for bit-fields. There, the tool knows what is left of the constant: after `h.owns = 2` for `unsigned owns : 1`, `h.owns` is 0, and
+after `h.owns = 1` for `int owns : 1`, it is -1. It does not work for elements of arrays, or if a function that is called sets the field. [`owner_flags.c`](../tests/cli/owner_flags.c) and [`bit_flags.c`](../tests/cli/bit_flags.c) have examples.
 
 Conditions can also read from memory: `if (s->ready)`, `if (list->len > 0)`, `if (s->name != NULL)`, `if (a[i])`, `if (*flag)`, or `if (on)` for a global variable. Then the question is what may change them in between:
 
@@ -230,7 +231,8 @@ Conditions can also read from memory: `if (s->ready)`, `if (list->len > 0)`, `if
   element, and an assignment to any element, such as `a[j] = 0`, may change this one. For an array of structures, `a[i].name = NULL` does not change `a[i].ready` if `a` is a
   variable. If it is a field, as in `b->items[i].name = NULL`, the tool forgets, because this could change `b->items` itself.
 - An assignment through a pointer in the same structure counts, too, as `h.data[0] = 1`: the tool does not know that `h.data` does not point to `h.owns`. After it, the tool has forgotten what is in `h.owns`.
-- Bit fields count as changed if others in the same bytes are, and members of a union always do.
+- Setting a bit-field does not change the others next to it, if they are declared with types of the same size, as in `unsigned owns : 1; unsigned dirty : 1;`. If not, they count as changed if they can be in the same bytes.
+  Members of a union always count as changed.
 - If a condition is asked once in a loop and once after it, the tool does not follow that they agree.
 
 #### Comparing two pointers

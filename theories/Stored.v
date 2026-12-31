@@ -17,7 +17,7 @@
   assignment, so [Outcomes] knows what the later ones say.
 
   This is only done for numbers that are written in the program, and for places that a condition or a [switch] of the same function reads: see [noted]. The place has to be a variable, a field of one, or a field of
-  what a variable points to. It cannot be a bit-field.
+  what a variable points to. It can be a bit-field.
 
   The theorem [stored_covers] says that each run of the program is one of the new one, with the same memory and variables. It assumes nothing. *)
 
@@ -31,34 +31,48 @@ Local Open Scope list_scope.
 
 (** ** The new statements *)
 
-Definition number (b: expr) : expr := match literal_of b with Some (Vint n) => Econst_int n (typeof b) | Some (Vlong n) => Econst_long n (typeof b) | _ => b end.
+Definition same_number (a c: expr) : expr := Ebinop Oeq a c (Tint I32 Signed noattr).
 
-Definition same_number (a b: expr) : expr := Ebinop Oeq a (number b) (Tint I32 Signed noattr).
+Definition check_number (a c: expr) : statement := Sifthenelse (same_number a c) Sskip (Sloop Sskip Sskip).
 
-Definition check_number (a b: expr) : statement := Sifthenelse (same_number a b) Sskip (Sloop Sskip Sskip).
+(** What the place [a] holds after [w] was stored there: a bit-field only keeps the bits that it has. *)
 
-(** The place is not a bit-field. *)
+Definition held (ce: composite_env) (a: expr) (w: val) : option val :=
+  match Fields.spot ce a, access_mode (typeof a), w with
+  | Some (_, _, _, Full), By_value chunk, _ => Some (Val.load_result chunk w)
+  | Some (_, _, _, Bits sz sg _ width), _, Vint n => Some (Vint (bitfield_normalize sz sg width n))
+  | _, _, _ => None end.
 
-Definition full (ce: composite_env) (a: expr) : bool := match Fields.spot ce a with Some (_, _, _, Full) => true | _ => false end.
+(** The constant for [v], and whether a place of type [ty] that holds [w] is equal to it. *)
 
-(** After [a = b], the place [a] holds the number [b]. A constant can be too large for the place: then nothing is added. *)
+Definition constant_for (v: val) (ty: type) : option expr :=
+  match v with Vint n => Some (Econst_int n ty) | Vlong n => Some (Econst_long n ty) | _ => None end.
 
-Definition holds_number (ce: composite_env) (a b: expr) : bool :=
-  Echoes.simple a && whole (typeof a) && full ce a &&
-  match literal_of b, access_mode (typeof a) with
-  | Some v, By_value chunk =>
-      match sem_cast v (typeof b) (typeof a) Mem.empty with
-      | Some w => match sem_binary_operation (PTree.empty _) Oeq (Val.load_result chunk w) (typeof a) v (typeof b) Mem.empty with Some (Vint n) => negb (Int.eq n Int.zero) | _ => false end
-      | None => false end
-  | _, _ => false end.
+Definition is_same (w: val) (ty: type) (v: val) (ty': type) : bool :=
+  whole ty && whole ty' && match sem_binary_operation (PTree.empty _) Oeq w ty v ty' Mem.empty with Some (Vint n) => negb (Int.eq n Int.zero) | _ => false end.
+
+(** The number that [a] holds after [a = b], as it is written in [b] if it is the same. It is another one if the constant is too large for the place, or for [1] in a bit-field with a sign and only one bit. *)
+
+Definition told (ce: composite_env) (a b: expr) : option expr :=
+  if Echoes.simple a && whole (typeof a) then
+    match literal_of b with
+    | Some v =>
+        match sem_cast v (typeof b) (typeof a) Mem.empty with
+        | Some w =>
+            match held ce a w with
+            | Some h => if is_same h (typeof a) v (typeof b) then constant_for v (typeof b) else if is_same h (typeof a) h (Tint I32 Signed noattr) then constant_for h (Tint I32 Signed noattr) else None
+            | None => None end
+        | None => None end
+    | None => None end
+  else None.
 
 Section TELL.
 
-Variable W: expr -> expr -> bool.
+Variable W: expr -> expr -> option expr.
 
 Fixpoint tell (s: statement) : statement :=
   match s with
-  | Sassign a b => if W a b then Ssequence s (check_number a b) else s
+  | Sassign a b => match W a b with Some c => Ssequence s (check_number a c) | None => s end
   | Ssequence s1 s2 => Ssequence (tell s1) (tell s2)
   | Sifthenelse a s1 s2 => Sifthenelse a (tell s1) (tell s2)
   | Sloop s1 s2 => Sloop (tell s1) (tell s2)
@@ -83,9 +97,9 @@ with switched_in (sl: labeled_statements) : list expr :=
 
 (** Whether a condition or a [switch] of the function reads this place. *)
 
-Definition noted (ce: composite_env) (l: list expr) (a b: expr) : bool := holds_number ce a b && Fields.among a l.
+Definition noted (ce: composite_env) (l: list expr) (a b: expr) : option expr := match told ce a b with Some c => if Fields.among a l then Some c else None | None => None end.
 
-Definition tests_in (ce: composite_env) (f: function) : expr -> expr -> bool := let l := Fields.asked (fn_body f) ++ switched (fn_body f) in noted ce l.
+Definition tests_in (ce: composite_env) (f: function) : expr -> expr -> option expr := let l := Fields.asked (fn_body f) ++ switched (fn_body f) in noted ce l.
 
 Definition tell_function (ce: composite_env) (f: function) : function :=
   {| fn_return := fn_return f; fn_callconv := fn_callconv f; fn_params := fn_params f; fn_vars := fn_vars f; fn_temps := fn_temps f; fn_body := tell (tests_in ce f) (fn_body f) |}.
@@ -167,30 +181,45 @@ Proof.
 - apply andb_true_iff in SI. destruct SI as [SI _]. inv R; auto. f_equal. auto.
 Qed.
 
-Lemma number_there: forall e le m a b b' loc ofs bf v2 v m', holds_number (prog_comp_env p) a b = true -> Clight.eval_lvalue ge e le m a loc ofs bf ->
-  reads ge e le m b b' -> Clight.eval_expr ge e le m b' v2 -> sem_cast v2 (typeof b) (typeof a) m = Some v -> assign_loc ge (typeof a) m loc ofs bf v m' ->
-  exists w, Clight.eval_expr ge e le m' (same_number a b) w /\ bool_val w (typeof (same_number a b)) m' = Some true.
+Lemma is_same_right: forall w ty v ty' c a, is_same w ty v ty' = true -> constant_for v ty' = Some c -> typeof a = ty -> forall e le m, Clight.eval_expr ge e le m a w ->
+  exists x, Clight.eval_expr ge e le m (same_number a c) x /\ bool_val x (typeof (same_number a c)) m = Some true.
 Proof.
-  unfold holds_number. intros * H LV RB EV SC AL. rewrite !andb_true_iff in H. destruct H as (((SI & WH) & FU) & H).
-  destruct (literal_of b) as [v0 | ] eqn:LI; [ | discriminate H]. destruct (literal_right _ _ LI) as (ST & NI & EX & ON).
+  unfold is_same. intros * H C <- * EV. rewrite !andb_true_iff in H. destruct H as ((W1 & W2) & H).
+  destruct (sem_binary_operation _ _ _ _ _ _ _) as [[ | n | | | | ] | ] eqn:OP in H; try discriminate H.
+  assert (NU: Clight.eval_expr ge e le m c v /\ typeof c = ty') by (destruct v; inv C; split; constructor). destruct NU as [NU TN].
+  exists (Vint n). split.
+- eapply eval_Ebinop; [exact EV | exact NU | ]. rewrite TN, <- OP. apply whole_operation; auto.
+- simpl. apply negb_true_iff in H. unfold bool_val; simpl. rewrite H. reflexivity.
+Qed.
+
+Lemma held_right: forall e le m a loc ofs bf w m' h, Echoes.simple a = true -> held (prog_comp_env p) a w = Some h -> whole (typeof a) = true -> Clight.eval_lvalue ge e le m a loc ofs bf ->
+  assign_loc ge (typeof a) m loc ofs bf w m' -> Clight.eval_expr ge e le m' a h.
+Proof.
+  unfold held. intros * SI H WH LV AL. destruct (Fields.spot _ a) as [[[[? ?] ?] bf1] | ] eqn:SP; [ | discriminate H].
+  destruct (Fields.spot_at ge e le m a _ _ _ _ SP _ _ _ (proj2 (eval_strict ge e le m) _ _ _ _ LV)) as [-> _].
+  eapply eval_Elvalue; [eapply simple_again; eassumption | ]. destruct bf1 as [ | sz sg pos width].
+- destruct (access_mode (typeof a)) as [chunk | | | ] eqn:AM; try discriminate H. inv H. inv AL; try congruence.
+  match goal with X: Mem.storev _ _ _ _ = _ |- _ => rename X into SX end. assert (chunk0 = chunk) by congruence. subst chunk0.
+  eapply deref_loc_value; [eassumption | ]. simpl in SX |- *. destruct (zle _ _); [exact (Mem.load_store_same _ _ _ _ _ _ SX) | discriminate SX].
+- inv AL. match goal with X: store_bitfield _ _ _ _ _ _ _ _ _ _ |- _ => inv X end.
+  assert (H': h = Vint (bitfield_normalize sz sg width n)) by congruence. subst h. apply deref_loc_bitfield.
+  match goal with X: Mem.storev _ _ _ _ = _ |- _ => rename X into SX end.
+  destruct (Fields.carrier_bits sz pos width c n) as (x & E & _); try lia. rewrite <- (Fields.extract_stored sz sg pos width c n x) by (auto; lia).
+  econstructor; eauto. simpl in SX |- *. destruct (zle _ _); [ | discriminate SX]. rewrite <- E. exact (Mem.load_store_same _ _ _ _ _ _ SX).
+Qed.
+
+Lemma number_there: forall e le m a b b' c loc ofs bf v2 v m', told (prog_comp_env p) a b = Some c -> Clight.eval_lvalue ge e le m a loc ofs bf ->
+  reads ge e le m b b' -> Clight.eval_expr ge e le m b' v2 -> sem_cast v2 (typeof b) (typeof a) m = Some v -> assign_loc ge (typeof a) m loc ofs bf v m' ->
+  exists w, Clight.eval_expr ge e le m' (same_number a c) w /\ bool_val w (typeof (same_number a c)) m' = Some true.
+Proof.
+  unfold told. intros * H LV RB EV SC AL. destruct (Echoes.simple a && whole (typeof a)) eqn:SI; [ | discriminate H]. apply andb_true_iff in SI. destruct SI as [SI WH].
+  destruct (literal_of b) as [v0 | ] eqn:LI; [ | discriminate H]. destruct (literal_right _ _ LI) as (ST & _ & _ & ON).
   assert (v2 = v0) by (eapply ON; eapply (proj1 (reads_eval _ _ _ _ _ _ RB)); exact EV). subst v2.
-  destruct (access_mode (typeof a)) as [chunk | | | ] eqn:AM; try discriminate H.
   destruct (sem_cast v0 (typeof b) (typeof a) Mem.empty) as [w0 | ] eqn:SC0; [ | discriminate H].
   assert (v = w0) by (pose proof (Conditions.whole_casts _ _ (Conditions.steady_whole _ ST) WH _ _ _ _ _ SC SC0); congruence). subst w0.
-  destruct (sem_binary_operation _ _ _ _ _ _ _) as [[ | n | | | | ] | ] eqn:OP in H; try discriminate H.
-  unfold full in FU. destruct (Fields.spot _ a) as [[[[? ?] ?] [ | ]] | ] eqn:SP; try discriminate FU.
-  destruct (Fields.spot_at ge e le m a _ _ _ _ SP _ _ _ (proj2 (eval_strict ge e le m) _ _ _ _ LV)) as [-> _].
-  inv AL; try congruence.
-  match goal with X: Mem.storev _ _ _ _ = _ |- _ => pose proof X as SX; apply storev_store in X; pose proof (Mem.load_store_same _ _ _ _ _ _ X) as LD end.
-  assert (chunk0 = chunk) by congruence. subst chunk0.
-  assert (NU: Clight.eval_expr ge e le m' (number b) v0 /\ typeof (number b) = typeof b).
-  { unfold number. rewrite LI. destruct v0; try (destruct (typeof b); discriminate NI); split; constructor. }
-  destruct NU as [NU TN].
-  exists (Vint n). split.
-- eapply eval_Ebinop; [eapply eval_Elvalue; [eapply simple_again; eassumption | eapply deref_loc_value; [eassumption | ]] | exact NU | ].
-  + simpl in SX |- *. destruct (zle _ _); [exact LD | discriminate SX].
-  + rewrite TN, <- OP. apply whole_operation; auto using Conditions.steady_whole.
-- simpl. apply negb_true_iff in H. unfold bool_val; simpl. rewrite H. reflexivity.
+  destruct (held _ a v) as [h | ] eqn:HE; [ | discriminate H]. pose proof (held_right _ _ _ _ _ _ _ _ _ _ SI HE WH LV AL) as EH.
+  destruct (is_same h (typeof a) v0 (typeof b)) eqn:S1; [eapply is_same_right; eauto | ].
+  destruct (is_same h (typeof a) h _) eqn:S2; [eapply is_same_right; eauto | discriminate H].
 Qed.
 
 (** *** Statements *)
@@ -210,7 +239,7 @@ Qed.
 
 (** [after W k k']: [k'] is written for [k]. *)
 
-Inductive after : (expr -> expr -> bool) -> cont -> cont -> Prop :=
+Inductive after : (expr -> expr -> option expr) -> cont -> cont -> Prop :=
   | after_stop: forall W, after W Kstop Kstop
   | after_call: forall W o f e le k k', after (asks_in f) k k' -> after W (Kcall o f e le k) (Kcall o (new f) e le k')
   | after_seq: forall W s k k', after W k k' -> after W (Kseq s k) (Kseq (tell W s) k')
@@ -259,7 +288,7 @@ Qed.
 
 Definition opened (f: function) (s: statement) (k: cont) (e: env) (le: temp_env) (m: mem) : state :=
   match s with
-  | Sassign a b => if asks_in f a b then State (new f) s (Kseq (check_number a b) k) e le m else State (new f) s k e le m
+  | Sassign a b => match asks_in f a b with Some c => State (new f) s (Kseq (check_number a c) k) e le m | None => State (new f) s k e le m end
   | _ => State (new f) (tell (asks_in f) s) k e le m end.
 
 Inductive related : state -> state -> Prop :=
@@ -304,11 +333,11 @@ Proof.
     assert (ONE: forall K, loose_step tge (State (new f) (Sassign a3 a4) K e le m) E0 (State (new f) Sskip K e le m')).
     { intros. eapply loose_state; [apply reads_in_to; apply in_assign; eassumption | apply full_other; [reflexivity | ]].
       eapply step_assign; [apply same_eval; eassumption | apply same_eval; eassumption | eassumption | apply same_assign; eassumption]. }
-    unfold opened. destruct (asks_in f a3 a4) eqn:W; [ | exists E0, (opened f Sskip k' e le m'); split; [apply star_one, ONE | constructor; exact AF]].
-    unfold tests_in, noted in W. apply andb_true_iff in W. destruct W as [W _].
-    pose proof W as SI. unfold holds_number in SI. rewrite !andb_true_iff in SI. destruct SI as (((SI & _) & _) & _). apply (simple_reads _ _ _ _ _ SI) in R1. subst.
+    unfold opened. destruct (asks_in f a3 a4) as [a5 | ] eqn:W; [ | exists E0, (opened f Sskip k' e le m'); split; [apply star_one, ONE | constructor; exact AF]].
+    unfold tests_in, noted in W. destruct (told _ a3 a4) as [a6 | ] eqn:TO5; [ | discriminate W]. destruct (Fields.among _ _); [ | discriminate W]. inv W.
+    assert (SI: Echoes.simple a3 = true) by (unfold told in TO5; destruct (Echoes.simple a3); [reflexivity | discriminate TO5]). apply (simple_reads _ _ _ _ _ SI) in R1. subst.
     rewrite (reads_type _ _ _ _ _ _ R2) in *.
-    destruct (number_there _ _ _ _ _ _ _ _ _ _ _ _ W LV R2 EV SC AL) as (w & EW & BW).
+    destruct (number_there _ _ _ _ _ _ _ _ _ _ _ _ _ TO5 LV R2 EV SC AL) as (w & EW & BW).
     exists E0, (opened f Sskip k' e le m'). split; [ | constructor; exact AF].
     eapply star_left; [apply ONE | | reflexivity]. eapply star_left; [apply step2_loose; constructor | | reflexivity].
     eapply star_left; [apply step2_loose; eapply step_ifthenelse; [apply same_eval; exact EW | exact BW] | apply star_refl | reflexivity].
@@ -362,7 +391,7 @@ Proof.
   + do 2 eexists. split; [apply star_one, step2_loose; apply step_external_function; eapply external_call_symbols_preserved; [exact (Genv.senv_transf progmatch) | eassumption] | ].
     constructor. auto.
 - inversion H as [ | | ? ? ? ? ? ST]; subst. unfold step2 in ST. inv ST.
-  match goal with X: forall W, after W _ _ |- _ => specialize (X (fun _ _ => false)); inv X end.
+  match goal with X: forall W, after W _ _ |- _ => specialize (X (fun _ _ => None)); inv X end.
   eexists E0, (opened f Sskip _ e _ m). split; [apply star_one, step2_loose; constructor | constructor; assumption].
 Qed.
 
@@ -396,7 +425,7 @@ Proof.
   intros * R. inv R.
 - destruct s0; try (constructor; simpl; eauto; fail). simpl. destruct (asks_in f e0 e1); constructor; reflexivity.
 - constructor.
-- constructor. intros ->. match goal with X: forall W, after W _ _ |- _ => specialize (X (fun _ _ => false)); inv X end. reflexivity.
+- constructor. intros ->. match goal with X: forall W, after W _ _ |- _ => specialize (X (fun _ _ => None)); inv X end. reflexivity.
 Qed.
 
 (** Each run of the program is one of the new one. *)
