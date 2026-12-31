@@ -117,6 +117,10 @@ Fixpoint pointer_in (n: nat) (ce: composite_env) (a: expr) : option expr :=
       end
   end.
 
+(** The parameter can also point to a pointer, as in [int set(char **s)]. Then this is the variable itself. *)
+
+Definition own_pointer (ce: composite_env) (a: expr) : option expr := match typeof a with Tpointer _ _ => Some a | _ => pointer_in 20 ce a end.
+
 (** [held] is the first pointer. [apart] has the fields with a variable of their own, and [also] the pointers in these variables. *)
 
 Record place_of_caller : Type := mk_place { called: ident; struct: type; held: expr; apart: list (ident * (ident * type)); also: list (ident * expr) }.
@@ -126,7 +130,7 @@ Definition place_in (ce: composite_env) (f: function) (sg: fsig) : option place_
   | None => None
   | Some n => match nth_error (fn_params f) n with
       | Some (b, Tpointer ty _) =>
-          match pointer_in 20 ce (Evar b ty) with
+          match own_pointer ce (Evar b ty) with
           | Some h =>
               if unchanged b (fn_body f) && forallb (fun y => negb (Pos.eqb (fst y) b)) (fn_vars f)
               then Some (mk_place b ty h nil nil) else None
@@ -178,8 +182,6 @@ Fixpoint numbered (v: ident) (l: list (ident * type)) : list (ident * (ident * t
   match l with nil => nil | (x, ty) :: l => (x, (v, ty)) :: numbered (Pos.succ v) l end.
 
 Definition first_name : ident := Pos.shiftl 1 60.
-
-Definition own_pointer (ce: composite_env) (a: expr) : option expr := match typeof a with Tpointer _ _ => Some a | _ => pointer_in 20 ce a end.
 
 Definition split (ce: composite_env) (f: function) (w: place_of_caller) : option place_of_caller :=
   match struct w with
@@ -305,10 +307,10 @@ Proof.
 - destruct S as [[S1 S2] S3]. apply IHa in S1. apply proj_sumbool_true in S2. apply proj_sumbool_true in S3. congruence.
 Qed.
 
-(** The pointer in the structure that [b] points to. *)
+(** The pointer in the structure that [b] points to, or the pointer that [b] points to itself. *)
 
 Definition container_pointer (ce: composite_env) (b: ident) (ty: type) (at1: attr) : option expr :=
-  if is_struct ty then inner_at ce 20 (Ederef (Etempvar b (Tpointer ty at1)) ty) else None.
+  match ty with Tstruct _ _ | Tpointer _ _ => inner_at ce 20 (Ederef (Etempvar b (Tpointer ty at1)) ty) | _ => None end.
 
 Definition container_field (ce: composite_env) (f: function) (n: nat) : option expr :=
   match nth_error (fn_params f) n with
@@ -1106,7 +1108,7 @@ Qed.
 Lemma place_unchanged: forall ce f sg w, place_in ce f sg = Some w -> unchanged (called w) (fn_body f) = true.
 Proof.
   unfold place_in; intros * PL. destruct (sig_out sg); [ | discriminate]. destruct (nth_error _ _) as [[b [ | | | | ty a | | | | ]] | ]; try discriminate PL.
-  destruct (pointer_in _ ce _) as [h | ]; [ | discriminate PL]. destruct (_ && _) eqn:U; inv PL. apply andb_true_iff in U. simpl. tauto.
+  destruct (own_pointer ce _) as [h | ]; [ | discriminate PL]. destruct (_ && _) eqn:U; inv PL. apply andb_true_iff in U. simpl. tauto.
 Qed.
 
 Lemma run_seen: forall n sp cl p f sg w, check_claims n sp cl p = true ->
@@ -1215,12 +1217,17 @@ Proof.
   destruct H; simpl in EV; inv EV; try (match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => eapply IHinside; exact Z end).
 Qed.
 
+Lemma own_pointer_inside: forall ce a h, own_pointer ce a = Some h -> inside a h.
+Proof.
+  unfold own_pointer; intros * P. destruct (typeof a); try (eapply pointer_in_inside; exact P). inv P. constructor.
+Qed.
+
 Lemma first_held: forall p f sg w e le m c o k x, place_in (prog_comp_env p) f sg = Some w ->
   eval_expr (globalenv p) e le m (asked w) (Vptr c o) -> slot_of (prog_comp_env p) (held w) = Some x -> still_held w k le k m x c.
 Proof.
   unfold place_in; intros * PL EV F. destruct (sig_out sg); [ | discriminate]. destruct (nth_error _ _) as [[b [ | | | | ty a | | | | ]] | ]; try discriminate PL.
-  destruct (pointer_in _ _ _) as [h | ] eqn:PI; [ | discriminate PL]. destruct (_ && _); inv PL. unfold asked in EV. simpl in EV, F |- *.
-  apply pointer_in_inside in PI. destruct (through_back _ _ _ PI) as [PU UN].
+  destruct (own_pointer _ _) as [h | ] eqn:PI; [ | discriminate PL]. destruct (_ && _); inv PL. unfold asked in EV. simpl in EV, F |- *.
+  apply own_pointer_inside in PI. destruct (through_back _ _ _ PI) as [PU UN].
   assert (TY: typeof (through_parameter b ty h) = typeof h) by (destruct PI; reflexivity).
   assert (X: exists loc ofs bf, eval_lvalue (globalenv p) e le m (through_parameter b ty h) loc ofs bf /\ deref_loc (typeof (through_parameter b ty h)) m loc ofs bf (Vptr c o)).
   { destruct PI; simpl in EV |- *; inv EV; do 3 eexists; split; eassumption. }

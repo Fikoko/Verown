@@ -63,6 +63,7 @@ Definition certain (G: ident -> bool) (P: list place) (a: expr) : bool :=
   is_null a || match typeof (bare a) with Tpointer _ _ => held P (bare a) | _ => false end || match bare a with
     | Etempvar x (Tpointer _ _) => G x
     | Efield _ _ (Tpointer _ _) as a' => match home with Some (_, h) => Inplace.same_field a' h | None => false end
+    | Ederef _ (Tpointer _ _) as a' => match home with Some (_, h) => Inplace.same_field a' h | None => false end
     | _ => false end.
 
 (** The pointer in [a], if there is one. *)
@@ -576,14 +577,13 @@ Proof using BODY.
   destruct (bare_value _ _ _ _ _ EV PT) as [E _]. eapply held_value; eauto. destruct PT as (t & at1 & PT). rewrite PT in C. exact C.
 - assert (PT: exists t at1, typeof (bare a) = Tpointer t at1).
   { destruct (bare a); try discriminate C; simpl; repeat match type of C with match ?x with _ => _ end = _ => destruct x; try discriminate C end; eauto. }
-  destruct (bare_value _ _ _ _ _ EV PT) as [E _]. clear EV PT. destruct (bare a) as [ | | | | | x ty | | | | | | a1 x ty | | ]; try discriminate C.
-  + destruct ty; try discriminate C. inv E; [ | match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end]. eapply SU; eauto.
-  + destruct ty; try discriminate C. destruct home as [[b' h] | ] eqn:HM; [ | discriminate C].
-    apply Inplace.same_field_eq in C. subst h.
-    unfold home_of in HM.
-    destruct (sig_out sg) as [n | ] eqn:SO; [ | discriminate HM]. destruct (nth_error (fn_params f) n) as [[c tc] | ] eqn:NP; [ | discriminate HM].
-    destruct tc; try discriminate HM. destruct (Inplace.unchanged _ _); [ | discriminate HM]. destruct (Inplace.container_pointer _ _ _ _) eqn:OP; [ | discriminate HM]. simpl in HM. inv HM.
-    right. eapply was_there; [exact SO | exact NP | exact OP | exact R | exact CK | eapply HO; [reflexivity | exact NP | discriminate] | exact E].
+  destruct (bare_value _ _ _ _ _ EV PT) as [E _]. clear EV PT. destruct (bare a) as [ | | | | | x ty | a1 ty | | | | | a1 x ty | | ]; try discriminate C.
+  1: destruct ty; try discriminate C; inv E; [ | match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end]; eapply SU; eauto.
+  all: destruct ty; try discriminate C; destruct home as [[b' h] | ] eqn:HM; [ | discriminate C];
+    apply Inplace.same_field_eq in C; subst h; unfold home_of in HM;
+    (destruct (sig_out sg) as [n | ] eqn:SO; [ | discriminate HM]); (destruct (nth_error (fn_params f) n) as [[c tc] | ] eqn:NP; [ | discriminate HM]);
+    destruct tc; try discriminate HM; (destruct (Inplace.unchanged _ _); [ | discriminate HM]); (destruct (Inplace.container_pointer _ _ _ _) eqn:OP; [ | discriminate HM]); simpl in HM; inv HM;
+    right; eapply was_there; [exact SO | exact NP | exact OP | exact R | exact CK | eapply HO; [reflexivity | exact NP | discriminate] | exact E].
 Qed.
 
 Lemma null_cast: forall v ty t at1 m v', a_null v -> sem_cast v ty (Tpointer t at1) m = Some v' -> a_null v'.

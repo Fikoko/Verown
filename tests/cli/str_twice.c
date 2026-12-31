@@ -1,4 +1,4 @@
-/* A program that leaks if str_fill leaves new memory in `*s`. The tool does not find this, and says that it is not checked. */
+/* A program that leaks if str_fill leaves new memory in `*s`. The tool finds this in the function `str_twice`. */
 
 extern void free(void *p);
 extern void str_fill(char **s, int n);

@@ -388,8 +388,7 @@ Fixpoint alive (K: know) (lv: bool) (a: expr) : bool :=
   cle (class sg vars temps lv a) Clean || lasts (notes K) lv a ||
   match a with
   | Etempvar x _ => id_in (valid K) x || has (notes K) (Lasts x)
-  | Ederef b ty => (lv || negb (loads ty)) && alive K false b
-  | Efield b _ ty =>
+  | Ederef b ty | Efield b _ ty =>
       if lv || negb (loads ty) then alive K false b
       else match field sg parms vars temps ce a with Some (i, _) => range_in (sound K) i | None => false end
   | Eaddrof b _ => alive K true b

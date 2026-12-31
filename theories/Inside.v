@@ -498,8 +498,7 @@ Proof. intros * C F TB. apply (cle_fits _ _ _ _ _ _ _ _ _ _ C) in F. simpl in F.
 Definition rest (lv: bool) (a: expr) : bool :=
   match a with
   | Etempvar x _ => id_in (valid Q) x || has (notes Q) (Lasts x)
-  | Ederef b ty => (lv || negb (loads ty)) && live false b
-  | Efield b _ ty =>
+  | Ederef b ty | Efield b _ ty =>
       if lv || negb (loads ty) then live false b
       else match field sg ps vars temps ge a with Some (i, _) => range_in (sound Q) i | None => false end
   | Eaddrof b _ => live true b
@@ -580,7 +579,9 @@ Proof.
   apply or_intror with (A := sem_binary_operation ge op v1 (typeof a1) v2 (typeof a2) m = Some (Vptr b o)) in SB.
   apply (summed_ptr (live false a1) (live false a2) (live false a1 && live false a2) false) in SB.
   destruct SB as [((o1 & ->) & [SB | SB]) | ((o2 & ->) & [SB | SB])]; rewrite SB in L; try (apply andb_true_iff in L; destruct L); eauto.
-- (* from outside *) match goal with X: fits_type _ _ |- _ => rewrite (fits_loads _ _ X) in L; discriminate L end.
+- (* from outside *) match goal with X: fits_type _ _ |- _ => rewrite (fits_loads _ _ X) in L; cbn [negb] in L; cbv iota in L end.
+  destruct (field sg ps vars temps ge _) as [[i1 t1] | ] eqn:FD; [ | discriminate L]. exfalso. clear - FD. unfold field in FD.
+  cbn [path] in FD. destruct (root_ok ge _); [ | discriminate FD]. cbn in FD. discriminate FD.
 - eauto.
 - eauto.
 - eauto.

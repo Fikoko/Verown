@@ -645,6 +645,11 @@ The check for leaks follows the variables that hold the pointer of a resource. A
 resource as the field. So each debt has a second list, `hands`, of variables of which only this is known. If one of them is released, so is the resource. If one of them is `NULL`, this says nothing. The theorems about leaks
 in [`Leaks.v`](../theories/Leaks.v) are proved for this check.
 
+### Parameters that point to a pointer
+
+`int set(char **s)` is checked in the same way as `int set(struct buffer *b)`: `*s` becomes a local variable of the type `char *` (`own_pointer` in [`Inplace.v`](../theories/Inplace.v)). The two other checks that follow what is in a field also follow `*s`:
+that what is stored there can be released (`certain` in [`Stores.v`](../theories/Stores.v)), and that it is still valid, for example at the start of a round of a loop (`alive` in [`Known.v`](../theories/Known.v)). The theorems are the same as for structures.
+
 The second part also avoids wrong reports for functions that move a pointer and then move it back, as in `p = all + 16; free(p - 16);`.
 
 ### Functions that release their argument or give it back
