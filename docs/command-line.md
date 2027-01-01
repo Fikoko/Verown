@@ -845,8 +845,11 @@ A structure that is passed as a whole is treated like a pointer here: its parame
 Numbers are taken to be `untracked`. If that leads to a rejection, the tool tries again, and allows addresses in 64-bit numbers. So it finds
 `claim align_up(borrow n, untracked align) -> borrow n` for a program that calls `align_up((uintptr_t)p, 16)`.
 
-Functions like `drop` above get no claim that fits. If there is one, the tool also [reads it as a part of its callers](#small-functions-without-a-signature), with the other small functions for the same structure, and takes this
-if fewer of the remaining functions fail or may leak then.
+A function that gets the address of a structure that owns memory, such as `point_to(&t, p)` after `make(&t)`, is checked [like one with a written claim](#functions-that-get-a-container). So `borrow` does not fit if it stores something in `t->data`:
+what `make` allocated would be lost, and nobody would notice. The same goes for claims that you write yourself, if the tool only finds out by guessing that `t` owns something.
+
+No claim fits functions like `point_to`, or like `drop` above. If there is one, the tool also [reads it as a part of its callers](#small-functions-without-a-signature), with the other small functions for the same structure, and takes this
+if fewer of the remaining functions fail or may leak then. So a leak is reported where it happens (see [`changed_by_helpers.c`](../tests/cli/changed_by_helpers.c)).
 
 If a program is still rejected, it also tries claims with `update`, `clear` and `out` for
 [functions that get a container](#functions-that-get-a-container), such as `claim fill(update v, untracked n)`.

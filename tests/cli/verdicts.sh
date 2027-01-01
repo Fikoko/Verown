@@ -157,6 +157,8 @@ run --functions-only tests/cli/bit_flags.v signatures/libc.sig tests/cli/bit_fla
 run --functions-only tests/cli/init_calls.v signatures/libc.sig tests/cli/init_calls.sig
 run --functions-only tests/cli/flag_releases.v signatures/libc.sig tests/cli/flag_releases.sig
 run --guess --verbose tests/cli/flag_releases.v signatures/libc.sig
+run --guess --verbose tests/cli/changed_by_helpers.v signatures/libc.sig
+run --guess --verbose tests/cli/changed_by_helpers.v signatures/libc.sig tests/cli/changed_by_helpers.sig
 run --functions-only tests/cli/make_loops.v signatures/libc.sig signatures/string.sig tests/cli/make_loops.sig
 run --functions-only tests/cli/fill_result.v signatures/libc.sig signatures/string.sig tests/cli/fill_result.sig
 run tests/cli/two_update.v signatures/libc.sig signatures/stdio.sig tests/cli/two_update.sig

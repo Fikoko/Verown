@@ -24,16 +24,43 @@ and cases l acc = match l with
   | LScons (_, s, l) -> calls s (cases l acc)
 
 (* The variables that get a pointer in one of their fields: `d.body.data = malloc(n)`. *)
-let rec filled s acc = match s with
-  | Sassign (a, _) -> (match a, typeof a with Efield _, Tpointer _ -> (match root a with Some (Evar (x, _)) -> x :: acc | _ -> acc) | _ -> acc)
-  | Ssequence (a, b) | Sifthenelse (_, a, b) | Sloop (a, b) -> filled a (filled b acc)
-  | Slabel (_, a) -> filled a acc
-  | Sswitch (_, l) -> filled_in l acc
+let rec filled ?(value = fun _ -> true) s acc = match s with
+  | Sassign (a, b) when value b -> (match a, typeof a with Efield _, Tpointer _ -> (match root a with Some (Evar (x, _)) -> x :: acc | _ -> acc) | _ -> acc)
+  | Ssequence (a, b) | Sifthenelse (_, a, b) | Sloop (a, b) -> filled ~value a (filled ~value b acc)
+  | Slabel (_, a) -> filled ~value a acc
+  | Sswitch (_, l) -> filled_in ~value l acc
   | _ -> acc
-and filled_in l acc = match l with
-  | LSnil -> acc | LScons (_, s, l) -> filled s (filled_in l acc)
+and filled_in ~value l acc = match l with
+  | LSnil -> acc | LScons (_, s, l) -> filled ~value s (filled_in ~value l acc)
 
 let rec bare = function Ecast (a, _) -> bare a | a -> a
+
+(* The variables that get a pointer in one of their fields that may have to be released: the result of a function that
+   returns new memory, or something read from another structure. [fresh g]: what [g] returns may have to be released. *)
+let owning fresh s =
+  let sets = ref [] in
+  let rec look s = match s with
+    | Scall (Some t, Evar (g, _), _) when fresh g -> sets := `Is t :: !sets
+    | Scall (Some t, Evar _, _) -> ignore t
+    | Scall (Some t, _, _) -> sets := `Is t :: !sets
+    | Sset (t, a) -> (match bare a with
+        | Etempvar (u, _) -> sets := `If (t, u) :: !sets
+        | Efield (_, _, Tpointer _) -> sets := `Is t :: !sets
+        | _ -> ())
+    | Ssequence (a, b) | Sifthenelse (_, a, b) | Sloop (a, b) -> look a; look b
+    | Slabel (_, a) -> look a
+    | Sswitch (_, l) -> look_in l
+    | _ -> ()
+  and look_in = function LSnil -> () | LScons (_, s, l) -> look s; look_in l in
+  look s;
+  let rec close known =
+    let more = List.filter_map (function
+        | `Is t when not (List.mem t known) -> Some t
+        | `If (t, u) when List.mem u known && not (List.mem t known) -> Some t
+        | _ -> None) !sets in
+    if more = [] then known else close (List.sort_uniq compare (more @ known)) in
+  let known = close [] in
+  filled ~value:(fun a -> match bare a with Etempvar (t, _) -> List.mem t known | Efield (_, _, Tpointer _) -> true | _ -> false) s []
 
 type roles = {
   writes : (ident * int, unit) Hashtbl.t;    (* the function and the parameter that it passes on to be written *)
@@ -55,8 +82,9 @@ let stored types (f : function0) =
   List.concat (List.mapi (fun j _ -> match container_field types f (nat j) with
       | Some h when stores h f.fn_body -> [j] | _ -> []) f.fn_params)
 
-(* [sp]: the signatures of the functions that are known to write to a variable of their caller. *)
-let roles types sp defs =
+(* [sp]: the signatures of the functions that are known to write to a variable of their caller.
+   With [fresh], only variables count that may hold something that has to be released: see [owning]. *)
+let roles ?fresh types sp defs =
   let bodies = List.filter_map (function
       | (i, Gfun (Internal f)) -> Some (i, f, calls f.fn_body []) | _ -> None) defs in
   let writes = Hashtbl.create 17 and reads = Hashtbl.create 17 in
@@ -85,7 +113,8 @@ let roles types sp defs =
               | _ -> []) al |> List.concat) cs in
       let var = function Evar (x, _) -> Some x | _ -> None
       and behind = function Ederef (Etempvar (x, _), _) -> Some x | _ -> None in
-      let vars = filled f.fn_body [] @ List.map (fun (x, _, _) -> x) (taken (fun g i -> is_write g i || borrows g i) var)
+      let vars = (match fresh with Some fresh -> owning fresh f.fn_body | None -> filled f.fn_body [])
+                 @ List.map (fun (x, _, _) -> x) (taken (fun g i -> is_write g i || fresh = None && borrows g i) var)
       and params = List.concat (List.mapi (fun j (x, _) -> if is_write id j then [x] else []) f.fn_params) in
       let read g i = PTree.get g sp = None && not (is_write g i) in
       let add among = List.iter (fun (x, g, i) -> if List.mem x among then Hashtbl.replace reads (g, i) ()) in
@@ -98,10 +127,10 @@ let concerns r id =
   mem r.writes || mem r.reads
 
 (* The claims in [claimed] that are about functions that get a container. *)
-let select sp claimed defs =
+let select ?fresh sp claimed defs =
   let direct = List.filter (fun (_, sg) -> sg.sig_out <> None) claimed in
   let sp = List.fold_left (fun t (id, sg) -> PTree.set id sg t) sp direct in
-  let r = roles PTree.empty sp defs in
+  let r = roles ?fresh PTree.empty sp defs in
   List.filter (fun (id, sg) ->
       sg.sig_out <> None
       || List.exists Fun.id (List.mapi (fun i m -> m = PBorrow && Hashtbl.mem r.reads (id, i)) sg.sig_params)) claimed

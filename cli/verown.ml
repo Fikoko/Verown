@@ -77,6 +77,23 @@ let arity (d : (function0 fundef, type0) globdef) = match d with
 
 let rec int_of_nat = function O -> 0 | S n -> 1 + int_of_nat n
 
+(* Why the claim of a function that gets a container is not proved. *)
+let not_proved show v =
+  let because = function Some s -> ", because of: " ^ show s | None -> "" in
+  match v with
+  | KeepsCopy why ->
+      "it could not be proved to keep no copies of pointers and release only what its claim says"
+      ^ (match why with
+          | Statement s -> because (Some s)
+          | Unwritten -> ", because the variable that it writes to may keep an old pointer"
+          | Unknown -> "")
+  | UsesReleased s ->
+      "it could not be proved to use only live memory that is given to it"
+      ^ (if s <> None then because s
+         else ", because its caller's variable may hold a pointer to released memory at the end")
+  | LosesTrack s -> "it could not be proved to leave new memory only where its claim says" ^ because s
+  | _ -> "it could not be proved to release, return or store what its claim says"
+
 let () =
   let o = parse_options () in
   let (program, signatures) = match o.files with
@@ -173,7 +190,7 @@ let () =
   let (readers, writing) = Reading.select file.defs
       (List.filter_map (fun (_, id, (e : Signature_file.entry)) -> if e.readonly then Some id else None) trusted) in
   (* Functions without a signature that are small are read as a part of their callers. See Inlined.v.
-     With [--guess], this is only done if a structure has a field that says what has to be released. Trusted functions, and what they call, stay as they are. *)
+     With [--guess], this is only done if a structure has a field that says what has to be released, or no claim can describe what a function does with one. Trusted functions, and what they call, stay as they are. *)
   let entry_or_signed id = (id = entry && not o.functions_only) || List.exists (fun (_, i, _) -> i = id) signatures in
   let parts_for ids pairs =
     let ids = List.filter (fun id -> not (entry_or_signed id || id = file.main || List.mem id followed)) ids in
@@ -263,7 +280,7 @@ let () =
   let by_run sp cl id = match judge_containers (PTree.set id nothing sp) cl p [id] with
     | [(_, (ProvedByRun | ProvedByMemory))] -> true | _ -> false in
   let rec guess sp ran =
-    let (sp1, cl1, given, guessed, unguessed) =
+    let ((sp1, cl1, given, guessed, unguessed), unproved) =
       if o.functions_only then Guess.guess sp cl p p.prog_defs0 ~only_called:false defined
       else Guess.guess sp cl p p.prog_defs0 ~only_called:true [entry] in
     match List.find_opt (fun (id, _) -> by_run sp1 cl1 id) unguessed with
@@ -271,18 +288,20 @@ let () =
     | None ->
         let more = List.filter_map (fun id -> match definition id with
             | Some (Gfun (Internal f)) -> Some (id, f, nothing) | _ -> None) ran in
-        (sp1, cl1, given @ ran, guessed @ more, unguessed) in
-  let (sp, cl, given, guessed, unguessed) = if o.guess then guess sp [] else (sp, cl, [], [], []) in
+        (sp1, cl1, given @ ran, guessed @ more, unguessed, unproved) in
+  let (sp, cl, given, guessed, unguessed, unproved) = if o.guess then guess sp [] else (sp, cl, [], [], [], []) in
   let written = List.sort_uniq compare (List.concat_map (List.map fst) parts) in
-  (pairs, reader_names, p, file, name, definition, not_shown, claimed, untried, either, show_stmt, print_verdict, signatures, defined, by_run, written, (sp, cl, given, guessed, unguessed)) in
+  (pairs, reader_names, p, file, name, definition, not_shown, claimed, untried, either, show_stmt, print_verdict, signatures, defined, by_run, written, (sp, cl, given, guessed, unguessed, unproved)) in
   let bodies = List.filter_map (fun (id, d) -> match d with Gfun (Internal _) -> Some id | _ -> None) file.defs in
   let first = if o.guess then prepare ([], []) else prepare (parts_for bodies pairs) in
-  let (pairs, reader_names, p, file, name, definition, not_shown, claimed, untried, either, show_stmt, print_verdict, signatures, defined, by_run, written, (sp, cl, given, guessed, unguessed)) =
+  let (pairs, reader_names, p, file, name, definition, not_shown, claimed, untried, either, show_stmt, print_verdict, signatures, defined, by_run, written, (sp, cl, given, guessed, unguessed, _)) =
     if not o.guess then first else
-      let (pairs, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, (sp, _, _, _, _)) = first in
+      let (pairs, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, (sp, _, _, _, _, unproved)) = first in
       (* Where a number in a structure says what has to be released, the functions that set it are needed, too. *)
       let drops g = match PTree.get g sp with Some sg -> List.mem PDrop sg.sig_params | None -> false in
-      let flagged = Reading.structures file.defs (Reading.small_functions file.defs (List.filter (Reading.releases_by_flag file.defs drops) bodies)) in
+      (* The same if a function gets a structure that owns memory, and may change it in a way that no claim can describe. *)
+      let flagged = Reading.structures file.defs (Reading.small_functions file.defs (List.filter (fun id ->
+          List.mem id unproved || Reading.releases_by_flag file.defs drops id) bodies)) in
       let related = List.filter (fun id -> List.exists (fun s -> List.mem s flagged) (Reading.structures file.defs [id])) bodies in
       match parts_for related pairs with
       | ([], _) -> first
@@ -291,7 +310,7 @@ let () =
           let (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, written, _) = second in
           let others l = List.filter (fun (id, _) -> not (List.mem id written)) l in
           (* How many of the others have no claim, or may leak. The entry point counts, too. *)
-          let problems (_, _, p, _, _, _, _, _, _, _, _, _, _, _, _, _, (sp, cl, _, _, unguessed)) =
+          let problems (_, _, p, _, _, _, _, _, _, _, _, _, _, _, _, _, (sp, cl, _, _, unguessed, _)) =
             let leaks = List.length (List.filter (fun (_, l) -> not (is_fine l)) (others (leaks_of_claims None sp cl p))) in
             List.length (others unguessed) + leaks
             + (if o.functions_only || (report sp cl p).on_entry = Good then 0 else 1) in
@@ -327,9 +346,10 @@ let () =
         Printf.printf "no claim  %s\n" x;
         match e with
         | Guess.Slow -> Printf.printf "          it has too many paths, or too many claims are possible\n"
-        | Guess.Because err ->
+        | Guess.Unproved (OwnFault err) | Guess.Because err ->
             Printf.printf "          %s\n" (Show.reason file.names either err);
-            Option.iter (fun s -> Printf.printf "          at: %s\n" (Show.stmt file.names s)) err.at_stmt);
+            Option.iter (fun s -> Printf.printf "          at: %s\n" (Show.stmt file.names s)) err.at_stmt
+        | Guess.Unproved v -> Printf.printf "          %s\n" (not_proved (Show.stmt file.names) v));
     if indirect <> [] then
       Printf.printf "no claim  %d functions that call these\n" (List.length indirect);
     Printf.printf "guessed   %d claim%s%s\n" (List.length guessed)
@@ -415,7 +435,7 @@ let () =
          else "it could not be shown that it changes nothing, and returns one of these arguments, or NULL. Functions without a body that it calls need `readonly`"));
   on_all_containers |> List.map (fun (i, v) -> (name i, v, i)) |> List.sort (fun (x, _, _) (y, _, _) -> compare x y)
   |> List.iter (fun (x, v, i) ->
-      let because = function Some s -> ", because of: " ^ Show.stmt file.names s | None -> "" in
+      let show s = Show.stmt file.names s in
       let reject m = Printf.printf "rejected  %s\n          %s\n" x m in
       match v with
       | _ when List.mem i untried -> print_verdict x i Good
@@ -430,20 +450,7 @@ let () =
       | NoBody -> print_verdict x i NotDefined
       | OtherCount -> print_verdict x i WrongCount
       | OwnFault e -> print_verdict x i (Rejected e)
-      | KeepsCopy why ->
-          reject ("it could not be proved to keep no copies of pointers and release only what its claim says"
-                  ^ (match why with
-                      | Statement s -> because (Some s)
-                      | Unwritten -> ", because the variable that it writes to may keep an old pointer"
-                      | Unknown -> ""))
-      | UsesReleased s ->
-          reject ("it could not be proved to use only live memory that is given to it"
-                  ^ (if s <> None then because s
-                     else ", because its caller's variable may hold a pointer to released memory at the end"))
-      | LosesTrack s ->
-          reject ("it could not be proved to leave new memory only where its claim says" ^ because s)
-      | MayNotRelease ->
-          reject "it could not be proved to release, return or store what its claim says");
+      | v -> reject (not_proved show v));
   main |> Option.iter (fun v ->
       let x = name entry ^ " (entry point)" in print_verdict x entry v;
       if not (List.mem entry untried) then print_leak x entry v found.in_entry);

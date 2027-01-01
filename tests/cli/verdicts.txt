@@ -10370,6 +10370,64 @@ Accepted: the program respects ownership, if the trusted signatures are right.
 Leaks: 1 of the functions above may leak.
 exit 0
 
+$ verown --guess --verbose tests/cli/changed_by_helpers.v signatures/libc.sig
+guessed   6 claims
+          claim leaks_null()
+          claim leaks_passed_on()
+          claim leaks_replaced()
+          claim ok_borrowed()
+          claim ok_cleared()
+          claim ok_len()
+leak      leaks_null
+          the resource from `malloc(4)` may never be released
+          at: the end of the function
+leak      leaks_passed_on
+          the resource from `malloc(4)` may never be released
+          at: the end of the function
+leak      leaks_replaced
+          the resource from `malloc(4)` may never be released
+          at: the end of the function
+ok        main (entry point)
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Without a signature, and so examined as a part of their callers: clear, get_len, make, pass_on, point_to, set_len.
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 3 of the functions above may leak.
+exit 0
+
+$ verown --guess --verbose tests/cli/changed_by_helpers.v signatures/libc.sig tests/cli/changed_by_helpers.sig
+no claim  pass_on
+          it could not be proved to keep no copies of pointers and release only what its claim says, because of: point_to(t, p);
+no claim  1 functions that call these
+guessed   9 claims
+          claim clear(clear t)
+          claim get_len(borrow t)
+          claim leaks_null()
+          claim leaks_replaced()
+          claim make(out t) -> owned
+          claim ok_borrowed()
+          claim ok_cleared()
+          claim ok_len()
+          claim set_len(borrow t, untracked n)
+leak      leaks_replaced
+          the resource from `make(&t)` may never be released
+          at: the end of the function
+rejected  point_to
+          it could not be proved to keep no copies of pointers and release only what its claim says, because of: t->data = p;
+rejected  main (entry point)
+          `leaks_passed_on` has no signature
+          at: leaks_passed_on();
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: make.
+Not examined: 2 functions without a signature: leaks_passed_on, pass_on.
+Rejected.
+exit 1
+
 $ verown --functions-only tests/cli/make_loops.v signatures/libc.sig signatures/string.sig tests/cli/make_loops.sig
 ok        main
 rejected  filled_sometimes

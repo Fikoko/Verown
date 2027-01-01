@@ -151,7 +151,8 @@ let structures defs ids = List.sort_uniq compare (List.concat_map (fun id -> mat
         List.filter_map (function (_, Tpointer (Tstruct (s, _), _)) -> Some s | _ -> None) f.fn_params
     | _ -> []) ids)
 
-(* Whether [id] releases a field because of a number in another field, as in `if (h->owns) free(h->data);`. [drops]: what releases. *)
+(* Whether [id] releases a field because of a number in another field, as in `if (h->owns) free(h->data);`
+   or `if (!h->owns) return; free(h->data);`. [drops]: what releases. *)
 let releases_by_flag defs drops id =
   let rec number = function
     | Efield (_, _, (Tint0 _ | Tlong0 _)) -> true
@@ -160,7 +161,16 @@ let releases_by_flag defs drops id =
     | _ -> false in
   let rec field = function Efield (_, _, Tpointer _) -> true | Ecast (a, _) -> field a | _ -> false in
   let releases s = List.exists (function `Call (Evar (g, _), al) -> drops g && List.exists field al | _ -> false) (parts s []) in
+  let rec returns = function
+    | Sreturn _ -> true
+    | Ssequence (a, b) | Sifthenelse (_, a, b) -> returns a || returns b
+    | _ -> false in
+  let rec leaves = function
+    | Sifthenelse (a, b, c) -> number a && (returns b || returns c)
+    | Ssequence (a, b) -> leaves a || leaves b
+    | _ -> false in
   let rec look = function
+    | Ssequence (a, b) when leaves a && releases b -> true
     | Sifthenelse (a, b, c) -> (number a && (releases b || releases c)) || look b || look c
     | Ssequence (a, b) | Sloop (a, b) -> look a || look b
     | _ -> false in

@@ -90,12 +90,15 @@ let wider (f : function0) sg =
 (* The claim that asks for least, to say why no claim fits. *)
 let weakest (f : function0) = mk_fsig (List.map (fun _ -> PIgnore) f.fn_params) RNone
 
-type failure = Slow | Because of error
+(* [Unproved]: a claim fits, but not all that is needed for a function that gets a container could be proved. *)
+type failure = Slow | Because of error | Unproved of container_verdict
 
 (* Guesses claims for the functions that [roots] call, directly or not, and for [roots] unless
    [only_called]. Callees come first, as a claim is checked with the claims of what it calls.
-   With [addresses], numbers are taken for possible addresses. *)
-let guess_with ~addresses ~containers sp cl p defs ~only_called roots =
+   With [addresses], numbers are taken for possible addresses. Those in [strict] get the address of a container,
+   so their claims also have to be proved as such. [before]: what an earlier search has found out about
+   functions that the new ones in [strict] make no difference to. *)
+let guess_with ~addresses ~containers ~strict ~before sp cl p defs ~only_called roots =
   let body = Hashtbl.create 97 in
   List.iter (function (i, Gfun (Internal f)) -> Hashtbl.replace body i f | _ -> ()) defs;
   let with_type ty = List.filter_map (function
@@ -122,9 +125,10 @@ let guess_with ~addresses ~containers sp cl p defs ~only_called roots =
           | [] -> leaky in
         Option.join (within (2. *. work) (fun () -> first (Containers.candidates p.prog_comp_env r !sp defs id f) None))
     | _ -> None in
-  let try_one id f =
+  let accept id f sg = sp := PTree.set id sg !sp; given := id :: !given; found := (id, f, sg) :: !found in
+  let search_one id f =
     match try_container id f with
-    | Some sg -> sp := PTree.set id sg !sp; given := id :: !given; found := (id, f, sg) :: !found
+    | Some sg -> accept id f sg
     | None ->
     let sp = !sp in
     let judge sg = judge_claim sp (PTree.set id sg !known) p (id, sg) in
@@ -133,9 +137,15 @@ let guess_with ~addresses ~containers sp cl p defs ~only_called roots =
       | Fine -> false | _ -> true in
     (* If a claim fits but for this mistake, then the mistake is what to report. *)
     let mistake = ref None in
+    let is_strict = List.mem id strict in
+    let unproved = ref None in
+    let holds sg = not is_strict || match judge_containers (PTree.set id sg sp) !known p [id] with
+      | [(_, (Proved | ProvedInPlace))] -> true
+      | (_, v) :: _ -> if !unproved = None then unproved := Some v; false
+      | [] -> false in
     let fits sg = match judge sg with
       | Rejected ({ why = StrayPointer | MovedPointer | NeverSet _ | ReadsUnset _; _ } as e) -> if !mistake = None then mistake := Some e; false
-      | v -> is_good v in
+      | v -> is_good v && holds sg in
     (* The first that is right and leaks nothing, or else the first that is right. *)
     let rec first n l leaky = match l with
       | sg :: r when n > 0 ->
@@ -148,7 +158,7 @@ let guess_with ~addresses ~containers sp cl p defs ~only_called roots =
       | l :: r -> (match first 200 l None with Some sg -> Some sg | None -> best r) in
     (* Changes one parameter at a time, as long as the claim stays right. *)
     let rec widen sg =
-      match List.find_opt (fun sg' -> is_good (judge sg') && not (leaks sg')) (wider f sg) with
+      match List.find_opt (fun sg' -> is_good (judge sg') && not (leaks sg') && holds sg') (wider f sg) with
       | Some sg' -> widen sg'
       | None -> sg in
     let prunes = List.exists (function
@@ -158,11 +168,22 @@ let guess_with ~addresses ~containers sp cl p defs ~only_called roots =
     match within work (fun () ->
         match best (candidates ~prunes f), judge (weakest f) with
         | Some sg, _ -> Either.Left (if addresses && not (leaks sg) then widen sg else sg)
-        | None, Rejected e -> Either.Right (Because (Option.value !mistake ~default:e))
-        | None, _ -> Either.Right Slow) with
+        | None, v -> Either.Right (match !mistake, !unproved, v with
+            | Some e, _, _ -> Because e
+            | None, Some v, _ -> Unproved v
+            | None, None, Rejected e -> Because e
+            | _ -> Slow)) with
+    | Some (Either.Left sg) when is_strict -> accept id f sg
     | Some (Either.Left sg) -> known := PTree.set id sg !known; found := (id, f, sg) :: !found
     | Some (Either.Right e) -> failed := (id, e) :: !failed
     | None -> failed := (id, Slow) :: !failed in
+  let try_one id f =
+    let (given', found', failed') = before in
+    match List.find_opt (fun (i, _, _) -> i = id) found', List.assoc_opt id failed' with
+    | Some (_, _, sg), _ when List.mem id given' -> accept id f sg
+    | Some (_, _, sg), _ -> known := PTree.set id sg !known; found := (id, f, sg) :: !found
+    | None, Some e -> failed := (id, e) :: !failed
+    | None, None -> search_one id f in
   let seen = Hashtbl.create 97 in
   let rec visit is_root id =
     match Hashtbl.find_opt body id with
@@ -190,18 +211,43 @@ let reached_from defs start =
   List.iter visit start;
   Hashtbl.fold (fun id () l -> id :: l) seen []
 
+(* Only the claims for the other functions show which of them get the address of a container, as in [set(&h, p)]
+   between [own(&h)] and [drop(&h)]. So this repeats the search until each of them is proved as such. Claims in [cl]
+   that are about such functions go to the same list as the guessed ones, to be judged like them. *)
+let guess_all ~addresses ~containers sp cl p defs ~only_called roots =
+  let rec go strict before =
+    let (sp', known, given, found, failed) = guess_with ~addresses ~containers ~strict ~before sp cl p defs ~only_called roots in
+    let claimed = List.filter_map (fun (id, _) -> match PTree.get id known with
+        | Some sg -> Some (id, sg) | _ -> None) defs in
+    let fresh g = match PTree.get g sp', PTree.get g known with
+      | None, None -> true
+      | a, b -> List.exists (function Some sg -> sg.sig_result = ROwned || (match sg.sig_result with RMoveOf _ -> true | _ -> false) | None -> false) [a; b] in
+    let (written, more) = List.partition (fun (id, _) -> PTree.get id cl <> None) (Containers.select ~fresh sp' claimed defs) in
+    match List.filter (fun id -> not (List.mem id strict)) (List.map fst more) with
+    | [] ->
+        let move (sp, known) (id, sg) = (PTree.set id sg sp, PTree.remove id known) in
+        let (sp', known) = List.fold_left move (sp', known) written in
+        (sp', known, given @ List.map fst written, found, failed)
+    | more ->
+        let same id = not (List.exists (fun i -> List.mem i more) (reached_from defs [id])) in
+        go (more @ strict) (given, List.filter (fun (id, _, _) -> same id) found, List.filter (fun (id, _) -> same id) failed) in
+  go [] ([], [], [])
+
 (* Most numbers are no addresses. So this only takes them for some if that helps. The same goes for functions
    that get a container, as it takes much longer to prove something about them. The result also has the
-   signatures of these functions, added to [sp], and their list. *)
+   signatures of these functions, added to [sp], and their list. The functions in [unproved] get a container, and
+   at least one of the searches could not prove their claims for this reason. *)
 let guess sp cl p defs ~only_called roots =
+  let unproved = ref [] in
   let go addresses containers =
-    let (sp, known, _, _, failed) as r = guess_with ~addresses ~containers sp cl p defs ~only_called roots in
+    let (sp, known, _, _, failed) as r = guess_all ~addresses ~containers sp cl p defs ~only_called roots in
     let fails id = match List.assoc_opt id defs with
       | Some (Gfun (Internal f)) -> not (is_good (judge_claim sp known p (id, weakest f)))
       | _ -> false in
+    List.iter (function (id, Unproved _) -> unproved := id :: !unproved | _ -> ()) failed;
     (List.length failed + (if only_called then List.length (List.filter fails roots) else 0), r) in
   let (n, first) = go false false in
-  if n = 0 then first else
+  let best = if n = 0 then first else
     let (n', second) = go true false in
     (* If the entry point fails both times, the second reason says more. *)
     let (n, best) = if n' < n || n' = n && only_called then (n', second) else (n, first) in
@@ -211,6 +257,9 @@ let guess sp cl p defs ~only_called roots =
       let (_, _, _, _, failed) = best in
       let start = List.map fst failed @ (if only_called then roots else []) in
       if not (List.exists (Containers.concerns r) (reached_from defs start)) then best else
-        let better (n, r) (n', r') = if n' < n then (n', r') else (n, r) in
+        (* If both are as good, the one that could not prove something about a container says more. *)
+        let says_more (_, _, _, _, failed) = List.exists (function (_, Unproved _) -> true | _ -> false) failed in
+        let better (n, r) (n', r') = if n' < n || n' = n && says_more r' && not (says_more r) then (n', r') else (n, r) in
         let (n, best) = better (n, best) (go false true) in
-        if n = 0 then best else snd (better (n, best) (go true true))
+        if n = 0 then best else snd (better (n, best) (go true true)) in
+  (best, List.sort_uniq compare !unproved)
