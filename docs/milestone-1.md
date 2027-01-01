@@ -667,10 +667,14 @@ address nobody can have. It does this if the function only names fields of `h`, 
 
 This is not true for every run in CompCert's semantics, where `h` is one block of memory and `h.room[-16]` can reach `h.d`. C does not allow that. So `roomed_covers` has a hypothesis about the program, `kept_apart`. In each step of each run:
 
-- only an assignment that names the field can change it;
-- if the field is in its own variable, then the step is also possible in a memory where nothing was ever stored in the structure's field, and has the same result.
+- only an assignment that names the field can change it, or a call of `memset` that clears the structure;
+- such a call leaves `NULL` in the field, and only a statement that names the structure makes it;
+- if the field is in its own variable, then the step is also possible in a memory where something else is in the structure's field, and has the same result.
 
 Nothing in the tool checks it. It is assumed for the listed fields, and the tool prints them. If no field is replaced, `kept_apart` is trivial, and the theorem is as strong as before.
+
+`memset(&h, 0, sizeof h)` is written as `d = NULL; memset(&h, 0, sizeof h);`, with the variable `d` for `h.d`. So the checker knows what is in `d`, and if `d` owned memory, the leak checker finds that it is lost. CompCert says nothing about what
+`memset` does: it is a function without a body. That is why the hypothesis has to say it. In the proof, `d` gets `NULL` before the call and `h.d` gets it after the call, so while `memset` runs, the two can be different.
 
 In the proof, the new program first does the same steps in the same memory, except that it does not write to the field. Then the hypothesis moves these steps to the memory without the field. Two running functions have different fields,
 because their variables are different blocks.

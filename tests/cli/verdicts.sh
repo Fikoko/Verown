@@ -194,6 +194,8 @@ run --functions-only tests/cli/two_buffers.v signatures/libc.sig tests/cli/two_b
 run --functions-only --guess --verbose tests/cli/two_buffers.v signatures/libc.sig
 run --functions-only tests/cli/own_buffers.v signatures/libc.sig signatures/string.sig tests/cli/own_buffers.sig
 run --functions-only --guess --verbose tests/cli/own_buffers.v signatures/libc.sig signatures/string.sig
+run --functions-only tests/cli/zeroed.v signatures/libc.sig signatures/string.sig tests/cli/zeroed.sig
+run --functions-only --guess --verbose tests/cli/zeroed.v signatures/libc.sig signatures/string.sig
 run --guess --functions-only --verbose tests/cli/moved.v $std
 run --guess tests/cli/moved.v $std
 run --guess --functions-only --verbose tests/cli/one-of.v $std

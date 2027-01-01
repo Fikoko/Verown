@@ -1214,7 +1214,11 @@ if (p != buf) free(p);      // no leak: where p is equal to buf, there is nothin
 - A local structure can hold the address of its own buffer, as in `s.data = s.room; if (n > sizeof s.room) s.data = malloc(n); ... if (s.data != s.room) free(s.data);`. Small functions that get its address, such as `drop(&s)`, work with `--guess`.
   [`own_buffers.c`](../tests/cli/own_buffers.c) has examples. The tool reads `s.data` as a variable of its own then, and this needs an assumption, which it prints: the field is only read and changed where the program names it.
   An access outside the array, such as `s.room[-16] = 0`, could break this. In C that is an error, but the tool does not look for it.
-  If the function uses the address of the whole structure in any other way, or copies the structure, as in `memset(&s, 0, sizeof s)`, this is not done and the function is rejected.
+  If the function uses the address of the whole structure, as in `q = &s`, or copies the structure, this is not done and the function is rejected.
+- A local structure can be cleared with `memset(&s, 0, sizeof s)`. All pointers in it are `NULL` then, so `free(s.a); free(s.b);` is right after it, and memory that `s` still owned is lost. This also works if `s` has no buffer,
+  and with `--guess` in small functions such as `void clear(struct pair *p) { free(p->a); free(p->b); memset(p, 0, sizeof *p); }`, or without the `memset` there if the caller clears the structure. [`zeroed.c`](../tests/cli/zeroed.c) has examples.
+  This needs the same assumption, and that `memset` leaves `NULL` in these fields, as it does on all usual machines. The tool prints both.
+  The call must be to `memset`, with `0` and the size of the structure: after `memset(&s, 0, 8)`, the tool does not know what is in `s`. It also does not know that the numbers in `s` are 0.
 - `&s.room[0]` is not known to be the same address as `s.room`, so `if (p != &s.room[0]) free(p)` may be reported as a leak.
 - The tool does not know this for a field of a global variable or of a parameter, as in `if (v->data != v->room)`, and not inside [functions that get a container](#functions-that-get-a-container).
 

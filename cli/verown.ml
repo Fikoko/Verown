@@ -190,7 +190,7 @@ let () =
   let (readers, writing) = Reading.select file.defs
       (List.filter_map (fun (_, id, (e : Signature_file.entry)) -> if e.readonly then Some id else None) trusted) in
   (* Functions without a signature that are small are read as a part of their callers. See Inlined.v.
-     With [--guess], this is only done if a structure has a field that says what has to be released, or no claim can describe what a function does with one. Trusted functions, and what they call, stay as they are. *)
+     With [--guess], this is only done if a structure has a field that says what has to be released, a function clears one with [memset], or no claim can describe what a function does with one. Trusted functions, and what they call, stay as they are. *)
   let entry_or_signed id = (id = entry && not o.functions_only) || List.exists (fun (_, i, _) -> i = id) signatures in
   let parts_for ids pairs =
     let ids = List.filter (fun id -> not (entry_or_signed id || id = file.main || List.mem id followed)) ids in
@@ -317,7 +317,9 @@ let () =
         (* So do they if a function does the same with a structure in a variable. *)
         @ Reading.local_structures file.defs (List.filter (fun id -> by_flag id ||
             List.exists (fun (i, d) -> i = id && List.exists (Reading.mentions [(i, d)]) helpers) file.defs) bodies) in
-      let related = List.filter (fun id -> alone id || List.exists (fun s -> List.mem s flagged) (Reading.structures file.defs [id])) bodies in
+      (* And the small functions that get a structure that is cleared. *)
+      let clearing = List.filter (fun id -> List.mem id bodies && not (entry_or_signed id)) (Reading.small_functions file.defs (Reading.helpers_of_cleared file.defs)) in
+      let related = List.filter (fun id -> alone id || List.mem id clearing || List.exists (fun s -> List.mem s flagged) (Reading.structures file.defs [id])) bodies in
       match parts_for related pairs with
       | ([], _) -> first
       | parts ->
@@ -759,7 +761,8 @@ let () =
       Printf.printf "`readonly` does not count for these, because a call may write something with `%%n`: %s.\n" (names writing)
   end;
   if !Show.rooms <> [] then
-    Printf.printf "Assumed: these fields are only read and changed where the program names them, and not by an access outside an array next to them: %s.\n"
+    Printf.printf "Assumed: these fields are only read and changed where the program names them%s, and not by an access outside an array next to them: %s.\n"
+      (if List.exists (fun (id, _) -> Reading.is_memset file.defs id) file.defs then " or clears the structure with `memset`, which leaves `NULL`" else "")
       (let fields = List.sort_uniq compare (List.map (fun (_, (_, x)) -> x) !Show.rooms) in
        String.concat "; " (List.map (fun x -> "`" ^ x ^ "` in "
          ^ list (List.sort_uniq compare (List.filter_map (fun (f, (_, y)) -> if y = x then Some (name f) else None) !Show.rooms))) fields));

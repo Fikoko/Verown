@@ -85,12 +85,13 @@ Definition _d : ident := $"d".
 Definition _drop : ident := $"drop".
 Definition _end : ident := $"end".
 Definition _free : ident := $"free".
+Definition _g : ident := $"g".
 Definition _h : ident := $"h".
 Definition _init : ident := $"init".
 Definition _k : ident := $"k".
+Definition _late_copied : ident := $"late_copied".
 Definition _late_first : ident := $"late_first".
 Definition _late_taken : ident := $"late_taken".
-Definition _late_whole : ident := $"late_whole".
 Definition _leak_all : ident := $"leak_all".
 Definition _leak_grow : ident := $"leak_grow".
 Definition _leak_never : ident := $"leak_never".
@@ -102,6 +103,7 @@ Definition _memset : ident := $"memset".
 Definition _n : ident := $"n".
 Definition _ok_all : ident := $"ok_all".
 Definition _ok_choice : ident := $"ok_choice".
+Definition _ok_cleared : ident := $"ok_cleared".
 Definition _ok_else : ident := $"ok_else".
 Definition _ok_end : ident := $"ok_end".
 Definition _ok_first : ident := $"ok_first".
@@ -155,6 +157,47 @@ Definition f_ok_first := {|
                         (tptr tvoid) cc_default))
         ((Efield (Evar _h (Tstruct _text noattr)) _d (tptr tschar)) ::
          (Etempvar _t (tptr tschar)) :: (Etempvar _n tulong) :: nil))
+      (Ssequence
+        (Sifthenelse (Ebinop One
+                       (Efield (Evar _h (Tstruct _text noattr)) _d
+                         (tptr tschar))
+                       (Efield (Evar _h (Tstruct _text noattr)) _room
+                         (tarray tschar 16)) tint)
+          (Scall None
+            (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+            ((Efield (Evar _h (Tstruct _text noattr)) _d (tptr tschar)) ::
+             nil))
+          Sskip)
+        (Sreturn (Some (Econst_int (Int.repr 0) tint)))))))
+|}.
+
+Definition f_ok_cleared := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := ((_n, tulong) :: nil);
+  fn_vars := ((_h, (Tstruct _text noattr)) :: nil);
+  fn_temps := ((_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Scall None
+    (Evar _memset (Tfunction ((tptr tvoid) :: tint :: tulong :: nil)
+                    (tptr tvoid) cc_default))
+    ((Eaddrof (Evar _h (Tstruct _text noattr)) (tptr (Tstruct _text noattr))) ::
+     (Econst_int (Int.repr 0) tint) ::
+     (Esizeof (Tstruct _text noattr) tulong) :: nil))
+  (Ssequence
+    (Sassign (Efield (Evar _h (Tstruct _text noattr)) _d (tptr tschar))
+      (Efield (Evar _h (Tstruct _text noattr)) _room (tarray tschar 16)))
+    (Ssequence
+      (Sifthenelse (Ebinop Ogt (Etempvar _n tulong)
+                     (Econst_int (Int.repr 16) tint) tint)
+        (Ssequence
+          (Scall (Some _t'1)
+            (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+            ((Etempvar _n tulong) :: nil))
+          (Sassign (Efield (Evar _h (Tstruct _text noattr)) _d (tptr tschar))
+            (Etempvar _t'1 (tptr tvoid))))
+        Sskip)
       (Ssequence
         (Sifthenelse (Ebinop One
                        (Efield (Evar _h (Tstruct _text noattr)) _d
@@ -685,33 +728,30 @@ Definition f_bad_unset := {|
       (Sreturn (Some (Econst_int (Int.repr 0) tint))))))
 |}.
 
-Definition f_late_whole := {|
+Definition f_late_copied := {|
   fn_return := tint;
   fn_callconv := cc_default;
   fn_params := ((_n, tulong) :: nil);
-  fn_vars := ((_h, (Tstruct _text noattr)) :: nil);
+  fn_vars := ((_h, (Tstruct _text noattr)) :: (_g, (Tstruct _text noattr)) ::
+              nil);
   fn_temps := ((_t'1, (tptr tvoid)) :: nil);
   fn_body :=
 (Ssequence
-  (Scall None
-    (Evar _memset (Tfunction ((tptr tvoid) :: tint :: tulong :: nil)
-                    (tptr tvoid) cc_default))
-    ((Eaddrof (Evar _h (Tstruct _text noattr)) (tptr (Tstruct _text noattr))) ::
-     (Econst_int (Int.repr 0) tint) ::
-     (Esizeof (Tstruct _text noattr) tulong) :: nil))
+  (Sassign (Efield (Evar _h (Tstruct _text noattr)) _d (tptr tschar))
+    (Efield (Evar _h (Tstruct _text noattr)) _room (tarray tschar 16)))
   (Ssequence
-    (Sassign (Efield (Evar _h (Tstruct _text noattr)) _d (tptr tschar))
-      (Efield (Evar _h (Tstruct _text noattr)) _room (tarray tschar 16)))
+    (Sifthenelse (Ebinop Ogt (Etempvar _n tulong)
+                   (Econst_int (Int.repr 16) tint) tint)
+      (Ssequence
+        (Scall (Some _t'1)
+          (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+          ((Etempvar _n tulong) :: nil))
+        (Sassign (Efield (Evar _h (Tstruct _text noattr)) _d (tptr tschar))
+          (Etempvar _t'1 (tptr tvoid))))
+      Sskip)
     (Ssequence
-      (Sifthenelse (Ebinop Ogt (Etempvar _n tulong)
-                     (Econst_int (Int.repr 16) tint) tint)
-        (Ssequence
-          (Scall (Some _t'1)
-            (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
-            ((Etempvar _n tulong) :: nil))
-          (Sassign (Efield (Evar _h (Tstruct _text noattr)) _d (tptr tschar))
-            (Etempvar _t'1 (tptr tvoid))))
-        Sskip)
+      (Sassign (Evar _g (Tstruct _text noattr))
+        (Evar _h (Tstruct _text noattr)))
       (Ssequence
         (Sifthenelse (Ebinop One
                        (Efield (Evar _h (Tstruct _text noattr)) _d
@@ -723,7 +763,9 @@ Definition f_late_whole := {|
             ((Efield (Evar _h (Tstruct _text noattr)) _d (tptr tschar)) ::
              nil))
           Sskip)
-        (Sreturn (Some (Econst_int (Int.repr 0) tint)))))))
+        (Sreturn (Some (Ebinop Oeq
+                         (Efield (Evar _g (Tstruct _text noattr)) _n tulong)
+                         (Econst_int (Int.repr 0) tint) tint)))))))
 |}.
 
 Definition f_late_taken := {|
@@ -1336,6 +1378,7 @@ Definition global_definitions : list (ident * globdef fundef type) :=
                      AST.Xptr cc_default))
      ((tptr tvoid) :: tint :: tulong :: nil) (tptr tvoid) cc_default)) ::
  (_ok_first, Gfun(Internal f_ok_first)) ::
+ (_ok_cleared, Gfun(Internal f_ok_cleared)) ::
  (_ok_else, Gfun(Internal f_ok_else)) ::
  (_ok_choice, Gfun(Internal f_ok_choice)) ::
  (_ok_grow, Gfun(Internal f_ok_grow)) ::
@@ -1350,7 +1393,7 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_bad_late, Gfun(Internal f_bad_late)) ::
  (_bad_end, Gfun(Internal f_bad_end)) ::
  (_bad_unset, Gfun(Internal f_bad_unset)) ::
- (_late_whole, Gfun(Internal f_late_whole)) ::
+ (_late_copied, Gfun(Internal f_late_copied)) ::
  (_late_taken, Gfun(Internal f_late_taken)) ::
  (_late_first, Gfun(Internal f_late_first)) ::
  (_init, Gfun(Internal f_init)) :: (_set, Gfun(Internal f_set)) ::
@@ -1362,11 +1405,11 @@ Definition global_definitions : list (ident * globdef fundef type) :=
 
 Definition public_idents : list ident :=
 (_main :: _bad_all :: _leak_all :: _ok_two :: _ok_all :: _drop :: _set ::
- _init :: _late_first :: _late_taken :: _late_whole :: _bad_unset ::
+ _init :: _late_first :: _late_taken :: _late_copied :: _bad_unset ::
  _bad_end :: _bad_late :: _bad_twice :: _bad_free :: _leak_grow ::
  _leak_never :: _ok_only :: _ok_end :: _ok_reset :: _ok_flag :: _ok_grow ::
- _ok_choice :: _ok_else :: _ok_first :: _memset :: _memcpy :: _free ::
- _malloc :: ___builtin_debug :: ___builtin_write32_reversed ::
+ _ok_choice :: _ok_else :: _ok_cleared :: _ok_first :: _memset :: _memcpy ::
+ _free :: _malloc :: ___builtin_debug :: ___builtin_write32_reversed ::
  ___builtin_write16_reversed :: ___builtin_read32_reversed ::
  ___builtin_read16_reversed :: ___builtin_fnmsub :: ___builtin_fnmadd ::
  ___builtin_fmsub :: ___builtin_fmadd :: ___builtin_fmin ::

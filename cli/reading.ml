@@ -214,6 +214,32 @@ let rec compares vars = function
       pointer a && pointer b
   | _ -> false
 
+let is_memset defs id = match List.assoc_opt id defs with Some (Gfun (External (EF_external (n, _), _, _, _))) -> n = ['m'; 'e'; 'm'; 's'; 'e'; 't'] | _ -> false
+
+(* Whether [id] clears a structure that it gets, as in `memset(s, 0, sizeof *s)`. *)
+let clears_parameter defs id = match List.assoc_opt id defs with Some (Gfun (Internal f)) ->
+  let rec given = function
+    | Etempvar (x, Tpointer (Tstruct _, _)) -> List.mem_assoc x f.fn_params
+    | Ecast (a, _) -> given a
+    | _ -> false in
+  List.exists (function `Call (Evar (g, _), a :: _ :: Esizeof (Tstruct _, _) :: _) -> is_memset defs g && given a | _ -> false) (parts f.fn_body [])
+  | _ -> false
+
+(* The functions that get the address of a local structure that is cleared, by [memset] or by one of them, as in `init(&h); ... drop(&h);`. *)
+let helpers_of_cleared defs = List.sort_uniq compare (List.concat_map (fun (_, d) -> match d with
+  | Gfun (Internal f) ->
+      let local = List.filter_map (function (x, Tstruct _) -> Some x | _ -> None) f.fn_vars in
+      let rec address = function
+        | Eaddrof (Evar (x, _), _) when List.mem x local -> Some x
+        | Ecast (a, _) -> address a
+        | _ -> None in
+      let calls = if local = [] then [] else List.filter_map (function
+          | `Call (Evar (g, _), al) -> (match List.filter_map address al with [] -> None | l -> Some (g, l))
+          | _ -> None) (parts f.fn_body []) in
+      let cleared = List.concat_map (fun (g, l) -> if is_memset defs g || clears_parameter defs g then l else []) calls in
+      List.filter_map (fun (g, l) -> if List.exists (fun x -> List.mem x cleared) l then Some g else None) calls
+  | _ -> []) defs)
+
 (* Whether [id] releases a field because of a number in another field, as in `if (h->owns) free(h->data);`
    or `if (!h->owns) return; free(h->data);`, or because it is another pointer than one that the caller gives, as in `if (h->data != p) free(h->data);`.
    All of these may be read into variables first. [drops]: what releases.

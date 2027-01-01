@@ -148,7 +148,7 @@ This is expected to take years, not months.
 | [`Ends.v`](theories/Ends.v) | `exit` and `abort` do not return, nor do functions that always call them: a loop after each call, which covers all such runs |
 | [`Switches.v`](theories/Switches.v) | Writes a `switch` as a chain of `if`s if a later condition can learn from it, with the same proof |
 | [`Inlined.v`](theories/Inlined.v) | Small functions without a signature: writes their bodies into the functions that call them, with the proof that this covers the runs of the program |
-| [`Rooms.v`](theories/Rooms.v) | A local structure that holds the address of its own array: puts that field into a variable of its own, with the proof that this covers the runs in which nothing else reaches the field |
+| [`Rooms.v`](theories/Rooms.v) | A local structure that holds the address of its own array, or is cleared with `memset`: puts its pointers into variables of their own, with the proof that this covers the runs in which nothing else reaches the field |
 | [`Failures.v`](theories/Failures.v) | Functions that leave a null pointer behind whenever they return 0: a check that is proved right for all their runs |
 | [`Failed.v`](theories/Failed.v) | Writes that into the functions that call them, with the proof that this covers the runs of the program |
 | [`Echoes.v`](theories/Echoes.v) | Writes into a function that `t` is null where a field is, if `t` was just stored there, with the proof that this covers the runs of the program |

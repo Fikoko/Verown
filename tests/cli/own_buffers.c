@@ -9,6 +9,8 @@ struct text { char *d; unsigned long n; char room[16]; char *end; };
 /* ---- Right ---- */
 
 int ok_first(const char *t, unsigned long n) { struct text h; h.d = h.room; if (n > 16) { h.d = malloc(n); if (!h.d) return 1; } memcpy(h.d, t, n); if (h.d != h.room) free(h.d); return 0; }
+/* zeroed.c has more of these. */
+int ok_cleared(unsigned long n) { struct text h; memset(&h, 0, sizeof h); h.d = h.room; if (n > 16) h.d = malloc(n); if (h.d != h.room) free(h.d); return 0; }
 int ok_else(unsigned long n) { struct text h; if (n > 16) h.d = malloc(n); else h.d = h.room; if (h.d != h.room) free(h.d); return 0; }
 int ok_choice(unsigned long n) { struct text h; h.n = n; h.d = n > 16 ? malloc(n) : h.room; if (h.d == h.room) return 0; free(h.d); return 0; }
 int ok_grow(int k) { struct text h; char *p; h.d = h.room; while (k--) { p = malloc(64); if (!p) break; if (h.d != h.room) free(h.d); h.d = p; } if (h.d != h.room) free(h.d); return 0; }
@@ -32,8 +34,8 @@ int bad_unset(void) { struct text h; h.d = h.room; h.d = h.end; free(h.d); retur
 
 /* ---- Right, but not known ---- */
 
-/* Something has the address of the whole structure, so it could read and change `h.d`. */
-int late_whole(unsigned long n) { struct text h; memset(&h, 0, sizeof h); h.d = h.room; if (n > 16) h.d = malloc(n); if (h.d != h.room) free(h.d); return 0; }
+/* Something has the address of the whole structure, so it could read and change `h.d`. Or the structure is copied. */
+int late_copied(unsigned long n) { struct text h; struct text g; h.d = h.room; if (n > 16) h.d = malloc(n); g = h; if (h.d != h.room) free(h.d); return g.n == 0; }
 int late_taken(unsigned long n) { struct text h; struct text *q = &h; h.d = h.room; if (n > 16) h.d = malloc(n); if (h.d != h.room) free(h.d); return q == 0; }
 int late_first(unsigned long n) { struct text h; h.d = h.room; if (n > 16) h.d = malloc(n); if (h.d != &h.room[0]) free(h.d); return 0; }
 
