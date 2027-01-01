@@ -933,6 +933,17 @@ free((void *) 16);                      // a number
 
 The same holds for every function that gets the pointer as `drop`, and for a function that returns such a pointer where its claim says `-> owned`.
 
+The address may also go through a field of a structure, a copy of the structure, or a function of the program:
+
+```c
+struct view v;
+v.data = buf;          free(v.data);            // and so is v.data = "abc", or v.data = buf + 1
+point_to(&v, buf);     free(v.data);            // if point_to does v->data = p
+v.data = buf;          view_clear(&v);          // if view_clear certainly releases v->data
+```
+
+`if (v.owns) free(v.data);` and `if (v.data != buf) free(v.data);` are right, and so is `view_clear(&v)` if this looks at `v->owns` first. [`stray_fields.c`](../tests/cli/stray_fields.c) has examples.
+
 The same goes for a variable that a function updates or clears, if it was never set:
 
 ```c
@@ -1012,7 +1023,8 @@ back before it calls `free`. So the tool does not know if `p - 16` is right for 
 
 This is a search for mistakes, and **not proved** to find all of them. There are proofs for what is [stored in a container](#functions-that-change-the-container-themselves), and for what functions return: see below. The search says nothing if
 
-- the address went through memory, as in `v.data = buf; free(v.data);`, or through a variable whose own address is taken;
+- the address went through memory in another way, such as an element of an array, a union, or a structure behind a pointer, as in `v->data = buf; free(v->data);`, or through a variable or structure whose own address was stored somewhere;
+- a function with a claim releases the field only after another condition, as in `if (v->owns) free(v->data);`;
 - a variable was never set, but its address was given to something else before, or it is an array of pointers or has one, or a union;
 - a function looks at a number in the structure first, as in `if (n > b->size) { free(b->data); ... }`, and the caller has set that number but not the pointer;
 - a pointer into memory from `malloc` was moved by a number that is not a constant, as in `free(p + n)`, or comes from a function like `strchr`;

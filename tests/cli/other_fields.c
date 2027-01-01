@@ -110,7 +110,7 @@ char *leak_part(int n) {
 }
 char *leak_other_field(int n) {
   struct pair p;
-  p.left = "left";
+  p.left = NULL;
   p.right = new_text(n);
   return p.left;
 }

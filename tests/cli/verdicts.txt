@@ -9163,9 +9163,8 @@ Proved to keep no copies of pointers and release only what their signatures say,
 Assumed to keep no copies of pointers and release only what their signatures say: fill.
 Assumed to leave new memory only where their signatures say: fill.
 Proved to release, return or store the resource as their signatures say: free.
-Proved: what these functions return is NULL, or was returned or given to them to be released: leak_inside, leak_made, leak_part, new_text, ok_inside, ok_made, ok_part, ok_right, ok_taken_out.
+Proved: what these functions return is NULL, or was returned or given to them to be released: leak_inside, leak_made, leak_other_field, leak_part, new_text, ok_inside, ok_made, ok_part, ok_right, ok_taken_out.
 Not proved: that what these functions return can be released.
-          leak_other_field: return p.left;
           leak_union: return t.w.text;
           leak_variable: return s;
           ok_union: return t.w.text;
@@ -11300,6 +11299,112 @@ Not examined: 16 functions without a signature (--verbose lists them).
 Accepted: the program respects ownership, if the trusted signatures are right.
 No leaks: when main returns, everything that a trusted function returned as new has been released.
 This relies on the signatures. It could not be proved from what happens in memory.
+exit 0
+
+$ verown --functions-only tests/cli/stray_fields.v signatures/libc.sig tests/cli/stray_fields.sig
+rejected  bad_clear
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: clear(&h);
+rejected  bad_copy
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(k.d);
+rejected  bad_field
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+rejected  bad_global
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+rejected  bad_inside
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+rejected  bad_nested
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.i.d);
+rejected  bad_point
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+rejected  bad_point_clear
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: clear(&h);
+rejected  bad_result
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: return h.d;
+rejected  bad_text
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+rejected  bad_way
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+ok        missed_taken
+ok        no_leak
+leak      no_leak
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+ok        ok_clear_owned
+ok        ok_flag
+ok        ok_later
+ok        ok_point
+ok        clear
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Without a signature, and so examined as a part of their callers: clear_owned, point.
+Rejected.
+exit 1
+
+$ verown --guess --functions-only --verbose tests/cli/stray_fields.v signatures/libc.sig
+no claim  bad_clear
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+no claim  bad_copy
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(k.d);
+no claim  bad_field
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+no claim  bad_global
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+no claim  bad_inside
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+no claim  bad_nested
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.i.d);
+no claim  bad_point
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+no claim  bad_point_clear
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+no claim  bad_text
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+no claim  bad_way
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+guessed   9 claims
+          claim bad_result()
+          claim clear(clear s)
+          claim missed_taken()
+          claim no_leak(untracked n)
+          claim ok_clear_owned()
+          claim ok_flag(untracked n)
+          claim ok_later()
+          claim ok_point()
+          claim point(borrow s, untracked p)
+leak      no_leak
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Without a signature, and so examined as a part of their callers: clear_owned.
+Not examined: 10 functions without a signature: bad_clear, bad_copy, bad_field, bad_global, bad_inside, bad_nested, bad_point, bad_point_clear, bad_text, bad_way.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 1 of the functions above may leak.
 exit 0
 
 $ verown --guess --functions-only --verbose tests/cli/moved.v signatures/libc.sig signatures/string.sig signatures/stdio.sig

@@ -585,7 +585,7 @@ Definition f_leak_other_field := {|
   fn_body :=
 (Ssequence
   (Sassign (Efield (Evar _p (Tstruct _pair noattr)) _left (tptr tschar))
-    (Evar ___stringlit_1 (tarray tschar 5)))
+    (Ecast (Econst_int (Int.repr 0) tint) (tptr tvoid)))
   (Ssequence
     (Ssequence
       (Scall (Some _t'1)
