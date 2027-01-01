@@ -303,8 +303,10 @@ let () =
       (* And if one that may leak asks another function for the number, as in `if (owns(h)) free(h->data);`. *)
       let leaking = List.filter_map (fun (id, l) -> if is_fine l then None else Some id) (leaks_of_claims None sp cl p) in
       let asked id = Reading.tells_flag file.defs id && List.exists (fun f -> Reading.mentions (List.filter (fun (i, _) -> i = f) file.defs) id) leaking in
+      (* A function with a signature is not read as a part of its callers. *)
+      let by_flag id = not (entry_or_signed id) && Reading.releases_by_flag file.defs drops id in
       let flagged = Reading.structures file.defs (Reading.small_functions file.defs (List.filter (fun id ->
-          List.mem id unproved || Reading.releases_by_flag file.defs drops id || asked id) bodies)) in
+          List.mem id unproved || by_flag id || asked id) bodies)) in
       let related = List.filter (fun id -> List.exists (fun s -> List.mem s flagged) (Reading.structures file.defs [id])) bodies in
       match parts_for related pairs with
       | ([], _) -> first

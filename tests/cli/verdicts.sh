@@ -159,6 +159,7 @@ run --functions-only tests/cli/flag_releases.v signatures/libc.sig tests/cli/fla
 run --guess --verbose tests/cli/flag_releases.v signatures/libc.sig
 run --functions-only tests/cli/read_flags.v signatures/libc.sig tests/cli/read_flags.sig
 run --guess --functions-only --verbose tests/cli/read_flags.v signatures/libc.sig
+run --guess --functions-only --verbose tests/cli/copied_flags.v signatures/libc.sig
 run --guess --verbose tests/cli/changed_by_helpers.v signatures/libc.sig
 run --guess --verbose tests/cli/changed_by_helpers.v signatures/libc.sig tests/cli/changed_by_helpers.sig
 run --functions-only tests/cli/make_loops.v signatures/libc.sig signatures/string.sig tests/cli/make_loops.sig

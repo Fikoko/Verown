@@ -853,6 +853,7 @@ what `make` allocated would be lost, and nobody would notice. The same goes for 
 
 No claim fits functions like `point_to`, or like `drop` above. If there is one, the tool also [reads it as a part of its callers](#small-functions-without-a-signature), with the other small functions for the same structure, and takes this
 if fewer of the remaining functions fail or may leak then. So a leak is reported where it happens (see [`changed_by_helpers.c`](../tests/cli/changed_by_helpers.c)).
+`drop` may also read the flag and the pointer into variables first, as in `char *q = v->data; int w = v->owns; v->owns = 0; if (w) free(q);` (see [`copied_flags.c`](../tests/cli/copied_flags.c)).
 
 If a program is still rejected, it also tries claims with `update`, `clear` and `out` for
 [functions that get a container](#functions-that-get-a-container), such as `claim fill(update v, untracked n)`.

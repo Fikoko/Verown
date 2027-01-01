@@ -10463,6 +10463,40 @@ The functions fit their claims. This says nothing about a program that uses them
 Leaks: 4 of the functions above may leak.
 exit 0
 
+$ verown --guess --functions-only --verbose tests/cli/copied_flags.v signatures/libc.sig
+no claim  bad_flag
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(q);
+no claim  bad_keep
+          `q` or `v` is released or given away a second time
+          at: free(q);
+guessed   10 claims
+          claim leak_again()
+          claim leak_flag()
+          claim main()
+          claim ok_both(untracked n)
+          claim ok_either(untracked n)
+          claim ok_keep(untracked n)
+          claim ok_own()
+          claim ok_return(untracked n)
+          claim ok_twice(untracked n)
+          claim set(borrow v, untracked p, untracked owns)
+leak      leak_again
+          the resource from `malloc(4)` may never be released
+          at: the end of the function
+leak      leak_flag
+          the resource from `malloc(4)` may never be released
+          at: the end of the function
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Without a signature, and so examined as a part of their callers: drop, drop_both, drop_keep, drop_return.
+Not examined: 2 functions without a signature: bad_flag, bad_keep.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 2 of the functions above may leak.
+exit 0
+
 $ verown --guess --verbose tests/cli/changed_by_helpers.v signatures/libc.sig
 guessed   6 claims
           claim leaks_null()
