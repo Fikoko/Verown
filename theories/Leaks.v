@@ -130,23 +130,38 @@ Fixpoint null_if (b: bool) (a: expr) : option ident :=
 
 Definition is_place (ty: type) : bool := match ty with Tpointer _ _ | Tarray _ _ _ => true | _ => false end.
 
-Fixpoint variable_address (a: expr) : option ident :=
+Section VARIABLE_ADDRESS.
+
+Variable ce: composite_env.
+Variable loc: ident -> bool.     (**r the local variables in memory *)
+
+(** A field of a local variable, such as [s.room], that has at least one byte. Without one, its address could be the one of something else. *)
+
+Definition part_of_local (a: expr) : bool :=
+  match path ce a with Some (Evar y _, _, _) => loc y && (0 <? sizeof ce (typeof a)) | _ => false end.
+
+Fixpoint variable_address (a: expr) : bool :=
   match a with
-  | Evar y (Tarray _ _ _) => Some y
-  | Eaddrof (Evar y _) _ => Some y
+  | Evar _ (Tarray _ _ _) => true
+  | Eaddrof (Evar _ _) _ => true
+  | Efield _ _ (Tarray _ _ _) => part_of_local a
+  | Eaddrof (Efield _ _ _ as q) _ => part_of_local q
   | Ecast a (Tpointer _ _) => variable_address a
-  | _ => None
+  | _ => false
   end.
+
+End VARIABLE_ADDRESS.
 
 Section VARIABLE_TEST.
 
 (** Where the pointer comes from: [exact] finds a temporary, and [slot_of] a place in a variable. *)
 
 Variable A: Type.
+Variable address: expr -> bool.
 Variable first: expr -> option A.
 
 Definition variable_side (a1 a2: expr) : option A :=
-  if is_pointer (typeof a1) && is_place (typeof a2) then match variable_address a2 with Some _ => first a1 | None => None end else None.
+  if is_pointer (typeof a1) && is_place (typeof a2) && address a2 then first a1 else None.
 
 Definition variable_test (a1 a2: expr) : option A :=
   match variable_side a1 a2 with Some id => Some id | None => variable_side a2 a1 end.
@@ -201,11 +216,12 @@ Fixpoint null_slot (first: expr -> option slot) (b: bool) (a: expr) : option slo
 
 (** Without an insight, [slots] says something only before the first assignment and the first call, see [Inplace]. *)
 
-Definition given (ce: composite_env) (w: option insight) (b: bool) (a: expr) (D: debts) : debts :=
+Definition given (ce: composite_env) (w: option insight) (loc: ident -> bool) (b: bool) (a: expr) (D: debts) : debts :=
   let D := match null_if b a with Some id => settle (PTemp id) D | None => D end in
   match w with
-  | Some w => let D := match variable_if exact b a with Some id => settle (PTemp id) D | None => D end in
-              let D := match variable_if (slot_of (layout w)) b a with Some x => filter (fun d => negb (mem_slot x (slots d))) D | None => D end in
+  | Some w => let address := variable_address (layout w) loc in
+              let D := match variable_if address exact b a with Some id => settle (PTemp id) D | None => D end in
+              let D := match variable_if address (slot_of (layout w)) b a with Some x => filter (fun d => negb (mem_slot x (slots d))) D | None => D end in
               match null_slot (slot_of (layout w)) b a with
               | Some x => filter (fun d => negb (mem_slot x (slots d))) D
               | None => D end
@@ -587,8 +603,8 @@ Fixpoint walk (J: setting) (d: nat) (q: bool) (s: statement) (K Kb Kc: next_debt
   | Ssequence s1 s2 => walk J d false s1 (walk J d q s2 K Kb Kc) Kb Kc D
   | Sifthenelse a s1 s2 =>
       meet_after q (fun q' K =>
-        also (walk J d q' s1 K Kb Kc (given (structures (via_pointer J)) (sight J) true a D))
-             (walk J d q' s2 K Kb Kc (given (structures (via_pointer J)) (sight J) false a D))) K
+        also (walk J d q' s1 K Kb Kc (given (structures (via_pointer J)) (sight J) (is_local (vars J)) true a D))
+             (walk J d q' s2 K Kb Kc (given (structures (via_pointer J)) (sight J) (is_local (vars J)) false a D))) K
   | Sloop s1 s2 =>
       meet_after q (fun _ K =>
         search (tries J) d (fun I =>
@@ -1189,32 +1205,51 @@ Section VARIABLES.
 
 Variables (ge: genv) (e: env) (le: temp_env) (m: mem).
 
-(** The same for the address of a variable. *)
+(** The same for the address of a variable, or of a byte in it. *)
 
-Definition at_variable (y: ident) (c: block) : Prop := (exists ty, e!y = Some (c, ty)) \/ (e!y = None /\ Genv.find_symbol ge y = Some c).
+Definition at_variable (c: block) (o: ptrofs) : Prop :=
+  (exists y ty, e!y = Some (c, ty) /\ (o = Ptrofs.zero \/ Ptrofs.unsigned o < sizeof ge ty))
+  \/ (exists y, e!y = None /\ Genv.find_symbol ge y = Some c /\ o = Ptrofs.zero).
 
 (** [Vptr b o] is not the address of any variable, and has not the same number either. *)
 
-Definition no_variable (b: block) (o: ptrofs) : Prop := forall y c, at_variable y c ->
+Definition no_variable (b: block) (o: ptrofs) : Prop := forall c o', at_variable c o' ->
   b <> c /\ forall t1 t2, is_place t1 = true -> is_place t2 = true ->
-    Loose.answer Oeq t1 t2 (Vptr b o) (Vptr c Ptrofs.zero) = false /\ Loose.answer Oeq t1 t2 (Vptr c Ptrofs.zero) (Vptr b o) = false.
+    Loose.answer Oeq t1 t2 (Vptr b o) (Vptr c o') = false /\ Loose.answer Oeq t1 t2 (Vptr c o') (Vptr b o) = false.
 
-Lemma variable_value: forall a v y, eval_expr ge e le m a v -> variable_address a = Some y ->
-  exists c, at_variable y c /\ v = Vptr c Ptrofs.zero.
-Proof.
-  assert (LV: forall y t c o bf, eval_lvalue ge e le m (Evar y t) c o bf -> at_variable y c /\ o = Ptrofs.zero).
-  { intros * X. inv X; split; auto; [left; eauto | right; auto]. }
-  induction a; intros v y EV V; try discriminate.
-- simpl in V. destruct t; try discriminate. inv V. inv EV.
-  match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => apply LV in X; destruct X as [X ->] end.
+Variable mine: ident -> bool.
+Hypothesis LOC: forall x, mine x = true -> e!x <> None.
+Notation address := (variable_address (genv_cenv ge) mine).
+
+Lemma part_value: forall a c o bf, eval_lvalue ge e le m a c o bf -> part_of_local (genv_cenv ge) mine a = true -> at_variable c o.
+Proof using LOC.
+  unfold part_of_local; intros * LV F. destruct (path (genv_cenv ge) a) as [[[r d] ex] | ] eqn:PA; [ | discriminate F].
+  destruct r as [ | | | | y t | | | | | | | | | ]; try discriminate F. apply andb_true_iff in F. destruct F as [LO SZ]. apply Z.ltb_lt in SZ.
+  destruct (path_eval ge _ _ _ _ _ _ _ LV _ _ _ PA) as (-> & o1 & L1 & OE).
+  assert (RO: root_ok (genv_cenv ge) (Evar y t) = true) by (destruct (path_root _ _ _ _ _ PA) as [[Y _] | [Y _]]; exact Y).
+  destruct (root_whole ge _ _ _ _ _ _ RO ltac:(eauto) L1) as (-> & B1). specialize (OE B1). rewrite Ptrofs.unsigned_zero in OE.
+  pose proof (path_range _ _ _ _ _ PA) as RG. cbn [typeof] in RG. apply LOC in LO.
+  left. inv L1; [ | congruence]. exists y, t. split; [assumption | right; lia].
+Qed.
+
+Lemma variable_value: forall a v, eval_expr ge e le m a v -> address a = true ->
+  exists c o, at_variable c o /\ v = Vptr c o.
+Proof using LOC.
+  assert (LV: forall y t c o bf, eval_lvalue ge e le m (Evar y t) c o bf -> at_variable c o).
+  { intros * X. inv X; [left | right]; eauto 6. }
+  induction a; intros v EV V; try discriminate.
+- simpl in V. destruct t; try discriminate. inv EV.
+  match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => apply LV in X; rename X into AT end.
   match goal with X: deref_loc _ _ _ _ _ _ |- _ => inv X end; try discriminate; [eauto | match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end].
-- simpl in V. destruct a; try discriminate. inv V. inv EV.
-  + match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => apply LV in X; destruct X as [X ->] end. eauto.
-  + match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end.
+- inv EV; [ | match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
+  destruct a; try discriminate; cbn [variable_address] in V; eauto using part_value.
 - simpl in V. destruct t; try discriminate.
   inv EV; [ | match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
-  match goal with X: eval_expr _ _ _ _ a _ |- _ => destruct (IHa _ _ X V) as (c & A & ->) end.
-  exists c. split; auto. eapply cast_pointer; eauto.
+  match goal with X: eval_expr _ _ _ _ a _ |- _ => destruct (IHa _ X V) as (c & o & A & ->) end.
+  exists c, o. split; auto. eapply cast_pointer; eauto.
+- cbn [variable_address] in V. destruct t; try discriminate. inv EV.
+  match goal with X: eval_lvalue _ _ _ _ _ _ _ _ |- _ => pose proof (part_value _ _ _ _ X V) as AT end.
+  match goal with X: deref_loc _ _ _ _ _ _ |- _ => inv X end; try discriminate; [eauto | match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end].
 Qed.
 
 Lemma compare_apart: forall op b1 o1 t1 b2 o2 t2 v, b1 <> b2 -> is_place t1 = true -> is_place t2 = true ->
@@ -1235,26 +1270,26 @@ Variable first: expr -> option A.
 Variables (x: A) (b: block) (o: ptrofs).
 Hypothesis FIRST: forall a v, eval_expr ge e le m a v -> first a = Some x -> v = Vptr b o.
 
-Lemma variable_test_sides: forall a1 a2 v1 v2, variable_test first a1 a2 = Some x ->
+Lemma variable_test_sides: forall a1 a2 v1 v2, variable_test address first a1 a2 = Some x ->
   eval_expr ge e le m a1 v1 -> eval_expr ge e le m a2 v2 ->
   is_place (typeof a1) = true /\ is_place (typeof a2) = true
-  /\ exists y c, at_variable y c /\ ((v1 = Vptr b o /\ v2 = Vptr c Ptrofs.zero) \/ (v1 = Vptr c Ptrofs.zero /\ v2 = Vptr b o)).
-Proof using FIRST.
-  assert (SIDE: forall a1 a2 v1 v2, variable_side first a1 a2 = Some x ->
+  /\ exists c o', at_variable c o' /\ ((v1 = Vptr b o /\ v2 = Vptr c o') \/ (v1 = Vptr c o' /\ v2 = Vptr b o)).
+Proof using FIRST LOC.
+  assert (SIDE: forall a1 a2 v1 v2, variable_side address first a1 a2 = Some x ->
     eval_expr ge e le m a1 v1 -> eval_expr ge e le m a2 v2 ->
-    is_place (typeof a1) = true /\ is_place (typeof a2) = true /\ v1 = Vptr b o /\ exists y c, at_variable y c /\ v2 = Vptr c Ptrofs.zero).
+    is_place (typeof a1) = true /\ is_place (typeof a2) = true /\ v1 = Vptr b o /\ exists c o', at_variable c o' /\ v2 = Vptr c o').
   { unfold variable_side; intros * N E1 E2. destruct (is_pointer (typeof a1)) eqn:P1; [ | discriminate].
-    destruct (is_place (typeof a2)) eqn:P2; [ | discriminate]. simpl in N. destruct (variable_address a2) as [y | ] eqn:V; [ | discriminate].
-    destruct (variable_value _ _ _ E2 V) as (c & AV & ->). split; [destruct (typeof a1); auto; discriminate | ].
+    destruct (is_place (typeof a2)) eqn:P2; [ | discriminate]. simpl in N. destruct (address a2) eqn:V; [ | discriminate].
+    destruct (variable_value _ _ E2 V) as (c & o' & AV & ->). split; [destruct (typeof a1); auto; discriminate | ].
     split; auto. split; [eapply FIRST; eauto | eauto]. }
-  unfold variable_test; intros * N E1 E2. destruct (variable_side first a1 a2) eqn:X.
-- inv N. destruct (SIDE _ _ _ _ X E1 E2) as (P1 & P2 & -> & y & c & AV & ->). eauto 9.
-- destruct (SIDE _ _ _ _ N E2 E1) as (P1 & P2 & -> & y & c & AV & ->). eauto 9.
+  unfold variable_test; intros * N E1 E2. destruct (variable_side address first a1 a2) eqn:X.
+- inv N. destruct (SIDE _ _ _ _ X E1 E2) as (P1 & P2 & -> & c & o' & AV & ->). eauto 9.
+- destruct (SIDE _ _ _ _ N E2 E1) as (P1 & P2 & -> & c & o' & AV & ->). eauto 9.
 Qed.
 
 Lemma variable_if_absent: forall a y v,
-  eval_expr ge e le m a v -> bool_val v (typeof a) m = Some y -> variable_if first y a = Some x -> ~ no_variable b o.
-Proof using FIRST.
+  eval_expr ge e le m a v -> bool_val v (typeof a) m = Some y -> variable_if address first y a = Some x -> ~ no_variable b o.
+Proof using FIRST LOC.
   induction a; intros z v EV BV N AP; try discriminate.
 - destruct u; try discriminate. simpl in N.
   inv EV; [ | match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end].
@@ -1264,7 +1299,7 @@ Proof using FIRST.
 - match goal with op: binary_operation |- _ => destruct op end; try discriminate; simpl in N; destruct z; try discriminate;
   (inv EV; [ | match goal with Z: eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv Z end | ]);
   match goal with E1: eval_expr _ _ _ _ a1 _, E2: eval_expr _ _ _ _ a2 _ |- _ =>
-    destruct (variable_test_sides _ _ _ _ N E1 E2) as (P1 & P2 & y & c & AV & V) end;
+    destruct (variable_test_sides _ _ _ _ N E1 E2) as (P1 & P2 & c & o' & AV & V) end;
   destruct (AP _ _ AV) as [NB AN]; destruct (AN _ _ P1 P2) as [AN1 AN2];
   try (match goal with Z: sem_binary_operation _ _ _ _ _ _ _ = _ |- _ => simpl in Z;
          destruct V as [[-> ->] | [-> ->]]; apply compare_apart in Z; auto; destruct Z as (z & -> & Y); apply bool_of_bool in BV; subst z; discriminate end);
@@ -1472,14 +1507,14 @@ Proof.
   intros * X LK. apply exact_root in X. eapply root_handle; eauto. unfold root. rewrite X; auto.
 Qed.
 
-Lemma meets_given: forall ge e m S E le D h b a x w ce,
+Lemma meets_given: forall ge e m S E le D h b a x w ce loc, (forall x, loc x = true -> e!x <> None) ->
   (forall id b o, null_if x a = Some id -> le!id <> Some (Vptr b o)) ->
   (forall i, w = Some i -> (exists v, eval_expr ge e le m a v /\ bool_val v (typeof a) m = Some x) /\ layout i = genv_cenv ge /\ (forall y, S y b -> exists b1 ty o, e!(fst y) = Some (b1, ty) /\ Mem.load Mptr m b1 (snd y) = Some (Vptr b o) /\ C b o)
      /\ forall o, C b o -> no_variable ge e b o) ->
   (w = None -> forall y, null_slot (slot_of ce) x a = Some y -> ~ S y b) ->
-  meets S E le D h b -> meets S E le (given ce w x a D) h b.
+  meets S E le D h b -> meets S E le (given ce w loc x a D) h b.
 Proof.
-  unfold given; intros * NN W KN M.
+  unfold given; intros * LOC NN W KN M.
   assert (M': meets S E le (match null_if x a with Some id => settle (PTemp id) D | None => D end) h b).
   { destruct (null_if x a) eqn:N; auto.
     apply meets_settle; auto. intros [_ (o & LE & _)]. eapply NN; eauto. }
@@ -1489,17 +1524,17 @@ Proof.
        apply mem_slot_in, Y in MI. eapply KN; eauto. }
   clear KN.   destruct (W _ eq_refl) as ((v & EV & BV) & LA & ST & AP). rewrite LA.
   assert (M2: meets S E le (let D := match null_if x a with Some id => settle (PTemp id) D | None => D end in
-     match variable_if exact x a with Some id => settle (PTemp id) D | None => D end) h b).
-  { cbv zeta. destruct (variable_if exact x a) eqn:N; auto.
-    apply meets_settle; auto. intros [_ (o & LE & CO)]. eapply (variable_if_absent ge e le m _ exact _ b o); eauto. intros; eapply exact_value; eauto. }
+     match variable_if (variable_address (genv_cenv ge) loc) exact x a with Some id => settle (PTemp id) D | None => D end) h b).
+  { cbv zeta. destruct (variable_if _ exact x a) eqn:N; auto.
+    apply meets_settle; auto. intros [_ (o & LE & CO)]. eapply (variable_if_absent ge e le m loc LOC _ exact _ b o); eauto. intros; eapply exact_value; eauto. }
   clear M'. cbv zeta in M2. rename M2 into M'.
   assert (M3: meets S E le (let D := match null_if x a with Some id => settle (PTemp id) D | None => D end in
-     let D := match variable_if exact x a with Some id => settle (PTemp id) D | None => D end in
-     match variable_if (slot_of (genv_cenv ge)) x a with Some y => filter (fun d => negb (mem_slot y (slots d))) D | None => D end) h b).
-  { cbv zeta. destruct (variable_if (slot_of _) x a) as [y | ] eqn:N; auto. destruct M' as (d & I & X & Y). exists d; split; auto.
+     let D := match variable_if (variable_address (genv_cenv ge) loc) exact x a with Some id => settle (PTemp id) D | None => D end in
+     match variable_if (variable_address (genv_cenv ge) loc) (slot_of (genv_cenv ge)) x a with Some y => filter (fun d => negb (mem_slot y (slots d))) D | None => D end) h b).
+  { cbv zeta. destruct (variable_if _ (slot_of _) x a) as [y | ] eqn:N; auto. destruct M' as (d & I & X & Y). exists d; split; auto.
     apply filter_In; split; auto. destruct (mem_slot y (slots d)) eqn:MI; auto. exfalso.
     apply mem_slot_in, Y, ST in MI. destruct MI as (b1 & ty & o9 & VA & BE & CO).
-    eapply (variable_if_absent ge e le m _ (slot_of (genv_cenv ge)) y b o9); eauto. intros; eapply slot_value; eauto. }
+    eapply (variable_if_absent ge e le m loc LOC _ (slot_of (genv_cenv ge)) y b o9); eauto. intros; eapply slot_value; eauto. }
   clear M'. cbv zeta in M3. rename M3 into M'.
   destruct (null_slot _ x a) as [y | ] eqn:N; auto. destruct M' as (d & I & X & Y). exists d; split; auto.
   apply filter_In; split; auto. destruct (mem_slot y (slots d)) eqn:MI; auto. exfalso.
@@ -2678,9 +2713,10 @@ Proof.
     destruct (use_places _ _ L) as [[u L1] | ] eqn:U; inv GS.
     apply meet_after_fine in WK. destruct WK as (q' & K' & WK & BR).
     apply also_fine in WK. destruct WK as [WK1 WK2].
-    assert (AC': accounted L' B G (here (may_come (State f (if b then s1 else s2) k e le m)) (begun k f e m) E le (given (prog_comp_env p) w b a D) W)).
+    assert (AC': accounted L' B G (here (may_come (State f (if b then s1 else s2) k e le m)) (begun k f e m) E le (given (prog_comp_env p) w (is_local e0) b a D) W)).
     { eapply accounted_uses; [ | eauto]. eapply accounted_known; [exact AC | ].
       intros h b0 r0 Bb OW X. eapply here_same; [ | exact X]. eapply meets_given; eauto.
+      { intros x LO N. apply local_some in LO. apply AG in N. contradiction. }
       2: { intros W1 y NS. unfold begun. try rewrite W1. apply KN. exact NS. }
       intros i W1. split; [destruct EV as (v & EV1 & EV2); [congruence | ]; exists v; split; eassumption | ]. split; [exact (in_layout _ _ _ _ (IN _ W1)) | ]. split; [intros y Y; unfold begun in Y; try rewrite W1 in Y; destruct Y as (_ & b1 & ty1 & o1 & Y1 & Y2 & Y3); eauto 9 | ].
       destruct Bb as [Bb | Bb]; [ | apply OLD in Bb; congruence]. intros o CO1. eapply (in_apart _ _ _ _ (IN _ W1)); eauto. }

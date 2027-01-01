@@ -100,11 +100,6 @@ Definition _ok_not : ident := $"ok_not".
 Definition _ok_only : ident := $"ok_only".
 Definition _p : ident := $"p".
 Definition _page : ident := $"page".
-Definition _room : ident := $"room".
-Definition _room_leak : ident := $"room_leak".
-Definition _room_rejected : ident := $"room_rejected".
-Definition _s : ident := $"s".
-Definition _small : ident := $"small".
 Definition _t : ident := $"t".
 Definition _text : ident := $"text".
 Definition _u : ident := $"u".
@@ -521,66 +516,6 @@ Definition f_bad_twice := {|
       (Sreturn (Some (Econst_int (Int.repr 0) tint))))))
 |}.
 
-Definition f_room_leak := {|
-  fn_return := tint;
-  fn_callconv := cc_default;
-  fn_params := ((_n, tint) :: nil);
-  fn_vars := ((_s, (Tstruct _small noattr)) :: nil);
-  fn_temps := ((_t'1, (tptr tvoid)) :: nil);
-  fn_body :=
-(Ssequence
-  (Ssequence
-    (Scall (Some _t'1)
-      (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
-      ((Etempvar _n tint) :: nil))
-    (Sassign (Efield (Evar _s (Tstruct _small noattr)) _data (tptr tschar))
-      (Etempvar _t'1 (tptr tvoid))))
-  (Ssequence
-    (Sifthenelse (Ebinop One
-                   (Efield (Evar _s (Tstruct _small noattr)) _data
-                     (tptr tschar))
-                   (Efield (Evar _s (Tstruct _small noattr)) _room
-                     (tarray tschar 8)) tint)
-      (Scall None
-        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
-        ((Efield (Evar _s (Tstruct _small noattr)) _data (tptr tschar)) ::
-         nil))
-      Sskip)
-    (Sreturn (Some (Econst_int (Int.repr 0) tint)))))
-|}.
-
-Definition f_room_rejected := {|
-  fn_return := tint;
-  fn_callconv := cc_default;
-  fn_params := ((_n, tint) :: nil);
-  fn_vars := ((_s, (Tstruct _small noattr)) :: nil);
-  fn_temps := ((_t'1, (tptr tvoid)) :: nil);
-  fn_body :=
-(Ssequence
-  (Sifthenelse (Ebinop Ogt (Etempvar _n tint) (Econst_int (Int.repr 8) tint)
-                 tint)
-    (Ssequence
-      (Scall (Some _t'1)
-        (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
-        ((Etempvar _n tint) :: nil))
-      (Sassign (Efield (Evar _s (Tstruct _small noattr)) _data (tptr tschar))
-        (Etempvar _t'1 (tptr tvoid))))
-    (Sassign (Efield (Evar _s (Tstruct _small noattr)) _data (tptr tschar))
-      (Efield (Evar _s (Tstruct _small noattr)) _room (tarray tschar 8))))
-  (Ssequence
-    (Sifthenelse (Ebinop One
-                   (Efield (Evar _s (Tstruct _small noattr)) _data
-                     (tptr tschar))
-                   (Efield (Evar _s (Tstruct _small noattr)) _room
-                     (tarray tschar 8)) tint)
-      (Scall None
-        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
-        ((Efield (Evar _s (Tstruct _small noattr)) _data (tptr tschar)) ::
-         nil))
-      Sskip)
-    (Sreturn (Some (Econst_int (Int.repr 0) tint)))))
-|}.
-
 Definition composites : list composite_definition :=
 (Composite _text Struct
    (Member_plain _data (tptr tschar) :: Member_plain _len tint :: nil)
@@ -588,10 +523,6 @@ Definition composites : list composite_definition :=
  Composite _page Struct
    (Member_plain _number tint :: Member_plain _body (Tstruct _text noattr) ::
     nil)
-   noattr ::
- Composite _small Struct
-   (Member_plain _data (tptr tschar) ::
-    Member_plain _room (tarray tschar 8) :: nil)
    noattr :: nil).
 
 Definition global_definitions : list (ident * globdef fundef type) :=
@@ -865,15 +796,13 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_leak_other, Gfun(Internal f_leak_other)) ::
  (_bad_equal, Gfun(Internal f_bad_equal)) ::
  (_bad_buffer, Gfun(Internal f_bad_buffer)) ::
- (_bad_twice, Gfun(Internal f_bad_twice)) ::
- (_room_leak, Gfun(Internal f_room_leak)) ::
- (_room_rejected, Gfun(Internal f_room_rejected)) :: nil).
+ (_bad_twice, Gfun(Internal f_bad_twice)) :: nil).
 
 Definition public_idents : list ident :=
-(_room_rejected :: _room_leak :: _bad_twice :: _bad_buffer :: _bad_equal ::
- _leak_other :: _leak_lost :: _leak_differs :: _ok_only :: _ok_empty ::
- _ok_copy :: _ok_inner :: _ok_not :: _ok_equal :: _ok_differs :: _free ::
- _malloc :: ___builtin_debug :: ___builtin_write32_reversed ::
+(_bad_twice :: _bad_buffer :: _bad_equal :: _leak_other :: _leak_lost ::
+ _leak_differs :: _ok_only :: _ok_empty :: _ok_copy :: _ok_inner ::
+ _ok_not :: _ok_equal :: _ok_differs :: _free :: _malloc ::
+ ___builtin_debug :: ___builtin_write32_reversed ::
  ___builtin_write16_reversed :: ___builtin_read32_reversed ::
  ___builtin_read16_reversed :: ___builtin_fnmsub :: ___builtin_fnmadd ::
  ___builtin_fmsub :: ___builtin_fmadd :: ___builtin_fmin ::

@@ -4,7 +4,6 @@ void free(void *);
 
 struct text { char *data; int len; };
 struct page { int number; struct text body; };
-struct small { char *data; char room[8]; };
 
 int ok_differs(int n) { struct text t; char b[4]; if (n > 4) t.data = malloc(n); else t.data = b; if (t.data != b) free(t.data); return 0; }
 int ok_equal(int n) { struct text t; char b[4]; if (n > 4) t.data = malloc(n); else t.data = b; if (b == t.data) return 1; free(t.data); return 0; }
@@ -26,8 +25,3 @@ int leak_other(int n) { struct text t; struct text u; char b[4]; t.data = malloc
 int bad_equal(int n) { struct text t; char b[4]; if (n > 4) t.data = malloc(n); else t.data = b; if (t.data == b) free(t.data); return 0; }
 int bad_buffer(int n) { struct text t; char b[4]; char c[4]; if (n > 4) t.data = malloc(n); else t.data = b; if (t.data != c) free(t.data); return 0; }
 int bad_twice(int n) { struct text t; char b[4]; if (n > 4) t.data = malloc(n); else t.data = b; if (t.data != b) free(t.data); if (t.data != b) free(t.data); return 0; }
-
-/* ---- Right, but not followed: the buffer is a field, too ---- */
-
-int room_leak(int n) { struct small s; s.data = malloc(n); if (s.data != s.room) free(s.data); return 0; }
-int room_rejected(int n) { struct small s; if (n > 8) s.data = malloc(n); else s.data = s.room; if (s.data != s.room) free(s.data); return 0; }

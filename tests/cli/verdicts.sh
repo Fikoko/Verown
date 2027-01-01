@@ -186,6 +186,7 @@ run --guess tests/cli/strays.v $std
 run --functions-only tests/cli/stray_fields.v signatures/libc.sig tests/cli/stray_fields.sig
 run --guess --functions-only --verbose tests/cli/stray_fields.v signatures/libc.sig
 run --functions-only tests/cli/buffer_fields.v signatures/libc.sig tests/cli/buffer_fields.sig
+run --functions-only tests/cli/inner_buffers.v signatures/libc.sig signatures/string.sig tests/cli/inner_buffers.sig
 run --guess --functions-only --verbose tests/cli/moved.v $std
 run --guess tests/cli/moved.v $std
 run --guess --functions-only --verbose tests/cli/one-of.v $std
