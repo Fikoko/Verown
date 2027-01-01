@@ -123,3 +123,62 @@ let assigns defs id f =
     | _ -> false
   and cases = function LSnil -> false | LScons (_, s, l) -> find s || cases l in
   match List.assoc_opt id defs with Some (Gfun (Internal f)) -> find f.fn_body | _ -> false
+
+(* How many statements [s] has, but for those that do nothing. *)
+let rec size = function
+  | Sskip -> 0
+  | Ssequence (a, b) | Sloop (a, b) -> size a + size b
+  | Sifthenelse (_, a, b) -> 1 + size a + size b
+  | Slabel (_, a) -> 1 + size a
+  | Sswitch (_, l) -> let rec cases = function LSnil -> 1 | LScons (_, s, l) -> size s + cases l in cases l
+  | _ -> 1
+
+(* The functions among [ids] that are small enough to be read as a part of their callers, and do not call themselves. *)
+let small_functions defs ids =
+  List.filter (fun id -> match List.assoc_opt id defs with
+      | Some (Gfun (Internal f)) ->
+          f.fn_vars = [] && f.fn_callconv.cc_vararg = None && size f.fn_body <= 40
+          && (let next = List.concat_map (function
+                | `Call (Evar (x, _), al) -> x :: List.filter (fun i -> List.exists (names i) al) ids
+                | `Call (a, al) -> List.filter (fun i -> List.exists (names i) (a :: al)) ids
+                | `Use a -> List.filter (fun i -> names i a) ids) (parts f.fn_body []) in
+              not (List.mem id (reached defs next)))
+      | _ -> false) ids
+
+(* The structures that [ids] get a pointer to. *)
+let structures defs ids = List.sort_uniq compare (List.concat_map (fun id -> match List.assoc_opt id defs with
+    | Some (Gfun (Internal f)) ->
+        List.filter_map (function (_, Tpointer (Tstruct (s, _), _)) -> Some s | _ -> None) f.fn_params
+    | _ -> []) ids)
+
+(* Whether [id] releases a field because of a number in another field, as in `if (h->owns) free(h->data);`. [drops]: what releases. *)
+let releases_by_flag defs drops id =
+  let rec number = function
+    | Efield (_, _, (Tint0 _ | Tlong0 _)) -> true
+    | Eunop (_, a, _) | Ecast (a, _) -> number a
+    | Ebinop (_, a, (Econst_int _ | Econst_long _), _) -> number a
+    | _ -> false in
+  let rec field = function Efield (_, _, Tpointer _) -> true | Ecast (a, _) -> field a | _ -> false in
+  let releases s = List.exists (function `Call (Evar (g, _), al) -> drops g && List.exists field al | _ -> false) (parts s []) in
+  let rec look = function
+    | Sifthenelse (a, b, c) -> (number a && (releases b || releases c)) || look b || look c
+    | Ssequence (a, b) | Sloop (a, b) -> look a || look b
+    | _ -> false in
+  match List.assoc_opt id defs with Some (Gfun (Internal f)) -> look f.fn_body | _ -> false
+
+(* The rounds of theories/Inlined.v for [ids], and the new names with those that they stand for.
+   Each round writes the functions into all others, so the next one finds what they call themselves. *)
+let rounds taken ids p =
+  let rec free n = if taken n then free (Coq_Pos.succ n) else n in
+  let rec go k next p acc news =
+    if k = 0 then (List.rev acc, news) else
+      let ids = small_functions p.prog_defs0 ids in
+      let (next, news', round) = List.fold_left (fun (n, news, round) id -> match List.assoc_opt id p.prog_defs0 with
+          | Some (Gfun (Internal f)) ->
+              let (n, l) = List.fold_left (fun (n, l) (x, _) -> let n = free n in (Coq_Pos.succ n, (x, n) :: l)) (n, []) (f.fn_params @ f.fn_temps) in
+              (n, l @ news, (id, List.rev l) :: round)
+          | _ -> (n, news, round)) (next, news, []) ids in
+      if round = [] then (List.rev acc, news) else
+        let p' = inlined round p in
+        if p'.prog_defs0 = p.prog_defs0 then (List.rev acc, news) else go (k - 1) next p' (round :: acc) news' in
+  go 4 (next_name p) p [] []

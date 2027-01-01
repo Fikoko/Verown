@@ -217,7 +217,15 @@ if (h.owns) free(h.data);
 
 This also works for more than two states, for a field that says which member of the structure is used, as in `v.kind = TEXT; ... switch (v.kind) { case TEXT: free(v.text); }`, for a field of an inner structure, `h.in.owns`,
 for `s->owns`, where `s` is a variable, for global variables, and for bit-fields. There, the tool knows what is left of the constant: after `h.owns = 2` for `unsigned owns : 1`, `h.owns` is 0, and
-after `h.owns = 1` for `int owns : 1`, it is -1. It does not work for elements of arrays, or if a function that is called sets the field: after `set(&h, 1)`, a leak can be reported that is not there. [`owner_flags.c`](../tests/cli/owner_flags.c) and [`bit_flags.c`](../tests/cli/bit_flags.c) have examples.
+after `h.owns = 1` for `int owns : 1`, it is -1. It does not work for elements of arrays, or if the number is first copied to a variable, as in `t = h.owns; if (t)`. If a function with a signature sets the field from an argument, as in `set(&h, 1)`, a leak can be reported that is not there. [`owner_flags.c`](../tests/cli/owner_flags.c) and [`bit_flags.c`](../tests/cli/bit_flags.c) have examples.
+
+The function that releases the memory often tests the field itself:
+
+```c
+static void drop(struct view *v) { if (v->owns) free(v->data); v->data = 0; v->owns = 0; }
+```
+
+No signature says this, because only the caller knows what `v->owns` is. So give `drop` no signature: see [small functions without a signature](#small-functions-without-a-signature).
 
 Conditions can also read from memory: `if (s->ready)`, `if (list->len > 0)`, `if (s->name != NULL)`, `if (a[i])`, `if (*flag)`, or `if (on)` for a global variable. Then the question is what may change them in between:
 
@@ -778,9 +786,39 @@ a call through a pointer could reach `free`, which has the same type and no clai
 The whole program has to be in the file. A callback that is defined elsewhere is not considered, and if no
 function has the type, the tool takes it that there is no such call.
 
+### Small functions without a signature
+
+Some functions do what no signature can say. A common one releases what a structure holds only if a field says that the structure owns it:
+
+```c
+static void drop(struct view *v) { if (v->owns) free(v->data); }
+
+void show(int n) {
+  struct view v;
+  char b[4];
+  if (n) { v.data = malloc(4); v.owns = 1; } else { v.data = b; v.owns = 0; }
+  drop(&v);
+}
+```
+
+If `drop` has no signature, the tool reads its body as a part of `show`, as if `if (v.owns) free(v.data);` were there instead of the call. So `show` is accepted here, and two calls of `drop` in a row are not.
+This adds nothing to trust: it is proved that it covers all runs of the program. The functions are listed in the output:
+
+```
+Without a signature, and so examined as a part of their callers: drop.
+```
+
+- This also works for small functions that set the fields, such as `init(&v)` or `set(&v, p, 1)`, and for functions that call other small ones.
+- The function needs a body in the same file, with at most 40 statements. It cannot call itself, take the address of its own variables, have a `goto`, or have a `return` in a loop or a `switch`, and it cannot read a variable that is
+  not set on every path before. Otherwise it needs a signature, as before.
+- A function with a signature is examined on its own, and the caller only knows what the signature says. So leave it out for functions like `drop`, and for those like `set`, which set the field.
+- If the function returns the field, as in `if (is_owned(&v)) free(v.data);`, a leak can be reported that is not there.
+
+[`flag_releases.c`](../tests/cli/flag_releases.c) has examples.
+
 ### Guessed claims
 
-Every function that is called needs a signature. With `--guess`, the tool looks for a claim for each
+Every other function that is called needs a signature. With `--guess`, the tool looks for a claim for each
 function that has a body and no signature. It tries claims, the likeliest first, until one passes the check:
 
 ```
@@ -806,6 +844,9 @@ A structure that is passed as a whole is treated like a pointer here: its parame
 
 Numbers are taken to be `untracked`. If that leads to a rejection, the tool tries again, and allows addresses in 64-bit numbers. So it finds
 `claim align_up(borrow n, untracked align) -> borrow n` for a program that calls `align_up((uintptr_t)p, 16)`.
+
+Functions like `drop` above get no claim that fits. If there is one, the tool also [reads it as a part of its callers](#small-functions-without-a-signature), with the other small functions for the same structure, and takes this
+if fewer of the remaining functions fail or may leak then.
 
 If a program is still rejected, it also tries claims with `update`, `clear` and `out` for
 [functions that get a container](#functions-that-get-a-container), such as `claim fill(update v, untracked n)`.

@@ -467,7 +467,7 @@ depends on memory.
 
 - **Accepted:** assignments, `if`, [`switch`](#switch), most uses of [`goto`](#goto), [`setjmp`](#setjmp) outside of loops, loops with `break` and `continue`, `return`, and
   direct calls to functions that have a signature.
-- **Rejected:** `goto` back to an earlier label or into a loop, and calls to functions without a signature.
+- **Rejected:** `goto` back to an earlier label or into a loop, and calls to functions without a signature, unless they are [small](#small-functions-without-a-signature).
 - **Rejected because the monitor cannot follow it:** storing a tracked pointer
   anywhere but in a local variable, storing it in a local variable whose address leaks, and keeping two resources in one structure.
 - **Pointers inside an object:** in `t = s->next`, the monitor makes `t` a borrow of the resource that `s` stands for (`fetch`, in `ClightMonitor.v`). So Theorem A
@@ -641,6 +641,19 @@ after the assignment, or after other conditions, in functions that read the fiel
 A later `if (h.owns)` is followed as a [condition that reads memory](command-line.md#repeated-conditions), but only if there was a condition about the same field before. Now there is one, directly after the assignment. The new loop is never reached.
 [`Stored.v`](../theories/Stored.v) adds this after assignments of constants, if a condition or a `switch` of the same function reads the field. `stored_covers` proves that every run of the original is a run of the new program, with the same variables and the same
 memory. If the constant does not fit, the test is about what is left of it: after `c = 257;` for a `char`, or for a bit-field with eight bits, it is `c == 1`.
+
+### Small functions without a signature
+
+| In C | What is checked |
+|---|---|
+| `void drop(struct view *v) { if (v->owns) free(v->data); }`<br>`drop(&v);` | `if (v.owns) free(v.data);` |
+
+[`Inlined.v`](../theories/Inlined.v) writes the body of a function into its callers. A parameter stands for its argument if the function does not change it and the argument's value cannot change, as for `&v`; then `*v` becomes `v`. Otherwise it is a new
+variable of the caller, like the other variables of the function. `ren` and `flat` accept a body only if it sets each variable before it reads it: in the function, such a variable has no value, but in the caller, it could have one from an earlier call.
+What comes after an `if` with a `return` is written into both branches.
+
+`with_table_covers` proves that every run of the original is a run of the new program, with the same memory and the same variables of the caller. While the function runs, `inside` says where the values of its variables are. `inlined_all` repeats this with new names, for
+functions that call others. The command-line tool chooses the functions and the names. The theorem holds for any choice: if a name is not new, nothing is replaced.
 
 ### Pointers that are replaced in a loop
 

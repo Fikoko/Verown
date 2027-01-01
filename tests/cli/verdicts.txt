@@ -10291,6 +10291,85 @@ Proved to release, return or store the resource as their signatures say: free.
 Rejected.
 exit 1
 
+$ verown --functions-only tests/cli/flag_releases.v signatures/libc.sig tests/cli/flag_releases.sig
+rejected  bad_always
+          `v` is released or given away a second time
+          at: free(v.data);
+rejected  bad_flag
+          `v` is released or given away a second time
+          at: free(v.data);
+rejected  bad_twice
+          `v` is released or given away a second time
+          at: free(v.data);
+rejected  bad_use
+          `v` is used after it was released or given away
+          at: *v.data = 1;
+ok        leaks_given
+leak      leaks_given
+          the resource from `malloc(4)` may never be released
+          at: the end of the function
+ok        leaks_kept
+leak      leaks_kept
+          the resource from `malloc(4)` may be lost: the last variable that holds it gets another value
+          at: v.data = t'1;
+ok        leaks_lost
+leak      leaks_lost
+          the resource from `malloc(4)` may never be released
+          at: the end of the function
+ok        leaks_wrong_way
+leak      leaks_wrong_way
+          the resource from `malloc(4)` may never be released
+          at: the end of the function
+rejected  no_itself
+          a tracked pointer could be reached without being seen, for example because the address of its variable leaks
+          at: v.data = t'1;
+ok        no_leak
+leak      no_leak
+          the resource from `malloc(4)` may never be released
+          at: the end of the function
+rejected  no_loop
+          a tracked pointer could be reached without being seen, for example because the address of its variable leaks
+          at: v.data = t'1;
+ok        ok_borrowed
+ok        ok_either
+ok        ok_given
+ok        ok_later
+ok        ok_own
+ok        ok_replaced
+ok        ok_twice
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Without a signature, and so examined as a part of their callers: always, asks, borrow, clear, drop, early, is_owned, keeps_flag, none, own, replace, set, wrong_way.
+Not examined: 3 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --verbose tests/cli/flag_releases.v signatures/libc.sig
+guessed   8 claims
+          claim no_leak(untracked n)
+          claim ok_borrowed()
+          claim ok_either(untracked n)
+          claim ok_given()
+          claim ok_later(untracked n)
+          claim ok_own()
+          claim ok_replaced()
+          claim ok_twice(untracked n)
+leak      no_leak
+          the resource from `malloc(4)` may never be released
+          at: the end of the function
+ok        main (entry point)
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Without a signature, and so examined as a part of their callers: asks, borrow, clear, drop, early, is_owned, none, own, replace, set.
+Not examined: 15 functions without a signature: always, bad_always, bad_flag, bad_twice, bad_use, calls_itself, in_loop, keeps_flag, leaks_given, leaks_kept, leaks_lost, leaks_wrong_way, no_itself, no_loop, wrong_way.
+Accepted: the program respects ownership, if the trusted signatures are right.
+Leaks: 1 of the functions above may leak.
+exit 0
+
 $ verown --functions-only tests/cli/make_loops.v signatures/libc.sig signatures/string.sig tests/cli/make_loops.sig
 ok        main
 rejected  filled_sometimes
@@ -14440,7 +14519,8 @@ Proved to leave new memory only where their signatures say, if the next ones do:
 Assumed to leave new memory only where their signatures say: realloc.
 Proved to release, return or store the resource as their signatures say: free, vec_free.
 Proved: what these functions return is NULL, or was returned or given to them to be released: copy_of.
-Not examined: 21 functions without a signature (--verbose lists them).
+Without a signature, and so examined as a part of their callers: sum.
+Not examined: 20 functions without a signature (--verbose lists them).
 Rejected.
 exit 1
 
@@ -17352,12 +17432,12 @@ exit 2
 
 $ verown tests/cli/printing.v build/bad-input/bad.sig
 rejected  main (entry point)
-          `ok_text` has no signature
-          at: t'1 = ok_text();
+          `strdup` has no signature
+          at: t'1 = strdup(__stringlit_1);
 
 Trusted signatures: printf.
 Assumed to keep no copies of pointers and release only what their signatures say: printf.
-Not examined: 9 functions without a signature (--verbose lists them).
+Without a signature, and so examined as a part of their callers: bad_after_free, bad_last, bad_leak, bad_twice, ok_formatted, ok_numbers, ok_text, ok_through_function, show.
 Rejected.
 exit 1
 

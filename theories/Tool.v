@@ -7,7 +7,7 @@
 From compcert Require Import Coqlib Maps Errors AST Values Globalenvs Smallstep Ctypes Cop Clight.
 From Verown Require Import Loose.
 From Verown Require Import Ownership ClightMonitor Contract Checker Frames Escape Bodies Filling Inside Trust Leaks Pools.
-From Verown Require Frames Promises Untouched Exact Texts Heap Alive Freed Renewals Plain Failed Echoes Stored Switches Resized Jumps Copies Once Ends Fields Outcomes Twins Strays Inplace Stores.
+From Verown Require Frames Promises Untouched Exact Texts Heap Alive Freed Renewals Plain Inlined Failed Echoes Stored Switches Resized Jumps Copies Once Ends Fields Outcomes Twins Strays Inplace Stores.
 
 Inductive verdict : Type :=
   | Good
@@ -977,69 +977,86 @@ Qed.
 
   The tool does not check the program [p] of the file, but another one: with a loop after each call of [exit], as in [Ends.ended],
   without the jumps of [longjmp], as in [Once.once], without [goto]s where [Jumps.jumpless] can replace them, with calls for
-  [va_copy], as in [Copies.copied], written as [Plain.plain] says, with a test after each call of a function that leaves a null pointer if it returns 0, as in [Failed.told_all], with a test after some conditions about a pointer that was just stored, as in [Echoes.echoed], with a test after some assignments of numbers, as in [Stored.stored], with chains of [if]s for some [switch]es, as in [Switches.chained], with both outcomes of [realloc], as in [Resized.resized], with fields in variables, as in [Fields.saved], with the results of functions that change nothing and return one of several arguments, as in [Twins.twinned],
+  [va_copy], as in [Copies.copied], written as [Plain.plain] says, with the bodies of some small functions in their callers, as in [Inlined.inlined_all], with a test after each call of a function that leaves a null pointer if it returns 0, as in [Failed.told_all], with a test after some conditions about a pointer that was just stored, as in [Echoes.echoed], with a test after some assignments of numbers, as in [Stored.stored], with chains of [if]s for some [switch]es, as in [Switches.chained], with both outcomes of [realloc], as in [Resized.resized], with fields in variables, as in [Fields.saved], with the results of functions that change nothing and return one of several arguments, as in [Twins.twinned],
   with both outcomes of the functions that [rules] lists, and with both ways of repeated conditions, as in [Outcomes.tried].
   The functions of [Outcomes.with_taken], [Twins.with_twins] and [Resized.with_second] are added, which [p] never calls. If the functions without a body that [readers] lists change no memory ([Fields.only_reads]),
   and those that [resizers] lists change nothing when they return [NULL] ([Resized.resizes]), its runs cover those of [p], with their jumps, in which
   [exit] and [abort] do not return, and nothing outside the program gives it a pointer to a function of [left_out]: see
   [Ends.ending_step] and [Plain.usual_step]. This needs that [Once.not_once] finds nothing: the command-line tool stops otherwise.
   The states have the same memory and variables, except for what [Once] does with a variable that has changed since [setjmp]: see
-  [Ends.reaches], [Once.follows], [Jumps.matches], [Copies.copy_state], [Plain.plain_state], [Failed.like], [Echoes.like], [Stored.like], [Switches.like], [Resized.like], [Fields.like], [Twins.like] and [Outcomes.like]. *)
+  [Ends.reaches], [Once.follows], [Jumps.matches], [Copies.copy_state], [Plain.plain_state], [Inlined.likes], [Failed.like], [Echoes.like], [Stored.like], [Switches.like], [Resized.like], [Fields.like], [Twins.like] and [Outcomes.like]. *)
 
-Definition program_of (rules: list (ident * Outcomes.rule)) (readers resizers: list String.string) (seconds: list (ident * ident)) (own: list ident) (pairs: list (ident * ident)) (types: list composite_definition)
+Definition program_of (rules: list (ident * Outcomes.rule)) (parts: list Inlined.round) (readers resizers: list String.string) (seconds: list (ident * ident)) (own: list ident) (pairs: list (ident * ident)) (types: list composite_definition)
     (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident)
     : option program :=
   match make_program types (Outcomes.with_taken rules (Twins.with_twins pairs (Resized.with_second seconds defs))) public main with
-  | OK p => Some (Outcomes.tried rules (Twins.twinned readers pairs (Fields.saved readers (Resized.resized resizers seconds own (Switches.chained (Stored.stored (Echoes.echoed (Failed.told_all (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p)))))))))))))
+  | OK p => Some (Outcomes.tried rules (Twins.twinned readers pairs (Fields.saved readers (Resized.resized resizers seconds own (Switches.chained (Stored.stored (Echoes.echoed (Failed.told_all (Inlined.inlined_all parts (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p))))))))))))))
   | Error _ => None end.
+
+(** The program that the first round of [parts] changes. The command-line tool looks here for what it can put into [parts]. *)
+
+Definition before_parts (rules: list (ident * Outcomes.rule)) (seconds pairs: list (ident * ident)) (types: list composite_definition)
+    (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident) : option program :=
+  match make_program types (Outcomes.with_taken rules (Twins.with_twins pairs (Resized.with_second seconds defs))) public main with
+  | OK p => Some (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p)))))
+  | Error _ => None end.
+
+(** A number that no variable or function of the program has. *)
+
+Definition next_name (p: program) : ident :=
+  Pos.succ (fold_left (fun n x => match snd x with
+    | Gfun (Internal f) => fold_left (fun n y => Pos.max n (fst y)) (fn_params f ++ fn_vars f ++ fn_temps f) (Pos.max n (fst x))
+    | _ => Pos.max n (fst x) end) (prog_defs p) 1%positive).
 
 (** What is in the variables that [Fields.saved] adds. *)
 
-Definition new_names (rules: list (ident * Outcomes.rule)) (readers resizers: list String.string) (seconds: list (ident * ident)) (own: list ident) (pairs: list (ident * ident)) (types: list composite_definition)
+Definition new_names (rules: list (ident * Outcomes.rule)) (parts: list Inlined.round) (readers resizers: list String.string) (seconds: list (ident * ident)) (own: list ident) (pairs: list (ident * ident)) (types: list composite_definition)
     (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident) : list (ident * expr) :=
   match make_program types (Outcomes.with_taken rules (Twins.with_twins pairs (Resized.with_second seconds defs))) public main with
-  | OK p => Fields.saved_names readers (Resized.resized resizers seconds own (Switches.chained (Stored.stored (Echoes.echoed (Failed.told_all (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p))))))))))
+  | OK p => Fields.saved_names readers (Resized.resized resizers seconds own (Switches.chained (Stored.stored (Echoes.echoed (Failed.told_all (Inlined.inlined_all parts (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p)))))))))))
   | Error _ => nil end.
 
 (** What is not supported about [rules]. The command-line tool stops if there is anything. *)
 
-Definition not_tried (rules: list (ident * Outcomes.rule)) (readers resizers: list String.string) (seconds: list (ident * ident)) (own: list ident) (pairs: list (ident * ident)) (types: list composite_definition)
+Definition not_tried (rules: list (ident * Outcomes.rule)) (parts: list Inlined.round) (readers resizers: list String.string) (seconds: list (ident * ident)) (own: list ident) (pairs: list (ident * ident)) (types: list composite_definition)
     (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident) : list ident :=
   match make_program types (Outcomes.with_taken rules (Twins.with_twins pairs (Resized.with_second seconds defs))) public main with
-  | OK p => Outcomes.untried rules (prog_defs (Twins.twinned readers pairs (Fields.saved readers (Resized.resized resizers seconds own (Switches.chained (Stored.stored (Echoes.echoed (Failed.told_all (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p))))))))))))) main
+  | OK p => Outcomes.untried rules (prog_defs (Twins.twinned readers pairs (Fields.saved readers (Resized.resized resizers seconds own (Switches.chained (Stored.stored (Echoes.echoed (Failed.told_all (Inlined.inlined_all parts (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p)))))))))))))) main
   | Error _ => nil end.
 
 (** The functions of [pairs] whose calls are replaced, as in [Twins], with what they can return. *)
 
-Definition twins_of (rules: list (ident * Outcomes.rule)) (readers resizers: list String.string) (seconds: list (ident * ident)) (own: list ident) (pairs: list (ident * ident)) (types: list composite_definition)
+Definition twins_of (rules: list (ident * Outcomes.rule)) (parts: list Inlined.round) (readers resizers: list String.string) (seconds: list (ident * ident)) (own: list ident) (pairs: list (ident * ident)) (types: list composite_definition)
     (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident) : list (ident * Twins.twin) :=
   match make_program types (Outcomes.with_taken rules (Twins.with_twins pairs (Resized.with_second seconds defs))) public main with
-  | OK p => Twins.twins_in readers pairs (Fields.saved readers (Resized.resized resizers seconds own (Switches.chained (Stored.stored (Echoes.echoed (Failed.told_all (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p)))))))))))
+  | OK p => Twins.twins_in readers pairs (Fields.saved readers (Resized.resized resizers seconds own (Switches.chained (Stored.stored (Echoes.echoed (Failed.told_all (Inlined.inlined_all parts (Plain.plain (Copies.copied (Jumps.jumpless (Once.once (Ends.ended p))))))))))))
   | Error _ => nil end.
 
 Definition left_out (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident) : list ident :=
   Plain.left_out (Copies.copied_defs (Jumps.jumpless_defs (Once.once_defs (Ends.ended_defs defs)))) public main.
 
-Theorem program_of_covers: forall rules readers resizers seconds own pairs types defs public main q,
+Theorem program_of_covers: forall rules parts readers resizers seconds own pairs types defs public main q,
   (forall name sg, In name readers -> Fields.only_reads (EF_external name sg)) ->
   (forall name, In name resizers -> Resized.resizes name) ->
-  program_of rules readers resizers seconds own pairs types defs public main = Some q ->
+  program_of rules parts readers resizers seconds own pairs types defs public main = Some q ->
   exists p, make_program types (Outcomes.with_taken rules (Twins.with_twins pairs (Resized.with_second seconds defs))) public main = OK p /\
     let pe := Ends.ended p in
     let p0 := Once.once pe in
     let p1 := Jumps.jumpless p0 in
     let p2 := Copies.copied p1 in
-    let p3 := Switches.chained (Stored.stored (Echoes.echoed (Failed.told_all (Plain.plain p2)))) in
+    let pi := Inlined.inlined_all parts (Plain.plain p2) in
+    let p3 := Switches.chained (Stored.stored (Echoes.echoed (Failed.told_all pi))) in
     let p4 := Resized.resized resizers seconds own p3 in
     let names := Copies.also_named p1 ++ Plain.named (Plain.facts_in p2) in
     Once.not_once (prog_defs pe) = nil ->
     forall s0 t s J, initial_state p s0 -> star (Ends.ending_step names) (globalenv p) (s0, nil) t (s, J) ->
       exists q0, initial_state q q0
-      /\ exists c I s1 s2 t' sf se sn s3 s4 s5 s6 s7, Ends.reaches (Ends.enders_of (prog_defs p)) s c /\ Ends.same_marks (Ends.enders_of (prog_defs p)) J I
+      /\ exists c I s1 s2 t' si sf se sn s3 s4 s5 s6 s7, Ends.reaches (Ends.enders_of (prog_defs p)) s c /\ Ends.same_marks (Ends.enders_of (prog_defs p)) J I
         /\ Once.follows pe (c, I) s1 /\ Jumps.matches s1 s2
-        /\ Failed.like (Plain.plain p2) (Plain.plain_state p2 (Copies.copy_state (Copies.copier (prog_defs p1)) s2)) sf
+        /\ Inlined.likes parts (Plain.plain p2) (Plain.plain_state p2 (Copies.copy_state (Copies.copier (prog_defs p1)) s2)) si
+        /\ Failed.like pi si sf
         /\ Echoes.like sf se
-        /\ Stored.like (Echoes.echoed (Failed.told_all (Plain.plain p2))) se sn
+        /\ Stored.like (Echoes.echoed (Failed.told_all pi)) se sn
         /\ Switches.like sn s3
         /\ Resized.like resizers seconds p3 s3 s4
         /\ Fields.like readers p4 s4 s5
@@ -1047,14 +1064,15 @@ Theorem program_of_covers: forall rules readers resizers seconds own pairs types
         /\ Outcomes.like rules (Twins.twinned readers pairs (Fields.saved readers p4)) s6 s7
         /\ star loose_step (globalenv q) q0 t' s7.
 Proof.
-  unfold program_of; intros rules readers resizers seconds own pairs types defs public main q RR RZ Q.
+  unfold program_of; intros rules parts readers resizers seconds own pairs types defs public main q RR RZ Q.
   destruct (make_program types _ public main) as [p | ]; inv Q. exists p. split; auto.
   cbv zeta. intros N s0 t s J I0 R0. destruct (Ends.ended_covers _ _ _ _ _ _ I0 R0) as (i0 & I00 & c & I' & R00 & RE & MK).
   destruct (Once.once_covers _ _ N _ _ _ _ I00 R00) as (b0 & I & b & R & F).
   destruct (Jumps.jumpless_covers (Once.once (Ends.ended p)) _ _ _ _ I R) as (c0 & I1 & s1 & R1 & M).
   destruct (Copies.copied_covers _ _ _ _ _ I1 R1) as (I2 & R2).
   destruct (Plain.plain_covers _ _ _ _ I2 R2) as (I3 & t' & R3).
-  destruct (Failed.told_covers _ _ _ _ I3 R3) as (y0 & Iy & ty & y1 & Ry & LY).
+  destruct (Inlined.inlined_all_covers parts _ _ _ _ I3 R3) as (w0 & Iw & tw & w1 & Rw & LW).
+  destruct (Failed.told_covers _ _ _ _ Iw Rw) as (y0 & Iy & ty & y1 & Ry & LY).
   destruct (Echoes.echoed_covers _ _ _ _ Iy Ry) as (x0 & Ix & tx & x1 & Rx & LX).
   destruct (Stored.stored_covers _ _ _ _ Ix Rx) as (n0 & In' & tn & n1 & Rn & LN).
   destruct (Switches.chained_covers _ _ _ _ In' Rn) as (h0 & I3' & h1 & R3' & LS).
@@ -1062,6 +1080,6 @@ Proof.
   destruct (Fields.saved_covers readers RR _ _ _ _ I3'' R3'') as (f0 & I4 & f1 & R4 & LF).
   destruct (Twins.twinned_covers readers RR pairs _ _ _ _ I4 R4) as (g0 & I5 & g1 & R5 & LT).
   destruct (Outcomes.tried_covers rules _ _ _ _ I5 R5) as (q0 & I6 & q1 & R6 & LK).
-  exists q0. split; [exact I6 | ]. do 12 eexists. exists q1.
-  split; [exact RE | split; [exact MK | split; [exact F | split; [exact M | split; [exact LY | split; [exact LX | split; [exact LN | split; [exact LS | split; [exact LZ | split; [exact LF | split; [exact LT | split; [exact LK | exact R6]]]]]]]]]]]].
+  exists q0. split; [exact I6 | ]. do 13 eexists. exists q1.
+  split; [exact RE | split; [exact MK | split; [exact F | split; [exact M | split; [exact LW | split; [exact LY | split; [exact LX | split; [exact LN | split; [exact LS | split; [exact LZ | split; [exact LF | split; [exact LT | split; [exact LK | exact R6]]]]]]]]]]]]].
 Qed.
