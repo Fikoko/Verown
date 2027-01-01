@@ -91,7 +91,6 @@ Definition _l : ident := $"l".
 Definition _last : ident := $"last".
 Definition _late_global : ident := $"late_global".
 Definition _late_last : ident := $"late_last".
-Definition _late_self : ident := $"late_self".
 Definition _leak_eq : ident := $"leak_eq".
 Definition _leak_other : ident := $"leak_other".
 Definition _main : ident := $"main".
@@ -106,6 +105,7 @@ Definition _ok_eq : ident := $"ok_eq".
 Definition _ok_field : ident := $"ok_field".
 Definition _ok_inner : ident := $"ok_inner".
 Definition _ok_ptr : ident := $"ok_ptr".
+Definition _ok_self : ident := $"ok_self".
 Definition _ok_union : ident := $"ok_union".
 Definition _p : ident := $"p".
 Definition _q : ident := $"q".
@@ -357,6 +357,38 @@ Definition f_ok_union := {|
       (Sreturn (Some (Econst_int (Int.repr 0) tint))))))
 |}.
 
+Definition f_ok_self := {|
+  fn_return := tint;
+  fn_callconv := cc_default;
+  fn_params := ((_n, tulong) :: nil);
+  fn_vars := ((_h, (Tstruct _small noattr)) :: nil);
+  fn_temps := ((_t'1, (tptr tvoid)) :: nil);
+  fn_body :=
+(Ssequence
+  (Sifthenelse (Ebinop Ogt (Etempvar _n tulong)
+                 (Econst_int (Int.repr 16) tint) tint)
+    (Ssequence
+      (Scall (Some _t'1)
+        (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
+        ((Etempvar _n tulong) :: nil))
+      (Sassign (Efield (Evar _h (Tstruct _small noattr)) _data (tptr tschar))
+        (Etempvar _t'1 (tptr tvoid))))
+    (Sassign (Efield (Evar _h (Tstruct _small noattr)) _data (tptr tschar))
+      (Efield (Evar _h (Tstruct _small noattr)) _room (tarray tschar 16))))
+  (Ssequence
+    (Sifthenelse (Ebinop One
+                   (Efield (Evar _h (Tstruct _small noattr)) _data
+                     (tptr tschar))
+                   (Efield (Evar _h (Tstruct _small noattr)) _room
+                     (tarray tschar 16)) tint)
+      (Scall None
+        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
+        ((Efield (Evar _h (Tstruct _small noattr)) _data (tptr tschar)) ::
+         nil))
+      Sskip)
+    (Sreturn (Some (Econst_int (Int.repr 0) tint)))))
+|}.
+
 Definition f_leak_eq := {|
   fn_return := tint;
   fn_callconv := cc_default;
@@ -532,38 +564,6 @@ Definition f_late_global := {|
           ((Etempvar _p (tptr tschar)) :: nil))
         Sskip)
       (Sreturn (Some (Econst_int (Int.repr 0) tint))))))
-|}.
-
-Definition f_late_self := {|
-  fn_return := tint;
-  fn_callconv := cc_default;
-  fn_params := ((_n, tulong) :: nil);
-  fn_vars := ((_h, (Tstruct _small noattr)) :: nil);
-  fn_temps := ((_t'1, (tptr tvoid)) :: nil);
-  fn_body :=
-(Ssequence
-  (Sifthenelse (Ebinop Ogt (Etempvar _n tulong)
-                 (Econst_int (Int.repr 16) tint) tint)
-    (Ssequence
-      (Scall (Some _t'1)
-        (Evar _malloc (Tfunction (tulong :: nil) (tptr tvoid) cc_default))
-        ((Etempvar _n tulong) :: nil))
-      (Sassign (Efield (Evar _h (Tstruct _small noattr)) _data (tptr tschar))
-        (Etempvar _t'1 (tptr tvoid))))
-    (Sassign (Efield (Evar _h (Tstruct _small noattr)) _data (tptr tschar))
-      (Efield (Evar _h (Tstruct _small noattr)) _room (tarray tschar 16))))
-  (Ssequence
-    (Sifthenelse (Ebinop One
-                   (Efield (Evar _h (Tstruct _small noattr)) _data
-                     (tptr tschar))
-                   (Efield (Evar _h (Tstruct _small noattr)) _room
-                     (tarray tschar 16)) tint)
-      (Scall None
-        (Evar _free (Tfunction ((tptr tvoid) :: nil) tvoid cc_default))
-        ((Efield (Evar _h (Tstruct _small noattr)) _data (tptr tschar)) ::
-         nil))
-      Sskip)
-    (Sreturn (Some (Econst_int (Int.repr 0) tint)))))
 |}.
 
 Definition composites : list composite_definition :=
@@ -857,17 +857,17 @@ Definition global_definitions : list (ident * globdef fundef type) :=
  (_ok_inner, Gfun(Internal f_ok_inner)) ::
  (_ok_amp, Gfun(Internal f_ok_amp)) ::
  (_ok_union, Gfun(Internal f_ok_union)) ::
+ (_ok_self, Gfun(Internal f_ok_self)) ::
  (_leak_eq, Gfun(Internal f_leak_eq)) ::
  (_leak_other, Gfun(Internal f_leak_other)) ::
  (_bad_eq, Gfun(Internal f_bad_eq)) ::
  (_bad_wrong, Gfun(Internal f_bad_wrong)) ::
  (_late_last, Gfun(Internal f_late_last)) ::
- (_late_global, Gfun(Internal f_late_global)) ::
- (_late_self, Gfun(Internal f_late_self)) :: nil).
+ (_late_global, Gfun(Internal f_late_global)) :: nil).
 
 Definition public_idents : list ident :=
-(_late_self :: _late_global :: _late_last :: _bad_wrong :: _bad_eq ::
- _leak_other :: _leak_eq :: _ok_union :: _ok_amp :: _ok_inner :: _ok_cross ::
+(_late_global :: _late_last :: _bad_wrong :: _bad_eq :: _leak_other ::
+ _leak_eq :: _ok_self :: _ok_union :: _ok_amp :: _ok_inner :: _ok_cross ::
  _ok_field :: _ok_eq :: _ok_ptr :: _shared :: _memcpy :: _free :: _malloc ::
  ___builtin_debug :: ___builtin_write32_reversed ::
  ___builtin_write16_reversed :: ___builtin_read32_reversed ::

@@ -22,12 +22,20 @@ let saved : (positive * string) list ref = ref []
 (* The fields that Inplace.v reads as variables of their own, in the function that is shown. *)
 let pieces : (positive * string) list ref = ref []
 
+(* The fields that Rooms.v puts into variables of their own: the function, the variable, and the field. *)
+let rooms : (positive * (positive * string)) list ref = ref []
+
+(* Those of the function that is shown. *)
+let fields : (positive * string) list ref = ref []
+
 let ident names id = match PTree.get id names with
+  | _ when List.mem_assoc id !fields -> List.assoc id !fields
   | Some s -> s
   | None when List.mem_assoc id !pieces -> List.assoc id !pieces
   | None when List.mem_assoc id !saved -> List.assoc id !saved
   | None -> (* The two variables that Once.v adds. *)
-      if id = stale then "<no value>" else if id = kept then "result'" else "x" ^ positive id
+      if id = stale then "<no value>" else if id = kept then "result'" else
+      match List.assoc_opt id (List.map snd !rooms) with Some s -> s | None -> "x" ^ positive id
 
 let binary = function
   | Oadd -> "+" | Osub -> "-" | Omul -> "*" | Odiv -> "/" | Omod -> "%" | Oand -> "&"

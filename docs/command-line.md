@@ -1211,8 +1211,11 @@ if (p != buf) free(p);      // no leak: where p is equal to buf, there is nothin
   With `--guess`, the tool does this if the program has fewer problems then, or if that shows that something is released that was never allocated.
 - `p` must be the pointer that the function returned. After `p++` it is not.
 - The buffer can be a field of a local structure, as in `char *p = s.room; if (n > sizeof s.room) p = malloc(n); ... if (p != s.room) free(p);`. [`inner_buffers.c`](../tests/cli/inner_buffers.c) has examples. It must have at least one byte.
-- The structure must not hold the address of its own buffer together with memory to release: a function that says `s.data = s.room` in one place and `s.data = malloc(n)` in another is rejected, although it can be right.
-  With a pointer next to the structure, like `p` above, it is accepted.
+- A local structure can hold the address of its own buffer, as in `s.data = s.room; if (n > sizeof s.room) s.data = malloc(n); ... if (s.data != s.room) free(s.data);`. Small functions that get its address, such as `drop(&s)`, work with `--guess`.
+  [`own_buffers.c`](../tests/cli/own_buffers.c) has examples. The tool reads `s.data` as a variable of its own then, and this needs an assumption, which it prints: the field is only read and changed where the program names it.
+  An access outside the array, such as `s.room[-16] = 0`, could break this. In C that is an error, but the tool does not look for it.
+  If the function uses the address of the whole structure in any other way, or copies the structure, as in `memset(&s, 0, sizeof s)`, this is not done and the function is rejected.
+- `&s.room[0]` is not known to be the same address as `s.room`, so `if (p != &s.room[0]) free(p)` may be reported as a leak.
 - The tool does not know this for a field of a global variable or of a parameter, as in `if (v->data != v->room)`, and not inside [functions that get a container](#functions-that-get-a-container).
 
 `report_no_leaks` proves this. That memory from a trusted function is not one of the program's variables is part of the proof. It assumes that a variable does not have the same address as memory that

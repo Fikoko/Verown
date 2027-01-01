@@ -210,6 +210,9 @@ let () =
   (* If they make no difference, nothing is assumed about them. *)
   let reader_names = List.map snd readers in
   let reader_names = if made reader_names = made [] then [] else reader_names in
+  Show.rooms := List.map (fun (f, (r : room)) -> (f, (r.instead, Show.ident file.names r.room_var ^ "." ^ Show.ident file.names r.room_field)))
+      (roomy_fields rules parts seconds pairs file.types file.defs file.public entry);
+  Show.fields := List.map snd !Show.rooms;
   Show.saved := List.map (fun (id, a) -> (id, Show.expr file.names a)) (new_names rules parts reader_names resizers seconds own pairs file.types file.defs file.public entry);
   let p = match made reader_names with
     | Some p -> p
@@ -242,6 +245,7 @@ let () =
   (* How to print a statement of the function [id]. *)
   let signatures = ref sp in   (* with the guessed claims, once they are known *)
   let about id =
+    Show.fields := List.filter_map (fun (f, x) -> if f = id then Some x else None) !Show.rooms;
     Show.pieces := match PTree.get id !signatures, definition id with
       | Some sg, Some (Gfun (Internal f)) ->
           List.map (fun (v, (b, x)) -> (v, name b ^ "->" ^ name x)) (pieces_of p.prog_comp_env f sg)
@@ -291,12 +295,13 @@ let () =
         (sp1, cl1, given @ ran, guessed @ more, unguessed, unproved) in
   let (sp, cl, given, guessed, unguessed, unproved) = if o.guess then guess sp [] else (sp, cl, [], [], [], []) in
   let written = List.sort_uniq compare (List.concat_map (List.map fst) parts) in
-  (pairs, reader_names, p, file, name, definition, not_shown, claimed, untried, either, show_stmt, print_verdict, signatures, defined, by_run, written, (sp, cl, given, guessed, unguessed, unproved)) in
+  (pairs, reader_names, p, file, name, definition, not_shown, claimed, untried, either, about, show_stmt, print_verdict, signatures, defined, by_run, written, (sp, cl, given, guessed, unguessed, unproved)) in
   let bodies = List.filter_map (fun (id, d) -> match d with Gfun (Internal _) -> Some id | _ -> None) file.defs in
   let first = if o.guess then prepare ([], []) else prepare (parts_for bodies pairs) in
-  let (pairs, reader_names, p, file, name, definition, not_shown, claimed, untried, either, show_stmt, print_verdict, signatures, defined, by_run, written, (sp, cl, given, guessed, unguessed, _)) =
+  let shown_first = (!Show.saved, !Show.one_of, !Show.rooms) in
+  let (pairs, reader_names, p, file, name, definition, not_shown, claimed, untried, either, about, show_stmt, print_verdict, signatures, defined, by_run, written, (sp, cl, given, guessed, unguessed, _)) =
     if not o.guess then first else
-      let (pairs, _, p, _, _, _, _, _, _, _, _, _, _, _, _, _, (sp, cl, _, _, _, unproved)) = first in
+      let (pairs, _, p, _, _, _, _, _, _, _, _, _, _, _, _, _, _, (sp, cl, _, _, _, unproved)) = first in
       (* Where a number in a structure says what has to be released, the functions that set it are needed, too. *)
       let drops g = match PTree.get g sp with Some sg -> List.mem PDrop sg.sig_params | None -> false in
       (* The same if a function gets a structure that owns memory, and may change it in a way that no claim can describe. *)
@@ -317,37 +322,41 @@ let () =
       | ([], _) -> first
       | parts ->
           let second = prepare parts in
-          let (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, written, _) = second in
+          let (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, written, _) = second in
           let others l = List.filter (fun (id, _) -> not (List.mem id written)) l in
           (* How many of the others have no claim, or may leak. The entry point counts, too. *)
-          let problems (_, _, p, _, _, _, _, _, _, _, _, _, _, _, _, _, (sp, cl, _, _, unguessed, _)) =
+          let problems (_, _, p, _, _, _, _, _, _, _, _, _, _, _, _, _, _, (sp, cl, _, _, unguessed, _)) =
             let leaks = List.length (List.filter (fun (_, l) -> not (is_fine l)) (others (leaks_of_claims (Some (insight_of sp p)) sp cl p))) in
             List.length (others unguessed) + leaks
             + (if o.functions_only || (report sp cl p).on_entry = Good then 0 else 1) in
           (* What a helper leaks may depend on what its callers give it, as in `if (q != p) free(q);`. If all calls of it are
              replaced by what it does, then the callers show if something leaks, and a guessed claim for it says nothing. *)
-          let leave_to_callers (pairs, reader_names, p, (file : Clight_file.file), name, definition, not_shown, claimed, untried, either, show_stmt, print_verdict, signatures, defined, by_run, written, (sp, cl, given, guessed, unguessed, unproved)) =
+          let leave_to_callers (pairs, reader_names, p, (file : Clight_file.file), name, definition, not_shown, claimed, untried, either, about, show_stmt, print_verdict, signatures, defined, by_run, written, (sp, cl, given, guessed, unguessed, unproved)) =
             let leaky = List.filter_map (fun (id, l) ->
                 if not (is_fine l) && List.mem id written && List.exists (fun (i, _, _) -> i = id) guessed && not (Reading.mentions p.prog_defs0 id)
                    && List.exists (fun (j, d) -> j <> id && Reading.mentions [(j, d)] id) file.defs then Some id else None)
                 (leaks_of_claims (Some (insight_of sp p)) sp cl p) in
             let cl = List.fold_left (fun t id -> PTree.remove id t) cl leaky in
             let guessed = List.filter (fun (i, _, _) -> not (List.mem i leaky)) guessed in
-            (pairs, reader_names, p, file, name, definition, not_shown, claimed, untried, either, show_stmt, print_verdict, signatures, defined, by_run, written, (sp, cl, given, guessed, unguessed, unproved)) in
+            (pairs, reader_names, p, file, name, definition, not_shown, claimed, untried, either, about, show_stmt, print_verdict, signatures, defined, by_run, written, (sp, cl, given, guessed, unguessed, unproved)) in
           let second = leave_to_callers second in
           (* If neither is better there, all the functions count. *)
-          let all_problems (_, _, p, _, _, _, _, _, _, _, _, _, _, _, _, _, (sp, cl, _, _, unguessed, _)) =
+          let all_problems (_, _, p, _, _, _, _, _, _, _, _, _, _, _, _, _, _, (sp, cl, _, _, unguessed, _)) =
             List.length unguessed + List.length (List.filter (fun (_, l) -> not (is_fine l)) (leaks_of_claims (Some (insight_of sp p)) sp cl p)) in
           let (n, n') = (problems first, problems second) in
           (* A pointer that is certainly wrong is a mistake, even if the other way to read the program does not find it. *)
-          let wrong (_, _, p, _, _, _, _, _, _, _, _, _, _, _, _, _, (sp, cl, _, _, unguessed, _)) =
+          let wrong (_, _, p, _, _, _, _, _, _, _, _, _, _, _, _, _, _, (sp, cl, _, _, unguessed, _)) =
             let is_wrong = function { why = StrayPointer | MovedPointer | NeverSet _ | ReadsUnset _; _ } -> true | _ -> false in
             List.filter_map (function (id, Guess.Because e) when is_wrong e -> Some id | _ -> None) unguessed
             @ (match (if o.functions_only then Good else (report sp cl p).on_entry) with Rejected e when is_wrong e -> [entry] | _ -> []) in
           let (found, found') = (wrong first, wrong second) in
           let only l l' = List.exists (fun id -> not (List.mem id l')) l in
           if only found' found then second else
-          if n' < n || n' = n && all_problems second < all_problems first then second else first in
+          if n' < n || n' = n && all_problems second < all_problems first then second else begin
+            let (saved, one_of, rooms) = shown_first in
+            Show.saved := saved; Show.one_of := one_of; Show.rooms := rooms;
+            first
+          end in
   (* The same for claims that are written down. *)
   let (sp, cl, ran) = List.fold_left (fun ((sp, cl, ran) as r) (id, sg) ->
       let without = PTree.remove id cl in
@@ -374,8 +383,9 @@ let () =
         | (_, Guess.Because { why = NoSignature; at_stmt = Some (Scall (_, Evar (f, _), _)); _ }) -> failed f
         | (_, Guess.Because { why = MayCall f; _ }) -> failed f
         | _ -> false) (List.filter (fun (id, _) -> not (List.mem id inside)) unguessed) in
-    direct |> List.map (fun (id, e) -> (name id, e)) |> List.sort compare
-    |> List.iter (fun (x, e) ->
+    direct |> List.map (fun (id, e) -> (name id, e, id)) |> List.sort compare
+    |> List.iter (fun (x, e, id) ->
+        about id;
         Printf.printf "no claim  %s\n" x;
         match e with
         | Guess.Slow -> Printf.printf "          it has too many paths, or too many claims are possible\n"
@@ -748,6 +758,11 @@ let () =
     if writing <> [] then
       Printf.printf "`readonly` does not count for these, because a call may write something with `%%n`: %s.\n" (names writing)
   end;
+  if !Show.rooms <> [] then
+    Printf.printf "Assumed: these fields are only read and changed where the program names them, and not by an access outside an array next to them: %s.\n"
+      (let fields = List.sort_uniq compare (List.map (fun (_, (_, x)) -> x) !Show.rooms) in
+       String.concat "; " (List.map (fun x -> "`" ^ x ^ "` in "
+         ^ list (List.sort_uniq compare (List.filter_map (fun (f, (_, y)) -> if y = x then Some (name f) else None) !Show.rooms))) fields));
   if seconds <> [] then
     Printf.printf "Assumed to change nothing if they return NULL, and otherwise to release what they are given and return new memory: %s.\n" (list (List.map (fun (id, _) -> name id) seconds));
   let (stopping, proved_to_stop) = stopping file.defs in

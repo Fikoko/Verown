@@ -17,6 +17,8 @@ int ok_cross(unsigned long n) { struct small h; struct small g; if (n > 16) g.da
 int ok_inner(unsigned long n) { struct deep d; char *p = d.in.room; if (n > 16) p = malloc(n); if (p != d.in.room) free(p); return 0; }
 int ok_amp(unsigned long n) { struct two d; struct node *p = &d.here; if (n > 16) p = malloc(sizeof *p); if (p != &d.here) free(p); return 0; }
 int ok_union(unsigned long n) { union u d; char *p = d.c; if (n > 8) p = malloc(n); if (p != d.c) free(p); return 0; }
+/* The structure holds its own address. own_buffers.c has more of these. */
+int ok_self(unsigned long n) { struct small h; if (n > 16) h.data = malloc(n); else h.data = h.room; if (h.data != h.room) free(h.data); return 0; }
 
 /* ---- Leaks ---- */
 
@@ -34,5 +36,3 @@ int bad_wrong(unsigned long n) { struct small h; struct small g; char *p = h.roo
 int late_last(unsigned long n) { struct deep d; char *p = d.last; if (n > 8) p = malloc(n); if (p != d.last) free(p); return 0; }
 /* This is only known for local variables. */
 int late_global(unsigned long n) { char *p = shared.room; if (n > 8) p = malloc(n); if (p != shared.room) free(p); return 0; }
-/* The structure holds its own address. Then other pointers could change what it holds, so the checker does not follow memory in it. */
-int late_self(unsigned long n) { struct small h; if (n > 16) h.data = malloc(n); else h.data = h.room; if (h.data != h.room) free(h.data); return 0; }

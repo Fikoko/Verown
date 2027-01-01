@@ -462,11 +462,14 @@ Definition null : expr := Ecast (Econst_int Int.zero flag) (Tpointer Tvoid noatt
 Definition as_number (a: expr) : expr := if whole (typeof a) then a else Ebinop Oeq a null flag.
 Definition number_type (a: expr) : type := if whole (typeof a) then typeof a else flag.
 
-(** The address of a variable. *)
+(** The address of a variable, or of a part of one. *)
+
+Fixpoint in_variable (a: expr) : bool := match a with Evar _ _ => true | Efield a _ _ => in_variable a | _ => false end.
 
 Fixpoint variable_place (a: expr) : bool :=
   match a with
   | Evar _ (Tarray _ _ _) | Eaddrof (Evar _ _) _ => true
+  | Efield b _ (Tarray _ _ _) | Eaddrof (Efield b _ _) _ => in_variable b
   | Ecast a (Tpointer _ _) => variable_place a
   | _ => false
   end.

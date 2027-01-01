@@ -11580,9 +11580,6 @@ ok        late_last
 leak      late_last
           the resource from `malloc(n)` may never be released
           at: return 0;
-rejected  late_self
-          a tracked pointer could be reached without being seen, for example because the address of its variable leaks
-          at: h.data = t'1;
 ok        leak_eq
 leak      leak_eq
           the resource from `malloc(n)` may never be released
@@ -11597,12 +11594,14 @@ ok        ok_eq
 ok        ok_field
 ok        ok_inner
 ok        ok_ptr
+ok        ok_self
 ok        ok_union
 
 Trusted signatures: free, malloc, memcpy.
 Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
 Assumed to keep no copies of pointers and release only what their signatures say: memcpy.
 Proved to release, return or store the resource as their signatures say: free.
+Assumed: these fields are only read and changed where the program names them, and not by an access outside an array next to them: `h.data` in ok_self.
 Rejected.
 exit 1
 
@@ -11849,6 +11848,124 @@ Without a signature, and so examined as a part of their callers: drop2, free2.
 Not examined: 3 functions without a signature: bad_drop2, bad_or, bad_other.
 The functions fit their claims. This says nothing about a program that uses them.
 Leaks: 2 of the functions above may leak.
+exit 0
+
+$ verown --functions-only tests/cli/own_buffers.v signatures/libc.sig signatures/string.sig tests/cli/own_buffers.sig
+rejected  bad_end
+          `h.d` or `h.end` is used after it was released or given away
+          at: return *h.end;
+rejected  bad_free
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+rejected  bad_late
+          `h.d` is used after it was released or given away
+          at: return h.d[0];
+rejected  bad_twice
+          `h.d` is used after it was released or given away
+          at: if (h.d == h.room) ...
+rejected  bad_unset
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+ok        late_first
+leak      late_first
+          the resource from `malloc(n)` may never be released
+          at: return 0;
+rejected  late_taken
+          a tracked pointer could be reached without being seen, for example because the address of its variable leaks
+          at: h.d = t'1;
+rejected  late_whole
+          a tracked pointer could be reached without being seen, for example because the address of its variable leaks
+          at: h.d = t'1;
+ok        leak_grow
+leak      leak_grow
+          the resource from `malloc(64)` may be lost: the last variable that holds it gets another value
+          at: h.d = t'2;
+ok        leak_never
+leak      leak_never
+          the resource from `malloc(n)` may never be released
+          at: return 0;
+ok        ok_choice
+ok        ok_else
+ok        ok_end
+ok        ok_first
+ok        ok_flag
+ok        ok_grow
+ok        ok_only
+ok        ok_reset
+
+Trusted signatures: free, malloc, memcpy, memset.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memset.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed: these fields are only read and changed where the program names them, and not by an access outside an array next to them: `h.d` in bad_all, bad_end, bad_free, bad_late, bad_twice, bad_unset, late_first, leak_all, leak_grow, leak_never, ok_all, ok_choice, ok_else, ok_end, ok_first, ok_flag, ok_grow, ok_only, ok_reset, ok_two; `h.end` in bad_end, bad_unset, ok_end.
+Not examined: 8 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --functions-only --guess --verbose tests/cli/own_buffers.v signatures/libc.sig signatures/string.sig
+no claim  bad_all
+          `h.d` or `p` is used after it was released or given away
+          at: if (h.d == h.room) ...
+no claim  bad_end
+          `h.d` or `h.end` is used after it was released or given away
+          at: return *h.end;
+no claim  bad_free
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+no claim  bad_late
+          `h.d` is used after it was released or given away
+          at: return h.d[0];
+no claim  bad_twice
+          `h.d` is used after it was released or given away
+          at: if (h.d == h.room) ...
+no claim  bad_unset
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+no claim  late_taken
+          a tracked pointer could be reached without being seen, for example because the address of its variable leaks
+          at: h.d = t'1;
+no claim  late_whole
+          a tracked pointer could be reached without being seen, for example because the address of its variable leaks
+          at: h.d = t'1;
+no claim  1 functions that call these
+guessed   15 claims
+          claim init(untracked s)
+          claim late_first(untracked n)
+          claim leak_all(untracked n)
+          claim leak_grow(untracked k)
+          claim leak_never(untracked n)
+          claim ok_all(untracked n)
+          claim ok_choice(untracked n)
+          claim ok_else(untracked n)
+          claim ok_end(untracked n)
+          claim ok_first(borrow t, untracked n)
+          claim ok_flag(untracked n)
+          claim ok_grow(untracked k)
+          claim ok_only()
+          claim ok_reset(untracked n)
+          claim ok_two(untracked n)
+leak      late_first
+          the resource from `malloc(n)` may never be released
+          at: return 0;
+leak      leak_all
+          the resource from `malloc(n)` may never be released
+          at: return 0;
+leak      leak_grow
+          the resource from `malloc(64)` may be lost: the last variable that holds it gets another value
+          at: h.d = t'2;
+leak      leak_never
+          the resource from `malloc(n)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc, memcpy, memset.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memcpy, memset.
+Proved to release, return or store the resource as their signatures say: free.
+Assumed: these fields are only read and changed where the program names them, and not by an access outside an array next to them: `h.d` in bad_all, bad_end, bad_free, bad_late, bad_twice, bad_unset, late_first, leak_all, leak_grow, leak_never, ok_all, ok_choice, ok_else, ok_end, ok_first, ok_flag, ok_grow, ok_only, ok_reset, ok_two; `h.end` in bad_end, bad_unset, ok_end.
+Without a signature, and so examined as a part of their callers: drop, set.
+Not examined: 9 functions without a signature: bad_all, bad_end, bad_free, bad_late, bad_twice, bad_unset, late_taken, late_whole, main.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 4 of the functions above may leak.
 exit 0
 
 $ verown --guess --functions-only --verbose tests/cli/moved.v signatures/libc.sig signatures/string.sig signatures/stdio.sig

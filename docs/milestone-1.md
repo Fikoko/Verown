@@ -652,6 +652,29 @@ if (t) free(p);
 The leak proof does not know what `t` says about `p`. So the pass writes `if (p != b) t = 1; else t = 0;` after the first assignment. This changes nothing, but now there is one way for each answer, and `Outcomes` knows `t` on
 each of them. This is only done in functions that compare a pointer with the address of a variable. `stored_covers` covers it, too.
 
+A structure can point to its own array:
+
+```c
+struct text { char *d; char room[16]; } h;
+h.d = h.room;
+if (n > 16) h.d = malloc(n);
+...
+if (h.d != h.room) free(h.d);
+```
+
+Now `h` holds its own address. `Checker` lets such a variable own nothing, because a program that has the address of `h` could read and change `h.d` with it. [`Rooms.v`](../theories/Rooms.v) puts `h.d` into a variable of its own, whose
+address nobody can have. It does this if the function only names fields of `h`, and never uses the address of `h` or of `h.d`.
+
+This is not true for every run in CompCert's semantics, where `h` is one block of memory and `h.room[-16]` can reach `h.d`. C does not allow that. So `roomed_covers` has a hypothesis about the program, `kept_apart`. In each step of each run:
+
+- only an assignment that names the field can change it;
+- if the field is in its own variable, then the step is also possible in a memory where nothing was ever stored in the structure's field, and has the same result.
+
+Nothing in the tool checks it. It is assumed for the listed fields, and the tool prints them. If no field is replaced, `kept_apart` is trivial, and the theorem is as strong as before.
+
+In the proof, the new program first does the same steps in the same memory, except that it does not write to the field. Then the hypothesis moves these steps to the memory without the field. Two running functions have different fields,
+because their variables are different blocks.
+
 ### Small functions without a signature
 
 | In C | What is checked |
