@@ -202,9 +202,10 @@ let tells_flag defs id = match List.assoc_opt id defs with Some (Gfun (Internal 
   look f.fn_body
   | _ -> false
 
-(* Whether [a] says if two pointers are equal, as in `h->data != p`. This is not about [NULL]. *)
-let rec compares = function
-  | Eunop (_, a, _) | Ecast (a, _) -> compares a
+(* Whether [a] says if two pointers are equal, as in `h->data != p`. This is not about [NULL]. The answer can be in one of [vars]. *)
+let rec compares vars = function
+  | Etempvar (x, _) -> List.mem x vars
+  | Eunop (_, a, _) | Ecast (a, _) -> compares vars a
   | Ebinop ((Oeq | One), a, b, _) ->
       let rec pointer = function
         | Etempvar (_, Tpointer _) | (Evar (_, (Tpointer _ | Tarray _)) | Efield (_, _, (Tpointer _ | Tarray _))) | Eaddrof _ -> true
@@ -224,6 +225,15 @@ let releases_by_flag ?(params = false) defs drops id = match List.assoc_opt id d
     let rec told = function
       | Eunop (_, a, _) | Ecast (a, _) | Ebinop (_, a, (Econst_int _ | Econst_long _), _) -> told a
       | a -> given (List.map fst f.fn_params) a in
+    (* In `p != a && n > 2`, the second answer is stored where the first one is known. *)
+    let rec answers vars = function
+      | Sifthenelse (a, b, c) ->
+          (if compares vars a then List.filter_map (function (x, (Econst_int _ | Ecast (_, Tint0 (IBool, _, _)))) -> Some x | _ -> None) (settings b (settings c [])) else [])
+          @ answers vars b @ answers vars c
+      | Ssequence (a, b) | Sloop (a, b) -> answers vars a @ answers vars b
+      | _ -> [] in
+    let rec all vars = let next = List.sort_uniq compare (vars @ answers vars f.fn_body) in if List.length next > List.length vars then all next else vars in
+    let compares = compares (all (variables compares f.fn_body)) in
     fun a -> (if params then told a else number a) || compares a in
   let releases s = List.exists (function `Call (Evar (g, _), al) -> drops g && List.exists field al | _ -> false) (parts s []) in
   let rec returns = function

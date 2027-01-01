@@ -19,12 +19,25 @@
   This is only done for numbers that are written in the program, and for places that a condition or a [switch] of the same function reads: see [noted]. The place has to be a variable, a field of one, or a field of
   what a variable points to. It can be a bit-field.
 
+  ** Answers that are stored
+
+  Something similar is done for conditions about addresses. [p != a && p != b] is written with a variable for the answer:
+
+<<
+    if (p != a) t = (bool)(p != b);        if (p != a) { t = (bool)(p != b); if (p != b) t = 1; else t = 0; }
+    else t = 0;                 becomes    else t = 0;
+    if (t) free(p);                        if (t) free(p);
+>>
+
+  The new assignments change nothing, but now there is a way for each answer, so [Outcomes] can tell [if (t)] what was asked. This is only done in functions that compare a pointer
+  with the address of a variable: see [about_address].
+
   The theorem [stored_covers] says that each run of the program is one of the new one, with the same memory and variables. It assumes nothing. *)
 
 From compcert Require Import Coqlib Maps Errors AST Integers Values Memory Globalenvs Events.
 From compcert Require Import Smallstep Linking Ctypes Cop Clight.
 From Verown Require Import Loose Plain Conditions.
-From Verown Require Fields Echoes.
+From Verown Require Fields Echoes Inlined.
 From Verown Require Import ClightMonitor Checker Provenance Frames Escape Runs Promises Reach Leaks Failures Failed.
 Import Plain Promises Loose Failures.
 Local Open Scope list_scope.
@@ -66,13 +79,26 @@ Definition told (ce: composite_env) (a b: expr) : option expr :=
     | None => None end
   else None.
 
+(** What is written after an assignment. *)
+
+Inductive extra : Type :=
+  | Number (a c: expr)          (**r it stored [c] in [a] *)
+  | Answer (x: ident) (c: expr). (**r it stored the answer of [c] in [x] *)
+
+Definition truth_number (n: int) : expr := Econst_int n (Tint I32 Signed noattr).
+
+Definition written (w: extra) : statement :=
+  match w with
+  | Number a c => check_number a c
+  | Answer x c => Sifthenelse c (Sset x (truth_number Int.one)) (Sset x (truth_number Int.zero)) end.
+
 Section TELL.
 
-Variable W: expr -> expr -> option expr.
+Variable W: statement -> option extra.
 
 Fixpoint tell (s: statement) : statement :=
   match s with
-  | Sassign a b => match W a b with Some c => Ssequence s (check_number a c) | None => s end
+  | Sassign _ _ | Sset _ _ => match W s with Some w => Ssequence s (written w) | None => s end
   | Ssequence s1 s2 => Ssequence (tell s1) (tell s2)
   | Sifthenelse a s1 s2 => Sifthenelse a (tell s1) (tell s2)
   | Sloop s1 s2 => Sloop (tell s1) (tell s2)
@@ -99,7 +125,58 @@ with switched_in (sl: labeled_statements) : list expr :=
 
 Definition noted (ce: composite_env) (l: list expr) (a b: expr) : option expr := match told ce a b with Some c => if Fields.among a l then Some c else None | None => None end.
 
-Definition tests_in (ce: composite_env) (f: function) : expr -> expr -> option expr := let l := Fields.asked_by f ++ switched (fn_body f) in noted ce l.
+(** Comparisons of a pointer with the address of a variable, or of a part of one. *)
+
+Fixpoint is_address (a: expr) : bool :=
+  match a with
+  | Evar _ (Tarray _ _ _) | Eaddrof (Evar _ _) _ | Efield _ _ (Tarray _ _ _) | Eaddrof (Efield _ _ _) _ => true
+  | Ecast a (Tpointer _ _) => is_address a
+  | _ => false end.
+
+Definition points (a: expr) : bool := match typeof a with Tpointer _ _ | Tarray _ _ _ => true | _ => false end.
+
+Fixpoint about_address (a: expr) : bool :=
+  match a with
+  | Ebinop (Oeq | One) a b _ => points a && points b && (is_address a || is_address b)
+  | Eunop Onotbool a _ | Ecast a (Tint _ _ _) => about_address a
+  | _ => false end.
+
+(** Whether a pointer is [NULL]. *)
+
+Fixpoint about_null (a: expr) : bool :=
+  match a with
+  | Ebinop (Oeq | One) a b _ => points a && is_null b || points b && is_null a
+  | Eunop Onotbool a _ | Ecast a (Tint _ _ _) => about_null a
+  | _ => points a end.
+
+(** The condition whose answer [x = a] stores. *)
+
+Definition answer (x: ident) (a: expr) : option expr :=
+  let c := match a with
+    | Ecast c (Tint IBool _ _) => Some c
+    | Ebinop (Oeq | One) _ _ (Tint I32 Signed (mk_attr false None)) => Some a
+    | _ => None end in
+  match c with Some c => if Inlined.mentions (PTree.set x tt (PTree.empty _)) c then None else Some c | None => None end.
+
+(** Whether the function asks for the address of a variable anywhere. *)
+
+Fixpoint asks_address (s: statement) : bool :=
+  match s with
+  | Sset _ a => about_address a
+  | Ssequence s1 s2 | Sloop s1 s2 => asks_address s1 || asks_address s2
+  | Sifthenelse a s1 s2 => about_address a || asks_address s1 || asks_address s2
+  | Sswitch _ sl => asks_address_in sl
+  | Slabel _ s => asks_address s
+  | _ => false end
+with asks_address_in (sl: labeled_statements) : bool :=
+  match sl with LSnil => false | LScons _ s sl => asks_address s || asks_address_in sl end.
+
+Definition tests_in (ce: composite_env) (f: function) : statement -> option extra :=
+  let l := Fields.asked_by f ++ switched (fn_body f) in let here := asks_address (fn_body f) in
+  fun s => match s with
+    | Sassign a b => option_map (Number a) (noted ce l a b)
+    | Sset x a => if here then match answer x a with Some c => if about_address c || about_null c then Some (Answer x c) else None | None => None end else None
+    | _ => None end.
 
 Definition tell_function (ce: composite_env) (f: function) : function :=
   {| fn_return := fn_return f; fn_callconv := fn_callconv f; fn_params := fn_params f; fn_vars := fn_vars f; fn_temps := fn_temps f; fn_body := tell (tests_in ce f) (fn_body f) |}.
@@ -222,6 +299,59 @@ Proof.
   destruct (is_same h (typeof a) h _) eqn:S2; [eapply is_same_right; eauto | discriminate H].
 Qed.
 
+(** *** The same answer again *)
+
+Lemma equality_answers: forall op v1 ty1 v2 ty2 m v, is_equality op = true -> sem_binary_operation ge op v1 ty1 v2 ty2 m = Some v -> exists b, v = Val.of_bool b.
+Proof.
+  intros * OP U. assert (U': sem_cmp (equality op) v1 ty1 v2 ty2 m = Some v) by (destruct op; try discriminate OP; exact U). clear U OP.
+  assert (P: forall c x y, cmp_ptr m c x y = Some v -> exists b, v = Val.of_bool b).
+  { unfold cmp_ptr. intros * C. destruct Archi.ptr64; match type of C with option_map _ ?o = _ => destruct o end; inv C; eauto. }
+  unfold sem_cmp in U'. destruct (classify_cmp ty1 ty2); eauto;
+  try (destruct v2; try discriminate U'; try (destruct Archi.ptr64; try discriminate U'); eauto; fail); try (destruct v1; try discriminate U'; try (destruct Archi.ptr64; try discriminate U'); eauto; fail).
+  unfold sem_binarith in U'. destruct (sem_cast v1 _ _ _) as [x | ]; [ | discriminate U']. destruct (sem_cast v2 _ _ _) as [y | ]; [ | discriminate U'].
+  destruct (classify_binarith ty1 ty2); try discriminate U'; destruct x; try discriminate U'; destruct y; try discriminate U'; inv U'; eauto.
+Qed.
+
+Lemma equality_reads: forall e le m op a b ty a' v, is_equality op = true -> reads ge e le m (Ebinop op a b ty) a' -> Clight.eval_expr ge e le m a' v -> exists r, v = Val.of_bool r.
+Proof.
+  intros * OP R EV.
+  assert (D: forall a b, Clight.eval_expr ge e le m (Ebinop op a b ty) v -> exists r, v = Val.of_bool r).
+  { intros * E. inv E; [eapply equality_answers; eauto | match goal with X: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end]. }
+  inv R; eauto.
+- match goal with X: any_answer _ _ _ _ _ _ |- _ => destruct X as (_ & X & _); rename X into AA end. match goal with X: constant _ _ = _ |- _ => rename X into CO end.
+  assert (X: exists r, v0 = Val.of_bool r) by (destruct op; try discriminate OP; destruct AA as [-> | [-> _]]; first [exists true; reflexivity | exists false; reflexivity]).
+  destruct X as [r ->]. exists r. destruct r; inv CO; inv EV; try reflexivity; match goal with X: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end.
+- match goal with X: In _ (sources _ _ _ _ _) |- _ => destruct op; try discriminate OP; destruct X end.
+Qed.
+
+Lemma cast_to_bool: forall v ty sg at1 m, sem_cast v ty (Tint IBool sg at1) m = sem_cast v ty (Tint IBool Signed noattr) m.
+Proof. intros. destruct ty as [ | [] | | [] | | | | | ]; reflexivity. Qed.
+
+Lemma same_answer: forall e le m x a a' v c, answer x a = Some c -> reads ge e le m a a' -> Clight.eval_expr ge e le m a' v ->
+  exists c' w b, reads ge e (PTree.set x v le) m c c' /\ Clight.eval_expr ge e (PTree.set x v le) m c' w /\ bool_val w (typeof c) m = Some b /\ v = Val.of_bool b.
+Proof.
+  unfold answer. intros * AN R EV. set (N := PTree.set x tt (PTree.empty unit)) in *.
+  assert (AG: Inlined.agree N le (PTree.set x v le)).
+  { intros y NY. rewrite PTree.gso; auto. intros ->. unfold Inlined.is_new, N in NY. rewrite PTree.gss in NY. discriminate NY. }
+  assert (K: forall c' w b, Inlined.mentions N c = false -> reads ge e le m c c' -> Clight.eval_expr ge e le m c' w -> bool_val w (typeof c) m = Some b -> v = Val.of_bool b ->
+    exists c' w b, reads ge e (PTree.set x v le) m c c' /\ Clight.eval_expr ge e (PTree.set x v le) m c' w /\ bool_val w (typeof c) m = Some b /\ v = Val.of_bool b).
+  { intros * MN RC EC BC VB. destruct (Inlined.old_reads ge ge N eq_refl (fun _ => eq_refl) _ _ _ _ _ _ AG RC MN) as [RC' MN'].
+    exists c', w, b. repeat split; auto. eapply (proj1 (Inlined.old_eval ge ge N eq_refl (fun _ => eq_refl) _ _ _ _ AG)); eauto. }
+  destruct a; try discriminate AN.
+- destruct (match b with Oeq | One => _ | _ => None end) as [c1 | ] eqn:M in AN; [ | discriminate AN].
+  assert (X: is_equality b = true /\ t = Tint I32 Signed noattr /\ c1 = Ebinop b a1 a2 t).
+  { destruct b; try discriminate M; destruct t as [ | [] [] [[] []] | | | | | | | ]; inv M; repeat split. }
+  destruct X as (OP & -> & ->). destruct (Inlined.mentions _ _) eqn:MN in AN; [discriminate AN | ]. inv AN.
+  destruct (equality_reads _ _ _ _ _ _ _ _ _ OP R EV) as [r V]. eapply K; eauto. subst v. destruct r; reflexivity.
+- destruct (match t with Tint _ _ _ => _ | _ => None end) as [c1 | ] eqn:M in AN; [ | discriminate AN].
+  assert (X: (exists sg at1, t = Tint IBool sg at1) /\ c1 = a) by (destruct t as [ | [] | | | | | | | ]; inv M; split; eauto). destruct X as [(sg & at1 & ->) ->].
+  destruct (Inlined.mentions _ _) eqn:MN in AN; [discriminate AN | ]. inv AN.
+  assert (X: exists c', a' = Ecast c' (Tint IBool sg at1) /\ reads ge e le m c c') by (inv R; eexists; split; [reflexivity | constructor | reflexivity | assumption]). destruct X as (c' & -> & RC).
+  inv EV; [ | match goal with X: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
+  match goal with X: sem_cast _ _ _ _ = _ |- _ => rewrite cast_to_bool, cast_bool_bool_val, (reads_type _ _ _ _ _ _ RC) in X; destruct (bool_val _ _ _) as [r | ] eqn:B in X; inv X end.
+  eapply K; eauto.
+Qed.
+
 (** *** Statements *)
 
 Lemma cases_seq: forall W sl, tell W (seq_of_labeled_statement sl) = seq_of_labeled_statement (tell_cases W sl).
@@ -239,7 +369,7 @@ Qed.
 
 (** [after W k k']: [k'] is written for [k]. *)
 
-Inductive after : (expr -> expr -> option expr) -> cont -> cont -> Prop :=
+Inductive after : (statement -> option extra) -> cont -> cont -> Prop :=
   | after_stop: forall W, after W Kstop Kstop
   | after_call: forall W o f e le k k', after (asks_in f) k k' -> after W (Kcall o f e le k) (Kcall o (new f) e le k')
   | after_seq: forall W s k k', after W k k' -> after W (Kseq s k) (Kseq (tell W s) k')
@@ -271,7 +401,8 @@ Proof.
     - destruct H1 as (x & -> & Z). eauto.
     - rewrite H1. exact H2. }
   induction s; intros k k' A; cbn [tell] in *; cbn [find_label]; auto.
-  + destruct (W e e0); reflexivity.
+  + destruct (W _) as [[] | ]; reflexivity.
+  + destruct (W _) as [[] | ]; reflexivity.
   + apply (SEQ s1 s2 (Kseq s2 k) (Kseq (tell W s2) k') k k'); auto. constructor. auto.
   + apply (SEQ s1 s2 k k' k k'); auto.
   + apply (SEQ s1 s2 (Kloop1 s1 s2 k) (Kloop1 (tell W s1) (tell W s2) k') (Kloop2 s1 s2 k) (Kloop2 (tell W s1) (tell W s2) k')); auto; constructor; auto.
@@ -288,7 +419,7 @@ Qed.
 
 Definition opened (f: function) (s: statement) (k: cont) (e: env) (le: temp_env) (m: mem) : state :=
   match s with
-  | Sassign a b => match asks_in f a b with Some c => State (new f) s (Kseq (check_number a c) k) e le m | None => State (new f) s k e le m end
+  | Sassign _ _ | Sset _ _ => match asks_in f s with Some w => State (new f) s (Kseq (written w) k) e le m | None => State (new f) s k e le m end
   | _ => State (new f) (tell (asks_in f) s) k e le m end.
 
 Inductive related : state -> state -> Prop :=
@@ -298,7 +429,7 @@ Inductive related : state -> state -> Prop :=
 
 Lemma opens: forall f s k e le m, star loose_step tge (State (new f) (tell (asks_in f) s) k e le m) E0 (opened f s k e le m).
 Proof.
-  intros. destruct s; try apply star_refl. simpl. destruct (asks_in f e0 e1); [ | apply star_refl]. apply star_one, step2_loose. constructor.
+  intros. destruct s; try apply star_refl; cbn [opened tell]; (destruct (asks_in f _); [ | apply star_refl]); apply star_one, step2_loose; constructor.
 Qed.
 
 Lemma find_same: forall vf fd, Genv.find_funct ge vf = Some fd -> Genv.find_funct tge vf = Some (fdef fd).
@@ -333,15 +464,29 @@ Proof.
     assert (ONE: forall K, loose_step tge (State (new f) (Sassign a3 a4) K e le m) E0 (State (new f) Sskip K e le m')).
     { intros. eapply loose_state; [apply reads_in_to; apply in_assign; eassumption | apply full_other; [reflexivity | ]].
       eapply step_assign; [apply same_eval; eassumption | apply same_eval; eassumption | eassumption | apply same_assign; eassumption]. }
-    unfold opened. destruct (asks_in f a3 a4) as [a5 | ] eqn:W; [ | exists E0, (opened f Sskip k' e le m'); split; [apply star_one, ONE | constructor; exact AF]].
-    unfold tests_in, noted in W. destruct (told _ a3 a4) as [a6 | ] eqn:TO5; [ | discriminate W]. destruct (Fields.among _ _); [ | discriminate W]. inv W.
+    unfold opened. destruct (asks_in f (Sassign a3 a4)) as [a5 | ] eqn:W; [ | exists E0, (opened f Sskip k' e le m'); split; [apply star_one, ONE | constructor; exact AF]].
+    unfold tests_in, noted in W. destruct (told _ a3 a4) as [a6 | ] eqn:TO5; [ | discriminate W]. destruct (Fields.among _ _); [ | discriminate W]. cbn [option_map] in W. inv W. cbn [written].
     assert (SI: Echoes.simple a3 = true) by (unfold told in TO5; destruct (Echoes.simple a3); [reflexivity | discriminate TO5]). apply (simple_reads _ _ _ _ _ SI) in R1. subst.
     rewrite (reads_type _ _ _ _ _ _ R2) in *.
     destruct (number_there _ _ _ _ _ _ _ _ _ _ _ _ _ TO5 LV R2 EV SC AL) as (w & EW & BW).
     exists E0, (opened f Sskip k' e le m'). split; [ | constructor; exact AF].
     eapply star_left; [apply ONE | | reflexivity]. eapply star_left; [apply step2_loose; constructor | | reflexivity].
     eapply star_left; [apply step2_loose; eapply step_ifthenelse; [apply same_eval; exact EW | exact BW] | apply star_refl | reflexivity].
-  + destruct R as (a3 & -> & R1). eapply (TO _ _ Sskip); [apply in_set; eassumption | reflexivity | apply step_set; apply same_eval; eassumption | exact AF].
+  + destruct R as (a3 & -> & R1). match goal with X: Clight.eval_expr _ _ _ _ _ _ |- _ => rename X into EV end.
+    match type of EV with Clight.eval_expr _ _ _ _ _ ?w => set (v0 := w) in * end.
+    assert (ONE: forall K, loose_step tge (State (new f) (Sset id a3) K e le m) E0 (State (new f) Sskip K e (PTree.set id v0 le) m)).
+    { intros. eapply loose_state; [apply reads_in_to; apply in_set; eassumption | apply full_other; [reflexivity | apply step_set; apply same_eval; eassumption]]. }
+    unfold opened. destruct (asks_in f (Sset id a3)) as [w | ] eqn:W; [ | exists E0, (opened f Sskip k' e (PTree.set id v0 le) m); split; [apply star_one, ONE | constructor; exact AF]].
+    unfold tests_in in W. destruct (asks_address _); [ | discriminate W]. destruct (answer id a3) as [c | ] eqn:AN; [ | discriminate W]. destruct (_ || _) in W; inv W. cbn [written].
+    destruct (same_answer _ _ _ _ _ _ _ _ AN R1 EV) as (c' & w & b & RC & EC & BC & VB).
+    exists E0, (opened f Sskip k' e (PTree.set id v0 le) m). split; [ | constructor; exact AF].
+    eapply star_left; [apply ONE | | reflexivity]. eapply star_left; [apply step2_loose; constructor | | reflexivity].
+    eapply star_left; [eapply loose_state; [apply reads_in_to; apply in_if; exact RC | apply full_other; [reflexivity | eapply step_ifthenelse; [apply same_eval; exact EC | rewrite (reads_type _ _ _ _ _ _ RC); exact BC]]] | | reflexivity].
+    apply star_one, step2_loose. cbn [opened].
+    assert (SET: PTree.set id v0 le = PTree.set id (Val.of_bool b) (PTree.set id v0 le)) by (rewrite PTree.set2, VB; reflexivity).
+    assert (X: step2 tge (State (new f) (if b then Sset id (truth_number Int.one) else Sset id (truth_number Int.zero)) k' e (PTree.set id v0 le) m) E0
+      (State (new f) Sskip k' e (PTree.set id (Val.of_bool b) (PTree.set id v0 le)) m)) by (destruct b; apply step_set; constructor).
+    rewrite <- SET in X. exact X.
   + destruct R as (al3 & -> & R1). eapply (TO _ _ Sskip); [apply in_builtin; eassumption | reflexivity | | exact AF].
     eapply step_builtin; [apply same_evals; eassumption | ]. eapply external_call_symbols_preserved; [exact (Genv.senv_transf progmatch) | eassumption].
   + subst s. eapply GO; [constructor | constructor; exact AF].
@@ -391,7 +536,7 @@ Proof.
   + do 2 eexists. split; [apply star_one, step2_loose; apply step_external_function; eapply external_call_symbols_preserved; [exact (Genv.senv_transf progmatch) | eassumption] | ].
     constructor. auto.
 - inversion H as [ | | ? ? ? ? ? ST]; subst. unfold step2 in ST. inv ST.
-  match goal with X: forall W, after W _ _ |- _ => specialize (X (fun _ _ => None)); inv X end.
+  match goal with X: forall W, after W _ _ |- _ => specialize (X (fun _ => None)); inv X end.
   eexists E0, (opened f Sskip _ e _ m). split; [apply star_one, step2_loose; constructor | constructor; assumption].
 Qed.
 
@@ -423,9 +568,9 @@ Inductive like : state -> state -> Prop :=
 Lemma related_like: forall s q, related s q -> like s q.
 Proof.
   intros * R. inv R.
-- destruct s0; try (constructor; simpl; eauto; fail). simpl. destruct (asks_in f e0 e1); constructor; reflexivity.
+- destruct s0; try (constructor; simpl; eauto; fail). all: cbn [opened]; destruct (asks_in f _); constructor; reflexivity.
 - constructor.
-- constructor. intros ->. match goal with X: forall W, after W _ _ |- _ => specialize (X (fun _ _ => None)); inv X end. reflexivity.
+- constructor. intros ->. match goal with X: forall W, after W _ _ |- _ => specialize (X (fun _ => None)); inv X end. reflexivity.
 Qed.
 
 (** Each run of the program is one of the new one. *)

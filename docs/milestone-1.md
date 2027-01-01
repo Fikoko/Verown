@@ -642,6 +642,16 @@ A later `if (h.owns)` is followed as a [condition that reads memory](command-lin
 [`Stored.v`](../theories/Stored.v) adds this after assignments of constants, if a condition or a `switch` of the same function reads the field. `stored_covers` proves that every run of the original is a run of the new program, with the same variables and the same
 memory. If the constant does not fit, the test is about what is left of it: after `c = 257;` for a `char`, or for a bit-field with eight bits, it is `c == 1`.
 
+The same pass helps with conditions about several addresses. `if (p != a && p != b) free(p);` is written with a variable for the answer:
+
+```c
+if (p != a) t = (bool)(p != b); else t = 0;
+if (t) free(p);
+```
+
+The leak proof does not know what `t` says about `p`. So the pass writes `if (p != b) t = 1; else t = 0;` after the first assignment. This changes nothing, but now there is one way for each answer, and `Outcomes` knows `t` on
+each of them. This is only done in functions that compare a pointer with the address of a variable. `stored_covers` covers it, too.
+
 ### Small functions without a signature
 
 | In C | What is checked |

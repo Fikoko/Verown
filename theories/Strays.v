@@ -18,13 +18,14 @@ From compcert Require Import Coqlib Maps Integers AST Ctypes Cop Clight.
 From Verown Require Import Ownership ClightMonitor Numbers Checker.
 From Verown Require Once.
 
-(** What is known to be in a part of a variable in memory: a number, or an address that may never be released. [Part x (Some k)]: [k] bytes after the start of [x]. *)
+(** What is known to be in a part of a variable in memory: a number, an address that may never be released, or new memory. [Part x (Some k)]: [k] bytes after the start of [x]. *)
 
 Inductive in_part : Type :=
   | Num (k: Z)
   | Addr (x: ident)
   | Part (x: ident) (k: option Z)
-  | Arg (j: nat) (k: option Z).     (**r only for what a called function stores: from what it gets as this argument *)
+  | Arg (j: nat) (k: option Z)      (**r only for what a called function stores: from what it gets as this argument *)
+  | Fresh (native: bool).            (**r [New 0] with [true], and [Own] with [false] *)
 
 Definition in_part_eq (a b: in_part) : {a = b} + {a <> b}.
 Proof. repeat decide equality. Defined.
@@ -145,7 +146,7 @@ Definition equal_things (a b: option thing) : option bool :=
   | Some (At _), Some (Number n) | Some (Number n), Some (At _)
   | Some (Within _ _), Some (Number n) | Some (Number n), Some (Within _ _)
   | Some (Theirs _ _), Some (Number n) | Some (Number n), Some (Theirs _ _) => if Z.eqb n 0 then Some false else None
-  | Some (At _), Some (New _) | Some (New _), Some (At _) => Some false
+  | Some (At _), Some (New _ | Own) | Some (New _ | Own), Some (At _) | Some (Within _ (Some _)), Some (New _ | Own) | Some (New _ | Own), Some (Within _ (Some _)) => Some false
   | _, _ => None
   end.
 
@@ -213,11 +214,12 @@ Definition blank_in (w: way) (a: expr) : list Z :=
 (** What is known in a variable, and what it is as a value. *)
 
 Definition as_thing (h: in_part) : thing :=
-  match h with Num k => Number k | Addr x => At x | Part x k => Within x k | Arg j k => Theirs j k end.
+  match h with Num k => Number k | Addr x => At x | Part x k => Within x k | Arg j k => Theirs j k | Fresh native => if native then New 0 else Own end.
 
 Definition as_held (t: option thing) : option in_part :=
   match t with
   | Some (Number k) => Some (Num k) | Some (At x) => Some (Addr x) | Some (Within x k) => Some (Part x k) | Some (Theirs j k) => Some (Arg j k)
+  | Some (New d) => if Z.eqb d 0 then Some (Fresh true) else None | Some Own => Some (Fresh false)
   | _ => None end.
 
 (** The bytes of [a] in a variable with known parts, and what they hold. Not in a union, where other fields have the same bytes. *)
@@ -696,7 +698,7 @@ Definition as_given (j: nat) (t: option thing) : option thing :=
 
 Definition for_caller (own: list ident) (vl: list (option thing)) (h: in_part) : option in_part :=
   match h with
-  | Num _ => Some h
+  | Num _ | Fresh _ => Some h
   | Addr x | Part x _ => if in_dec peq x own then None else Some h
   | Arg j k => match k with Some d => as_held (field_at (nth j vl None) (Some d)) | None => as_held (inside (nth j vl None)) end
   end.
@@ -1104,7 +1106,7 @@ Definition clears_stray (a: expr) (al: list expr) (w: way) : option reason :=
     | nil => None
     | Eaddrof q _ :: al => match known_in ce w q with
         | Some (_, lo, m, l) =>
-            if existsb (fun y => let d := fst (fst y) in match snd y with Num _ => false | _ => Z.leb lo d && Z.ltb d (lo + m) && freed_by a n (d - lo) end) l
+            if existsb (fun y => let d := fst (fst y) in match snd y with Num _ | Fresh _ => false | _ => Z.leb lo d && Z.ltb d (lo + m) && freed_by a n (d - lo) end) l
             then Some StrayPointer else go (S n) al
         | None => go (S n) al end
     | _ :: al => go (S n) al end) O al.

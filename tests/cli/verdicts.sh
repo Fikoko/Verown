@@ -190,6 +190,8 @@ run --functions-only tests/cli/inner_buffers.v signatures/libc.sig signatures/st
 run --functions-only tests/cli/unset_copies.v signatures/libc.sig tests/cli/unset_copies.sig
 run --functions-only tests/cli/buffer_helpers.v signatures/libc.sig tests/cli/buffer_helpers.sig
 run --functions-only --guess --verbose tests/cli/buffer_helpers.v signatures/libc.sig
+run --functions-only tests/cli/two_buffers.v signatures/libc.sig tests/cli/two_buffers.sig
+run --functions-only --guess --verbose tests/cli/two_buffers.v signatures/libc.sig
 run --guess --functions-only --verbose tests/cli/moved.v $std
 run --guess tests/cli/moved.v $std
 run --guess --functions-only --verbose tests/cli/one-of.v $std

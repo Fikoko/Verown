@@ -1205,8 +1205,9 @@ if (p != buf) free(p);      // no leak: where p is equal to buf, there is nothin
 - The variable can also be global, or a structure, as in `if (x != &here) free(x)`. `if (p == buf)` and `if (buf != p)` say the same.
 - The question can be asked on several ways out of the function, and in loops, as for an array that grows.
 - The pointer can be in a field of a local structure, as in `if (v.data != buf) free(v.data)`. [`buffer_fields.c`](../tests/cli/buffer_fields.c) has examples.
+- A condition can be about several buffers, `NULL` and numbers, as in `if (p && p != a && p != b) free(p);`, and its answer can be stored, as in `own = p != a; ... if (own) free(p);`. [`two_buffers.c`](../tests/cli/two_buffers.c) has examples.
 - The comparison can be in a function without a signature, as in `void drop(struct text *s, char *b) { if (s->data != b) free(s->data); }` or `void free_if(char *p, char *b) { if (p != b) free(p); }`.
-  Such a function is read as a part of its callers, and it takes one comparison: `if (p != a && p != b)` is a false report. [`buffer_helpers.c`](../tests/cli/buffer_helpers.c) has examples.
+  Such a function is read as a part of its callers. [`buffer_helpers.c`](../tests/cli/buffer_helpers.c) has examples.
   With `--guess`, the tool does this if the program has fewer problems then, or if that shows that something is released that was never allocated.
 - `p` must be the pointer that the function returned. After `p++` it is not.
 - The buffer can be a field of a local structure, as in `char *p = s.room; if (n > sizeof s.room) p = malloc(n); ... if (p != s.room) free(p);`. [`inner_buffers.c`](../tests/cli/inner_buffers.c) has examples. It must have at least one byte.

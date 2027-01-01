@@ -11772,6 +11772,85 @@ The functions fit their claims. This says nothing about a program that uses them
 Leaks: 1 of the functions above may leak.
 exit 0
 
+$ verown --functions-only tests/cli/two_buffers.v signatures/libc.sig tests/cli/two_buffers.sig
+rejected  bad_drop2
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+rejected  bad_or
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(p);
+rejected  bad_other
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(p);
+ok        leak_either
+leak      leak_either
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+ok        leak_number
+leak      leak_number
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+ok        ok_again
+ok        ok_and
+ok        ok_drop2
+ok        ok_field
+ok        ok_free2
+ok        ok_not
+ok        ok_null_first
+ok        ok_null_last
+ok        ok_number
+ok        ok_or
+ok        ok_stored
+ok        ok_three
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Without a signature, and so examined as a part of their callers: drop2, free2.
+Rejected.
+exit 1
+
+$ verown --functions-only --guess --verbose tests/cli/two_buffers.v signatures/libc.sig
+no claim  bad_drop2
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+no claim  bad_or
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(p);
+no claim  bad_other
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(p);
+guessed   14 claims
+          claim leak_either(untracked n)
+          claim leak_number(untracked n)
+          claim ok_again(untracked n)
+          claim ok_and(untracked n)
+          claim ok_drop2(untracked n)
+          claim ok_field(untracked n)
+          claim ok_free2(untracked n)
+          claim ok_not(untracked n)
+          claim ok_null_first(untracked n)
+          claim ok_null_last(untracked n)
+          claim ok_number(untracked n)
+          claim ok_or(untracked n)
+          claim ok_stored(untracked n)
+          claim ok_three(untracked n)
+leak      leak_either
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+leak      leak_number
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Without a signature, and so examined as a part of their callers: drop2, free2.
+Not examined: 3 functions without a signature: bad_drop2, bad_or, bad_other.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 2 of the functions above may leak.
+exit 0
+
 $ verown --guess --functions-only --verbose tests/cli/moved.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
 no claim  array_field
           this may release a pointer that is not at the start of what was allocated, because something was added to it
