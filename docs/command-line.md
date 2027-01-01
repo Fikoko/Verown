@@ -1202,8 +1202,9 @@ if (p != buf) free(p);      // no leak: where p is equal to buf, there is nothin
 
 - The variable can also be global, or a structure, as in `if (x != &here) free(x)`. `if (p == buf)` and `if (buf != p)` say the same.
 - The question can be asked on several ways out of the function, and in loops, as for an array that grows.
+- The pointer can be in a field of a local structure, as in `if (v.data != buf) free(v.data)`. [`buffer_fields.c`](../tests/cli/buffer_fields.c) has examples.
 - `p` must be the pointer that the function returned. After `p++` it is not.
-- The tool does not know this for a buffer that is a field of a structure, as in `if (v->data != v->room)`, and not inside [functions that get a container](#functions-that-get-a-container).
+- The tool does not know this for a buffer that is a field of a structure, as in `if (v.data != v.room)`, and not inside [functions that get a container](#functions-that-get-a-container).
 
 `report_no_leaks` proves this. That memory from a trusted function is not one of the program's variables is part of the proof. It assumes that a variable does not have the same address as memory that
 is there at the same time, also if this has no bytes, as after `malloc(0)`. C promises this. [`stack.c`](../tests/cli/stack.c) has examples.

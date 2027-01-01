@@ -918,19 +918,19 @@ Qed.
   that exist at the same time. CompCert's semantics says it, too, if there is a byte at both addresses. There is none after [malloc(0)]. Then the answer
   is given by [answer], which nothing is known about otherwise. *)
 
-Definition addresses_differ : Prop := forall f s k e le m E fl al rs L B b r x h o y c t1 t2,
+Definition addresses_differ : Prop := forall f s k e le m E fl al rs L B b r h o y c t1 t2,
   sees (State f s k e le m, mk_ghost (Followed E) fl al rs, L) B -> B b = Some r ->
-  (ptemps E)!x = Some h -> owner L h r -> le!x = Some (Vptr b o) -> provided sees b o ->
+  owner L h r -> provided sees b o ->
   Leaks.at_variable ge e y c -> b <> c -> is_place t1 = true -> is_place t2 = true ->
   Loose.answer Oeq t1 t2 (Vptr b o) (Vptr c Ptrofs.zero) = false /\ Loose.answer Oeq t1 t2 (Vptr c Ptrofs.zero) (Vptr b o) = false.
 
 Hypothesis AD: addresses_differ.
 
-Lemma owned_apart: forall f s k e le m E fl al rs L B b r x h o,
+Lemma owned_apart: forall f s k e le m E fl al rs L B b r h o,
   sees (State f s k e le m, mk_ghost (Followed E) fl al rs, L) B -> B b = Some r ->
-  (ptemps E)!x = Some h -> owner L h r -> le!x = Some (Vptr b o) -> provided sees b o -> Leaks.no_variable ge e b o.
+  owner L h r -> provided sees b o -> Leaks.no_variable ge e b o.
 Proof using CK HN PK AD.
-  intros * O BB PT OW LE RB y c V. destruct (body_here _ _ _ _ _ _ _ _ _ _ _ _ O) as (H & W & F).
+  intros * O BB OW RB y c V. destruct (body_here _ _ _ _ _ _ _ _ _ _ _ _ O) as (H & W & F).
   assert (N: b <> c).
   { intros <-. destruct V as [(ty & V) | [_ V]].
     - destruct (f_vars _ _ _ _ _ _ _ _ _ _ _ F _ _ _ V) as (X & _).

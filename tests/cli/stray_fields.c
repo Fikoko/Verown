@@ -17,7 +17,7 @@ int ok_later(void) { struct t h; char b[4]; h.d = b; h.d[0] = 1; h.d = malloc(4)
 int ok_point(void) { struct t h; char b[4]; point(&h, b); h.d = malloc(3); clear(&h); return 0; }
 int ok_clear_owned(void) { struct t h; char b[4]; point(&h, b); clear_owned(&h); return 0; }
 
-/* `h.d` is compared with the array. That `h.d` needs no release where they are equal is only known for variables, so a leak is reported. */
+/* `h.d` is compared with the array. Where they are equal, `h.d` needs no release. */
 int no_leak(int n) { struct t h; char b[4]; if (n) h.d = malloc(4); else h.d = b; if (h.d != b) free(h.d); return 0; }
 
 /* ---- Wrong ---- */
