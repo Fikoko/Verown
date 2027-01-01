@@ -42,6 +42,7 @@ Inductive thing : Type :=
   | Past                 (**r somewhere after the start of one of these *)
   | Number (n: Z)
   | Unset                (**r it was never set *)
+  | Lacking (x: ident)   (**r the same, as it was read from this variable in memory, where it was never set *)
   | Stale                (**r it may have been changed between [setjmp] and [longjmp], so it may have no value. [Once] says this of too many variables, so it may be read *)
   | Blank (l: list Z)    (**r for a variable in memory: the numbers at these offsets were never set *)
   | Holds (l: list (Z * Z * in_part))
@@ -86,7 +87,7 @@ Definition converted (ty: type) (t: option thing) : option thing :=
       | Tpointer _ _ | Tlong _ _ => if Z.leb 0 n && Z.leb n 2147483647 then t else None
       | _ => None
       end
-  | Some Unset | Some Stale => t
+  | Some Unset | Some (Lacking _) | Some Stale => t
   | Some (Unwritten _ _) | Some (Blank _) | Some (Holds _) | None => None
   | _ => if as_large ty then t else None
   end.
@@ -292,7 +293,7 @@ Fixpoint unset_use (w: way) (lv: bool) (a: expr) : option expr :=
   | Some x => Some x
   | None =>
       match a with
-      | Etempvar x _ => match w!(tmp x) with Some Unset => Some a | _ => None end
+      | Etempvar x _ => match w!(tmp x) with Some Unset | Some (Lacking _) => Some a | _ => None end
       | Ederef a _ | Eunop _ a _ | Ecast a _ => unset_use w false a
       | Efield a _ _ | Eaddrof a _ => unset_use w true a
       | Ebinop _ a b _ => match unset_use w false a with Some x => Some x | None => unset_use w false b end
@@ -303,7 +304,7 @@ Fixpoint unset_use (w: way) (lv: bool) (a: expr) : option expr :=
 (** A copy in another variable is no use yet: [clightgen] makes such copies itself. The copy was never set, either. *)
 
 Definition unset_copy (w: way) (a: expr) : option expr :=
-  match what w false a with Some Unset => None | _ => unset_use w false a end.
+  match what w false a with Some Unset | Some (Lacking _) => None | _ => unset_use w false a end.
 
 (** What is known where [a] is [b], if the way goes there at all. *)
 
@@ -315,7 +316,7 @@ Fixpoint holds (w: way) (a: expr) (b: bool) : option way :=
       | Etempvar x _, false => PTree.set (tmp x) (Number 0) w
       | Eunop Onotbool a _, _ => match holds w a (negb b) with Some w' => w' | None => w end
       | Ebinop Oeq (Etempvar x _) c _, true | Ebinop One (Etempvar x _) c _, false =>
-          match what w false c with Some (Within _ _) | Some (Theirs _ _) | Some Unset | Some Stale | None => w | Some t => PTree.set (tmp x) t w end
+          match what w false c with Some (Within _ _) | Some (Theirs _ _) | Some Unset | Some (Lacking _) | Some Stale | None => w | Some t => PTree.set (tmp x) t w end
       | Evar _ _, false | Efield _ _ _, false => remember a (Some (Number 0)) w
       | Ebinop Oeq ((Evar _ _ | Efield _ _ _) as p) c _, true | Ebinop One ((Evar _ _ | Efield _ _ _) as p) c _, false => remember p (what w false c) w
       | _, _ => w
@@ -372,7 +373,7 @@ Definition put (o: option ident) (t: option thing) (w: way) : way :=
 
 Definition fault (native: bool) (t: option thing) : option reason :=
   match t with
-  | Some (At _) | Some (Within _ _) | Some (Theirs _ _) | Some Unset | Some Stale => Some StrayPointer
+  | Some (At _) | Some (Within _ _) | Some (Theirs _ _) | Some Unset | Some (Lacking _) | Some Stale => Some StrayPointer
   | Some (Number n) => if Z.eqb n 0 then None else Some StrayPointer
   | Some (New d) => if native && negb (Z.eqb d 0) then Some MovedPointer else None
   | Some Past => if native then Some MovedPointer else None
@@ -755,10 +756,14 @@ Definition learned (ce: composite_env) (there: nat -> list (option thing) -> num
 (** *** Conditions about other fields
 
   After [o.has = 0; if (c) { o.has = 1; o.value = n; }], the function may look at [o.has] to know whether [o.value] was set. The ways do not say what is in [o.has].
-  So where something in [o] is read, what only some of the ways have set counts as set. What no way has set does not. *)
+  So where something in [o] is read, what only some of the ways have set counts as set. What no way has set does not.
+  A pointer that is only read into a temporary, as in [q = o.value;], says nothing yet. If [o.has] is looked at after that, then [q] counts as set, too. *)
 
 Definition unset_at (k: positive) (w: way) : list Z :=
   match w!k with Some (Blank l) | Some (Unwritten _ l) => l | _ => nil end.
+
+Definition without_lacking (k: positive) (w: way) : way :=
+  PTree.map_filter1 (fun t => match t with Lacking x => if peq (var x) k then None else Some t | _ => Some t end) w.
 
 Definition agreed (k: positive) (l: ways) : ways :=
   match l with
@@ -767,15 +772,24 @@ Definition agreed (k: positive) (l: ways) : ways :=
       let first := unset_at k w0 in
       if forallb (fun w => if list_eq_dec Z.eq_dec (unset_at k w) first then true else false) l' then l else
       let all := filter (fun d => forallb (fun w => if in_dec Z.eq_dec d (unset_at k w) then true else false) l') first in
-      fold_left (fun r w => add_way match w!k, all with
+      fold_left (fun r w => add_way (without_lacking k match w!k, all with
         | Some (Blank _), nil | Some (Unwritten _ _), nil => PTree.remove k w
         | Some (Blank _), _ => PTree.set k (Blank all) w
         | Some (Unwritten u _), _ => PTree.set k (Unwritten u all) w
-        | _, _ => w end r) l nil
+        | _, _ => w end) r) l nil
   end.
 
 Definition looked_at (al: list expr) (l: ways) : ways :=
   fold_left (fun l x => agreed (nums x) (agreed (var x) l)) (nodup peq (flat_map looks_at al)) l.
+
+(** A pointer that is read from a variable in memory, and what a temporary holds then. *)
+
+Definition reads_pointer (a: expr) : option ident :=
+  let fix plain a := match a with Ecast a _ => plain a | _ => a end in
+  let b := plain a in if is_pointer (typeof b) then match access_mode (typeof b) with By_value _ => root b | _ => None end else None.
+
+Definition read_thing (a: expr) (t: option thing) : option thing :=
+  match t, reads_pointer a with Some Unset, Some x => Some (Lacking x) | _, _ => t end.
 
 (** If it is known on all the ways what [a] is, then the function learns nothing from it. *)
 
@@ -1098,7 +1112,8 @@ Definition clears_stray (a: expr) (al: list expr) (w: way) : option reason :=
 Fixpoint follow (s: statement) (l: ways) : ends :=
   match l with nil => nowhere | _ =>
   match s with
-  | Sset x a => mk_ends (few (fold_left (fun r w => add_way (put (Some x) (what ce w false a) (out_of_sight (addrs false a) w)) r) (decided (fun w => match what ce w false a with Some (Number _) => true | _ => false end) (a :: nil) l) nil)) nil nil (unset_in_way (fun w => unset_copy ce w a) l s)
+  | Sset x a => mk_ends (few (fold_left (fun r w => add_way (put (Some x) (read_thing a (what ce w false a)) (out_of_sight (addrs false a) w)) r)
+      (match reads_pointer a with Some _ => l | None => decided (fun w => match what ce w false a with Some (Number _) => true | _ => false end) (a :: nil) l end) nil)) nil nil (unset_in_way (fun w => unset_copy ce w a) l s)
   | Scall o a al =>
       let sg := described sp cl e a in
       let native := match a with Evar f _ => without_body f | _ => false end in

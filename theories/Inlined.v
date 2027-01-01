@@ -51,6 +51,7 @@ Fixpoint steady (a: expr) : bool :=
   match a with
   | Econst_int _ _ | Econst_long _ _ | Etempvar _ _ => true
   | Eaddrof q _ => steady_place q
+  | Evar _ ty | Ederef _ ty | Efield _ _ ty => match access_mode ty with By_reference => steady_place a | _ => false end   (**r the address of an array *)
   | Ecast a ty => steady a && keeps ty
   | _ => false end.
 
@@ -419,16 +420,22 @@ Qed.
 Lemma steady_keeps: forall e le le' m m', agree le le' ->
   (forall a v, Clight.eval_expr ge e le m a v -> mentions N a = false ->
      (steady a = true -> Clight.eval_expr tge e le' m' a v)
-     /\ (steady_place a = true -> access_mode (typeof a) = By_copy -> Clight.eval_expr tge e le' m' a v))
+     /\ (steady_place a = true -> access_mode (typeof a) = By_copy \/ access_mode (typeof a) = By_reference -> Clight.eval_expr tge e le' m' a v))
   /\ (forall a b o bf, Clight.eval_lvalue ge e le m a b o bf -> mentions N a = false -> steady_place a = true -> Clight.eval_lvalue tge e le' m' a b o bf).
 Proof.
   intros e le le' m m' AG. apply Clight.eval_expr_lvalue_ind; intros; simpl in *; try (split; intros; discriminate);
     try (split; intros SX; [ | discriminate SX]); try (econstructor; eauto; fail); try discriminate.
 - constructor. rewrite AG; auto.
 - apply andb_true_iff in SX. destruct SX as [S1 S2]. destruct (H0 H2) as [X _]. econstructor; eauto. erewrite keeps_steady; eauto.
-- specialize (H0 H2). split; intros SX; [destruct a; simpl in SX; try discriminate SX; inv H | intros AM].
-  inv H1; try congruence. eapply Clight.eval_Elvalue; [auto | apply deref_loc_copy; auto].
-  match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end. match goal with X: _ = typeof a |- _ => rewrite <- X in AM end. unfold access_mode in AM. destruct sz; repeat match goal with X: signedness |- _ => destruct X end; try destruct (zlt _ _) in AM; discriminate AM.
+- specialize (H0 H2).
+  assert (BOTH: steady_place a = true -> access_mode (typeof a) = By_copy \/ access_mode (typeof a) = By_reference -> Clight.eval_expr tge e le' m' a v).
+  { intros SX AM. inv H1; try (destruct AM; congruence).
+    - eapply Clight.eval_Elvalue; [auto | apply deref_loc_reference; auto].
+    - eapply Clight.eval_Elvalue; [auto | apply deref_loc_copy; auto].
+    - exfalso. match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end. match goal with X: _ = typeof a |- _ => rewrite <- X in AM end. unfold access_mode in AM.
+      destruct sz; repeat match goal with X: signedness |- _ => destruct X end; try destruct (zlt _ _) in AM; destruct AM; discriminate. }
+  split; [ | exact BOTH]. intros SX. destruct a; simpl in SX; try discriminate SX; try (inv H; fail);
+  (destruct (access_mode _) eqn:AM in SX; try discriminate SX; apply BOTH; [exact SX | right; exact AM]).
 - apply Clight.eval_Evar_global; auto. rewrite SYMBOLS; auto.
 - destruct a; try discriminate. inv H; [ | match goal with X: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end].
   constructor. constructor. rewrite AG; auto.
@@ -1107,11 +1114,10 @@ Qed.
 
 Lemma steady_reads: forall g e le m a c, reads g e le m a c -> (steady a = true -> c = a) /\ (steady_place a = true -> c = a).
 Proof.
-  induction 1; simpl; split; intros X; try discriminate X; auto.
-- apply andb_true_iff in X. destruct X, IHreads. f_equal. auto.
-- destruct IHreads. f_equal. auto.
-- destruct a; try discriminate X. inv H. reflexivity.
-- apply andb_true_iff in X. destruct X, IHreads. f_equal. auto.
+  assert (ANY: forall ty (b: bool), match access_mode ty with By_reference => b | _ => false end = true -> b = true) by (intros ty b; destruct (access_mode ty); congruence).
+  induction 1; simpl; split; intros X; try (apply ANY in X); try discriminate X; auto;
+  try (apply andb_true_iff in X; destruct X, IHreads; f_equal; auto; fail); try (destruct IHreads; f_equal; auto; fail);
+  destruct a; try discriminate X; inv H; reflexivity.
 Qed.
 
 Lemma bind_keeps: forall W Nm ps al M l y, bind W Nm ps al = Some (M, l) -> ~ In y (var_names ps) -> M!y = option_map Renamed (new_name Nm y).

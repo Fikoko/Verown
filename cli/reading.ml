@@ -151,6 +151,11 @@ let structures defs ids = List.sort_uniq compare (List.concat_map (fun id -> mat
         List.filter_map (function (_, Tpointer (Tstruct (s, _), _)) -> Some s | _ -> None) f.fn_params
     | _ -> []) ids)
 
+(* The structures in the variables of [ids]. *)
+let local_structures defs ids = List.concat_map (fun id -> match List.assoc_opt id defs with
+    | Some (Gfun (Internal f)) -> List.filter_map (function (_, Tstruct (s, _)) -> Some s | _ -> None) f.fn_vars
+    | _ -> []) ids
+
 (* What the variables of [s] are set to. *)
 let rec settings s acc = match s with
   | Sset (x, a) -> (x, a) :: acc
@@ -197,10 +202,29 @@ let tells_flag defs id = match List.assoc_opt id defs with Some (Gfun (Internal 
   look f.fn_body
   | _ -> false
 
+(* Whether [a] says if two pointers are equal, as in `h->data != p`. This is not about [NULL]. *)
+let rec compares = function
+  | Eunop (_, a, _) | Ecast (a, _) -> compares a
+  | Ebinop ((Oeq | One), a, b, _) ->
+      let rec pointer = function
+        | Etempvar (_, Tpointer _) | (Evar (_, (Tpointer _ | Tarray _)) | Efield (_, _, (Tpointer _ | Tarray _))) | Eaddrof _ -> true
+        | Ecast (a, _) -> pointer a
+        | _ -> false in
+      pointer a && pointer b
+  | _ -> false
+
 (* Whether [id] releases a field because of a number in another field, as in `if (h->owns) free(h->data);`
-   or `if (!h->owns) return; free(h->data);`. Both may be read into variables first. [drops]: what releases. *)
-let releases_by_flag defs drops id = match List.assoc_opt id defs with Some (Gfun (Internal f)) ->
-  let number = number (variables number f.fn_body) and field = field (variables field f.fn_body) in
+   or `if (!h->owns) return; free(h->data);`, or because it is another pointer than one that the caller gives, as in `if (h->data != p) free(h->data);`.
+   All of these may be read into variables first. [drops]: what releases.
+   With [params], this is about releasing a parameter, as in `if (q != p) free(q);` or `if (owns) free(q);`. *)
+let releases_by_flag ?(params = false) defs drops id = match List.assoc_opt id defs with Some (Gfun (Internal f)) ->
+  let field = if params then (function Etempvar (x, _) | Ecast (Etempvar (x, _), _) -> List.mem_assoc x f.fn_params | _ -> false) else field (variables field f.fn_body) in
+  let number = let number = number (variables number f.fn_body) in
+    let given vars = function Etempvar (x, (Tint0 _ | Tlong0 _)) -> List.mem x vars | _ -> false in
+    let rec told = function
+      | Eunop (_, a, _) | Ecast (a, _) | Ebinop (_, a, (Econst_int _ | Econst_long _), _) -> told a
+      | a -> given (List.map fst f.fn_params) a in
+    fun a -> (if params then told a else number a) || compares a in
   let releases s = List.exists (function `Call (Evar (g, _), al) -> drops g && List.exists field al | _ -> false) (parts s []) in
   let rec returns = function
     | Sreturn _ -> true

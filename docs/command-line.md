@@ -969,6 +969,7 @@ int x;    return x;
 
 A use is a condition, an access through a pointer, a calculation, an argument, a value that is stored in memory, or a `return`. A copy in another variable, `t = o`, is not a use yet, but then `t` was never set, either.
 The same goes for a copy of a structure: after `u = t;`, what was never set in `t` was never set in `u`, as in [`unset_copies.c`](../tests/cli/unset_copies.c). Copies that `memcpy` makes are not followed.
+A pointer that is read from a structure where only some ways have set it, as in `q = h.data`, counts as set if the function looks at a number in the structure after that, as in `if (h.owns) free(q);`.
 [`unset_reads.c`](../tests/cli/unset_reads.c) has examples.
 
 In a structure, each field that is a pointer or a number is followed on its own. The same goes for a variable whose address is taken. A call of a function with a body is checked, too, if it may read a field before anything else has set it:
@@ -1204,6 +1205,9 @@ if (p != buf) free(p);      // no leak: where p is equal to buf, there is nothin
 - The variable can also be global, or a structure, as in `if (x != &here) free(x)`. `if (p == buf)` and `if (buf != p)` say the same.
 - The question can be asked on several ways out of the function, and in loops, as for an array that grows.
 - The pointer can be in a field of a local structure, as in `if (v.data != buf) free(v.data)`. [`buffer_fields.c`](../tests/cli/buffer_fields.c) has examples.
+- The comparison can be in a function without a signature, as in `void drop(struct text *s, char *b) { if (s->data != b) free(s->data); }` or `void free_if(char *p, char *b) { if (p != b) free(p); }`.
+  Such a function is read as a part of its callers, and it takes one comparison: `if (p != a && p != b)` is a false report. [`buffer_helpers.c`](../tests/cli/buffer_helpers.c) has examples.
+  With `--guess`, the tool does this if the program has fewer problems then, or if that shows that something is released that was never allocated.
 - `p` must be the pointer that the function returned. After `p++` it is not.
 - The buffer can be a field of a local structure, as in `char *p = s.room; if (n > sizeof s.room) p = malloc(n); ... if (p != s.room) free(p);`. [`inner_buffers.c`](../tests/cli/inner_buffers.c) has examples. It must have at least one byte.
 - The structure must not hold the address of its own buffer together with memory to release: a function that says `s.data = s.room` in one place and `s.data = malloc(n)` in another is rejected, although it can be right.

@@ -11658,6 +11658,120 @@ Could not be proved to release, return or store the resource as their signatures
 Rejected.
 exit 1
 
+$ verown --functions-only tests/cli/buffer_helpers.v signatures/libc.sig tests/cli/buffer_helpers.sig
+rejected  bad_cast
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(r);
+rejected  bad_null_test
+          `q` is used here, but it may never have been set
+          at: if (q) ...
+rejected  bad_other
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+rejected  bad_rele
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(q);
+rejected  bad_twice
+          `h` is used after it was released or given away
+          at: if (h.d == b) ...
+rejected  bad_unset
+          `q` is used here, but it may never have been set
+          at: if (q != b) ...
+rejected  bad_unset_copied
+          `q` is used here, but it may never have been set
+          at: if (q != b) ...
+rejected  bad_unset_plain
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(q);
+rejected  bad_unset_read
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(q);
+ok        leak
+leak      leak
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+ok        ok_field
+ok        ok_flag
+ok        ok_flag_first
+ok        ok_flag_given
+ok        ok_flag_read
+ok        ok_flag_same
+ok        ok_grow
+ok        ok_grow_in
+ok        ok_if
+ok        ok_n
+ok        ok_only
+ok        ok_ptr
+ok        ok_rele
+ok        ok_same_if
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Without a signature, and so examined as a part of their callers: drop, dropn, fl, fr, freeif, grow, rele.
+Rejected.
+exit 1
+
+$ verown --functions-only --guess --verbose tests/cli/buffer_helpers.v signatures/libc.sig
+no claim  bad_cast
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(r);
+no claim  bad_null_test
+          `q` is used here, but it may never have been set
+          at: if (q) ...
+no claim  bad_other
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+no claim  bad_rele
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(q);
+no claim  bad_twice
+          `h` is used after it was released or given away
+          at: if (h.d == b) ...
+no claim  bad_unset
+          `q` is used here, but it may never have been set
+          at: if (q != b) ...
+no claim  bad_unset_copied
+          `q` is used here, but it may never have been set
+          at: if (q != b) ...
+no claim  bad_unset_plain
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: fr(g.d);
+no claim  bad_unset_read
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(q);
+guessed   17 claims
+          claim fr(drop q)
+          claim leak(untracked n)
+          claim ok_field(untracked n)
+          claim ok_flag(untracked n)
+          claim ok_flag_first(untracked n)
+          claim ok_flag_given(untracked n)
+          claim ok_flag_read(untracked n)
+          claim ok_flag_same(untracked n)
+          claim ok_grow(untracked n)
+          claim ok_grow_in(untracked n)
+          claim ok_if(untracked n)
+          claim ok_n(untracked n)
+          claim ok_only(untracked n)
+          claim ok_ptr(untracked n)
+          claim ok_rele(untracked n)
+          claim ok_same_if(untracked n)
+          claim rele(update s, borrow p)
+leak      leak
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Proved: every pointer that these functions store in a container themselves is NULL, was returned or given to them to be released, or was there before: rele.
+Without a signature, and so examined as a part of their callers: drop, dropn, fl, freeif, grow.
+Not examined: 9 functions without a signature: bad_cast, bad_null_test, bad_other, bad_rele, bad_twice, bad_unset, bad_unset_copied, bad_unset_plain, bad_unset_read.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 1 of the functions above may leak.
+exit 0
+
 $ verown --guess --functions-only --verbose tests/cli/moved.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
 no claim  array_field
           this may release a pointer that is not at the start of what was allocated, because something was added to it

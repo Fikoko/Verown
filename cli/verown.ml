@@ -305,9 +305,14 @@ let () =
       let asked id = Reading.tells_flag file.defs id && List.exists (fun f -> Reading.mentions (List.filter (fun (i, _) -> i = f) file.defs) id) leaking in
       (* A function with a signature is not read as a part of its callers. *)
       let by_flag id = not (entry_or_signed id) && Reading.releases_by_flag file.defs drops id in
+      let alone id = not (entry_or_signed id) && Reading.releases_by_flag ~params:true file.defs drops id in
+      let helpers = List.filter alone bodies in
       let flagged = Reading.structures file.defs (Reading.small_functions file.defs (List.filter (fun id ->
-          List.mem id unproved || by_flag id || asked id) bodies)) in
-      let related = List.filter (fun id -> List.exists (fun s -> List.mem s flagged) (Reading.structures file.defs [id])) bodies in
+          List.mem id unproved || by_flag id || asked id) bodies))
+        (* So do they if a function does the same with a structure in a variable. *)
+        @ Reading.local_structures file.defs (List.filter (fun id -> by_flag id ||
+            List.exists (fun (i, d) -> i = id && List.exists (Reading.mentions [(i, d)]) helpers) file.defs) bodies) in
+      let related = List.filter (fun id -> alone id || List.exists (fun s -> List.mem s flagged) (Reading.structures file.defs [id])) bodies in
       match parts_for related pairs with
       | ([], _) -> first
       | parts ->
@@ -316,10 +321,33 @@ let () =
           let others l = List.filter (fun (id, _) -> not (List.mem id written)) l in
           (* How many of the others have no claim, or may leak. The entry point counts, too. *)
           let problems (_, _, p, _, _, _, _, _, _, _, _, _, _, _, _, _, (sp, cl, _, _, unguessed, _)) =
-            let leaks = List.length (List.filter (fun (_, l) -> not (is_fine l)) (others (leaks_of_claims None sp cl p))) in
+            let leaks = List.length (List.filter (fun (_, l) -> not (is_fine l)) (others (leaks_of_claims (Some (insight_of sp p)) sp cl p))) in
             List.length (others unguessed) + leaks
             + (if o.functions_only || (report sp cl p).on_entry = Good then 0 else 1) in
-          if problems second < problems first then second else first in
+          (* What a helper leaks may depend on what its callers give it, as in `if (q != p) free(q);`. If all calls of it are
+             replaced by what it does, then the callers show if something leaks, and a guessed claim for it says nothing. *)
+          let leave_to_callers (pairs, reader_names, p, (file : Clight_file.file), name, definition, not_shown, claimed, untried, either, show_stmt, print_verdict, signatures, defined, by_run, written, (sp, cl, given, guessed, unguessed, unproved)) =
+            let leaky = List.filter_map (fun (id, l) ->
+                if not (is_fine l) && List.mem id written && List.exists (fun (i, _, _) -> i = id) guessed && not (Reading.mentions p.prog_defs0 id)
+                   && List.exists (fun (j, d) -> j <> id && Reading.mentions [(j, d)] id) file.defs then Some id else None)
+                (leaks_of_claims (Some (insight_of sp p)) sp cl p) in
+            let cl = List.fold_left (fun t id -> PTree.remove id t) cl leaky in
+            let guessed = List.filter (fun (i, _, _) -> not (List.mem i leaky)) guessed in
+            (pairs, reader_names, p, file, name, definition, not_shown, claimed, untried, either, show_stmt, print_verdict, signatures, defined, by_run, written, (sp, cl, given, guessed, unguessed, unproved)) in
+          let second = leave_to_callers second in
+          (* If neither is better there, all the functions count. *)
+          let all_problems (_, _, p, _, _, _, _, _, _, _, _, _, _, _, _, _, (sp, cl, _, _, unguessed, _)) =
+            List.length unguessed + List.length (List.filter (fun (_, l) -> not (is_fine l)) (leaks_of_claims (Some (insight_of sp p)) sp cl p)) in
+          let (n, n') = (problems first, problems second) in
+          (* A pointer that is certainly wrong is a mistake, even if the other way to read the program does not find it. *)
+          let wrong (_, _, p, _, _, _, _, _, _, _, _, _, _, _, _, _, (sp, cl, _, _, unguessed, _)) =
+            let is_wrong = function { why = StrayPointer | MovedPointer | NeverSet _ | ReadsUnset _; _ } -> true | _ -> false in
+            List.filter_map (function (id, Guess.Because e) when is_wrong e -> Some id | _ -> None) unguessed
+            @ (match (if o.functions_only then Good else (report sp cl p).on_entry) with Rejected e when is_wrong e -> [entry] | _ -> []) in
+          let (found, found') = (wrong first, wrong second) in
+          let only l l' = List.exists (fun id -> not (List.mem id l')) l in
+          if only found' found then second else
+          if n' < n || n' = n && all_problems second < all_problems first then second else first in
   (* The same for claims that are written down. *)
   let (sp, cl, ran) = List.fold_left (fun ((sp, cl, ran) as r) (id, sg) ->
       let without = PTree.remove id cl in
