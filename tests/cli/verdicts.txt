@@ -11606,6 +11606,58 @@ Proved to release, return or store the resource as their signatures say: free.
 Rejected.
 exit 1
 
+$ verown --functions-only tests/cli/unset_copies.v signatures/libc.sig tests/cli/unset_copies.sig
+rejected  bad_free
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(u.data);
+rejected  bad_from
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(t.data);
+rejected  bad_into
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(p.body.data);
+rejected  bad_loop
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(u.data);
+rejected  bad_number
+          `u.len` is used here, but it may never have been set
+          at: return u.len;
+rejected  bad_page
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(q.body.data);
+rejected  bad_read
+          `u.data` is used here, but it may never have been set
+          at: return u.data[0];
+rejected  bad_replaced
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(u.data);
+rejected  bad_source
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(t.data);
+rejected  bad_taken
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: take(u);
+rejected  bad_twice
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(v.data);
+ok        ok_inner
+ok        ok_later
+ok        ok_null
+ok        ok_over
+ok        ok_part
+ok        ok_set
+ok        ok_source
+ok        ok_when
+
+Trusted signatures: free, malloc, take.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: take.
+Proved to release, return or store the resource as their signatures say: free.
+Could not be proved to release, return or store the resource as their signatures say, so this is assumed:
+          take, to release argument 1
+Rejected.
+exit 1
+
 $ verown --guess --functions-only --verbose tests/cli/moved.v signatures/libc.sig signatures/string.sig signatures/stdio.sig
 no claim  array_field
           this may release a pointer that is not at the start of what was allocated, because something was added to it

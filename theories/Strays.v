@@ -467,10 +467,34 @@ Definition with_copy (a1 a2: expr) (before w: way) : way :=
       PTree.set (vals x) (Holds (fold_left (fun r y => match y with (d, m, k) => note (d - d2 + d1) m k r end) l l1)) w
   | _, _, _ => w end.
 
+(** What was never set in [a2] was never set in the copy, either. The address of the copy must be nowhere else: [known_in] says so. If only a part of a variable is copied, something else in it may have been set. *)
+
+Fixpoint among (d: Z) (l: list Z) : list Z :=
+  match l with nil => d :: nil | x :: l' => if Z.ltb x d then x :: among d l' else if Z.eqb x d then l else d :: l end.
+
+Definition with_unset (a1 a2: expr) (before w: way) : way :=
+  match access_mode (typeof a1) with
+  | By_copy =>
+      let (used, l) := unset_in ce before a2 in
+      let b := blank_in ce before a2 in
+      match l, b with nil, nil => w | _, _ =>
+      match known_in ce w a1 with
+      | Some (x, d, _, _) =>
+          let add l old := fold_left (fun r y => among (d + y) r) l old in
+          let w := match l with nil => w | _ =>
+            let old := match w!(var x) with Some (Unwritten _ old) => old | _ => nil end in
+            let whole := match a1 with Evar _ _ => true | _ => false end in
+            PTree.set (var x) (Unwritten (used || negb whole) (add l old)) w end in
+          match b with nil => w | _ => PTree.set (nums x) (Blank (add b match w!(nums x) with Some (Blank old) => old | _ => nil end)) w end
+      | None => w end end
+  | _ => w end.
+
+(** A copy of a structure does not give away its address. *)
+
 Definition assigned (a1 a2: expr) (w: way) : way :=
-  let w' := out_of_sight (addrs false a2) w in
+  let w' := match access_mode (typeof a1) with By_copy => w | _ => out_of_sight (addrs false a2) w end in
   match part_of ce a1 with
-  | Some (x, lo, hi) => with_copy a1 a2 w (remember ce a1 (what ce w false a2) (written x lo hi w'))
+  | Some (x, lo, hi) => with_unset a1 a2 w (with_copy a1 a2 w (remember ce a1 (what ce w false a2) (written x lo hi w')))
   | None => out_of_sight (addrs true a1) w' end.
 
 (** The parts of variables whose addresses a call gets, and what else it gets. [stays i (Some d)]: the function does not set what is at [d] bytes after its argument [i].

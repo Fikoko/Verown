@@ -968,6 +968,7 @@ int x;    return x;
 ```
 
 A use is a condition, an access through a pointer, a calculation, an argument, a value that is stored in memory, or a `return`. A copy in another variable, `t = o`, is not a use yet, but then `t` was never set, either.
+The same goes for a copy of a structure: after `u = t;`, what was never set in `t` was never set in `u`, as in [`unset_copies.c`](../tests/cli/unset_copies.c). Copies that `memcpy` makes are not followed.
 [`unset_reads.c`](../tests/cli/unset_reads.c) has examples.
 
 In a structure, each field that is a pointer or a number is followed on its own. The same goes for a variable whose address is taken. A call of a function with a body is checked, too, if it may read a field before anything else has set it:
