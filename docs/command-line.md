@@ -217,7 +217,10 @@ if (h.owns) free(h.data);
 
 This also works for more than two states, for a field that says which member of the structure is used, as in `v.kind = TEXT; ... switch (v.kind) { case TEXT: free(v.text); }`, for a field of an inner structure, `h.in.owns`,
 for `s->owns`, where `s` is a variable, for global variables, and for bit-fields. There, the tool knows what is left of the constant: after `h.owns = 2` for `unsigned owns : 1`, `h.owns` is 0, and
-after `h.owns = 1` for `int owns : 1`, it is -1. It does not work for elements of arrays, or if the number is first copied to a variable, as in `t = h.owns; if (t)`. If a function with a signature sets the field from an argument, as in `set(&h, 1)`, a leak can be reported that is not there. [`owner_flags.c`](../tests/cli/owner_flags.c) and [`bit_flags.c`](../tests/cli/bit_flags.c) have examples.
+after `h.owns = 1` for `int owns : 1`, it is -1. It does not work for elements of arrays. If a function with a signature sets the field from an argument, as in `set(&h, 1)`, a leak can be reported that is not there. [`owner_flags.c`](../tests/cli/owner_flags.c) and [`bit_flags.c`](../tests/cli/bit_flags.c) have examples.
+
+The field may be read into a variable first, as in `t = h.owns; if (t) free(h.data);` or `switch (t)`, and a small function may do this: `if (is_owned(&h)) free(h.data);`. Give `is_owned` no signature, so that the tool reads
+its body: see [small functions without a signature](#small-functions-without-a-signature). This also works for pointers, as in `int has = h.data != NULL;`. [`read_flags.c`](../tests/cli/read_flags.c) has examples.
 
 The function that releases the memory often tests the field itself:
 
@@ -812,7 +815,7 @@ Without a signature, and so examined as a part of their callers: drop.
 - The function needs a body in the same file, with at most 40 statements. It cannot call itself, take the address of its own variables, have a `goto`, or have a `return` in a loop or a `switch`, and it cannot read a variable that is
   not set on every path before. Otherwise it needs a signature, as before.
 - A function with a signature is examined on its own, and the caller only knows what the signature says. So leave it out for functions like `drop`, and for those like `set`, which set the field.
-- If the function returns the field, as in `if (is_owned(&v)) free(v.data);`, a leak can be reported that is not there.
+- The function may also return the field, as in `if (is_owned(&v)) free(v.data);`. With a signature for `is_owned`, such as `borrow`, a leak is reported that is not there.
 
 [`flag_releases.c`](../tests/cli/flag_releases.c) has examples.
 

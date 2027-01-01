@@ -44,7 +44,7 @@ void bad_always(void) { struct view v; own(&v); always(&v); clear(&v); }
 void no_itself(int n) { struct view v; own(&v); calls_itself(&v, n); }
 void no_loop(int n) { struct view v; own(&v); in_loop(&v, n > 0 ? n : 1); }
 
-/* This is right, but reported: the number is tested in another variable. */
+/* This is right, too: the number is tested in another variable. */
 void no_leak(int n) { struct view v; none(&v); if (n) own(&v); asks(&v); }
 
 void leaks_given(void) { struct view v; set(&v, malloc(4), 0); drop(&v); }

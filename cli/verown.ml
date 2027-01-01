@@ -296,12 +296,15 @@ let () =
   let first = if o.guess then prepare ([], []) else prepare (parts_for bodies pairs) in
   let (pairs, reader_names, p, file, name, definition, not_shown, claimed, untried, either, show_stmt, print_verdict, signatures, defined, by_run, written, (sp, cl, given, guessed, unguessed, _)) =
     if not o.guess then first else
-      let (pairs, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, (sp, _, _, _, _, unproved)) = first in
+      let (pairs, _, p, _, _, _, _, _, _, _, _, _, _, _, _, _, (sp, cl, _, _, _, unproved)) = first in
       (* Where a number in a structure says what has to be released, the functions that set it are needed, too. *)
       let drops g = match PTree.get g sp with Some sg -> List.mem PDrop sg.sig_params | None -> false in
       (* The same if a function gets a structure that owns memory, and may change it in a way that no claim can describe. *)
+      (* And if one that may leak asks another function for the number, as in `if (owns(h)) free(h->data);`. *)
+      let leaking = List.filter_map (fun (id, l) -> if is_fine l then None else Some id) (leaks_of_claims None sp cl p) in
+      let asked id = Reading.tells_flag file.defs id && List.exists (fun f -> Reading.mentions (List.filter (fun (i, _) -> i = f) file.defs) id) leaking in
       let flagged = Reading.structures file.defs (Reading.small_functions file.defs (List.filter (fun id ->
-          List.mem id unproved || Reading.releases_by_flag file.defs drops id) bodies)) in
+          List.mem id unproved || Reading.releases_by_flag file.defs drops id || asked id) bodies)) in
       let related = List.filter (fun id -> List.exists (fun s -> List.mem s flagged) (Reading.structures file.defs [id])) bodies in
       match parts_for related pairs with
       | ([], _) -> first

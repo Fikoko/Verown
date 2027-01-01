@@ -151,14 +151,29 @@ let structures defs ids = List.sort_uniq compare (List.concat_map (fun id -> mat
         List.filter_map (function (_, Tpointer (Tstruct (s, _), _)) -> Some s | _ -> None) f.fn_params
     | _ -> []) ids)
 
+(* Whether [a] says what number is in a field, as in `h->owns` or `h->owns != 0`. *)
+let rec number = function
+  | Efield (_, _, (Tint0 _ | Tlong0 _)) -> true
+  | Eunop (_, a, _) | Ecast (a, _) -> number a
+  | Ebinop (_, a, (Econst_int _ | Econst_long _), _) -> number a
+  | _ -> false
+
+(* Whether [id] returns a number that is in a field, as in `return h->owns;`, or what it says, as in `if (h->owns) return 1; return 0;`. *)
+let tells_flag defs id =
+  let rec returns = function
+    | Sreturn (Some (Econst_int _)) -> true
+    | Ssequence (a, b) | Sifthenelse (_, a, b) -> returns a || returns b
+    | _ -> false in
+  let rec look = function
+    | Sreturn (Some a) -> number a
+    | Sifthenelse (a, b, c) -> number a && (returns b || returns c)
+    | Ssequence (a, b) -> look a || look b
+    | _ -> false in
+  match List.assoc_opt id defs with Some (Gfun (Internal f)) -> look f.fn_body | _ -> false
+
 (* Whether [id] releases a field because of a number in another field, as in `if (h->owns) free(h->data);`
    or `if (!h->owns) return; free(h->data);`. [drops]: what releases. *)
 let releases_by_flag defs drops id =
-  let rec number = function
-    | Efield (_, _, (Tint0 _ | Tlong0 _)) -> true
-    | Eunop (_, a, _) | Ecast (a, _) -> number a
-    | Ebinop (_, a, (Econst_int _ | Econst_long _), _) -> number a
-    | _ -> false in
   let rec field = function Efield (_, _, Tpointer _) -> true | Ecast (a, _) -> field a | _ -> false in
   let releases s = List.exists (function `Call (Evar (g, _), al) -> drops g && List.exists field al | _ -> false) (parts s []) in
   let rec returns = function

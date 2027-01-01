@@ -757,6 +757,18 @@ Definition looked_at (al: list expr) (l: ways) : ways :=
 
 Definition decided (f: way -> bool) (al: list expr) (l: ways) : ways := if forallb f l then l else looked_at al l.
 
+(** Whether [switch (a)] can go to the case [c], if it has the cases [all]. [None] is [default:], or what comes after the [switch] if it has none. *)
+
+Definition reaches (ce: composite_env) (a: expr) (all: list Z) (c: option Z) (w: way) : bool :=
+  match what ce w false a with
+  | Some (Number n) =>
+      let is k := match typeof a with Tint _ _ _ => Int.eq (Int.repr n) (Int.repr k) | _ => Int64.eq (Int64.repr n) (Int64.repr k) end in
+      match c with Some k => is k | None => negb (existsb is all) end
+  | _ => true end.
+
+Fixpoint cases_of (sl: labeled_statements) : list Z :=
+  match sl with LSnil => nil | LScons (Some c) _ sl => c :: cases_of sl | LScons None _ sl => cases_of sl end.
+
 (** *** What a function does first with a pointer that it can reach
 
   The function gets the address of a structure in its parameter [b], and there is a pointer at offset [d] that was never set. If the function reads it, that is a mistake.
@@ -1087,9 +1099,10 @@ Fixpoint follow (s: statement) (l: ways) : ends :=
         mk_ends (on r2) (union (broken r1) (broken r2)) nil (first_of (mistake r1) (mistake r2))) l in
       mk_ends (broken r) nil nil (mistake r)
   | Sswitch a sl =>
-      let l' := looked_at (a :: nil) l in
-      let r := follow_cases sl l' nil in
-      mk_ends (union (union (on r) (broken r)) (if has_default sl then nil else l')) nil (continued r)
+      let l' := decided (fun w => match what ce w false a with Some (Number _) => true | _ => false end) (a :: nil) l in
+      let to c := filter (reaches ce a (cases_of sl) c) l' in
+      let r := follow_cases to sl nil in
+      mk_ends (union (union (on r) (broken r)) (if has_default sl then nil else to None)) nil (continued r)
         (first_of (unset_in_way (fun w => unset_use ce w false a) l (Sswitch a LSnil)) (mistake r))
   | Slabel _ s => follow s (PTree.empty _ :: nil)
   | Sbreak => mk_ends nil l nil None
@@ -1100,13 +1113,13 @@ Fixpoint follow (s: statement) (l: ways) : ends :=
   | Sskip => mk_ends l nil nil None
   end end
 
-(** [l] are the ways to the [switch], and [thru] those that come from the case before. *)
+(** [to c] are the ways to the case [c], and [thru] those that come from the case before. *)
 
-with follow_cases (sl: labeled_statements) (l thru: ways) : ends :=
+with follow_cases (to: option Z -> ways) (sl: labeled_statements) (thru: ways) : ends :=
   match sl with
   | LSnil => mk_ends thru nil nil None
-  | LScons _ s sl =>
-      let r1 := follow s (union l thru) in let r2 := follow_cases sl l (on r1) in
+  | LScons c s sl =>
+      let r1 := follow s (union (to c) thru) in let r2 := follow_cases to sl (on r1) in
       mk_ends (on r2) (union (broken r1) (broken r2)) (union (continued r1) (continued r2)) (first_of (mistake r1) (mistake r2))
   end.
 

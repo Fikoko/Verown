@@ -149,9 +149,48 @@ Definition asks (a: expr) : list expr := if points a || can_follow a then test_b
 
 Definition is_test (a: expr) : bool := match a with Ecast _ (Tint IBool _ _) => true | _ => false end.
 
+(** Variables that decide where the function goes on. A field is often read into one of these first, as in [t = s->owns; if (t) free(s->data);]. [Inlined] writes this
+  for [if (owns(s)) free(s->data);]. The variables are those in a condition or a [switch] that asks nothing but what one variable is, and those that are copied to them. *)
+
+Fixpoint decider (a: expr) : list ident :=
+  match a with
+  | Etempvar x _ => x :: nil
+  | Eunop Onotbool a _ | Ecast a _ => decider a
+  | Ebinop op a b _ => if comparing op then match b with Econst_int _ _ | Econst_long _ _ => decider a | _ => nil end else nil
+  | _ => nil
+  end.
+
+Definition decide_by (l: list ident) (T: ids) : ids := fold_left (fun T x => PTree.set x tt T) l T.
+
+Fixpoint deciders (s: statement) (T: ids) : ids :=
+  match s with
+  | Sset x a => if is_test a || mem x T then decide_by (decider a) T else T
+  | Ssequence s1 s2 | Sloop s1 s2 => deciders s1 (deciders s2 T)
+  | Sifthenelse a s1 s2 => decide_by (decider a) (deciders s1 (deciders s2 T))
+  | Sswitch a sl => decide_by (decider a) (deciders_in sl T)
+  | Slabel _ s => deciders s T
+  | _ => T
+  end
+with deciders_in (sl: labeled_statements) (T: ids) : ids :=
+  match sl with LSnil => T | LScons _ s sl => deciders s (deciders_in sl T) end.
+
+(** An assignment is mostly before the condition. The second round is for loops. *)
+
+Definition deciders_of (f: function) : ids := deciders (fn_body f) (deciders (fn_body f) (PTree.empty _)).
+
+(** Whether [x = a] is for such a variable. *)
+
+Definition to_decide (T: ids) (x: ident) (a: expr) : bool := is_test a || mem x T && can_follow a.
+
+(** In [asked], [t = (s->data != NULL)] counts as two conditions about [s->data], so this is always saved: [Leaks] learns more from the [if] in [read_into] than from the assignment. *)
+
+Section ASKED.
+
+Variable T: ids.
+
 Fixpoint asked (s: statement) : list expr :=
   match s with
-  | Sset _ a => if is_test a then asks a else nil
+  | Sset x a => if to_decide T x a then asks a ++ (if is_test a then nil else filter points (asks a)) else nil
   | Ssequence s1 s2 | Sloop s1 s2 => asked s1 ++ asked s2
   | Sifthenelse a s1 s2 => asks a ++ asked s1 ++ asked s2
   | Sswitch _ sl => asked_cases sl
@@ -160,6 +199,10 @@ Fixpoint asked (s: statement) : list expr :=
   end
 with asked_cases (sl: labeled_statements) : list expr :=
   match sl with LSnil => nil | LScons _ s sl => asked s ++ asked_cases sl end.
+
+End ASKED.
+
+Definition asked_by (f: function) : list expr := asked (deciders_of f) (fn_body f).
 
 Definition among (a: expr) (l: list expr) : bool := existsb (fun b => if expr_eq a b then true else false) l.
 
@@ -171,7 +214,7 @@ Fixpoint repeated (once twice: list expr) (l: list expr) : list expr :=
   | a :: l => if among a twice then repeated once twice l else if among a once then repeated once (a :: twice) l else repeated (a :: once) twice l
   end.
 
-Definition wanted (f: function) : list expr := repeated nil nil (asked (fn_body f)).
+Definition wanted (f: function) : list expr := repeated nil nil (asked_by f).
 
 (** An expression, and the variables [t], [h], [z] and [u] for it. *)
 
@@ -409,6 +452,7 @@ Variable w: ident.
 Variable L: list slot.      (**r what this function saves *)
 Variable vs: list ident.      (**r its variables that are in memory *)
 Variable A: ids.      (**r those that only point to new memory *)
+Variable T: ids.      (**r the variables that decide something *)
 Variable all: list expr.      (**r all that the function asks *)
 Variable own: bool.      (**r whether [w] and [z] are used *)
 
@@ -527,12 +571,12 @@ with loses_in (x: slot) (sl: labeled_statements) : bool :=
 Definition times (a: expr) (l: list expr) : nat := length (filter (fun b => if expr_eq a b then true else false) l).
 
 Definition again (s: statement) : list statement :=
-  let l := asked s in map lose (filter (fun x => loses x s || Nat.eqb (times (source x) l) (times (source x) all)) L).
+  let l := asked T s in map lose (filter (fun x => loses x s || Nat.eqb (times (source x) l) (times (source x) all)) L).
 
 Fixpoint save (s: statement) : statement :=
   match s with
   | Sassign a b => before (lost_by a) s
-  | Sset x a => if is_test a then before (fetches (read_by a) ++ lost_with (Some x)) (Sset x (with_slots a)) else before (lost_with (Some x)) s
+  | Sset x a => if to_decide T x a then before (fetches (read_by a) ++ lost_with (Some x)) (Sset x (with_slots a)) else before (lost_with (Some x)) s
   | Scall o a _ => if is_loud (effect_of defs calm vs a) then before lost_all s else before (lost_with o ++ lost_calling a ++ got o) s
   | Sbuiltin _ _ _ _ => before lost_all s
   | Ssequence s1 s2 => Ssequence (save s1) (save s2)
@@ -614,7 +658,7 @@ Definition save_function (i: info) (f: function) : function :=
       let w := nothing_got i in
       let own := new_changes (types_in i) L vs A (fn_body f) in
       mkfunction (fn_return f) (fn_callconv f) (fn_params f) (fn_vars f) (fn_temps f ++ more_temps w L own)
-        (before (start w L own) (save (by_name i) (calm_ones i) (types_in i) w L vs A (asked (fn_body f)) own (fn_body f)))
+        (before (start w L own) (save (by_name i) (calm_ones i) (types_in i) w L vs A (deciders_of f) (asked_by f) own (fn_body f)))
   end.
 
 Definition save_fundef (i: info) (fd: fundef) : fundef :=
@@ -2208,8 +2252,8 @@ Proof.
   destruct (calm_all readers defs calm) eqn:C; [ | auto]. unfold calm_all in C. rewrite PTree_Properties.for_all_correct in C. auto.
 Qed.
 
-Lemma asked_loads: forall s a, In a (asked s) -> reading a /\ incl (temps_of a) (names_in s)
-with asked_loads_cases: forall sl a, In a (asked_cases sl) -> reading a /\ incl (temps_of a) (names_cases sl).
+Lemma asked_loads: forall T s a, In a (asked T s) -> reading a /\ incl (temps_of a) (names_in s)
+with asked_loads_cases: forall T sl a, In a (asked_cases T sl) -> reading a /\ incl (temps_of a) (names_cases sl).
 Proof.
   assert (R: forall a b, In b (read_by a) -> reading b /\ incl (temps_of b) (temps_of a)).
   { induction a; intros b0 I; cbn [read_by] in I; (match type of I with In _ (if ?t then _ else _) => destruct t eqn:LD end;
@@ -2222,14 +2266,15 @@ Proof.
   assert (Q: forall a b, In b (asks a) -> reading b /\ incl (temps_of b) (temps_of a)).
   { unfold asks, test_by. intros a b I. destruct (points a || can_follow a); [ | destruct I]. destruct (points a) eqn:P; [ | eauto].
     destruct I as [<- | []]. split; [right; left; auto | apply incl_refl]. }
-- induction s; intros a I; simpl in I |- *; try (destruct I; fail).
-  + destruct (is_test e); [ | destruct I]. destruct (Q _ _ I). split; auto using incl_tl.
+- intros T. induction s; intros a I; simpl in I |- *; try (destruct I; fail).
+  + destruct (to_decide T i e); [ | destruct I]. assert (I': In a (asks e)) by (apply in_app_or in I; destruct I as [I | I]; [exact I | destruct (is_test e); [destruct I | apply filter_In in I; apply I]]).
+    destruct (Q _ _ I'). split; auto using incl_tl.
   + apply in_app_or in I. destruct I as [I | I]; [destruct (IHs1 _ I) | destruct (IHs2 _ I)]; auto using incl_appl, incl_appr.
   + rewrite !in_app_iff in I. destruct I as [I | [I | I]]; [destruct (Q _ _ I) | destruct (IHs1 _ I) | destruct (IHs2 _ I)]; auto using incl_appl, incl_appr.
   + apply in_app_or in I. destruct I as [I | I]; [destruct (IHs1 _ I) | destruct (IHs2 _ I)]; auto using incl_appl, incl_appr.
-  + destruct (asked_loads_cases _ _ I). auto using incl_appr.
+  + destruct (asked_loads_cases _ _ _ I). auto using incl_appr.
   + auto.
-- induction sl; intros a I; simpl in I |- *; [destruct I | ]. apply in_app_or in I. destruct I as [I | I]; [destruct (asked_loads _ _ I) | destruct (IHsl _ I)]; auto using incl_appl, incl_appr.
+- intros T. induction sl; intros a I; simpl in I |- *; [destruct I | ]. apply in_app_or in I. destruct I as [I | I]; [destruct (asked_loads _ _ _ I) | destruct (IHsl _ I)]; auto using incl_appl, incl_appr.
 Qed.
 
 Lemma repeated_in: forall l once twice a, In a (repeated once twice l) -> In a once \/ In a twice \/ In a l.
@@ -2238,7 +2283,7 @@ Proof.
   destruct (among b twice); [apply IH in I; simpl; tauto | ]. destruct (among b once); apply IH in I; simpl in *; tauto.
 Qed.
 
-Lemma wanted_asked: forall f a, In a (wanted f) -> In a (asked (fn_body f)).
+Lemma wanted_asked: forall f a, In a (wanted f) -> In a (asked_by f).
 Proof. unfold wanted. intros * I. apply repeated_in in I. destruct I as [[] | [[] | I]]; auto. Qed.
 
 Section NONE.
@@ -2259,14 +2304,14 @@ Qed.
 Lemma test_none: forall a, test_slots nil a = a.
 Proof. intros. unfold test_slots. rewrite with_none. destruct (points a); reflexivity. Qed.
 
-Lemma save_none: forall vs A all s, save defs calm ce w nil vs A all false s = s
-with save_none_cases: forall vs A all sl, save_cases defs calm ce w nil vs A all false sl = sl.
+Lemma save_none: forall vs A T all s, save defs calm ce w nil vs A T all false s = s
+with save_none_cases: forall vs A T all sl, save_cases defs calm ce w nil vs A T all false sl = sl.
 Proof.
-- intros vs A all. induction s; simpl; auto; try congruence.
-  + destruct (is_test e); [rewrite with_none | ]; reflexivity.
+- intros vs A T all. induction s; simpl; auto; try congruence.
+  + destruct (to_decide T i e); [rewrite with_none | ]; reflexivity.
   + destruct (is_loud _); [reflexivity | ]. unfold lost_calling. destruct (releases defs e), o; reflexivity.
   + rewrite IHs1, IHs2, test_none. reflexivity.
-- intros vs A all. induction sl; simpl; congruence.
+- intros vs A T all. induction sl; simpl; congruence.
 Qed.
 
 Lemma changes_none: forall vs A s, new_changes ce nil vs A s = false
@@ -2324,8 +2369,8 @@ Definition Lf (f: function) : list slot := slots_in inf f.
 Definition vf (f: function) : list ident := var_names (fn_vars f).
 Definition Af (f: function) : ids := news defs calm f.
 Definition of (f: function) : bool := new_changes ce (Lf f) (vf f) (Af f) (fn_body f).
-Definition sv (f: function) : statement -> statement := save defs calm ce w (Lf f) (vf f) (Af f) (asked (fn_body f)) (of f).
-Definition svs (f: function) : labeled_statements -> labeled_statements := save_cases defs calm ce w (Lf f) (vf f) (Af f) (asked (fn_body f)) (of f).
+Definition sv (f: function) : statement -> statement := save defs calm ce w (Lf f) (vf f) (Af f) (deciders_of f) (asked_by f) (of f).
+Definition svs (f: function) : labeled_statements -> labeled_statements := save_cases defs calm ce w (Lf f) (vf f) (Af f) (deciders_of f) (asked_by f) (of f).
 Definition fn (f: function) : function :=
   mkfunction (fn_return f) (fn_callconv f) (fn_params f) (fn_vars f) (fn_temps f ++ more_temps w (Lf f) (of f)) (before (start w (Lf f) (of f)) (sv f (fn_body f))).
 
@@ -2660,7 +2705,7 @@ Record frame (f: function) (g: guard) (e: env) (le: temp_env) : Prop := {
   frame_fresh: fresh g = true -> must g = true;
   frame_firm: firm g = false }.
 
-Definition bd (f: function) (s s2: statement) : statement := before (again defs calm ce (Lf f) (vf f) (asked (fn_body f)) (Sloop s s2)) (sv f s).
+Definition bd (f: function) (s s2: statement) : statement := before (again defs calm ce (Lf f) (vf f) (deciders_of f) (asked_by f) (Sloop s s2)) (sv f s).
 
 Section CONTS.
 
@@ -2758,7 +2803,7 @@ Proof. intros. unfold got. destruct o; [destruct (_ && _) | ]; intros s I; [dest
 Lemma plain_all: forall f, plain_ones (lost_all (Lf f)).
 Proof. intros. apply plain_map. reflexivity. Qed.
 
-Lemma plain_again: forall f s, plain_ones (again defs calm ce (Lf f) (vf f) (asked (fn_body f)) s).
+Lemma plain_again: forall f s, plain_ones (again defs calm ce (Lf f) (vf f) (deciders_of f) (asked_by f) s).
 Proof. intros. apply plain_map. reflexivity. Qed.
 
 Lemma plain_start: forall f, plain_ones (start w (Lf f) (of f)).
@@ -2781,17 +2826,17 @@ with save_label_cases: forall m f g lb sl k k', fits_cases f g sl -> conts m f g
 Proof.
 - intros m f g lb. induction s; intros k k' F C; try reflexivity; unfold sv; cbn [save]; fold (sv f); fold (svs f).
   + rewrite label_before by auto. reflexivity.
-  + destruct (is_test e); rewrite label_before by auto; reflexivity.
+  + destruct (to_decide (deciders_of f) i e); rewrite label_before by auto; reflexivity.
   + destruct (is_loud _); rewrite label_before by auto; reflexivity.
   + rewrite label_before by auto. reflexivity.
   + apply fits_seq in F. destruct F as [F1 F2]. pose proof (IHs1 (Kseq s2 k) (Kseq (sv f s2) k') F1 ltac:(constructor; auto)) as X. simpl.
     destruct (find_label lb s1 _) as [[s' k1] | ]; simpl in X.
-    * destruct X as (k2 & X & Y). change (save defs calm ce w (Lf f) (vf f) (Af f) (asked (fn_body f)) (of f)) with (sv f). rewrite X. simpl. eauto.
-    * change (save defs calm ce w (Lf f) (vf f) (Af f) (asked (fn_body f)) (of f)) with (sv f). rewrite X. apply IHs2; auto.
+    * destruct X as (k2 & X & Y). change (save defs calm ce w (Lf f) (vf f) (Af f) (deciders_of f) (asked_by f) (of f)) with (sv f). rewrite X. simpl. eauto.
+    * change (save defs calm ce w (Lf f) (vf f) (Af f) (deciders_of f) (asked_by f) (of f)) with (sv f). rewrite X. apply IHs2; auto.
   + rewrite label_before by auto. apply fits_if in F. destruct F as (_ & F1 & F2). pose proof (IHs1 k k' F1 C) as X. simpl.
     destruct (find_label lb s1 _) as [[s' k1] | ]; simpl in X.
-    * destruct X as (k2 & X & Y). change (save defs calm ce w (Lf f) (vf f) (Af f) (asked (fn_body f)) (of f)) with (sv f). rewrite X. simpl. eauto.
-    * change (save defs calm ce w (Lf f) (vf f) (Af f) (asked (fn_body f)) (of f)) with (sv f). rewrite X. apply IHs2; auto.
+    * destruct X as (k2 & X & Y). change (save defs calm ce w (Lf f) (vf f) (Af f) (deciders_of f) (asked_by f) (of f)) with (sv f). rewrite X. simpl. eauto.
+    * change (save defs calm ce w (Lf f) (vf f) (Af f) (deciders_of f) (asked_by f) (of f)) with (sv f). rewrite X. apply IHs2; auto.
   + apply fits_loop in F. destruct F as [F1 F2]. pose proof (IHs1 (Kloop1 s1 s2 k) (Kloop1 (bd f s1 s2) (sv f s2) k') F1 ltac:(constructor; auto)) as X. simpl.
     match goal with |- finds _ _ _ _ ?y => change y with (match find_label lb (bd f s1 s2) (Kloop1 (bd f s1 s2) (sv f s2) k') with Some sk => Some sk | None => find_label lb (sv f s2) (Kloop2 (bd f s1 s2) (sv f s2) k') end) end.
     assert (E: find_label lb (bd f s1 s2) (Kloop1 (bd f s1 s2) (sv f s2) k') = find_label lb (sv f s1) (Kloop1 (bd f s1 s2) (sv f s2) k')) by (apply label_before; auto). rewrite E.
@@ -2913,7 +2958,7 @@ Proof.
     - apply fits_none.
     - apply agree_both; auto.
     - apply holds_set; auto; [intros; eapply W; eauto | ]. intros M _. left. intros Q N. eapply own_value; [exact N | eapply new_given; eauto | exact LV]. }
-  unfold sv. cbn [save]. destruct (is_test a).
+  unfold sv. cbn [save]. destruct (to_decide (deciders_of f) x a).
 - destruct (before_read f (read_by a) _ _ _ _ EX AG H) as [(le2 & D & AG2 & H2 & FI) | [(b & I & N) _]]; [ | destruct N; eapply read_value; eauto].
   destruct (before_with f (Some x) _ _ _ _ _ AG2 H2) as (le3 & D3 & AG3 & H3 & W & V).
   assert (FI3: filled (Lf f) e le le3 m (read_by a)) by (intros y I J; rewrite V by auto; apply FI; auto).
@@ -3251,7 +3296,7 @@ Proof.
   { intros B. eexists. split; [apply star_refl | constructor; auto; eapply OLD; eauto]. }
   destruct s; try (apply ANY; first [exact Logic.I | reflexivity]).
 - destruct (before_assign f e0 _ _ _ _ _ AG H) as (le2 & D & AG2 & _). eapply DO; [reflexivity | eauto | auto | reflexivity].
-- destruct (is_test e0) eqn:T.
+- destruct (to_decide (deciders_of f) i e0) eqn:T.
   + destruct (before_read f (read_by e0) _ _ _ _ EX AG H) as [(le2 & D & AG2 & H2 & FI) | [_ X]].
     * destruct (before_with f (Some i) _ _ _ _ _ AG2 H2) as (le3 & D3 & AG3 & H3 & W & V). eapply DO; [unfold sv; cbn [save]; rewrite T; reflexivity | eapply does_app; eauto | auto | ].
       right. left. exists (Lf f). split; [reflexivity | ]. intros y I J. rewrite V by auto. apply FI; auto.

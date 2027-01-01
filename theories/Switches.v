@@ -13,13 +13,14 @@
 
   If a case goes on with the next one, the code of the next one is written twice. [lower] leaves out each [break]: what comes after it is only written on the ways that get there.
 
-  This is only done if it can help: if a condition elsewhere in the function is about the same variables, or about one that is set in the [switch]. Nothing depends on this guess.
+  This is only done if it can help: if a condition elsewhere in the function is about the same variables, or about one that is set in the [switch], or if the function sets the variable of the [switch] to a number. Nothing depends on this guess.
 
   The theorem [chained_covers] says that each run of the program is one of the new one, with the same memory and variables. *)
 
 From compcert Require Import Coqlib Maps AST Integers Values Memory Globalenvs Events.
 From compcert Require Import Smallstep Linking Ctypes Cop Clight.
 From Verown Require Import Loose Bodies Plain Once Conditions Outcomes.
+From Verown Require Fields.
 Local Open Scope list_scope.
 
 (** ** The rewriting *)
@@ -177,11 +178,30 @@ Definition about_one (l: list ident) (a: expr) : bool := existsb (fun x => liste
 
 (** The condition of the [switch] itself is in [l], too. *)
 
-Definition helps (l: list expr) (a: expr) (sl: labeled_statements) : bool :=
-  Nat.leb 2 (length (filter (about_one (names_of a)) l)) || existsb (about_one (set_cases sl)) l.
+Definition helps (told: list ident) (l: list expr) (a: expr) (sl: labeled_statements) : bool :=
+  Nat.leb 2 (length (filter (about_one (names_of a)) l)) || existsb (about_one (set_cases sl)) l || about_one told a.
+
+(** The variables that are set to a number, as in [t = 2; switch (t)], or to something that a condition is about, as in [t = s->kind; switch (t)]. *)
+
+Definition is_told (l: list expr) (a: expr) : bool :=
+  match literal_of a, a with
+  | Some _, _ => true
+  | None, Etempvar x _ => existsb (about_one (x :: nil)) l
+  | None, _ => existsb (fun c => Fields.among a (Fields.read_by c)) l end.
+
+Fixpoint told (l: list expr) (s: statement) : list ident :=
+  match s with
+  | Sset x a => if is_told l a then x :: nil else nil
+  | Ssequence s1 s2 | Sloop s1 s2 | Sifthenelse _ s1 s2 => told l s1 ++ told l s2
+  | Sswitch _ sl => told_in l sl
+  | Slabel _ s => told l s
+  | _ => nil
+  end
+with told_in (l: list expr) (sl: labeled_statements) : list ident :=
+  match sl with LSnil => nil | LScons _ s sl => told l s ++ told_in l sl end.
 
 Definition chain_function (f: function) : function :=
-  match chain (helps (conditions (fn_body f))) (4 * size (fn_body f) + 8) (fn_body f) with
+  let l := conditions (fn_body f) in match chain (helps (told l (fn_body f)) l) (4 * size (fn_body f) + 8) (fn_body f) with
   | Some s => {| fn_return := fn_return f; fn_callconv := fn_callconv f; fn_params := fn_params f; fn_vars := fn_vars f; fn_temps := fn_temps f; fn_body := s |}
   | None => f
   end.

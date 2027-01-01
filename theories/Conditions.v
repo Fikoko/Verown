@@ -1155,7 +1155,7 @@ Fixpoint relates (a: expr) : bool :=
 
 Definition after_set (F: facts) (x: ident) (a: expr) : facts :=
   match truth F a with
-  | Some b => known (name x) b :: match literal_of a with Some _ => same x a :: nil | None => nil end ++ drop x F
+  | Some b => known (name x) b :: (if match literal_of a with Some _ => true | None => relates a && negb (listed x (temps_of a)) end then same x a :: nil else nil) ++ drop x F
   | None => if relates a && negb (listed x (temps_of a)) then same x a :: drop x F else drop x F
   end.
 
@@ -1213,8 +1213,13 @@ Lemma holds_after: forall F le x a ge e m v, holds F le -> Loose.eval_expr ge e 
 Proof.
   unfold after_set. intros * H E. destruct (truth F a) as [b | ] eqn:T.
 - intros f [<- | IN]; [apply known_name; eapply truth_right; eauto | ]. apply in_app_or in IN. destruct IN as [IN | IN]; [ | eapply holds_drop; eauto].
-  destruct (literal_of a) as [c | ] eqn:L; [ | contradiction]. destruct IN as [<- | []]. destruct (literal_right _ _ L) as (_ & _ & R & U).
-  intros w W. rewrite PTree.gss in W. inv W. rewrite (U _ _ _ _ _ E). exists ge, e, m. apply R.
+  destruct (literal_of a) as [c | ] eqn:L.
+  + destruct IN as [<- | []]. destruct (literal_right _ _ L) as (_ & _ & R & U).
+    intros w W. rewrite PTree.gss in W. inv W. rewrite (U _ _ _ _ _ E). exists ge, e, m. apply R.
+  + destruct (relates a && negb (listed x (temps_of a))) eqn:R; [ | destruct IN].
+    apply andb_true_iff in R. destruct R as [_ R]. apply negb_true_iff in R.
+    destruct IN as [<- | []]. intros w W. rewrite PTree.gss in W. inv W. exists ge, e, m.
+    eapply (proj1 (eval_agree _ _ _ le _)); eauto. intros y J. apply PTree.gso. eapply listed_not; eauto.
 - destruct (relates a && negb (listed x (temps_of a))) eqn:R; [ | apply holds_drop; auto].
   apply andb_true_iff in R. destruct R as [_ R]. apply negb_true_iff in R.
   intros f [<- | IN]; [ | eapply holds_drop; eauto]. intros w W. rewrite PTree.gss in W. inv W. exists ge, e, m.

@@ -10323,9 +10323,6 @@ rejected  no_itself
           a tracked pointer could be reached without being seen, for example because the address of its variable leaks
           at: v.data = t'1;
 ok        no_leak
-leak      no_leak
-          the resource from `malloc(4)` may never be released
-          at: the end of the function
 rejected  no_loop
           a tracked pointer could be reached without being seen, for example because the address of its variable leaks
           at: v.data = t'1;
@@ -10355,9 +10352,6 @@ guessed   8 claims
           claim ok_own()
           claim ok_replaced()
           claim ok_twice(untracked n)
-leak      no_leak
-          the resource from `malloc(4)` may never be released
-          at: the end of the function
 ok        main (entry point)
 
 Trusted signatures: free, malloc.
@@ -10366,7 +10360,107 @@ Proved to release, return or store the resource as their signatures say: free.
 Without a signature, and so examined as a part of their callers: asks, borrow, clear, drop, early, is_owned, none, own, replace, set.
 Not examined: 15 functions without a signature: always, bad_always, bad_flag, bad_twice, bad_use, calls_itself, in_loop, keeps_flag, leaks_given, leaks_kept, leaks_lost, leaks_wrong_way, no_itself, no_loop, wrong_way.
 Accepted: the program respects ownership, if the trusted signatures are right.
-Leaks: 1 of the functions above may leak.
+No leaks: when main returns, everything that a trusted function returned as new has been released.
+Proved without trusting any signature: when main returns, free has taken back everything that malloc returned.
+exit 0
+
+$ verown --functions-only tests/cli/read_flags.v signatures/libc.sig tests/cli/read_flags.sig
+rejected  bad_owns
+          `h` is released or given away a second time
+          at: free(h.d);
+rejected  bad_unset
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+ok        leak_case
+leak      leak_case
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+ok        leak_later
+leak      leak_later
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+ok        leak_owns
+leak      leak_owns
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+ok        leak_zero
+leak      leak_zero
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+ok        ok_has_data
+ok        ok_not
+ok        ok_number
+ok        ok_one
+ok        ok_owns
+ok        ok_owns_bool
+ok        ok_owns_by_if
+ok        ok_owns_not_0
+ok        ok_switch
+ok        ok_switch_default
+ok        ok_switch_field
+ok        ok_switch_variable
+ok        ok_twice
+ok        ok_var
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Without a signature, and so examined as a part of their callers: has_data, owns, owns_bool, owns_by_if, owns_not_0.
+Not examined: 1 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
+$ verown --guess --functions-only --verbose tests/cli/read_flags.v signatures/libc.sig
+no claim  bad_owns
+          `h` is released or given away a second time
+          at: free(h.d);
+no claim  bad_unset
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+guessed   24 claims
+          claim has_data(borrow s)
+          claim leak_case(untracked n)
+          claim leak_later(untracked n)
+          claim leak_owns(untracked n)
+          claim leak_zero(untracked n)
+          claim main()
+          claim ok_has_data(untracked n)
+          claim ok_not(untracked n)
+          claim ok_number(untracked n)
+          claim ok_one(untracked n)
+          claim ok_owns(untracked n)
+          claim ok_owns_bool(untracked n)
+          claim ok_owns_by_if(untracked n)
+          claim ok_owns_not_0(untracked n)
+          claim ok_switch(untracked n)
+          claim ok_switch_default(untracked n)
+          claim ok_switch_field(untracked n)
+          claim ok_switch_variable(untracked n)
+          claim ok_twice(borrow s, untracked n)
+          claim ok_var(untracked n)
+          claim owns(borrow s)
+          claim owns_bool(borrow s)
+          claim owns_by_if(borrow s)
+          claim owns_not_0(borrow s)
+leak      leak_case
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+leak      leak_later
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+leak      leak_owns
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+leak      leak_zero
+          the resource from `malloc(4)` may never be released
+          at: return 0;
+
+Trusted signatures: free, malloc.
+Proved to keep no copies of pointers and release only what their signatures say: free, malloc.
+Proved to release, return or store the resource as their signatures say: free.
+Not examined: 2 functions without a signature: bad_owns, bad_unset.
+The functions fit their claims. This says nothing about a program that uses them.
+Leaks: 4 of the functions above may leak.
 exit 0
 
 $ verown --guess --verbose tests/cli/changed_by_helpers.v signatures/libc.sig
@@ -16230,7 +16324,7 @@ $ verown --guess --verbose --entry bad_use tests/cli/jumps.v signatures/libc.sig
 guessed   0 claims
 rejected  bad_use (entry point)
           `p` is used after it was released or given away
-          at: r = *p;
+          at: *p (read for a condition)
 
 Trusted signatures: free, malloc.
 Proved to keep no copies of pointers and release only what their signatures say: free, malloc.

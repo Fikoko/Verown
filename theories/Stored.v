@@ -99,7 +99,7 @@ with switched_in (sl: labeled_statements) : list expr :=
 
 Definition noted (ce: composite_env) (l: list expr) (a b: expr) : option expr := match told ce a b with Some c => if Fields.among a l then Some c else None | None => None end.
 
-Definition tests_in (ce: composite_env) (f: function) : expr -> expr -> option expr := let l := Fields.asked (fn_body f) ++ switched (fn_body f) in noted ce l.
+Definition tests_in (ce: composite_env) (f: function) : expr -> expr -> option expr := let l := Fields.asked_by f ++ switched (fn_body f) in noted ce l.
 
 Definition tell_function (ce: composite_env) (f: function) : function :=
   {| fn_return := fn_return f; fn_callconv := fn_callconv f; fn_params := fn_params f; fn_vars := fn_vars f; fn_temps := fn_temps f; fn_body := tell (tests_in ce f) (fn_body f) |}.
