@@ -144,9 +144,9 @@ Qed.
   there, and [full_step] has one. *)
 
 Example more_arguments_stuck: forall ge f o a ty res cc a1 a2 k e le m t s, typeof a = Tfunction (ty :: nil) res cc ->
-  ~ step2 ge (State f (Scall o a (a1 :: a2 :: nil)) k e le m) t s.
+  ~ Clight.step2 ge (State f (Scall o a (a1 :: a2 :: nil)) k e le m) t s.
 Proof.
-  intros * TA ST. unfold step2 in ST. inversion ST; subst; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end).
+  intros * TA ST. unfold Clight.step2 in ST. inversion ST; subst; try (match goal with X: _ \/ _ |- _ => destruct X; discriminate end).
   match goal with X: classify_fun _ = _ |- _ => rewrite TA in X; simpl in X; inversion X; subst end.
   match goal with X: Clight.eval_exprlist _ _ _ _ _ _ _ |- _ => inversion X; subst end.
   match goal with X: Clight.eval_exprlist _ _ _ _ (_ :: nil) nil _ |- _ => inversion X end.
@@ -164,4 +164,40 @@ Proof.
   apply (full_call ge f o a _ k e le m (ty :: nil) res cc (ty2 :: nil) vf (w1 :: w2 :: nil) (External ef (ty :: nil) res cc));
     [rewrite TA; reflexivity | exact EF | | exact FF | reflexivity | right; exact VA].
   repeat (econstructor; eauto).
+Qed.
+
+(** *** A bit-field in new memory
+
+  In memory that has just been allocated, no number has a value. CompCert's semantics has no step at [h.owns = n;] there ([new_bits_stuck]), and the runs of the theorems go on ([new_bits_go_on]).
+  Both are about any bit-field that lies in the memory. *)
+
+Example new_bits_stuck: forall ce ty m lo hi m1 b ofs sz sg pos width v m2, Mem.alloc m lo hi = (m1, b) ->
+  ~ Clight.assign_loc ce ty m1 b ofs (Bits sz sg pos width) v m2.
+Proof.
+  intros * A X. inv X. match goal with X: Cop.store_bitfield _ _ _ _ _ _ _ _ _ _ |- _ => inv X end.
+  match goal with X: Mem.loadv _ _ _ = Some _ |- _ => simpl in X; destruct (zle _ _); [ | discriminate X]; apply (Mem.load_alloc_same _ _ _ _ _ A) in X; discriminate X end.
+Qed.
+
+Theorem new_bits_go_on: forall ge f a1 a2 k e le m lo hi m1 b ofs sz sg1 attr sg pos width v n, Mem.alloc m lo hi = (m1, b) ->
+  Clight.eval_lvalue ge e le m1 a1 b ofs (Bits sz sg pos width) -> typeof a1 = Tint sz sg1 attr ->
+  Clight.eval_expr ge e le m1 a2 v -> sem_cast v (typeof a2) (typeof a1) m1 = Some (Vint n) ->
+  lo <= Ptrofs.unsigned ofs -> Ptrofs.unsigned ofs + size_chunk (chunk_for_carrier sz) <= hi -> Ptrofs.unsigned ofs + size_chunk (chunk_for_carrier sz) <= Ptrofs.modulus ->
+  (align_chunk (chunk_for_carrier sz) | Ptrofs.unsigned ofs) ->
+  0 <= pos -> 0 < width <= bitsize_intsize sz -> pos + width <= bitsize_carrier sz -> sg1 = (if zlt width (bitsize_intsize sz) then Signed else sg) ->
+  exists m2, loose_step ge (State f (Sassign a1 a2) k e le m1) E0 (State f Sskip k e le m2).
+Proof.
+  intros * A LV T EV C LO HI MO AL P W L SG.
+  assert (PE: forall o, Ptrofs.unsigned ofs <= o < Ptrofs.unsigned ofs + size_chunk (chunk_for_carrier sz) -> Mem.perm m1 b o Cur Freeable) by (intros; eapply Mem.perm_alloc_2; eauto; lia).
+  destruct (Mem.range_perm_loadbytes m1 b (Ptrofs.unsigned ofs) (size_chunk (chunk_for_carrier sz))) as [old LB].
+  { intros o O. eapply Mem.perm_implies; [apply PE; exact O | constructor]. }
+  assert (N: exists c, carrier_in (chunk_for_carrier sz) m1 (Vptr b ofs) c).
+  { assert (U: forall x, In x old -> x = Undef) by (intros x; eapply Mem.loadbytes_alloc_same; eauto). pose proof (Mem.loadbytes_length _ _ _ _ _ LB) as LE.
+    assert (F: list_forall2 filled old (repeat Byte.zero (length old))).
+    { clear - U. induction old; simpl; constructor; [rewrite (U a) by (left; auto); constructor | apply IHold; intros; apply U; right; auto]. }
+    destruct sz; simpl in LE; change (Z.to_nat _) with 1%nat in LE || change (Z.to_nat _) with 2%nat in LE || change (Z.to_nat _) with 4%nat in LE;
+      rewrite LE in F; eexists; eapply carrier_new; eauto; reflexivity. }
+  destruct N as [c N].
+  destruct (Mem.valid_access_store m1 (chunk_for_carrier sz) b (Ptrofs.unsigned ofs) (Vint (Int.bitfield_insert (first_bit sz pos width) width c n))) as [m2 ST].
+  { split; auto. intros o O. eapply Mem.perm_implies; [apply PE; exact O | constructor]. }
+  exists m2. apply step2_loose. eapply step_assign; eauto. rewrite T. eapply assign_loc_bitfield. econstructor; eauto. simpl. rewrite zle_true by lia. exact ST.
 Qed.

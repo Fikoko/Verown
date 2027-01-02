@@ -19,7 +19,7 @@ It also stops at a call with more arguments than the type of the function lists,
 
 So the theorems are not about the steps of `Clight.step2`, but about those of `loose_step`, in [`Loose.v`](../theories/Loose.v). There, an operation
 on a pointer that has no meaning in CompCert has some answer, and nothing is known about it: a comparison is true or false, and any other operation gives some
-64-bit number. All else is CompCert's own step, except for those calls. Every run of CompCert's semantics is one of these runs (`star_loose`),
+64-bit number. All else is CompCert's own step, except for those calls and for [bit-fields in new memory](#bit-fields-in-new-memory). Every run of CompCert's semantics is one of these runs (`star_loose`),
 so nothing is lost.
 
 - *The same operation always answers the same.* What `p < q` says is given by [`answer`](../theories/Loose.v), a function of the operator, the types and the two values, and what `(uintptr_t) p + 15` is by `computed`. In Rocq they are `Parameter`s,
@@ -44,15 +44,17 @@ so nothing is lost.
 
 ### Bit-fields in new memory
 
-To set a bit-field, CompCert's semantics reads the whole number that it is a part of, and writes it back. If nothing has set that number yet, it has no value, and the run stops there:
+To set a bit-field, CompCert's semantics reads the whole number that it is a part of, and writes it back. If nothing has set that number yet, as in a new variable or in memory from `malloc`, it has no value, and a run of CompCert's semantics stops there:
 
 ```c
-struct view h;  h.owns = 0;      // the run stops here
-struct view h;  memset(&h, 0, sizeof h);  h.owns = 0;     // it goes on, if memset leaves 0
+struct view h;
+h.owns = 0;      // CompCert's semantics stops here
 ```
 
-In C, the first line is right, and compiled programs go on. The theorems say nothing about what comes after such an assignment. The tool still checks the rest of the function in the same way as for other fields, but that this finds every mistake is not proved there.
-The same goes for a structure in memory from `malloc`, until the number with the bit-field has a value.
+In C, this is right, and compiled programs go on. So do the runs that the theorems are about. Each byte of the number that has no value can have any value then, and the bytes that have one keep it (`carrier_in`, in [`Loose.v`](../theories/Loose.v)).
+Nothing is known about the other bit-fields next to it after that. `new_bits_go_on`, in [`CheckLoose.v`](../tests/canon-c/CheckLoose.v), proves that there is such a step for every bit-field in new memory, and `new_bits_stuck` that CompCert has none.
+
+A run still stops if a part of a pointer is in these bytes. That takes a union, or a pointer that was written over the structure.
 
 ## 1. Ownership errors are not all stuck states
 

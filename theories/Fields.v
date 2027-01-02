@@ -777,6 +777,11 @@ Proof. intros * E. inv E; [eauto | match goal with X: Loose.eval_lvalue _ _ _ _ 
   [still e le P m a v]: the value of [a] was [v], and whatever has happened to the memory since then, [a] now has either the same value, or none. [P] are blocks that contain
   all places that [a] reads. *)
 
+(** The number that a bit-field is a part of has a value, if it can be read at all. Without this, the first assignment to another part would give this one some value: see [carrier_in]. *)
+
+Definition settled (m: Mem.mem) (b: block) (o: ptrofs) (bf: bitfield) : Prop :=
+  match bf with Full => True | Bits sz _ _ _ => Mem.load (chunk_for_carrier sz) m b (Ptrofs.unsigned o) <> Some Vundef end.
+
 Section STILL.
 
 Variable ge: genv.
@@ -789,7 +794,7 @@ Inductive still (le: temp_env) (P: block -> Prop) (m: Mem.mem) : expr -> val -> 
   | still_long: forall n ty, still le P m (Econst_long n ty) (Vlong n)
   | still_sum: forall op a b ty v1 v2 v, still le P m a v1 -> still le P m b v2 -> comparing op = false \/ (into P v1 /\ into P v2) -> result ge m op (typeof a) (typeof b) v1 v2 v -> still le P m (Ebinop op a b ty) v
   | still_cast: forall a ty v1 v, still le P m a v1 -> unlimited ty = true -> sem_cast v1 (typeof a) ty m = Some v -> still le P m (Ecast a ty) v
-  | still_read: forall a b o bf v, stands le P m a b o bf -> (in_memory (typeof a) = true -> P b) ->
+  | still_read: forall a b o bf v, stands le P m a b o bf -> (in_memory (typeof a) = true -> P b /\ settled m b o bf) ->
       (forall w, deref_loc (typeof a) m b o bf w -> w = v) -> still le P m a v
 with stands (le: temp_env) (P: block -> Prop) (m: Mem.mem) : expr -> block -> ptrofs -> bitfield -> Prop :=
   | stands_local: forall x b ty, e!x = Some (b, ty) -> stands le P m (Evar x ty) b Ptrofs.zero Full
@@ -835,7 +840,9 @@ Proof.
 - rewrite !orb_false_iff in H6. eapply still_sum; [apply H0 | apply H2 | | eapply result_stays; [ | exact H3 | exact H4]]; try (intros; apply H5, in_or_app; auto); try tauto.
   destruct H3 as [H3 | [H3 H7]]; eauto using into_more.
 - eapply still_cast; eauto. rewrite <- H2. apply unlimited_cast. auto.
-- econstructor; eauto. intros. eauto using deref_kept.
+- econstructor; eauto.
+  + intros T. destruct (H1 T) as [PB SE]. split; auto. destruct bf; [exact Logic.I | ]. intros X. apply SE. eapply K; eauto.
+  + intros. eapply H2, deref_kept; eauto. intros T. apply (H1 T).
 Qed.
 
 (** What it means now, if anything. *)
@@ -893,7 +900,7 @@ Proof.
     econstructor; [apply H; eassumption | | intros w D; symmetry; eapply deref_one; eauto].
     unfold in_memory. intros T. destruct (access_mode (typeof a)) eqn:AM; try discriminate T.
     match goal with X: deref_loc _ _ _ _ _ _ |- _ => inv X end; try congruence; [ | match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end];
-    match goal with X: Mem.loadv _ _ _ = _ |- _ => simpl in X; destruct (zle _ _); try discriminate X; exact (LV _ _ _ _ X) end. }
+    match goal with X: Mem.loadv _ _ _ = _ |- _ => simpl in X; destruct (zle _ _); try discriminate X; split; [exact (LV _ _ _ _ X) | simpl; try (rewrite X; discriminate); auto] end. }
   induction a; intros F; simpl in F; try discriminate F;
   try (split; intros * E; inv E; [constructor; auto | match goal with X: Loose.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end]; fail).
 - assert (Q: forall b o bf, Loose.eval_lvalue ge e le m (Evar i t) b o bf -> stands le P m (Evar i t) b o bf) by (intros * E; inv E; constructor; auto).
@@ -1114,23 +1121,54 @@ Proof.
   left. intros ->. apply M. eapply Genv.genv_vars_inj; eauto.
 Qed.
 
+(** The number that is written back is the one that could be read. *)
+
+Lemma number_settled: forall sz m b o c v m', carrier_in (chunk_for_carrier sz) m (Vptr b o) c -> Mem.storev (chunk_for_carrier sz) m (Vptr b o) v = Some m' ->
+  Mem.load (chunk_for_carrier sz) m b (Ptrofs.unsigned o) <> Some Vundef -> Mem.loadv (chunk_for_carrier sz) m (Vptr b o) = Some (Vint c).
+Proof.
+  intros * N SV U. inversion N as [addr c1 L | b1 o1 old new c1 LB F D]; subst; auto. simpl in *. destruct (zle _ _); try discriminate SV.
+  destruct (Mem.valid_access_load m (chunk_for_carrier sz) b (Ptrofs.unsigned o)) as [w L].
+  { eapply Mem.valid_access_implies; [eapply Mem.store_valid_access_3; eauto | constructor]. }
+  destruct (Mem.load_loadbytes _ _ _ _ _ L) as (old' & LB' & W). rewrite LB in LB'. inv LB'. rewrite L in U |- *. f_equal. rewrite <- D.
+  assert (X: old' = map Byte new); [ | rewrite X; reflexivity].
+  destruct (proj_bytes old') as [bl | ] eqn:PB; [ | exfalso; apply U; unfold decode_val; rewrite PB; destruct sz; reflexivity].
+  clear - F PB. revert bl PB. induction F; intros; simpl in *; auto. destruct H; try discriminate PB. destruct (proj_bytes al); try discriminate PB. f_equal. eauto.
+Qed.
+
 (** A bit-field after an assignment to another one. *)
 
 Lemma other_bits_right: forall le P m a c b o bf v m' b' o' bf' w, other_bits ce a c = true -> followed c = true ->
-  Loose.eval_lvalue ge e le m a b o bf -> assign_loc ce (typeof a) m b o bf v m' -> stands le P m c b' o' bf' -> deref_loc (typeof c) m' b' o' bf' w -> deref_loc (typeof c) m b' o' bf' w.
+  Loose.eval_lvalue ge e le m a b o bf -> assign_loc ce (typeof a) m b o bf v m' -> stands le P m c b' o' bf' -> (in_memory (typeof c) = true -> settled m b' o' bf') -> deref_loc (typeof c) m' b' o' bf' w -> deref_loc (typeof c) m b' o' bf' w.
 Proof.
-  unfold other_bits. intros * M F E AS ST D. destruct (spot ce a) as [[[[v0 r] d] [ | sz sg pos w0]] | ] eqn:S1; try discriminate M.
+  unfold other_bits. intros * M F E AS ST SE D. destruct (spot ce a) as [[[[v0 r] d] [ | sz sg pos w0]] | ] eqn:S1; try discriminate M.
   destruct (spot ce c) as [[[[v' r'] d'] [ | sz' sg' pos' w']] | ] eqn:S2; try discriminate M.
   destruct (spot_at _ _ _ _ _ _ _ S1 _ _ _ E) as (-> & o1 & R1 & ->). destruct (spot_stands _ _ _ _ _ _ _ _ S2 _ _ _ ST) as (-> & o2 & R2 & ->).
   rewrite !andb_true_iff in M. destruct M as ((((M1 & M2) & M3) & M4) & M5). apply eqb_prop in M1. apply proj_sumbool_true in M2, M4. apply Z.eqb_eq in M3. subst v' r' d' sz'.
   destruct (same_root _ _ _ _ _ _ _ _ _ _ _ _ S2 F R1 R2) as [[-> ->] | NE].
   2: { eapply deref_same; [exact D | ]. intros. rewrite <- (proj2 (assign_other _ _ _ _ _ _ _ AS)); auto. }
   inv AS. match goal with X: store_bitfield _ _ _ _ _ _ _ _ _ _ |- _ => inv X end. inv D. match goal with X: load_bitfield _ _ _ _ _ _ _ _ |- _ => inv X end.
-  match goal with X: Mem.storev _ _ _ _ = _, Y: Mem.loadv _ m' _ = _, Z: Mem.loadv _ m _ = _ |- _ => rename X into SV; rename Y into LV; rename Z into LO end.
+  match goal with X: Mem.storev _ _ _ _ = _, Y: Mem.loadv _ m' _ = _, Z: carrier_in _ m _ _ |- _ => rename X into SV; rename Y into LV; rename Z into LO end.
+  assert (T: in_memory (typeof c) = true).
+  { match goal with X: Tint _ _ _ = typeof c |- _ => rewrite <- X end. clear. destruct sz; try reflexivity; match goal with |- context [Tint _ ?s _] => destruct s; reflexivity | |- context [Tint _ (if ?b then _ else ?s) _] => destruct b, s; reflexivity end. }
+  apply (number_settled _ _ _ _ _ _ _ LO SV) in SE; auto. clear LO. rename SE into LO.
   assert (LR: Val.load_result (chunk_for_carrier sz) (Vint (Int.bitfield_insert (first_bit sz pos w0) w0 c0 n)) = Vint c1).
   { simpl in SV, LV. destruct (zle _ _); try discriminate SV. apply Mem.load_store_same in SV. congruence. }
   apply deref_loc_bitfield. rewrite (extract_other sz sg' pos w0 pos' w' c0 n c1); auto; try lia.
   econstructor; eauto.
+Qed.
+
+Lemma other_bits_settled: forall le P m a c b o bf v m' b' o' bf', other_bits ce a c = true -> followed c = true ->
+  Loose.eval_lvalue ge e le m a b o bf -> assign_loc ce (typeof a) m b o bf v m' -> stands le P m c b' o' bf' -> settled m b' o' bf' -> settled m' b' o' bf'.
+Proof.
+  unfold other_bits. intros * M F E AS ST SE. destruct (spot ce a) as [[[[v0 r] d] [ | sz sg pos w0]] | ] eqn:S1; try discriminate M.
+  destruct (spot ce c) as [[[[v' r'] d'] [ | sz' sg' pos' w']] | ] eqn:S2; try discriminate M.
+  destruct (spot_at _ _ _ _ _ _ _ S1 _ _ _ E) as (-> & o1 & R1 & ->). destruct (spot_stands _ _ _ _ _ _ _ _ S2 _ _ _ ST) as (-> & o2 & R2 & ->).
+  rewrite !andb_true_iff in M. destruct M as ((((M1 & M2) & M3) & M4) & M5). apply eqb_prop in M1. apply proj_sumbool_true in M2, M4. apply Z.eqb_eq in M3. subst v' r' d' sz'.
+  destruct (same_root _ _ _ _ _ _ _ _ _ _ _ _ S2 F R1 R2) as [[-> ->] | NE].
+  2: { simpl in *. rewrite (proj2 (assign_other _ _ _ _ _ _ _ AS)); auto. }
+  inv AS. match goal with X: store_bitfield _ _ _ _ _ _ _ _ _ _ |- _ => inv X end.
+  match goal with X: Mem.storev _ _ _ _ = _ |- _ => rename X into SV end.
+  simpl in SV |- *. destruct (zle _ _); try discriminate SV. apply Mem.load_store_same in SV. rewrite SV. destruct sz; discriminate.
 Qed.
 
 Lemma still_assigned: forall le P m a b o bf v m', Loose.eval_lvalue ge e le m a b o bf -> assign_loc ce (typeof a) m b o bf v m' ->
@@ -1140,11 +1178,17 @@ Proof.
   intros * E AS. destruct (assign_other _ _ _ _ _ _ _ AS) as [_ OT]. pose proof (stays_assign P _ _ _ _ _ _ _ AS) as SA.
   assert (UP: forall c, (negb (in_memory (typeof c)) || negb (in_place c) || misses ce vs a c || other_bits ce a c) = true -> followed c = true -> in_place c = true ->
     (forall b' o' bf', stands le P m c b' o' bf' -> stands le P m' c b' o' bf') -> forall w, still le P m c w -> still le P m' c w).
-  { intros c M F N H w ST. inv ST; try discriminate N. econstructor; eauto. intros w1 D. apply H2.
-    destruct (other_bits ce a c) eqn:OB; [eapply other_bits_right; eassumption | ]. rewrite orb_false_r in M. eapply deref_same; [exact D | ].
-    intros IM chunk v1 SZ LD. rewrite <- LD. symmetry. apply OT. rewrite IM, N in M. cbn [negb orb] in M. rewrite SZ.
-    match goal with X: stands _ _ _ _ _ _ _ |- _ => pose proof (misses_right _ _ _ _ _ _ _ _ _ _ _ M F E X) as K end;
-    apply K; rewrite <- SZ; pose proof (size_chunk_pos chunk); lia. }
+  { intros c M F N H w ST. inv ST; try discriminate N.
+    assert (LDS: in_memory (typeof c) = true -> forall chunk v1, other_bits ce a c = false -> size_chunk chunk = width ce (typeof c) bf0 -> Mem.load chunk m' b0 (Ptrofs.unsigned o0) = Some v1 -> Mem.load chunk m b0 (Ptrofs.unsigned o0) = Some v1). 
+    { intros IM chunk v1 OB SZ LD. rewrite <- LD. symmetry. apply OT. rewrite OB, orb_false_r, IM, N in M. cbn [negb orb] in M. rewrite SZ.
+      match goal with X: stands _ _ _ _ _ _ _ |- _ => pose proof (misses_right _ _ _ _ _ _ _ _ _ _ _ M F E X) as K end;
+      apply K; rewrite <- SZ; pose proof (size_chunk_pos chunk); lia. }
+    econstructor; eauto.
+    { intros IM. destruct (H1 IM) as [PB SE]. split; auto. destruct bf0 as [ | sz sg pos w0]; simpl; auto. intros X.
+      destruct (other_bits ce a c) eqn:OB; [ | apply SE; apply LDS; auto].
+      match goal with Y: stands _ _ _ _ _ _ _ |- _ => exact (other_bits_settled _ _ _ _ _ _ _ _ _ _ _ _ _ OB F E AS Y SE X) end. }
+    intros w1 D. apply H2.
+    destruct (other_bits ce a c) eqn:OB; [eapply other_bits_right; try eassumption; intros IM; apply (H1 IM) | ]. eapply deref_same; [exact D | ]. eauto. }
   induction c; intros M F; simpl in F; try discriminate F; cbn [misses_all] in M; apply andb_true_iff in M; destruct M as [M1 M2];
   try (split; intros * X; inv X; [constructor; auto | match goal with X: stands _ _ _ _ _ _ _ |- _ => inv X end]; fail).
 - assert (Q: forall b' o' bf', stands le P m (Evar i t) b' o' bf' -> stands le P m' (Evar i t) b' o' bf') by (intros * X; inv X; constructor; auto).

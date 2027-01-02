@@ -23,9 +23,11 @@
   is how [clightgen] writes every such call. [full_step] adds these calls. A function without a body gets all arguments. One with a body gets
   those that it has names for: it finds the others with [va_start], which has no body.
 
+  CompCert's semantics also stops where a bit-field is set in memory that has no value yet, as in a new variable. Here the run goes on: see [carrier_in].
+
   All other steps are CompCert's own. [loose_step] replaces the expressions that have no
   meaning by constants, or by an operand that is moved to another offset, and then takes a step of [full_step]. The runs of CompCert's
-  semantics are among these runs: [step2_loose].
+  semantics are among these runs: [clight_loose].
 
   The results of [*], [/], [%], [<<] and [>>] are never pointers. A run stops where it uses such a number to access memory. *)
 
@@ -255,6 +257,187 @@ Inductive reads_in : statement -> statement -> Prop :=
 
 End READS.
 
+(** ** Bit-fields in new memory
+
+  To set a bit-field, CompCert's semantics reads the number that it is a part of, and writes it back. A run stops there if this number has no value yet, as at [h.owns = 0;] for a new variable [h]. In C, this
+  assignment is right. What the program writes back is what happens to be in the memory.
+
+  So here, each byte without a value can have any value then. The bytes that have one keep it, and a part of a pointer is never written back. *)
+
+Inductive filled : memval -> byte -> Prop :=
+  | filled_same: forall n, filled (Byte n) n
+  | filled_new: forall n, filled Undef n.
+
+Inductive carrier_in (chunk: memory_chunk) (m: mem) : val -> int -> Prop :=
+  | carrier_there: forall addr c, Mem.loadv chunk m addr = Some (Vint c) -> carrier_in chunk m addr c
+  | carrier_new: forall b ofs old new c,
+      Mem.loadbytes m b (Ptrofs.unsigned ofs) (size_chunk chunk) = Some old -> list_forall2 filled old new ->
+      decode_val chunk (map Byte new) = Vint c -> carrier_in chunk m (Vptr b ofs) c.
+
+(** The definitions below are those of CompCert, with the same names, but with [carrier_in] where [store_bitfield] reads the number. *)
+
+Inductive store_bitfield: type -> intsize -> signedness -> Z -> Z -> mem -> val -> val -> mem -> val -> Prop :=
+  | store_bitfield_intro: forall sz sg1 attr sg pos width m addr c n m',
+      0 <= pos -> 0 < width <= bitsize_intsize sz -> pos + width <= bitsize_carrier sz ->
+      sg1 = (if zlt width (bitsize_intsize sz) then Signed else sg) ->
+      carrier_in (chunk_for_carrier sz) m addr c ->
+      Mem.storev (chunk_for_carrier sz) m addr
+                 (Vint (Int.bitfield_insert (first_bit sz pos width) width c n)) = Some m' ->
+      store_bitfield (Tint sz sg1 attr) sz sg pos width m addr (Vint n)
+                     m' (Vint (bitfield_normalize sz sg width n)).
+
+Inductive assign_loc (ce: composite_env) (ty: type) (m: mem) (b: block) (ofs: ptrofs):
+                                            bitfield -> val -> mem -> Prop :=
+  | assign_loc_value: forall v chunk m',
+      access_mode ty = By_value chunk ->
+      Mem.storev chunk m (Vptr b ofs) v = Some m' ->
+      assign_loc ce ty m b ofs Full v m'
+  | assign_loc_copy: forall b' ofs' bytes m',
+      access_mode ty = By_copy ->
+      (sizeof ce ty > 0 -> (alignof_blockcopy ce ty | Ptrofs.unsigned ofs')) ->
+      (sizeof ce ty > 0 -> (alignof_blockcopy ce ty | Ptrofs.unsigned ofs)) ->
+      b' <> b \/ Ptrofs.unsigned ofs' = Ptrofs.unsigned ofs
+              \/ Ptrofs.unsigned ofs' + sizeof ce ty <= Ptrofs.unsigned ofs
+              \/ Ptrofs.unsigned ofs + sizeof ce ty <= Ptrofs.unsigned ofs' ->
+      Mem.loadbytes m b' (Ptrofs.unsigned ofs') (sizeof ce ty) = Some bytes ->
+      Mem.storebytes m b (Ptrofs.unsigned ofs) bytes = Some m' ->
+      assign_loc ce ty m b ofs Full (Vptr b' ofs') m'
+  | assign_loc_bitfield: forall sz sg pos width v m' v',
+      store_bitfield ty sz sg pos width m (Vptr b ofs) v m' v' ->
+      assign_loc ce ty m b ofs (Bits sz sg pos width) v m'.
+
+Inductive step (ge: genv) (function_entry: function -> list val -> mem -> env -> temp_env -> mem -> Prop) : state -> trace -> state -> Prop :=
+
+  | step_assign:   forall f a1 a2 k e le m loc ofs bf v2 v m',
+      Clight.eval_lvalue ge e le m a1 loc ofs bf ->
+      Clight.eval_expr ge e le m a2 v2 ->
+      sem_cast v2 (typeof a2) (typeof a1) m = Some v ->
+      assign_loc ge (typeof a1) m loc ofs bf v m' ->
+      step ge function_entry (State f (Sassign a1 a2) k e le m)
+        E0 (State f Sskip k e le m')
+
+  | step_set:   forall f id a k e le m v,
+      Clight.eval_expr ge e le m a v ->
+      step ge function_entry (State f (Sset id a) k e le m)
+        E0 (State f Sskip k e (PTree.set id v le) m)
+
+  | step_call:   forall f optid a al k e le m tyargs tyres cconv vf vargs fd,
+      classify_fun (typeof a) = fun_case_f tyargs tyres cconv ->
+      Clight.eval_expr ge e le m a vf ->
+      Clight.eval_exprlist ge e le m al tyargs vargs ->
+      Genv.find_funct ge vf = Some fd ->
+      type_of_fundef fd = Tfunction tyargs tyres cconv ->
+      step ge function_entry (State f (Scall optid a al) k e le m)
+        E0 (Callstate fd vargs (Kcall optid f e le k) m)
+
+  | step_builtin:   forall f optid ef tyargs al k e le m vargs t vres m',
+      Clight.eval_exprlist ge e le m al tyargs vargs ->
+      external_call ef ge vargs m t vres m' ->
+      step ge function_entry (State f (Sbuiltin optid ef tyargs al) k e le m)
+         t (State f Sskip k e (set_opttemp optid vres le) m')
+
+  | step_seq:  forall f s1 s2 k e le m,
+      step ge function_entry (State f (Ssequence s1 s2) k e le m)
+        E0 (State f s1 (Kseq s2 k) e le m)
+  | step_skip_seq: forall f s k e le m,
+      step ge function_entry (State f Sskip (Kseq s k) e le m)
+        E0 (State f s k e le m)
+  | step_continue_seq: forall f s k e le m,
+      step ge function_entry (State f Scontinue (Kseq s k) e le m)
+        E0 (State f Scontinue k e le m)
+  | step_break_seq: forall f s k e le m,
+      step ge function_entry (State f Sbreak (Kseq s k) e le m)
+        E0 (State f Sbreak k e le m)
+
+  | step_ifthenelse:  forall f a s1 s2 k e le m v1 b,
+      Clight.eval_expr ge e le m a v1 ->
+      bool_val v1 (typeof a) m = Some b ->
+      step ge function_entry (State f (Sifthenelse a s1 s2) k e le m)
+        E0 (State f (if b then s1 else s2) k e le m)
+
+  | step_loop: forall f s1 s2 k e le m,
+      step ge function_entry (State f (Sloop s1 s2) k e le m)
+        E0 (State f s1 (Kloop1 s1 s2 k) e le m)
+  | step_skip_or_continue_loop1:  forall f s1 s2 k e le m x,
+      x = Sskip \/ x = Scontinue ->
+      step ge function_entry (State f x (Kloop1 s1 s2 k) e le m)
+        E0 (State f s2 (Kloop2 s1 s2 k) e le m)
+  | step_break_loop1:  forall f s1 s2 k e le m,
+      step ge function_entry (State f Sbreak (Kloop1 s1 s2 k) e le m)
+        E0 (State f Sskip k e le m)
+  | step_skip_loop2: forall f s1 s2 k e le m,
+      step ge function_entry (State f Sskip (Kloop2 s1 s2 k) e le m)
+        E0 (State f (Sloop s1 s2) k e le m)
+  | step_break_loop2: forall f s1 s2 k e le m,
+      step ge function_entry (State f Sbreak (Kloop2 s1 s2 k) e le m)
+        E0 (State f Sskip k e le m)
+
+  | step_return_0: forall f k e le m m',
+      Mem.free_list m (blocks_of_env ge e) = Some m' ->
+      step ge function_entry (State f (Sreturn None) k e le m)
+        E0 (Returnstate Vundef (call_cont k) m')
+  | step_return_1: forall f a k e le m v v' m',
+      Clight.eval_expr ge e le m a v ->
+      sem_cast v (typeof a) f.(fn_return) m = Some v' ->
+      Mem.free_list m (blocks_of_env ge e) = Some m' ->
+      step ge function_entry (State f (Sreturn (Some a)) k e le m)
+        E0 (Returnstate v' (call_cont k) m')
+  | step_skip_call: forall f k e le m m',
+      is_call_cont k ->
+      Mem.free_list m (blocks_of_env ge e) = Some m' ->
+      step ge function_entry (State f Sskip k e le m)
+        E0 (Returnstate Vundef k m')
+
+  | step_switch: forall f a sl k e le m v n,
+      Clight.eval_expr ge e le m a v ->
+      sem_switch_arg v (typeof a) = Some n ->
+      step ge function_entry (State f (Sswitch a sl) k e le m)
+        E0 (State f (seq_of_labeled_statement (select_switch n sl)) (Kswitch k) e le m)
+  | step_skip_break_switch: forall f x k e le m,
+      x = Sskip \/ x = Sbreak ->
+      step ge function_entry (State f x (Kswitch k) e le m)
+        E0 (State f Sskip k e le m)
+  | step_continue_switch: forall f k e le m,
+      step ge function_entry (State f Scontinue (Kswitch k) e le m)
+        E0 (State f Scontinue k e le m)
+
+  | step_label: forall f lbl s k e le m,
+      step ge function_entry (State f (Slabel lbl s) k e le m)
+        E0 (State f s k e le m)
+
+  | step_goto: forall f lbl k e le m s' k',
+      find_label lbl f.(fn_body) (call_cont k) = Some (s', k') ->
+      step ge function_entry (State f (Sgoto lbl) k e le m)
+        E0 (State f s' k' e le m)
+
+  | step_internal_function: forall f vargs k m e le m1,
+      function_entry f vargs m e le m1 ->
+      step ge function_entry (Callstate (Internal f) vargs k m)
+        E0 (State f f.(fn_body) k e le m1)
+
+  | step_external_function: forall ef targs tres cconv vargs k m vres t m',
+      external_call ef ge vargs m t vres m' ->
+      step ge function_entry (Callstate (External ef targs tres cconv) vargs k m)
+         t (Returnstate vres k m')
+
+  | step_returnstate: forall v optid f e le k m,
+      step ge function_entry (Returnstate v (Kcall optid f e le k) m)
+        E0 (State f Sskip k e (set_opttemp optid v le) m).
+
+Definition step2 (ge: genv) := step ge (function_entry2 ge).
+
+(** CompCert's steps are among these. *)
+
+Lemma clight_assign: forall ce ty m b ofs bf v m', Clight.assign_loc ce ty m b ofs bf v m' -> assign_loc ce ty m b ofs bf v m'.
+Proof.
+  intros * A. inv A; [eapply assign_loc_value; eauto | eapply assign_loc_copy; eauto | ].
+  match goal with X: Cop.store_bitfield _ _ _ _ _ _ _ _ _ _ |- _ => inv X end.
+  eapply assign_loc_bitfield. econstructor; eauto. apply carrier_there; auto.
+Qed.
+
+Theorem clight_step2: forall ge s t s', Clight.step2 ge s t s' -> step2 ge s t s'.
+Proof. intros * ST. unfold step2. inv ST; econstructor; eauto using clight_assign. Qed.
+
 (** ** Steps *)
 
 (** What a function gets of the arguments [vl], if its type lists the types [tys]. *)
@@ -318,8 +501,11 @@ Proof. intros ge s t s' ST. destruct s; [eapply loose_state; [constructor | auto
 Theorem step2_loose: forall ge s t s', step2 ge s t s' -> loose_step ge s t s'.
 Proof. intros. apply full_loose, step2_full; auto. Qed.
 
-Corollary star_loose: forall ge s t s', star step2 ge s t s' -> star loose_step ge s t s'.
-Proof. induction 1; [constructor | econstructor; eauto using step2_loose]. Qed.
+Theorem clight_loose: forall ge s t s', Clight.step2 ge s t s' -> loose_step ge s t s'.
+Proof. intros. apply step2_loose, clight_step2; auto. Qed.
+
+Corollary star_loose: forall ge s t s', star Clight.step2 ge s t s' -> star loose_step ge s t s'.
+Proof. induction 1; [constructor | econstructor; eauto using clight_loose]. Qed.
 
 (** ** Values of expressions
 

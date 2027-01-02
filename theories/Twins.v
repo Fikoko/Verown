@@ -974,7 +974,7 @@ Lemma any_way: forall (b: bool) f s1 s2 k e le m, loose_step tge (State f (Sifth
 Proof.
   intros. set (n := if b then Int.one else Int.zero). eapply loose_state with (s1 := Sifthenelse (Econst_int n (Tint I32 Signed noattr)) _ _).
 - apply in_if. apply reads_number with (v := Vint n); [ | reflexivity]. exists Mint32; split; reflexivity.
-- apply full_other; [reflexivity | ]. eapply Clight.step_ifthenelse with (b := b); [constructor | ]. destruct b; reflexivity.
+- apply full_other; [reflexivity | ]. eapply Loose.step_ifthenelse with (b := b); [constructor | ]. destruct b; reflexivity.
 Qed.
 
 Lemma choice_right: forall x f k e le m v l, (exists a a', In a l /\ reads tge e le m a a' /\ Clight.eval_expr tge e le m a' v) ->
@@ -1141,16 +1141,16 @@ Proof.
   destruct s; try discriminate PU.
 - (* skip *) inv RI. inv_own FS; simpl in KC, GO, OU; try discriminate KC; rewrite ?andb_true_iff in *.
   + eexists. split; [apply silent; constructor | ]. apply NEXT; try tauto; auto. apply goes_split. rewrite orb_true_iff in GO. simpl. intuition discriminate.
-  + eexists. split; [apply silent; apply Clight.step_skip_or_continue_loop1; auto | ]. apply (NEXT s2 (Kloop2 s1 s2 k0)); simpl; rewrite ?andb_true_iff; try tauto; auto.
+  + eexists. split; [apply silent; apply Loose.step_skip_or_continue_loop1; auto | ]. apply (NEXT s2 (Kloop2 s1 s2 k0)); simpl; rewrite ?andb_true_iff; try tauto; auto.
     apply goes_split. simpl. rewrite andb_true_iff. tauto.
-  + eexists. split; [apply silent; apply Clight.step_skip_loop2; auto | ]. apply (NEXT (Sloop s1 s2) k0); simpl; rewrite ?andb_true_iff; try tauto; auto.
+  + eexists. split; [apply silent; apply Loose.step_skip_loop2; auto | ]. apply (NEXT (Sloop s1 s2) k0); simpl; rewrite ?andb_true_iff; try tauto; auto.
     apply goes_split. simpl. tauto.
   + exfalso. destruct k; simpl in *; try contradiction; try discriminate; intuition discriminate.
 - (* a variable *)
   assert (X: exists a v, s1 = Sset i a /\ reads ge empty_env le m e a /\ Clight.eval_expr ge empty_env le m a v /\ t = E0 /\ s' = State f Sskip k empty_env (PTree.set i v le) m).
   { inv RI; inv_own FS; do 2 eexists; (split; [reflexivity | split; [first [eassumption | apply reads_same] | split; [eassumption | split; reflexivity]]]). }
   destruct X as (a & v & -> & RA & EV & -> & ->). apply same_eval in EV. eexists. split.
-  + apply star_one. eapply loose_state; [exact RT | apply full_other; [reflexivity | apply Clight.step_set; exact EV]].
+  + apply star_one. eapply loose_state; [exact RT | apply full_other; [reflexivity | apply Loose.step_set; exact EV]].
   + apply rel_in with (R := R) (z := z) (D := D) (m1 := m1) (s := Sskip); [ | reflexivity | apply goes_split; simpl in *; intuition discriminate].
     constructor; auto. eapply holding_set with (a := a) (z := z); eauto. simpl in PU. apply orb_true_iff in PU. apply orb_true_iff. destruct PU as [PU | PU]; [auto | right].
     rewrite (derives_reads _ _ _ _ _ _ _ PU (reads_to _ _ _ _ _ RA)). exact PU.
@@ -1175,11 +1175,11 @@ Proof.
   apply (NEXT s2 (Kloop1 s2 s3 k)); simpl; rewrite ?andb_true_iff; try tauto; auto. apply goes_split. simpl. rewrite andb_true_iff. intuition discriminate.
 - (* break *) inv RI. inv_own FS; simpl in KC, GO, OU; try discriminate KC; rewrite ?andb_true_iff in *.
   + eexists. split; [apply silent; constructor | ]. apply NEXT; try tauto; auto. apply goes_split. simpl. tauto.
-  + eexists. split; [apply silent; apply Clight.step_break_loop1 | ]. apply (NEXT Sskip k0); try tauto; auto. apply goes_split. simpl. tauto.
-  + eexists. split; [apply silent; apply Clight.step_break_loop2 | ]. apply (NEXT Sskip k0); try tauto; auto. apply goes_split. simpl. tauto.
+  + eexists. split; [apply silent; apply Loose.step_break_loop1 | ]. apply (NEXT Sskip k0); try tauto; auto. apply goes_split. simpl. tauto.
+  + eexists. split; [apply silent; apply Loose.step_break_loop2 | ]. apply (NEXT Sskip k0); try tauto; auto. apply goes_split. simpl. tauto.
 - (* continue *) inv RI. inv_own FS; simpl in KC, GO, OU; try discriminate KC; rewrite ?andb_true_iff in *.
   + eexists. split; [apply silent; constructor | ]. apply NEXT; try tauto; auto. apply goes_split. simpl. tauto.
-  + eexists. split; [apply silent; apply Clight.step_skip_or_continue_loop1; auto | ]. apply (NEXT s2 (Kloop2 s1 s2 k0)); simpl; rewrite ?andb_true_iff; try tauto; auto.
+  + eexists. split; [apply silent; apply Loose.step_skip_or_continue_loop1; auto | ]. apply (NEXT s2 (Kloop2 s1 s2 k0)); simpl; rewrite ?andb_true_iff; try tauto; auto.
     apply goes_split. simpl. rewrite andb_true_iff. tauto.
 - (* return *) destruct o as [a | ]; [ | discriminate]. exact (return_step R z D f g a k kt le m1 m t s' PU V1 RP NU HO LA ME (loose_state _ _ _ _ _ _ _ _ _ _ RI FS)).
 Qed.
@@ -1340,29 +1340,29 @@ Proof.
   destruct s0; try (inversion RI; subst; inv_own FS; (eapply DONE; [cbn [fine declares] in *; auto; tauto | apply silent; constructor; auto; fail | reflexivity]); fail).
   + (* skip *) inv RI. inv_own FS; cbn [declares] in DK.
     * eapply DONE; [simpl; tauto | apply silent; constructor | reflexivity].
-    * eapply DONE; [simpl; tauto | apply silent; apply Clight.step_skip_or_continue_loop1; auto | reflexivity].
-    * eapply DONE; [simpl; tauto | apply silent; apply Clight.step_skip_loop2 | reflexivity].
-    * eapply DONE; [simpl; auto | apply silent; apply Clight.step_skip_call; [apply is_call; auto | eassumption] | cbn [tstate]; f_equal; apply only_call; auto].
+    * eapply DONE; [simpl; tauto | apply silent; apply Loose.step_skip_or_continue_loop1; auto | reflexivity].
+    * eapply DONE; [simpl; tauto | apply silent; apply Loose.step_skip_loop2 | reflexivity].
+    * eapply DONE; [simpl; auto | apply silent; apply Loose.step_skip_call; [apply is_call; auto | eassumption] | cbn [tstate]; f_equal; apply only_call; auto].
     * eapply DONE; [simpl; tauto | apply silent; apply step_skip_break_switch; auto | reflexivity].
   + (* an assignment *)
     assert (X: exists a1 a2, s1 = Sassign a1 a2) by (inv RI; eauto). destruct X as (a1 & a2 & ->). inv_own FS.
     eapply DONE; [simpl; auto | apply star_one; eapply loose_state; [exact RT | apply full_other; [reflexivity | ]] | reflexivity].
-    eapply Clight.step_assign; [apply same_eval; eassumption | apply same_eval; eassumption | eassumption | apply same_assign; eassumption].
+    eapply Loose.step_assign; [apply same_eval; eassumption | apply same_eval; eassumption | eassumption | apply same_assign; eassumption].
   + (* a variable *)
     assert (X: exists a1, s1 = Sset i a1) by (inv RI; eauto). destruct X as (a1 & ->). inv_own FS.
     eapply DONE; [simpl; auto | apply star_one; eapply loose_state; [exact RT | apply full_other; [reflexivity | ]] | reflexivity].
-    apply Clight.step_set. apply same_eval; eassumption.
+    apply Loose.step_set. apply same_eval; eassumption.
   + (* a call *) eapply call_related; eauto.
   + (* a builtin *)
     assert (X: exists al, s1 = Sbuiltin o e0 l al) by (inv RI; eauto). destruct X as (al & ->). inv_own FS.
     eapply DONE; [simpl; auto | apply star_one; eapply loose_state; [exact RT | apply full_other; [reflexivity | ]] | reflexivity].
-    eapply Clight.step_builtin; [apply same_evals; eassumption | eapply external_call_symbols_preserved; [exact (Genv.senv_transf progmatch) | eassumption]].
+    eapply Loose.step_builtin; [apply same_evals; eassumption | eapply external_call_symbols_preserved; [exact (Genv.senv_transf progmatch) | eassumption]].
   + (* a condition *)
     assert (X: exists a1, s1 = Sifthenelse a1 s0_1 s0_2 /\ reads ge e le m e0 a1) by (inv RI; eauto using reads_same). destruct X as (a1 & -> & RA). inv_own FS.
     exists (tstate (State f (if b then s0_1 else s0_2) k e le m)). split; [ | constructor; destruct b; simpl; auto].
     apply star_one. eapply loose_state; [apply in_if; apply reads_to; exact RA | apply full_other; [reflexivity | ]]. cbn [tstate].
     replace (st (var_names (fn_vars f)) (if b then s0_1 else s0_2)) with (if b then st (var_names (fn_vars f)) s0_1 else st (var_names (fn_vars f)) s0_2) by (destruct b; reflexivity).
-    eapply Clight.step_ifthenelse; [apply same_eval; eassumption | assumption].
+    eapply Loose.step_ifthenelse; [apply same_eval; eassumption | assumption].
   + (* return *) destruct o as [a | ].
     * assert (X: exists a1, s1 = Sreturn (Some a1)) by (inv RI; eauto). destruct X as (a1 & ->). inv_own FS.
       eapply DONE; [simpl; auto using ends_in_call, call_declares | apply star_one; eapply loose_state; [exact RT | apply full_other; [reflexivity | ]] | ].
@@ -1374,7 +1374,7 @@ Proof.
     assert (X: exists a1, s1 = Sswitch a1 l /\ reads ge e le m e0 a1) by (inv RI; eauto using reads_same). destruct X as (a1 & -> & RA). inv_own FS.
     eexists. split; [ | constructor; simpl; auto]. cbn [tstate twin_cont]. rewrite seq_same, select_same.
     apply star_one. eapply loose_state; [apply in_switch; apply reads_to; exact RA | apply full_other; [reflexivity | ]].
-    eapply Clight.step_switch; [apply same_eval; eassumption | eassumption].
+    eapply Loose.step_switch; [apply same_eval; eassumption | eassumption].
   + (* goto *) inv RI. inv_own FS. match goal with X: find_label _ _ _ = _ |- _ => rename X into FL end.
     eapply DONE; [simpl; split; [auto | eapply label_declares; eauto using call_declares] | apply silent; constructor | reflexivity].
     rewrite cont_call. cbn [fn_body twin_function]. rewrite label_same, FL. reflexivity.
