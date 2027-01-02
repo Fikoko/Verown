@@ -25,6 +25,9 @@ let pieces : (positive * string) list ref = ref []
 (* The fields that Rooms.v puts into variables of their own: the function, the variable, and the field. *)
 let rooms : (positive * (positive * string)) list ref = ref []
 
+(* The numbers that `memset` leaves 0, with the functions. *)
+let zero : (positive * string) list ref = ref []
+
 (* Those of the function that is shown. *)
 let fields : (positive * string) list ref = ref []
 
@@ -36,6 +39,9 @@ let ident names id = match PTree.get id names with
   | None -> (* The two variables that Once.v adds. *)
       if id = stale then "<no value>" else if id = kept then "result'" else
       match List.assoc_opt id (List.map snd !rooms) with Some s -> s | None -> "x" ^ positive id
+
+(* A field. A new variable can have the same number as a field: they do not get in each other's way. *)
+let field_name names id = match PTree.get id names with Some s -> s | None -> ident names id
 
 let binary = function
   | Oadd -> "+" | Osub -> "-" | Omul -> "*" | Odiv -> "/" | Omod -> "%" | Oand -> "&"
@@ -49,8 +55,8 @@ let rec expr names a =
   | Econst_int (k, _) -> z (Int.signed k)
   | Econst_long (k, _) -> z (Int64.signed k)
   | Econst_float _ | Econst_single _ -> "<float>"
-  | Efield (Ederef (a, _), f, _) -> inner names a ^ "->" ^ x f
-  | Efield (a, f, _) -> inner names a ^ "." ^ x f
+  | Efield (Ederef (a, _), f, _) -> inner names a ^ "->" ^ field_name names f
+  | Efield (a, f, _) -> inner names a ^ "." ^ field_name names f
   | Ederef (Econst_long (Z0, _), _) -> "<any value>"
   | Ederef (Ebinop (Oadd, a, b, _), _) -> inner names a ^ "[" ^ e b ^ "]"
   | Ederef (a, _) -> "*" ^ inner names a

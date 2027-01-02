@@ -652,6 +652,9 @@ if (t) free(p);
 The leak proof does not know what `t` says about `p`. So the pass writes `if (p != b) t = 1; else t = 0;` after the first assignment. This changes nothing, but now there is one way for each answer, and `Outcomes` knows `t` on
 each of them. This is only done in functions that compare a pointer with the address of a variable. `stored_covers` covers it, too.
 
+After `memset(&h, 0, sizeof h);` the pass writes the same test for each number in `h` that the function asks for: `if (h.owns == 0) ; else for (;;) ;`. CompCert does not say what `memset` does, so here `stored_covers` needs a hypothesis about it, `leaves_zero`:
+after a call with 0, each aligned integer in the cleared bytes is 0. The proof follows from the definition of the structure that the number lies in those bytes, also for bit-fields. The hypothesis is only needed if there is such a test, and the tool prints the numbers.
+
 A structure can point to its own array:
 
 ```c

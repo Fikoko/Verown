@@ -25,7 +25,7 @@
 
   [memset(&h, 0, sizeof h)] clears the structure. This is written as [d = NULL; memset(&h, 0, sizeof h)]. CompCert does not say what [memset] does, so [only_named] says that, too. *)
 
-From Coq Require Import String.
+From Stdlib Require Import String.
 From compcert Require Import Coqlib Maps Errors AST Integers Values Memory Globalenvs Events.
 From compcert Require Import Smallstep Linking Ctypes Cop Clight.
 From Verown Require Import Loose Plain.
@@ -339,6 +339,9 @@ Definition same_pair (x y: ident * ident) : {x = y} + {x <> y}.
 Proof. decide equality; apply peq. Defined.
 
 Definition wanted (p: program) : list (ident * ident) := let zs := setters p in nodup same_pair (flat_map (wanted_in zs) (prog_defs p)).
+
+Definition same_variable (x y: ident * type) : {x = y} + {x <> y}.
+Proof. decide equality; [apply type_eq | apply peq]. Defined.
 
 (** What [Tool] does with a program, and what it has changed. *)
 
@@ -977,12 +980,19 @@ Proof.
     match goal with X: sem_cast _ _ _ _ = _ |- _ => pose proof (pointer_cast _ _ _ _ _ _ _ X); subst; split; auto; intros; econstructor; [apply E2 | exact X] end.
 Qed.
 
-Lemma clearing_step: forall f r0 o a al k e le m t s' b, rm f = Some r0 -> clearing (Some r0) (Scall o a al) = true ->
-  loose_step ge (State f (Scall o a al) k e le m) t s' -> seen f e -> e!(room_var r0) = Some (b, whole r0) ->
-  o = None /\ t = E0 /\ exists fd vl, s' = Callstate fd vl (Kcall None f e le k) m /\ clears s' b (start r0)
-    /\ forall k' le', loose_step tge (State (fn f) (Scall None (sub (Some r0) a) (map (sub (Some r0)) al)) k' e le' m) E0 (Callstate (fdef fd) vl (Kcall None (fn f) e le' k') m).
+(** What such a call does first: [memset] gets the address of the structure, 0 and its size. *)
+
+Definition clearing_args (r: room) (b: block) : list val := Vptr b Ptrofs.zero :: Vint Int.zero :: Vptrofs (Ptrofs.repr (sizeof ge (whole r))) :: nil.
+
+Lemma clearing_call: forall f r0 o a al k e le m t s' b, clearing (Some r0) (Scall o a al) = true -> loose_step ge (State f (Scall o a al) k e le m) t s' ->
+  (forall y, In y (zeros r0) -> In y (setters p) /\ e!y = None) -> e!(room_var r0) = Some (b, whole r0) ->
+  o = None /\ t = E0 /\ exists y tyres cconv a1 at1 at2 vf sg tys1 res1 cc1, let fd := External (EF_external "memset" sg) tys1 res1 cc1 in
+    a = Evar y (Tfunction memset_args tyres cconv) /\ al = a1 :: Econst_int Int.zero (Tint I32 Signed at1) :: Esizeof (whole r0) (Tlong Unsigned at2) :: nil
+    /\ address_of_it r0 a1 = true /\ e!y = None /\ Clight.eval_expr ge e le m a vf /\ Genv.find_funct ge vf = Some fd /\ type_of_fundef fd = Tfunction memset_args tyres cconv
+    /\ (forall g' le', Clight.eval_expr g' e le' m a1 (Vptr b Ptrofs.zero)) /\ sem_cast (Vptr b Ptrofs.zero) (typeof a1) (Tpointer Tvoid noattr) m = Some (Vptr b Ptrofs.zero)
+    /\ s' = Callstate fd (clearing_args r0 b) (Kcall None f e le k) m.
 Proof.
-  intros * RM C ST SE E. unfold clearing in C. destruct o; [discriminate C | ]. destruct a as [ | | | | y ty | | | | | | | | | ]; try discriminate C. destruct ty as [ | | | | | | tys res cc | | ]; try discriminate C.
+  intros * C ST SE E. unfold clearing in C. destruct o; [discriminate C | ]. destruct a as [ | | | | y ty | | | | | | | | | ]; try discriminate C. destruct ty as [ | | | | | | tys res cc | | ]; try discriminate C.
   destruct al as [ | a1 [ | a2 [ | a3 [ | ]]]]; try discriminate C; destruct a2; try discriminate C; destruct t0 as [ | [] [] | | | | | | | ]; try discriminate C; destruct a3; try discriminate C;
     destruct t1 as [ | | [] | | | | | | ]; try discriminate C.
   rewrite !andb_true_iff in C. destruct C as [[[[C1 C2] C3] C4] C5]. apply proj_sumbool_true in C1, C2, C5. subst. destruct (its_address _ _ C3) as (S1 & R1 & E1).
@@ -998,26 +1008,35 @@ Proof.
     assert (v3 = Vptrofs (Ptrofs.repr (sizeof ge (whole r0)))) by (inv V3; [reflexivity | match goal with X: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X end]). subst v3.
     assert (w2 = Vint Int.zero) by (change (Some (Vint Int.zero) = Some w2) in K2; congruence). subst w2.
     assert (w3 = Vptrofs (Ptrofs.repr (sizeof ge (whole r0)))) by (change (Some (Vptrofs (Ptrofs.repr (sizeof ge (whole r0)))) = Some w3) in K3; symmetry; injection K3; auto). subst w3.
-    destruct (rooms_right _ _ RM) as [_ _ _ _ _ Z]. destruct (Z _ C1) as [Z1 _].
+    destruct (SE _ C1) as [Z1 NY].
     unfold setters in Z1. apply in_map_iff in Z1. destruct Z1 as ([y1 d1] & Y1 & Z1). cbn in Y1. subst y1. apply filter_In in Z1. destruct Z1 as [_ Z1]. cbn [fst] in Z1.
     assert (DF: (PTree_Properties.of_list (prog_defs p))!y = Some (Gfun fd)).
-    { inv EF. match goal with X: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X; [rewrite (SE _ _ RM C1) in *; discriminate | ] end.
+    { clear - EF FF NY. inv EF. match goal with X: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X; [rewrite NY in *; discriminate | ] end.
       match goal with X: deref_loc _ _ _ _ _ _ |- _ => inv X end; try discriminate. cbn in FF. rewrite dec_eq_true in FF.
       change ((prog_defmap (program_of_program p))!y = Some (Gfun fd)). apply Genv.find_def_symbol. exists loc; split; auto. apply Genv.find_funct_ptr_iff; auto. }
     rewrite DF in Z1. destruct fd as [ | ef tys1 res1 cc1]; [discriminate | ]. destruct ef; try discriminate. apply String.eqb_eq in Z1. subst name.
-    split; [reflexivity | split; [reflexivity | ]]. eexists _, _. split; [reflexivity | split].
-    + split; [reflexivity | ]. exists r0. auto.
-    + intros. cbn [map]. rewrite S1. cbn [sub]. eapply loose_state; [apply in_same | ].
-      pose proof (find_same _ _ FF) as FT. cbn [roomy_fundef] in FT.
-      match type of EA with Clight.eval_exprlist _ _ _ _ _ _ ?vs => apply (full_call tge (fn f) None) with (more := nil) (vf := vf) (vl := vs) (tyargs := memset_args) (tyres := tyres) (cconv := cconv) end;
-        [reflexivity | | | exact FT | exact TF | left; reflexivity].
-      * inv EF. match goal with X: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X; [rewrite (SE _ _ RM C1) in *; discriminate | ] end.
-        eapply Clight.eval_Elvalue; [apply Clight.eval_Evar_global |].
-        exact (SE _ _ RM C1).
-        rewrite same_symbols; eassumption.
-        eassumption.
-      * cbn [app]. econstructor; [apply E2 | exact K1 | ]. econstructor; [constructor | reflexivity | ]. econstructor; [exact (Clight.eval_Esizeof tge e le' m _ _) | reflexivity | constructor].
+    split; [reflexivity | split; [reflexivity | ]]. do 11 eexists. cbv zeta. split; [reflexivity | split; [reflexivity | ]].
+    split; [exact C3 | split; [exact NY | split; [exact EF | split; [exact FF | split; [exact TF | split; [exact E2 | split; [exact K1 | reflexivity]]]]]]].
   - inv R; discriminate NC.
+Qed.
+
+Lemma clearing_step: forall f r0 o a al k e le m t s' b, rm f = Some r0 -> clearing (Some r0) (Scall o a al) = true ->
+  loose_step ge (State f (Scall o a al) k e le m) t s' -> seen f e -> e!(room_var r0) = Some (b, whole r0) ->
+  o = None /\ t = E0 /\ exists fd vl, s' = Callstate fd vl (Kcall None f e le k) m /\ clears s' b (start r0)
+    /\ forall k' le', loose_step tge (State (fn f) (Scall None (sub (Some r0) a) (map (sub (Some r0)) al)) k' e le' m) E0 (Callstate (fdef fd) vl (Kcall None (fn f) e le' k') m).
+Proof.
+  intros * RM C ST SE E.
+  destruct (clearing_call _ _ _ _ _ _ _ _ _ _ _ _ C ST (fun y I => conj (proj1 (right_zeros _ _ (rooms_right _ _ RM) y I)) (SE _ _ RM I)) E)
+    as (-> & -> & y & tyres & cconv & a1 & at1 & at2 & vf & sg & tys1 & res1 & cc1 & -> & -> & C3 & NY & EF & FF & TF & E2 & K1 & ->). destruct (its_address _ _ C3) as (S1 & _).
+  split; [reflexivity | split; [reflexivity | ]]. eexists _, _. split; [reflexivity | split].
+  - split; [reflexivity | ]. exists r0. auto.
+  - intros. cbn [map]. rewrite S1. cbn [sub]. eapply loose_state; [apply in_same | ].
+    pose proof (find_same _ _ FF) as FT. cbn [roomy_fundef] in FT.
+    apply (full_call tge (fn f) None) with (more := nil) (vf := vf) (vl := clearing_args r0 b) (tyargs := memset_args) (tyres := tyres) (cconv := cconv);
+      [reflexivity | | | exact FT | exact TF | left; reflexivity].
+    + inv EF. match goal with X: Clight.eval_lvalue _ _ _ _ _ _ _ _ |- _ => inv X; [congruence | ] end.
+      eapply Clight.eval_Elvalue; [apply Clight.eval_Evar_global; [exact NY | rewrite same_symbols; eassumption] | eassumption].
+    + cbn [app]. econstructor; [apply E2 | exact K1 | ]. econstructor; [constructor | reflexivity | ]. econstructor; [exact (Clight.eval_Esizeof tge e le' m _ _) | reflexivity | constructor].
 Qed.
 
 (** The new variable gets [NULL], and then the new program is right before the same call. *)

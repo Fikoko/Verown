@@ -1218,7 +1218,9 @@ if (p != buf) free(p);      // no leak: where p is equal to buf, there is nothin
 - A local structure can be cleared with `memset(&s, 0, sizeof s)`. All pointers in it are `NULL` then, so `free(s.a); free(s.b);` is right after it, and memory that `s` still owned is lost. This also works if `s` has no buffer,
   and with `--guess` in small functions such as `void clear(struct pair *p) { free(p->a); free(p->b); memset(p, 0, sizeof *p); }`, or without the `memset` there if the caller clears the structure. [`zeroed.c`](../tests/cli/zeroed.c) has examples.
   This needs the same assumption, and that `memset` leaves `NULL` in these fields, as it does on all usual machines. The tool prints both.
-  The call must be to `memset`, with `0` and the size of the structure: after `memset(&s, 0, 8)`, the tool does not know what is in `s`. It also does not know that the numbers in `s` are 0.
+- The numbers in the structure are 0 then, so after `memset(&s, 0, sizeof s);` a flag says whether `s` owns memory, as in `s.data = b; if (n > 2) { s.data = malloc(n); s.owns = 1; } ... if (s.owns) free(s.data);`. This works for all integer types, for bit-fields
+  and for fields of structures in `s`, if the function asks for them in a condition or a `switch`. The tool prints which numbers it assumes to be 0. [`zeroed.c`](../tests/cli/zeroed.c) has examples.
+  The call must be to `memset`, with `0` and the size of the structure, and `s` must be a local variable: after `memset(&s, 0, 8)`, the tool does not know what is in `s`.
 - `&s.room[0]` is not known to be the same address as `s.room`, so `if (p != &s.room[0]) free(p)` may be reported as a leak.
 - The tool does not know this for a field of a global variable or of a parameter, as in `if (v->data != v->room)`, and not inside [functions that get a container](#functions-that-get-a-container).
 

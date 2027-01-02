@@ -213,6 +213,7 @@ let () =
   Show.rooms := List.map (fun (f, (r : room)) -> (f, (r.instead, Show.ident file.names r.room_var ^ "." ^ Show.ident file.names r.room_field)))
       (roomy_fields rules parts seconds pairs file.types file.defs file.public entry);
   Show.fields := List.map snd !Show.rooms;
+  Show.zero := List.map (fun (f, a) -> (f, Show.expr file.names a)) (zero_fields rules parts seconds pairs file.types file.defs file.public entry);
   Show.saved := List.map (fun (id, a) -> (id, Show.expr file.names a)) (new_names rules parts reader_names resizers seconds own pairs file.types file.defs file.public entry);
   let p = match made reader_names with
     | Some p -> p
@@ -298,7 +299,7 @@ let () =
   (pairs, reader_names, p, file, name, definition, not_shown, claimed, untried, either, about, show_stmt, print_verdict, signatures, defined, by_run, written, (sp, cl, given, guessed, unguessed, unproved)) in
   let bodies = List.filter_map (fun (id, d) -> match d with Gfun (Internal _) -> Some id | _ -> None) file.defs in
   let first = if o.guess then prepare ([], []) else prepare (parts_for bodies pairs) in
-  let shown_first = (!Show.saved, !Show.one_of, !Show.rooms) in
+  let shown_first = (!Show.saved, !Show.one_of, !Show.rooms, !Show.zero) in
   let (pairs, reader_names, p, file, name, definition, not_shown, claimed, untried, either, about, show_stmt, print_verdict, signatures, defined, by_run, written, (sp, cl, given, guessed, unguessed, _)) =
     if not o.guess then first else
       let (pairs, _, p, _, _, _, _, _, _, _, _, _, _, _, _, _, _, (sp, cl, _, _, _, unproved)) = first in
@@ -355,8 +356,8 @@ let () =
           let only l l' = List.exists (fun id -> not (List.mem id l')) l in
           if only found' found then second else
           if n' < n || n' = n && all_problems second < all_problems first then second else begin
-            let (saved, one_of, rooms) = shown_first in
-            Show.saved := saved; Show.one_of := one_of; Show.rooms := rooms;
+            let (saved, one_of, rooms, zero) = shown_first in
+            Show.saved := saved; Show.one_of := one_of; Show.rooms := rooms; Show.zero := zero;
             first
           end in
   (* The same for claims that are written down. *)
@@ -760,6 +761,11 @@ let () =
     if writing <> [] then
       Printf.printf "`readonly` does not count for these, because a call may write something with `%%n`: %s.\n" (names writing)
   end;
+  if !Show.zero <> [] then
+    Printf.printf "Assumed: after `memset` has cleared a structure, these numbers in it are 0: %s.\n"
+      (let numbers = List.sort_uniq compare (List.map snd !Show.zero) in
+       String.concat "; " (List.map (fun x -> Printf.sprintf "`%s` in %s" x
+         (list (List.sort_uniq compare (List.filter_map (fun (f, y) -> if y = x then Some (name f) else None) !Show.zero)))) numbers));
   if !Show.rooms <> [] then
     Printf.printf "Assumed: these fields are only read and changed where the program names them%s, and not by an access outside an array next to them: %s.\n"
       (if List.exists (fun (id, _) -> Reading.is_memset file.defs id) file.defs then " or clears the structure with `memset`, which leaves `NULL`" else "")

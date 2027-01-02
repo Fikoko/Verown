@@ -977,12 +977,12 @@ Qed.
 
   The tool does not check the program [p] of the file, but another one: with a loop after each call of [exit], as in [Ends.ended],
   without the jumps of [longjmp], as in [Once.once], without [goto]s where [Jumps.jumpless] can replace them, with calls for
-  [va_copy], as in [Copies.copied], written as [Plain.plain] says, with the bodies of some small functions in their callers, as in [Inlined.inlined_all], with fields that can hold the address of an array in the same structure in variables of their own, as in [Rooms.roomed], with a test after each call of a function that leaves a null pointer if it returns 0, as in [Failed.told_all], with a test after some conditions about a pointer that was just stored, as in [Echoes.echoed], with a test after some assignments of numbers and answers, as in [Stored.stored], with chains of [if]s for some [switch]es, as in [Switches.chained], with both outcomes of [realloc], as in [Resized.resized], with fields in variables, as in [Fields.saved], with the results of functions that change nothing and return one of several arguments, as in [Twins.twinned],
+  [va_copy], as in [Copies.copied], written as [Plain.plain] says, with the bodies of some small functions in their callers, as in [Inlined.inlined_all], with fields that can hold the address of an array in the same structure in variables of their own, as in [Rooms.roomed], with a test after each call of a function that leaves a null pointer if it returns 0, as in [Failed.told_all], with a test after some conditions about a pointer that was just stored, as in [Echoes.echoed], with a test after some assignments of numbers and answers and after [memset], as in [Stored.stored], with chains of [if]s for some [switch]es, as in [Switches.chained], with both outcomes of [realloc], as in [Resized.resized], with fields in variables, as in [Fields.saved], with the results of functions that change nothing and return one of several arguments, as in [Twins.twinned],
   with both outcomes of the functions that [rules] lists, and with both ways of repeated conditions, as in [Outcomes.tried].
   The functions of [Outcomes.with_taken], [Twins.with_twins] and [Resized.with_second] are added, which [p] never calls. If the functions without a body that [readers] lists change no memory ([Fields.only_reads]),
   and those that [resizers] lists change nothing when they return [NULL] ([Resized.resizes]), its runs cover those of [p], with their jumps, in which
   [exit] and [abort] do not return, and nothing outside the program gives it a pointer to a function of [left_out]: see
-  [Ends.ending_step] and [Plain.usual_step]. This needs that [Once.not_once] finds nothing: the command-line tool stops otherwise. It also needs [Rooms.kept_apart], if [Rooms.roomed] changes anything: the command-line tool prints this.
+  [Ends.ending_step] and [Plain.usual_step]. This needs that [Once.not_once] finds nothing: the command-line tool stops otherwise. It also needs [Rooms.kept_apart], if [Rooms.roomed] changes anything, and [Stored.cleared_well], if [Stored.stored] writes a test after a [memset]: the command-line tool prints both.
   The states have the same memory and variables, except for what [Once] does with a variable that has changed since [setjmp]: see
   [Ends.reaches], [Once.follows], [Jumps.matches], [Copies.copy_state], [Plain.plain_state], [Inlined.likes], [Rooms.likes], [Failed.like], [Echoes.like], [Stored.like], [Switches.like], [Resized.like], [Fields.like], [Twins.like] and [Outcomes.like]. *)
 
@@ -1013,6 +1013,14 @@ Definition next_name (p: program) : ident :=
 Definition roomy_fields (rules: list (ident * Outcomes.rule)) (parts: list Inlined.round) (seconds pairs: list (ident * ident)) (types: list composite_definition)
     (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident) : list (ident * Rooms.room) :=
   match before_parts rules seconds pairs types defs public main with Some p => Rooms.changed (Inlined.inlined_all parts p) | None => nil end.
+
+(** The numbers that have a test after a [memset], with the functions. The theorems say nothing about the program if there are any and [Stored.leaves_zero] does not hold. *)
+
+Definition zero_fields (rules: list (ident * Outcomes.rule)) (parts: list Inlined.round) (seconds pairs: list (ident * ident)) (types: list composite_definition)
+    (defs: list (ident * globdef fundef type)) (public: list ident) (main: ident) : list (ident * expr) :=
+  match before_parts rules seconds pairs types defs public main with
+  | Some p => Stored.zeroed_numbers (Echoes.echoed (Failed.told_all (Rooms.roomed (Inlined.inlined_all parts p))))
+  | None => nil end.
 
 (** What is in the variables that [Fields.saved] adds. *)
 
@@ -1057,6 +1065,7 @@ Theorem program_of_covers: forall rules parts readers resizers seconds own pairs
     let names := Copies.also_named p1 ++ Plain.named (Plain.facts_in p2) in
     Once.not_once (prog_defs pe) = nil ->
     Rooms.kept_apart pi ->
+    Stored.cleared_well (Echoes.echoed (Failed.told_all pr)) ->
     forall s0 t s J, initial_state p s0 -> star (Ends.ending_step names) (globalenv p) (s0, nil) t (s, J) ->
       exists q0, initial_state q q0
       /\ exists c I s1 s2 t' si sr sf se sn s3 s4 s5 s6 s7, Ends.reaches (Ends.enders_of (prog_defs p)) s c /\ Ends.same_marks (Ends.enders_of (prog_defs p)) J I
@@ -1075,7 +1084,7 @@ Theorem program_of_covers: forall rules parts readers resizers seconds own pairs
 Proof.
   unfold program_of; intros rules parts readers resizers seconds own pairs types defs public main q RR RZ Q.
   destruct (make_program types _ public main) as [p | ]; inv Q. exists p. split; auto.
-  cbv zeta. intros N KA s0 t s J I0 R0. destruct (Ends.ended_covers _ _ _ _ _ _ I0 R0) as (i0 & I00 & c & I' & R00 & RE & MK).
+  cbv zeta. intros N KA CW s0 t s J I0 R0. destruct (Ends.ended_covers _ _ _ _ _ _ I0 R0) as (i0 & I00 & c & I' & R00 & RE & MK).
   destruct (Once.once_covers _ _ N _ _ _ _ I00 R00) as (b0 & I & b & R & F).
   destruct (Jumps.jumpless_covers (Once.once (Ends.ended p)) _ _ _ _ I R) as (c0 & I1 & s1 & R1 & M).
   destruct (Copies.copied_covers _ _ _ _ _ I1 R1) as (I2 & R2).
@@ -1084,7 +1093,7 @@ Proof.
   destruct (Rooms.roomed_covers _ _ _ _ KA Iw Rw) as (r0 & Ir & r1 & Rr & LR).
   destruct (Failed.told_covers _ _ _ _ Ir Rr) as (y0 & Iy & ty & y1 & Ry & LY).
   destruct (Echoes.echoed_covers _ _ _ _ Iy Ry) as (x0 & Ix & tx & x1 & Rx & LX).
-  destruct (Stored.stored_covers _ _ _ _ Ix Rx) as (n0 & In' & tn & n1 & Rn & LN).
+  destruct (Stored.stored_covers _ CW _ _ _ Ix Rx) as (n0 & In' & tn & n1 & Rn & LN).
   destruct (Switches.chained_covers _ _ _ _ In' Rn) as (h0 & I3' & h1 & R3' & LS).
   destruct (Resized.resized_covers resizers RZ seconds own _ _ _ _ I3' R3') as (z0 & I3'' & t'' & z1 & R3'' & LZ).
   destruct (Fields.saved_covers readers RR _ _ _ _ I3'' R3'') as (f0 & I4 & f1 & R4 & LF).
