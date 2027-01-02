@@ -242,6 +242,7 @@ Conditions can also read from memory: `if (s->ready)`, `if (list->len > 0)`, `if
   element, and an assignment to any element, such as `a[j] = 0`, may change this one. For an array of structures, `a[i].name = NULL` does not change `a[i].ready` if `a` is a
   variable. If it is a field, as in `b->items[i].name = NULL`, the tool forgets, because this could change `b->items` itself.
 - An assignment through a pointer in the same structure counts, too, as `h.data[0] = 1`: the tool does not know that `h.data` does not point to `h.owns`. After it, the tool has forgotten what is in `h.owns`.
+- The proofs say less about bit-fields that are set one by one: see [the limits](milestone-1.md#bit-fields-in-new-memory).
 - Setting a bit-field does not change the others next to it, if they are declared with types of the same size, as in `unsigned owns : 1; unsigned dirty : 1;`. If not, they count as changed if they can be in the same bytes.
   Members of a union always count as changed.
 - If a condition is asked once in a loop and once after it, the tool does not follow that they agree.
@@ -980,7 +981,9 @@ if (b.size > 5) return 1;       // `b.size` is used here, but it may never have 
 length(&b);                     // this call may read a part of `b` that was never set
 ```
 
-Arrays, unions, bit-fields and `volatile` variables are not followed. [`unset_numbers.c`](../tests/cli/unset_numbers.c) has examples.
+Arrays, unions and `volatile` variables are not followed. [`unset_numbers.c`](../tests/cli/unset_numbers.c) has examples.
+
+Each bit-field is followed on its own, also if several are in the same byte: after `h.dirty = 1;`, `h.owns` was still never set. [`unset_bits.c`](../tests/cli/unset_bits.c) has examples.
 
 A function that gets the address of the structure may set some fields and leave the others:
 

@@ -180,10 +180,50 @@ Definition place_of (ty: type) (i: ident) : option Z :=
   | _ => None
   end.
 
-(** The variable of the function that [a] is a part of, and which bytes it is. *)
+(** In which variable, or behind which pointer, [a] is, and which bits it is: where they start, and how many they are. The last component is false in a union.
+  All places in variables and structures are counted in bits here, so that bit-fields next to each other are different places. Only how far a pointer has moved is counted in bytes. *)
+
+Definition bits_of (ty: type) : Z := 8 * sizeof ce ty.
+
+(** The bit-field [i] of a structure or a union. *)
+
+Definition bit_field (ty: type) (i: ident) : option (Z * Z * bool) :=
+  let found r plain := match r with Errors.OK (d, Bits _ _ pos n) => Some (8 * d + pos, n, plain) | _ => None end in
+  match ty with
+  | Tstruct id _ => match ce!id with Some co => found (field_offset ce i (co_members co)) true | None => None end
+  | Tunion id _ => match ce!id with Some co => found (union_field_offset ce i (co_members co)) false | None => None end
+  | _ => None end.
+
+Definition where_is (a: expr) : option (expr * Z * Z * bool) :=
+  match path ce a with
+  | Some (r, d, plain) => Some (r, 8 * d, bits_of (typeof a), plain)
+  | None =>
+      match a with
+      | Efield b i _ =>
+          match bit_field (typeof b) i with
+          | Some (d', n, plain') => match path ce b with Some (r, d, plain) => Some (r, 8 * d + d', n, plain && plain') | None => None end
+          | None => None end
+      | _ => None end end.
+
+(** The number that is left of [n] in [a]: a bit-field may have too few bits for it. *)
+
+Definition left_of (a: expr) (n: Z) : Z :=
+  match a with
+  | Efield b i _ =>
+      let cut r := match r with
+        | Errors.OK (_, Bits sz sg _ w) =>
+            let m := n mod 2 ^ w in
+            match sz, sg with IBool, _ | _, Unsigned => m | _, Signed => if Z.ltb m (2 ^ (w - 1)) then m else m - 2 ^ w end
+        | _ => n end in
+      match typeof b with
+      | Tstruct id _ => match ce!id with Some co => cut (field_offset ce i (co_members co)) | None => n end
+      | _ => n end
+  | _ => n end.
+
+(** The variable of the function that [a] is a part of, and which bits it is. *)
 
 Definition part_of (a: expr) : option (ident * Z * Z) :=
-  match path ce a with Some (Evar x _, d, _) => Some (x, d, d + sizeof ce (typeof a)) | _ => None end.
+  match where_is a with Some (Evar x _, d, n, _) => Some (x, d, d + n) | _ => None end.
 
 Definition between (lo hi d: Z) : bool := Z.leb lo d && Z.ltb d hi.
 
@@ -222,12 +262,12 @@ Definition as_held (t: option thing) : option in_part :=
   | Some (New d) => if Z.eqb d 0 then Some (Fresh true) else None | Some Own => Some (Fresh false)
   | _ => None end.
 
-(** The bytes of [a] in a variable with known parts, and what they hold. Not in a union, where other fields have the same bytes. *)
+(** The bits of [a] in a variable with known parts, and what they hold. Not in a union, where other fields have the same bits. *)
 
 Definition known_in (w: way) (a: expr) : option (ident * Z * Z * list (Z * Z * in_part)) :=
   match root a with
   | Some x => match w!(vals x) with
-      | Some (Holds l) => match path ce a with Some (Evar _ _, d, true) => Some (x, d, sizeof ce (typeof a), l) | _ => None end
+      | Some (Holds l) => match where_is a with Some (Evar _ _, d, n, true) => Some (x, d, n, l) | _ => None end
       | _ => None end
   | None => None end.
 
@@ -245,8 +285,13 @@ Fixpoint note (d n: Z) (k: in_part) (l: list (Z * Z * in_part)) : list (Z * Z * 
   | (d', n', k') :: l' => if Z.ltb d' d then (d', n', k') :: note d n k l' else (d, n, k) :: (if Z.eqb d' d then l' else l)
   end.
 
+(** What is in [a] after [t] was stored there. *)
+
+Definition kept_in (a: expr) (t: option thing) : option in_part :=
+  match as_held (converted (typeof a) t) with Some (Num n) => Some (Num (left_of a n)) | k => k end.
+
 Definition remember (a: expr) (t: option thing) (w: way) : way :=
-  match as_held (converted (typeof a) t) with
+  match kept_in a t with
   | Some k => match known_in w a with Some (x, d, n, l) => PTree.set (vals x) (Holds (note d n k l)) w | None => w end
   | _ => w end.
 
@@ -284,7 +329,7 @@ Fixpoint what (w: way) (lv: bool) (a: expr) : option thing :=
   | _ => None
   end.
 
-(** A variable that is used in [a], but was never set, or has a pointer in it that is read and was never set. Of the variables in memory, the pointers and the numbers are followed, but no arrays and unions. *)
+(** A variable that is used in [a], but was never set, or has a pointer in it that is read and was never set. Of the variables in memory, the pointers and the numbers are followed, also bit-fields, but no arrays and unions. *)
 
 Fixpoint unset_use (w: way) (lv: bool) (a: expr) : option expr :=
   let here := if lv then None else match a with
@@ -437,7 +482,7 @@ Section WRITTEN.
 
 Variable ce: composite_env.
 
-(** These bytes of [x] may have been set, except for what is at the offsets that [stays] says. *)
+(** These bits of [x] may have been set, except for what is at the offsets that [stays] says. *)
 
 Definition written_but (stays: bool -> Z -> bool) (x: ident) (lo hi: Z) (w: way) : way :=
   let w := match w!(vals x) with
@@ -500,7 +545,7 @@ Definition assigned (a1 a2: expr) (w: way) : way :=
   | Some (x, lo, hi) => with_unset a1 a2 w (with_copy a1 a2 w (remember ce a1 (what ce w false a2) (written x lo hi w')))
   | None => out_of_sight (addrs true a1) w' end.
 
-(** The parts of variables whose addresses a call gets, and what else it gets. [stays i (Some d)]: the function does not set what is at [d] bytes after its argument [i].
+(** The parts of variables whose addresses a call gets, and what else it gets. [stays i (Some d)]: the function does not set what is at [d] bits after its argument [i].
   [stays i None]: it does not store or return this argument, so the address is nowhere else after the call. *)
 
 Definition handed_over (stays: nat -> option Z -> bool) (al: list expr) (w: way) : way :=
@@ -543,8 +588,8 @@ Fixpoint exposes (lv: bool) (a: expr) : bool :=
   end.
 
 Definition place_in (a: expr) : option (Z * Z) :=
-  match path ce a with
-  | Some (Ederef (Etempvar x _) _, o, _) => if peq x b then Some (o, o + sizeof ce (typeof a)) else None
+  match where_is ce a with
+  | Some (Ederef (Etempvar x _) _, o, n, _) => if peq x b then Some (o, o + n) else None
   | _ => None end.
 
 Variable inside_call: expr -> nat -> option Z -> bool.
@@ -554,7 +599,7 @@ Fixpoint args_leave (g: expr) (i: nat) (al: list expr) : bool :=
   | nil => true
   | a :: al =>
       match match a with
-        | Etempvar x (Tpointer ty _) => if peq x b then Some (0, sizeof ce ty) else None
+        | Etempvar x (Tpointer ty _) => if peq x b then Some (0, bits_of ce ty) else None
         | Eaddrof q _ => place_in q
         | _ => None end with
       | Some (lo, hi) => match d with None => inside_call g i None | Some d => if between lo hi d then inside_call g i (Some (d - lo)) else true end
@@ -615,7 +660,7 @@ Definition both_ways (a b: inner) : inner :=
   | Some (w, l), Some (w', l') => Some (common w w', filter (fun x => existsb (same_number x) l') l)
   | None, x | x, None => x end.
 
-(** The numbers of [l] that are not in these bytes. *)
+(** The numbers of [l] that are not in these bits. *)
 
 Definition outside (lo hi: Z) (l: numbers) : numbers := filter (fun x => let d := fst (fst x) in Z.leb hi d || Z.leb (d + snd (fst x)) lo) l.
 
@@ -635,14 +680,14 @@ Variable b: ident.
 Variable leaves_there: expr -> nat -> option Z -> bool.
 Variable stores_there: expr -> nat -> list (option thing) -> numbers.
 
-(** The first argument of a call that is a part of the structure, and which bytes it is. *)
+(** The first argument of a call that is a part of the structure, and which bits it is. *)
 
 Fixpoint part_given (i: nat) (al: list expr) : option (nat * Z * Z) :=
   match al with
   | nil => None
   | a :: al =>
       match match a with
-        | Etempvar x (Tpointer ty _) => if peq x b then Some (0, sizeof ce ty) else None
+        | Etempvar x (Tpointer ty _) => if peq x b then Some (0, bits_of ce ty) else None
         | Eaddrof q _ => place_in ce b q
         | _ => None end with
       | Some (lo, hi) => Some (i, lo, hi)
@@ -659,12 +704,11 @@ Fixpoint stores (s: statement) (h: inner) : inner * inner :=
       match s with
       | Sset x a => (Some (put (Some x) (what ce w false a) w, l), None)
       | Sassign a1 a2 =>
-          match path ce a1 with
-          | Some (Ederef (Etempvar x _) _, d, plain) =>
+          match where_is ce a1 with
+          | Some (Ederef (Etempvar x _) _, d, n, plain) =>
               if peq x b then
-                let n := sizeof ce (typeof a1) in
                 let l' := outside d (d + n) l in
-                (Some (w, match as_held (converted (typeof a1) (what ce w false a2)), access_mode (typeof a1), plain with Some k, By_value _, true => note d n k l' | _, _, _ => l' end), None)
+                (Some (w, match kept_in ce a1 (what ce w false a2), access_mode (typeof a1), plain with Some k, By_value _, true => note d n k l' | _, _, _ => l' end), None)
               else (h, None)
           | _ => (h, None) end
       | Scall o g al =>
@@ -838,8 +882,8 @@ Variable d: Z.
 (** Where in the structure [a] is, as an l-value. *)
 
 Definition spot (a: expr) : option (Z * Z) :=
-  match path ce a with
-  | Some (Ederef (Etempvar x _) _, o, _) => if peq x b then Some (o, o + sizeof ce (typeof a)) else None
+  match where_is ce a with
+  | Some (Ederef (Etempvar x _) _, o, n, _) => if peq x b then Some (o, o + n) else None
   | _ => None end.
 
 (** What an expression reads: the pointer, or something else that the function finds in the structure. Copies of a part of it are not followed. *)
@@ -867,7 +911,7 @@ Fixpoint sees (known: list ident) (lv: bool) (a: expr) : bool * bool :=
 
 Definition points_at (a: expr) : option (Z * Z) :=
   match a with
-  | Etempvar x (Tpointer ty _) => if peq x b then Some (0, sizeof ce ty) else None
+  | Etempvar x (Tpointer ty _) => if peq x b then Some (0, bits_of ce ty) else None
   | Eaddrof q _ => spot q
   | _ => None end.
 
@@ -1185,10 +1229,33 @@ Fixpoint number_slots (n: nat) (ce: composite_env) (ty: type) : list Z :=
   match n, ty with
   | S n, (Tint _ _ _ | Tlong _ _ | Tfloat _ _) => 0 :: nil
   | S n, Tstruct id _ => match ce!id with
-      | Some co => flat_map (fun m => match field_offset ce (name_member m) (co_members co), field_type (name_member m) (co_members co) with
-          | Errors.OK (d, Full), Errors.OK ty' => map (Z.add d) (number_slots n ce ty') | _, _ => nil end) (co_members co)
+      | Some co => flat_map (fun m => if member_is_padding m then nil else
+          match field_offset ce (name_member m) (co_members co), field_type (name_member m) (co_members co) with
+          | Errors.OK (d, Full), Errors.OK ty' => map (Z.add (8 * d)) (number_slots n ce ty')
+          | Errors.OK (d, Bits _ _ pos _), Errors.OK ty' => if is_volatile ty' then nil else 8 * d + pos :: nil
+          | _, _ => nil end) (co_members co)
       | None => nil end
   | _, _ => nil end.
+
+(** Where the pointers are. A bit-field is none. [None]: there is a union or an array of pointers in it. *)
+
+Fixpoint pointer_places (n: nat) (ce: composite_env) (ty: type) : option (list Z) :=
+  match n with
+  | O => None
+  | S n =>
+      if numbers_only ce 20 ty then Some nil else
+      match ty with
+      | Tpointer _ _ => Some (0 :: nil)
+      | Tstruct id _ =>
+          match ce!id with
+          | Some co => fold_right (fun m r => if member_is_padding m then r else
+              match field_offset ce (name_member m) (co_members co), field_type (name_member m) (co_members co), r with
+              | Errors.OK (d, Full), Errors.OK ty', Some l => option_map (fun l' => map (Z.add (8 * d)) l' ++ l) (pointer_places n ce ty')
+              | Errors.OK (_, Bits _ _ _ _), _, _ => r
+              | _, _, _ => None end) (Some nil) (co_members co)
+          | None => None end
+      | _ => None end
+  end.
 
 (** The first statement of [f] that releases something that never came from a primitive, or returns it although the caller is told to release it.
   At the start, no variable is set, and the caller gives [Own] to the parameters that are released. *)
@@ -1210,7 +1277,7 @@ Definition releases_stray_to (strict: bool) (without_body: ident -> bool) (sp cl
   let ce := prog_comp_env p in
   let defs := prog_defmap p in
   let temps := fold_left (fun w x => PTree.set (tmp (fst x)) (if peq (fst x) Once.stale then Stale else Unset) w) (fn_temps f) (PTree.empty _) in
-  let w := fold_left (fun w x => match if has_volatile 20 ce (snd x) then None else pointer_slots ce (snd x) with
+  let w := fold_left (fun w x => match if has_volatile 20 ce (snd x) then None else pointer_places 20 ce (snd x) with
                                  | Some (d :: l) => PTree.set (var (fst x)) (Unwritten false (d :: l)) w | _ => w end) (fn_vars f) temps in
   let w := if strict then fold_left (fun w x => match number_slots 20 ce (snd x) with nil => w | l => PTree.set (nums (fst x)) (Blank l) w end) (fn_vars f) w else w in
   let w := fold_left (fun w x => match snd x with

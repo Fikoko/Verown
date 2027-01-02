@@ -42,6 +42,18 @@ so nothing is lost.
 - *Other places where a run stops* are the same as in CompCert, such as reading memory that is not there, `!p` for a released `p`,
   or a conversion of a pointer to a 32-bit number.
 
+### Bit-fields in new memory
+
+To set a bit-field, CompCert's semantics reads the whole number that it is a part of, and writes it back. If nothing has set that number yet, it has no value, and the run stops there:
+
+```c
+struct view h;  h.owns = 0;      // the run stops here
+struct view h;  memset(&h, 0, sizeof h);  h.owns = 0;     // it goes on, if memset leaves 0
+```
+
+In C, the first line is right, and compiled programs go on. The theorems say nothing about what comes after such an assignment. The tool still checks the rest of the function in the same way as for other fields, but that this finds every mistake is not proved there.
+The same goes for a structure in memory from `malloc`, until the number with the bit-field has a value.
+
 ## 1. Ownership errors are not all stuck states
 
 A tempting shortcut is to say that every ownership error is a stuck state in

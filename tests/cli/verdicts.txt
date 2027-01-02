@@ -10039,6 +10039,67 @@ Proved: every pointer that these functions store in a container themselves is NU
 Rejected.
 exit 1
 
+$ verown --functions-only tests/cli/unset_bits.v signatures/libc.sig signatures/string.sig tests/cli/unset_bits.sig
+rejected  bad_bool
+          `h.b` is used here, but it may never have been set
+          at: return h.b;
+rejected  bad_copy
+          `g.in.dirty` is used here, but it may never have been set
+          at: return g.in.dirty;
+rejected  bad_drop
+          `h.owns` is used here, but it may never have been set
+          at: if (h.owns) ...
+rejected  bad_flag
+          `h.owns` is used here, but it may never have been set
+          at: if (h.owns) ...
+rejected  bad_inner
+          `h.in.dirty` is used here, but it may never have been set
+          at: return h.in.dirty;
+rejected  bad_mark
+          `h.dirty` is used here, but it may never have been set
+          at: return h.dirty;
+rejected  bad_next
+          `h.owns` is used here, but it may never have been set
+          at: if (h.owns) ...
+rejected  bad_or
+          `h.owns` is used here, but it may never have been set
+          at: h.owns = h.owns | 1;
+rejected  bad_plain
+          `h.w` is used here, but it may never have been set
+          at: return h.w;
+rejected  bad_pointer
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+rejected  bad_says
+          `t` is used here, but it may never have been set
+          at: return t;
+rejected  bad_some
+          `h.owns` is used here, but it may never have been set
+          at: if (h.owns) ...
+rejected  bad_take
+          this may release something that was never allocated, such as a variable, a string literal, or a pointer that was never set
+          at: free(h.d);
+ok        ok_all
+ok        ok_both
+ok        ok_copy
+ok        ok_drop
+ok        ok_mark
+ok        ok_memset
+ok        ok_none
+ok        ok_says
+ok        ok_set
+ok        ok_small
+ok        ok_union
+
+Trusted signatures: free, malloc, memset.
+Proved to keep no copies of pointers and release only what their signatures say, if the next ones do: free, malloc.
+Assumed to keep no copies of pointers and release only what their signatures say: memset.
+Proved to release, return or store the resource as their signatures say: free.
+Without a signature, and so examined as a part of their callers: drop, mark, none, take.
+Not examined: 1 functions without a signature (--verbose lists them).
+Rejected.
+exit 1
+
 $ verown --functions-only tests/cli/unset_calls.v signatures/libc.sig tests/cli/unset_calls.sig
 ok        asks_first
 rejected  asks_room

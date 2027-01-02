@@ -150,6 +150,7 @@ run --functions-only tests/cli/field_addresses.v signatures/libc.sig tests/cli/f
 run --functions-only tests/cli/never_set.v signatures/libc.sig tests/cli/never_set.sig
 run --functions-only tests/cli/unset_reads.v signatures/libc.sig tests/cli/unset_reads.sig
 run --functions-only tests/cli/unset_numbers.v signatures/libc.sig tests/cli/unset_numbers.sig
+run --functions-only tests/cli/unset_bits.v signatures/libc.sig signatures/string.sig tests/cli/unset_bits.sig
 run --functions-only tests/cli/unset_calls.v signatures/libc.sig tests/cli/unset_calls.sig
 run --functions-only tests/cli/field_numbers.v signatures/libc.sig tests/cli/field_numbers.sig
 run --functions-only tests/cli/owner_flags.v signatures/libc.sig tests/cli/owner_flags.sig
